@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgstatus"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
@@ -202,6 +203,9 @@ func (s *Service) authorizeWorkloadPlatform(ctx context.Context, token, resource
 		return denied()
 	}
 	authCtx, err := s.sessionAuthContext(ctx, issuer.ResolvedOrganizationID, &projectID, session.JTI())
+	if errors.Is(err, orgstatus.ErrDisabled) {
+		return denied()
+	}
 	if err != nil {
 		return ctx, true, fmt.Errorf("authorize workload platform: %w", err)
 	}

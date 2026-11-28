@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgstatus"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -111,6 +112,61 @@ func (c failingSessionEpochChecker) SessionPredatesEpoch(context.Context, string
 
 func (c failingSessionEpochChecker) CheckUserBlock(context.Context, string) error {
 	return nil
+}
+
+func (c failingSessionEpochChecker) CheckOrganizationEnabled(context.Context, string) error {
+	return nil
+}
+
+// disabledOrganizationChecker stands in for a session manager whose database
+// reports the organization as disabled.
+type disabledOrganizationChecker struct{}
+
+func (disabledOrganizationChecker) SessionPredatesEpoch(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
+func (disabledOrganizationChecker) CheckUserBlock(context.Context, string) error {
+	return nil
+}
+
+func (disabledOrganizationChecker) CheckOrganizationEnabled(context.Context, string) error {
+	return oops.E(oops.CodeUnauthorized, orgstatus.ErrDisabled, "this organization is disabled")
+}
+
+func TestManagerAuthorize_RefusesTokenOfDisabledOrganization(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, userID, apiKeyID string
+	}{
+		{name: "dashboard user", userID: "user"},
+		{name: "API key with creator", userID: "creator", apiKeyID: "key"},
+		{name: "API key without creator", apiKeyID: "key"},
+		{name: "anonymous"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			redisClient, err := infra.NewRedisClient(t, 0)
+			require.NoError(t, err)
+
+			mgr := chatsessions.NewManager(testenv.NewLogger(t), redisClient, "test-jwt-secret", disabledOrganizationChecker{})
+			claims := testClaims()
+			claims.UserID, claims.APIKeyID = tc.userID, tc.apiKeyID
+			token, _, err := mgr.GenerateToken(t.Context(), claims, "https://example.com", 3600)
+			require.NoError(t, err)
+
+			authorized, err := mgr.Authorize(t.Context(), token)
+			var shareable *oops.ShareableError
+			require.ErrorAs(t, err, &shareable)
+			require.Equal(t, oops.CodeUnauthorized, shareable.Code)
+			require.ErrorIs(t, err, orgstatus.ErrDisabled)
+
+			_, ok := contextvalues.GetAuthContext(authorized)
+			require.False(t, ok)
+		})
+	}
 }
 
 func TestManagerAuthorize_SessionEpochUnavailable(t *testing.T) {

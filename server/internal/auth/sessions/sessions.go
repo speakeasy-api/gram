@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mv/orgaccount"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgstatus"
 	"github.com/speakeasy-api/gram/server/internal/userblock"
 	userRepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
@@ -70,7 +71,12 @@ type UserResolver interface {
 }
 
 type Manager struct {
-	logger       *slog.Logger
+	logger *slog.Logger
+
+	// db is nil when the manager is built without a database, as tests that
+	// only exercise the session cache do.
+	db *pgxpool.Pool
+
 	tracer       trace.Tracer
 	sessionCache cache.TypedCacheObject[Session]
 	redis        *redis.Client
@@ -97,6 +103,7 @@ func NewManager(
 
 	return &Manager{
 		logger:       logger,
+		db:           db,
 		tracer:       tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/auth/sessions"),
 		sessionCache: cache.NewTypedObjectCache[Session](logger.With(attr.SlogCacheNamespace("session")), cache.NewRedisCacheAdapter(redisClient), suffix),
 		redis:        redisClient,
@@ -248,6 +255,27 @@ func (s *Manager) CheckUserBlock(ctx context.Context, userID string) error {
 	if err := s.userBlock.Check(ctx, s.logger, "dashboard_session", userID); err != nil {
 		return fmt.Errorf("session user: %w", err)
 	}
+	return nil
+}
+
+// CheckOrganizationEnabled rejects organizationID when it is disabled, for
+// tokens that outlive the dashboard session they were minted from.
+func (s *Manager) CheckOrganizationEnabled(ctx context.Context, organizationID string) error {
+	if s == nil {
+		return oops.E(oops.CodeUnexpected, nil, "session manager is not configured")
+	}
+	if s.db == nil {
+		return nil
+	}
+
+	err := orgstatus.RequireEnabled(ctx, s.logger, s.db, "chat_session", organizationID)
+	if errors.Is(err, orgstatus.ErrDisabled) {
+		return oops.E(oops.CodeUnauthorized, err, "this organization is disabled, please reach out to support@speakeasy.com for more information")
+	}
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "error checking organization status").LogError(ctx, s.logger)
+	}
+
 	return nil
 }
 

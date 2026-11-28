@@ -356,6 +356,9 @@ WHERE c.slack_team_id = @slack_team_id
   AND c.disconnected_at IS NULL
   -- Soft-deleting a project keeps the assignment, so skip it here.
   AND EXISTS (SELECT 1 FROM projects p WHERE p.id = c.default_project_id AND p.deleted IS FALSE)
+  -- A disabled organization's workspace routes nothing: no events, no Home
+  -- tab and no Home interactions.
+  AND NOT EXISTS (SELECT 1 FROM organization_metadata om WHERE om.id = c.organization_id AND om.disabled_at IS NOT NULL)
 ORDER BY c.created_at, c.id;
 
 -- name: GetSlackRoutingConnectionByProject :one

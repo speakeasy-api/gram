@@ -54,6 +54,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgstatus"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
@@ -824,11 +825,17 @@ func validateUserSessionBearerAudiences(
 
 // sessionAuthContext is the AuthContext a session acts under in an
 // organization, before its subject is stamped: the organization's metadata,
-// the project when there is one, and the session id when there is one.
+// the project when there is one, and the session id when there is one. No
+// session acts under a disabled organization: the error then wraps
+// errCredentialRejected and orgstatus.ErrDisabled.
 func (s *Service) sessionAuthContext(ctx context.Context, organizationID string, projectID *uuid.UUID, sessionID string) (*contextvalues.AuthContext, error) {
 	orgMetadata, err := orgaccount.Describe(ctx, s.logger, s.orgsRepo, s.billingRepository, organizationID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errIssuerGateOrgLookup, err)
+	}
+	if orgMetadata.DisabledAt.Valid {
+		orgstatus.LogRefusal(ctx, s.logger, "mcp_session", organizationID)
+		return nil, fmt.Errorf("%w: %w", errCredentialRejected, orgstatus.ErrDisabled)
 	}
 	authCtx := &contextvalues.AuthContext{
 		ActiveOrganizationID:  organizationID,

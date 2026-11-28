@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgstatus"
 	tenv "github.com/speakeasy-api/gram/server/internal/temporal"
 	slackclient "github.com/speakeasy-api/gram/server/internal/thirdparty/slack/client"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
@@ -861,6 +862,17 @@ func (a *App) ProcessWebhook(ctx context.Context, instanceID uuid.UUID, body []b
 		return nil, fmt.Errorf("get trigger instance: %w", err)
 	}
 
+	// Checked before the delivery is authenticated or the environment is
+	// read, so a disabled organization's webhooks are acknowledged and
+	// discarded like those of a deleted trigger.
+	err = orgstatus.RequireEnabled(ctx, a.logger, a.db, "trigger_webhook", instance.OrganizationID)
+	if errors.Is(err, orgstatus.ErrDisabled) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("check trigger organization: %w", err)
+	}
+
 	definition, ok := GetDefinition(instance.DefinitionSlug)
 	if !ok {
 		return nil, fmt.Errorf("unknown trigger definition %q", instance.DefinitionSlug)
@@ -1101,6 +1113,18 @@ func (a *App) ProcessEvent(ctx context.Context, instance triggerrepo.TriggerInst
 	if instance.Status != StatusActive {
 		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusSkipped, "trigger is paused", nil)
 		return nil, nil
+	}
+
+	// Every ingress path ends here, so a disabled organization's triggers
+	// produce no task whichever way the event arrived.
+	err = orgstatus.RequireEnabled(ctx, a.logger, a.db, "trigger_event", instance.OrganizationID)
+	if errors.Is(err, orgstatus.ErrDisabled) {
+		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusSkipped, "organization is disabled", nil)
+		return nil, nil
+	}
+	if err != nil {
+		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusFailed, "check trigger organization", err)
+		return nil, fmt.Errorf("check trigger organization: %w", err)
 	}
 
 	match, err := config.Filter(envelope.Event)

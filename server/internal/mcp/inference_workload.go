@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgstatus"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -196,6 +197,9 @@ func (s *Service) AuthorizeWorkloadInference(ctx context.Context, token string) 
 		return denied()
 	}
 	authCtx, err := s.sessionAuthContext(ctx, issuer.ResolvedOrganizationID, &projectID, session.JTI())
+	if errors.Is(err, orgstatus.ErrDisabled) {
+		return denied()
+	}
 	if err != nil {
 		return ctx, true, fmt.Errorf("authorize workload inference: %w", err)
 	}
