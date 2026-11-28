@@ -55,11 +55,19 @@ func TestMkfifo_SharedWithWriterGroup(t *testing.T) {
 	dirInfo, err := os.Stat(filepath.Dir(path))
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0710), dirInfo.Mode().Perm())
-	require.Equal(t, gid, int(dirInfo.Sys().(*syscall.Stat_t).Gid))
+	require.Equal(t, gid, fileGID(t, dirInfo))
 
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	require.Equal(t, os.ModeNamedPipe, info.Mode().Type())
 	require.Equal(t, os.FileMode(0620), info.Mode().Perm())
-	require.Equal(t, gid, int(info.Sys().(*syscall.Stat_t).Gid))
+	require.Equal(t, gid, fileGID(t, info))
+}
+
+func fileGID(t *testing.T, info os.FileInfo) int {
+	t.Helper()
+
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	require.True(t, ok, "no stat_t for %s", info.Name())
+	return int(stat.Gid)
 }
