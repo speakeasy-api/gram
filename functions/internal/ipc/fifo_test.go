@@ -18,6 +18,8 @@ func TestMkfifo_OwnerOnly(t *testing.T) {
 
 	path, cleanup, err := ipc.Mkfifo(ipc.OwnerOnly)
 	require.NoError(t, err)
+	// RemoveAll makes a second cleanup after the explicit one below harmless.
+	t.Cleanup(func() { _ = cleanup() })
 
 	dirInfo, err := os.Stat(filepath.Dir(path))
 	require.NoError(t, err)

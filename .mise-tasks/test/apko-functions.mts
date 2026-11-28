@@ -219,7 +219,7 @@ kill $pid
   // The runner cancels a call when the client goes away or the call times
   // out, and must be able to stop function code running as gram-fn.
   output = await runProbe(String.raw`
-[ "$RUNNER_LANGUAGE" = javascript ] || exit 0
+[ "$RUNNER_LANGUAGE" = javascript ] || { echo SKIPPED; exit 0; }
 ${startRunner}
 cat > /tmp/call.mjs <<'SCRIPT'
 ${toolCallClient}
@@ -241,7 +241,9 @@ done
 [ "$(fnprocs)" -eq 0 ] || { echo "function code still running after the call was cancelled"; grep -i 'kill\|sub-process' /tmp/runner.log | tail -5; }
 kill $pid
 `);
-  if (output) {
+  if (output === "SKIPPED") {
+    console.log(chalk.greenBright("Skipped: image has no JavaScript runtime"));
+  } else if (output) {
     console.error(chalk.redBright("Cancelled call check failed:"));
     console.error(output);
     fail = true;

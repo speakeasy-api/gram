@@ -111,6 +111,10 @@ func run(ctx context.Context, logger *slog.Logger, ident auth.RunnerIdentity) er
 		return fmt.Errorf("create server client: %w", err)
 	}
 
+	if os.Geteuid() != 0 && (*runnerUser != "" || *functionUser != "") {
+		return fmt.Errorf("-user and -function-user need the runner to start as root")
+	}
+
 	if *doinit {
 		logger.InfoContext(ctx, "initializing function runtime")
 		if _, _, err := bootstrap.InitializeMachine(ctx, logger, bootstrap.InitializeMachineConfig{
@@ -245,9 +249,6 @@ func run(ctx context.Context, logger *slog.Logger, ident auth.RunnerIdentity) er
 // returned identity is nil.
 func dropPrivileges(ctx context.Context, logger *slog.Logger) (*isolation.Identity, error) {
 	if os.Geteuid() != 0 {
-		if *runnerUser != "" || *functionUser != "" {
-			return nil, fmt.Errorf("-user and -function-user need the runner to start as root")
-		}
 		logger.InfoContext(ctx, "runner is not root; function code runs as the runner's user")
 		return nil, nil
 	}
@@ -266,6 +267,9 @@ func dropPrivileges(ctx context.Context, logger *slog.Logger) (*isolation.Identi
 	fnID, err := isolation.LookupUser(*functionUser)
 	if err != nil {
 		return nil, fmt.Errorf("resolve function user: %w", err)
+	}
+	if runnerID.UID == 0 || runnerID.GID == 0 {
+		return nil, fmt.Errorf("runner user must not be root")
 	}
 	if fnID.UID == 0 || fnID.GID == 0 {
 		return nil, fmt.Errorf("function user must not be root")
