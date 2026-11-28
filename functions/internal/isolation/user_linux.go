@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,13 +20,14 @@ import (
 )
 
 // retainedCaps are the only capabilities the runner keeps after it leaves
-// root: enough to start function code as the function user. Everything else
-// is dropped from the bounding set, so neither the runner nor anything it
-// starts can regain it.
-var retainedCaps = []uintptr{unix.CAP_SETGID, unix.CAP_SETUID}
+// root: CAP_SETUID and CAP_SETGID to start function code as the function
+// user, and CAP_KILL to stop that code when a call times out or is cancelled.
+// Everything else is dropped from the bounding set, so neither the runner nor
+// anything it starts can regain it.
+var retainedCaps = []uintptr{unix.CAP_KILL, unix.CAP_SETGID, unix.CAP_SETUID}
 
 // retainedCapMask is retainedCaps as a capability bit mask.
-const retainedCapMask = uint64(1)<<unix.CAP_SETGID | uint64(1)<<unix.CAP_SETUID
+const retainedCapMask = uint64(1)<<unix.CAP_KILL | uint64(1)<<unix.CAP_SETGID | uint64(1)<<unix.CAP_SETUID
 
 // Identity is a Unix user and its primary group.
 type Identity struct {
@@ -94,16 +96,16 @@ func (id Identity) SysProcAttr() *syscall.SysProcAttr {
 }
 
 // DropRoot switches the calling process from root to the runner identity while
-// keeping CAP_SETUID and CAP_SETGID, which the runner needs to start function
-// code as the function identity. It must be called while the process runs as
-// root.
+// keeping CAP_SETUID, CAP_SETGID and CAP_KILL, which the runner needs to start
+// and stop function code running as the function identity. It must be called
+// while the process runs as root.
 //
 // Afterwards the process:
 //   - runs as runner.UID and runner.GID, with the function group as its only
 //     supplementary group so it can hand files such as response pipes to
 //     function code;
-//   - has CAP_SETUID and CAP_SETGID as its only effective, permitted and
-//     bounding capabilities, and no inheritable or ambient ones, so children
+//   - has CAP_SETUID, CAP_SETGID and CAP_KILL as its only effective,
+//     permitted and bounding capabilities, and no inheritable or ambient ones, so children
 //     that exec as a non-root user hold no capabilities;
 //   - has no_new_privs set, which children inherit.
 //
@@ -127,7 +129,7 @@ func DropRoot(runner Identity, functionGID uint32) error {
 		return err
 	}
 	for c := uintptr(0); c <= lastCap; c++ {
-		if c == unix.CAP_SETGID || c == unix.CAP_SETUID {
+		if slices.Contains(retainedCaps, c) {
 			continue
 		}
 		if err := allThreadsPrctl(unix.PR_CAPBSET_DROP, c); err != nil {
@@ -156,12 +158,12 @@ func DropRoot(runner Identity, functionGID uint32) error {
 		return fmt.Errorf("set no_new_privs: %w", err)
 	}
 
-	return VerifyRunnerThreads(runner)
+	return VerifyRunnerThreads(runner, functionGID)
 }
 
 // VerifyRunnerThreads checks every thread of the calling process against the
 // state DropRoot leaves it in.
-func VerifyRunnerThreads(runner Identity) error {
+func VerifyRunnerThreads(runner Identity, functionGID uint32) error {
 	tasks, err := filepath.Glob("/proc/self/task/*/status")
 	if err != nil {
 		return fmt.Errorf("list threads: %w", err)
@@ -175,7 +177,7 @@ func VerifyRunnerThreads(runner Identity) error {
 		if err != nil {
 			return err
 		}
-		if err := status.check(runner); err != nil {
+		if err := status.check(runner, functionGID); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
@@ -232,6 +234,9 @@ type threadStatus struct {
 	// gids holds the real, effective, saved and filesystem group IDs.
 	gids []string
 
+	// groups holds the supplementary group IDs.
+	groups []string
+
 	// caps holds the CapInh, CapPrm, CapEff, CapBnd and CapAmb masks by name.
 	caps map[string]uint64
 
@@ -246,7 +251,7 @@ func readStatus(path string) (threadStatus, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	status := threadStatus{uids: nil, gids: nil, caps: map[string]uint64{}, noNewPrivs: ""}
+	status := threadStatus{uids: nil, gids: nil, groups: nil, caps: map[string]uint64{}, noNewPrivs: ""}
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		key, value, ok := strings.Cut(scanner.Text(), ":")
@@ -259,6 +264,8 @@ func readStatus(path string) (threadStatus, error) {
 			status.uids = strings.Fields(value)
 		case "Gid":
 			status.gids = strings.Fields(value)
+		case "Groups":
+			status.groups = strings.Fields(value)
 		case "CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb":
 			mask, err := strconv.ParseUint(value, 16, 64)
 			if err != nil {
@@ -276,7 +283,7 @@ func readStatus(path string) (threadStatus, error) {
 	return status, nil
 }
 
-func (s threadStatus) check(runner Identity) error {
+func (s threadStatus) check(runner Identity, functionGID uint32) error {
 	uid := strconv.FormatUint(uint64(runner.UID), 10)
 	gid := strconv.FormatUint(uint64(runner.GID), 10)
 	for _, id := range s.uids {
@@ -291,6 +298,11 @@ func (s threadStatus) check(runner Identity) error {
 	}
 	if len(s.uids) == 0 || len(s.gids) == 0 {
 		return errors.New("uid or gid missing from status")
+	}
+
+	wantGroups := []string{strconv.FormatUint(uint64(functionGID), 10)}
+	if !slices.Equal(s.groups, wantGroups) {
+		return fmt.Errorf("supplementary groups are %v, want %v", s.groups, wantGroups)
 	}
 
 	want := map[string]uint64{

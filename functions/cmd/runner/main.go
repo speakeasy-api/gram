@@ -289,17 +289,19 @@ func dropPrivileges(ctx context.Context, logger *slog.Logger) (*isolation.Identi
 // the Machines API and OIDC tokens. The runner uses neither.
 const machineAPISocket = "/.fly/api"
 
-// restrictMachineAPISocket limits the machine API socket to root. It is a
-// no-op where the socket does not exist, such as local development.
+// restrictMachineAPISocket limits the machine API socket to root, following a
+// symlink to the socket it points at. It is a no-op where nothing exists at
+// the path, such as local development, and fails for anything other than a
+// socket so a changed layout is noticed rather than left open.
 func restrictMachineAPISocket() error {
-	info, err := os.Lstat(machineAPISocket)
+	info, err := os.Stat(machineAPISocket)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return nil
 	case err != nil:
 		return fmt.Errorf("stat %s: %w", machineAPISocket, err)
 	case info.Mode().Type() != os.ModeSocket:
-		return nil
+		return fmt.Errorf("%s is not a socket (mode %s)", machineAPISocket, info.Mode())
 	}
 
 	if err := os.Chown(machineAPISocket, 0, 0); err != nil {

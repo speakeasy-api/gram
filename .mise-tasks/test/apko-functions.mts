@@ -139,9 +139,9 @@ status=$(grep -E '^(Uid|Gid|CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs):' /pr
 expected="Uid: 10000 10000 10000 10000
 Gid: 10000 10000 10000 10000
 CapInh: 0000000000000000
-CapPrm: 00000000000000c0
-CapEff: 00000000000000c0
-CapBnd: 00000000000000c0
+CapPrm: 00000000000000e0
+CapEff: 00000000000000e0
+CapBnd: 00000000000000e0
 CapAmb: 0000000000000000
 NoNewPrivs: 1"
 [ "$status" = "$expected" ] || { echo "unexpected runner status:"; echo "$status"; }
@@ -212,6 +212,42 @@ kill $pid
     console.error(e);
     fail = true;
   }
+
+  console.log(
+    chalk.yellowBright("6. Checking a cancelled call stops function code"),
+  );
+  // The runner cancels a call when the client goes away or the call times
+  // out, and must be able to stop function code running as gram-fn.
+  output = await runProbe(String.raw`
+[ "$RUNNER_LANGUAGE" = javascript ] || exit 0
+${startRunner}
+cat > /tmp/call.mjs <<'SCRIPT'
+${toolCallClient}
+SCRIPT
+fnprocs() { grep -ls '^Uid:[[:space:]]*10001[[:space:]]' /proc/[0-9]*/status 2>/dev/null | wc -l; }
+TOOL_NAME=hang ABORT_MS=3000 node /tmp/call.mjs >/tmp/call.out 2>&1 &
+client=$!
+for _ in $(seq 1 25); do
+  [ "$(fnprocs)" -gt 0 ] && break
+  sleep 0.1
+done
+[ "$(fnprocs)" -gt 0 ] || { echo "function code did not start"; cat /tmp/runner.log; exit 0; }
+wait $client || true
+grep -q '"aborted":true' /tmp/call.out || { echo "call was not cancelled:"; cat /tmp/call.out; }
+for _ in $(seq 1 50); do
+  [ "$(fnprocs)" -eq 0 ] && break
+  sleep 0.1
+done
+[ "$(fnprocs)" -eq 0 ] || { echo "function code still running after the call was cancelled"; grep -i 'kill\|sub-process' /tmp/runner.log | tail -5; }
+kill $pid
+`);
+  if (output) {
+    console.error(chalk.redBright("Cancelled call check failed:"));
+    console.error(output);
+    fail = true;
+  } else {
+    console.log(chalk.greenBright("Cancelling a call stops its function code"));
+  }
   console.log();
   if (fail) {
     console.error(chalk.redBright("❌ One or more safety tests failed"));
@@ -253,7 +289,12 @@ function attempt(fn) {
   }
 }
 
-export async function handleToolCall() {
+export async function handleToolCall({ name }) {
+  if (name === "hang") {
+    // Never respond; the interval keeps the event loop alive.
+    await new Promise(() => setInterval(() => {}, 1000));
+  }
+
   const ppid = process.ppid;
   const body = {
     uid: process.getuid(),
@@ -274,7 +315,9 @@ export async function handleToolCall() {
 
 // toolCallClient sends one tool call to the runner with a v01 bearer token
 // sealed with the test GRAM_FUNCTION_AUTH_SECRET, and prints the status and
-// JSON body.
+// JSON body. TOOL_NAME picks the tool (default "probe"). With ABORT_MS set, it
+// cancels the request after that many milliseconds and prints
+// {"aborted":true}.
 const toolCallClient = `
 import crypto from "node:crypto";
 
@@ -293,14 +336,25 @@ const sealed = Buffer.concat([
   cipher.getAuthTag(),
 ]);
 
-const res = await fetch("http://127.0.0.1:8888/tool-call", {
-  method: "POST",
-  headers: {
-    Authorization: "Bearer v01." + sealed.toString("base64"),
-    "Content-Type": "application/json",
-  },
-  body: JSON.stringify({ name: "probe", input: {} }),
-});
+const abortMs = Number(process.env.ABORT_MS || 0);
+let res;
+try {
+  res = await fetch("http://127.0.0.1:8888/tool-call", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer v01." + sealed.toString("base64"),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ name: process.env.TOOL_NAME || "probe", input: {} }),
+    signal: abortMs > 0 ? AbortSignal.timeout(abortMs) : undefined,
+  });
+} catch (e) {
+  if (abortMs > 0 && e.name === "TimeoutError") {
+    console.log(JSON.stringify({ aborted: true }));
+    process.exit(0);
+  }
+  throw e;
+}
 const text = await res.text();
 let body;
 try {

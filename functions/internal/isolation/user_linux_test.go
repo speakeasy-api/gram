@@ -25,9 +25,9 @@ Gid:	10000	10000	10000	10000
 Groups:	10001
 NoNewPrivs:	1
 CapInh:	0000000000000000
-CapPrm:	00000000000000c0
-CapEff:	00000000000000c0
-CapBnd:	00000000000000c0
+CapPrm:	00000000000000e0
+CapEff:	00000000000000e0
+CapBnd:	00000000000000e0
 CapAmb:	0000000000000000
 `
 
@@ -36,7 +36,7 @@ func TestThreadStatus_AcceptsDroppedRunner(t *testing.T) {
 
 	status, err := readStatus(writeStatus(t, droppedStatus))
 	require.NoError(t, err)
-	require.NoError(t, status.check(Identity{UID: 10000, GID: 10000}))
+	require.NoError(t, status.check(Identity{UID: 10000, GID: 10000}, 10001))
 }
 
 func TestThreadStatus_RejectsUndroppedState(t *testing.T) {
@@ -49,8 +49,11 @@ func TestThreadStatus_RejectsUndroppedState(t *testing.T) {
 	}{
 		{name: "saved uid still root", from: "Uid:	10000	10000	10000	10000", to: "Uid:	10000	10000	0	10000"},
 		{name: "wrong gid", from: "Gid:	10000	10000	10000	10000", to: "Gid:	0	0	0	0"},
-		{name: "extra effective capability", from: "CapEff:	00000000000000c0", to: "CapEff:	00000000000000c1"},
-		{name: "bounding set not dropped", from: "CapBnd:	00000000000000c0", to: "CapBnd:	000001ffffffffff"},
+		{name: "extra effective capability", from: "CapEff:	00000000000000e0", to: "CapEff:	00000000000000e1"},
+		{name: "extra permitted capability", from: "CapPrm:	00000000000000e0", to: "CapPrm:	00000000000000e1"},
+		{name: "extra supplementary group", from: "Groups:	10001", to: "Groups:	10001 0"},
+		{name: "no supplementary group", from: "Groups:	10001", to: "Groups:	"},
+		{name: "bounding set not dropped", from: "CapBnd:	00000000000000e0", to: "CapBnd:	000001ffffffffff"},
 		{name: "inheritable capability", from: "CapInh:	0000000000000000", to: "CapInh:	0000000000000080"},
 		{name: "ambient capability", from: "CapAmb:	0000000000000000", to: "CapAmb:	0000000000000080"},
 		{name: "no_new_privs unset", from: "NoNewPrivs:	1", to: "NoNewPrivs:	0"},
@@ -63,7 +66,7 @@ func TestThreadStatus_RejectsUndroppedState(t *testing.T) {
 			body := replaceOnce(t, droppedStatus, tc.from, tc.to)
 			status, err := readStatus(writeStatus(t, body))
 			require.NoError(t, err)
-			require.Error(t, status.check(Identity{UID: 10000, GID: 10000}))
+			require.Error(t, status.check(Identity{UID: 10000, GID: 10000}, 10001))
 		})
 	}
 }
@@ -78,13 +81,16 @@ func TestReadStatus_ParsesOwnThreads(t *testing.T) {
 	require.NotEmpty(t, status.noNewPrivs)
 }
 
-func TestDropRoot_RefusesWithoutRoot(t *testing.T) {
+func TestDropRoot_RefusesBeforeChangingState(t *testing.T) {
 	t.Parallel()
 
+	// Both preconditions are checked before any state changes, so this is
+	// safe to run as root too: a root identity is refused either way.
+	want := "not running as root"
 	if os.Geteuid() == 0 {
-		return
+		want = "runner identity must not be root"
 	}
-	require.ErrorContains(t, DropRoot(Identity{UID: 10000, GID: 10000}, 10001), "not running as root")
+	require.ErrorContains(t, DropRoot(Identity{UID: 0, GID: 0}, 10001), want)
 }
 
 func replaceOnce(t *testing.T, s, from, to string) string {

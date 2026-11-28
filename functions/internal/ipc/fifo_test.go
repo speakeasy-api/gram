@@ -5,6 +5,7 @@ package ipc_test
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -35,8 +36,17 @@ func TestMkfifo_OwnerOnly(t *testing.T) {
 func TestMkfifo_SharedWithWriterGroup(t *testing.T) {
 	t.Parallel()
 
-	// The caller's own primary group is always one it belongs to.
+	// Prefer a supplementary group other than the primary one, so the group
+	// change is visible. Fall back to the primary group when there is none.
 	gid := os.Getgid()
+	groups, err := os.Getgroups()
+	require.NoError(t, err)
+	for _, g := range groups {
+		if g != gid {
+			gid = g
+			break
+		}
+	}
 
 	path, cleanup, err := ipc.Mkfifo(gid)
 	require.NoError(t, err)
@@ -45,9 +55,11 @@ func TestMkfifo_SharedWithWriterGroup(t *testing.T) {
 	dirInfo, err := os.Stat(filepath.Dir(path))
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0710), dirInfo.Mode().Perm())
+	require.Equal(t, uint32(gid), dirInfo.Sys().(*syscall.Stat_t).Gid)
 
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	require.Equal(t, os.ModeNamedPipe, info.Mode().Type())
 	require.Equal(t, os.FileMode(0620), info.Mode().Perm())
+	require.Equal(t, uint32(gid), info.Sys().(*syscall.Stat_t).Gid)
 }
