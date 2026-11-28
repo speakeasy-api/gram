@@ -11,6 +11,7 @@ import (
 	"github.com/speakeasy-api/gram/functions/internal/attr"
 	"github.com/speakeasy-api/gram/functions/internal/auth"
 	"github.com/speakeasy-api/gram/functions/internal/encryption"
+	"github.com/speakeasy-api/gram/functions/internal/isolation"
 )
 
 type Service struct {
@@ -20,6 +21,10 @@ type Service struct {
 	workDir string
 	command string
 	args    []string
+
+	// functionUser is the identity function code runs as. When nil, function
+	// code runs as the runner's own user.
+	functionUser *isolation.Identity
 
 	// maxConcurrency bounds the number of tool/resource calls executing at
 	// once. It mirrors the Fly proxy hard concurrency limit so memory tiers no
@@ -52,6 +57,7 @@ func NewService(
 	workDir string,
 	cmd string,
 	cmdArgs []string,
+	functionUser *isolation.Identity,
 	maxConcurrency int,
 ) *Service {
 	var slots *semaphore.Weighted
@@ -68,6 +74,7 @@ func NewService(
 		workDir:        workDir,
 		command:        cmd,
 		args:           cmdArgs,
+		functionUser:   functionUser,
 		maxConcurrency: maxConcurrency,
 		slots:          slots,
 		inFlight:       atomic.Int64{},

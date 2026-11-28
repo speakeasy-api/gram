@@ -71,6 +71,7 @@ func benchService(tb testing.TB, userCode string) *Service {
 		workDir:        dir,
 		command:        "node",
 		args:           []string{"--experimental-strip-types", entry},
+		functionUser:   nil,
 		maxConcurrency: 0,
 		slots:          nil,
 		inFlight:       atomic.Int64{},

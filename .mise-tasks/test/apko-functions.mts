@@ -13,12 +13,12 @@ import { $, chalk } from "zx";
 
 const cleanups: Array<() => Promise<void>> = [];
 
-async function createTempZip(): Promise<string> {
+async function createTempZip(functionsJS = ""): Promise<string> {
   const { stdout } = await $`mktemp -d`;
   const tmpDir = stdout.trim();
   const zipPath = path.join(tmpDir, "functions.zip");
 
-  await $`touch ${path.join(tmpDir, "functions.js")}`;
+  await fs.writeFile(path.join(tmpDir, "functions.js"), functionsJS);
   await $`touch ${path.join(tmpDir, "functions.py")}`;
   await $`echo '{}' > ${path.join(tmpDir, "manifest.json")}`;
 
@@ -103,27 +103,129 @@ async function main() {
     console.log(chalk.greenBright("No setuid/setgid files found"));
   }
 
-  console.log(chalk.yellowBright("3. Checking gram user only owns /home/gram"));
-  output = await runScript(String.raw`find / -type d -user gram`);
-  if (output !== "/home/gram") {
-    console.error(
-      chalk.redBright("Found multiple directories owned by gram user:"),
+  for (const user of ["gram", "gram-fn"]) {
+    console.log(
+      chalk.yellowBright(`3. Checking ${user} user only owns /home/${user}`),
     );
-    console.error(output);
-    fail = true;
-  } else {
-    console.log(chalk.greenBright("No directories owned by gram user found"));
+    output = await runScript(`find / -xdev -user ${user} 2>/dev/null`);
+    if (output !== `/home/${user}`) {
+      console.error(
+        chalk.redBright(`Found other files owned by the ${user} user:`),
+      );
+      console.error(output);
+      fail = true;
+    } else {
+      console.log(chalk.greenBright(`${user} owns only /home/${user}`));
+    }
   }
 
   console.log(
     chalk.yellowBright(
-      "4. Checking the running runner's /proc entries are private",
+      "4. Checking the running runner's /proc entries and privileges",
     ),
   );
   // Start the runner the way the image entrypoint does, then read its /proc
-  // entries as the same unprivileged user. 8888 is 0x22B8 in /proc/net/tcp.
+  // entries as both unprivileged users.
   output = await runScript(String.raw`
-su-exec gram gram-runner -language $RUNNER_LANGUAGE >/tmp/runner.log 2>&1 &
+${startRunner}
+for user in gram gram-fn; do
+  for f in environ mem maps; do
+    if su-exec $user cat /proc/$pid/$f >/dev/null 2>&1; then
+      echo "/proc/<runner>/$f is readable by $user"
+    fi
+  done
+done
+status=$(grep -E '^(Uid|Gid|CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs):' /proc/$pid/status | tr -s '\t ' ' ')
+expected="Uid: 10000 10000 10000 10000
+Gid: 10000 10000 10000 10000
+CapInh: 0000000000000000
+CapPrm: 00000000000000c0
+CapEff: 00000000000000c0
+CapBnd: 00000000000000c0
+CapAmb: 0000000000000000
+NoNewPrivs: 1"
+[ "$status" = "$expected" ] || { echo "unexpected runner status:"; echo "$status"; }
+[ -d /proc/$pid ] || { echo "runner exited during the check:"; cat /tmp/runner.log; }
+kill $pid
+`);
+  if (output) {
+    console.error(chalk.redBright("Runner process is not isolated:"));
+    console.error(output);
+    fail = true;
+  } else {
+    console.log(
+      chalk.greenBright(
+        "Runner /proc entries are private and privileges are minimal",
+      ),
+    );
+  }
+
+  console.log(
+    chalk.yellowBright(
+      "5. Checking what function code can reach in a tool call",
+    ),
+  );
+  const probeZip = await createTempZip(functionProbe);
+  const runProbe = containerTester({
+    image,
+    codeBind: `${probeZip}:/data/code.zip`,
+  });
+  output = await runProbe(String.raw`
+[ "$RUNNER_LANGUAGE" = javascript ] || { echo '{"skipped":true}'; exit 0; }
+${startRunner}
+cat > /tmp/call.mjs <<'SCRIPT'
+${toolCallClient}
+SCRIPT
+node /tmp/call.mjs
+kill $pid
+`);
+  try {
+    const probe = JSON.parse(output);
+    if (probe.skipped) {
+      console.log(
+        chalk.greenBright("Skipped: image has no JavaScript runtime"),
+      );
+    } else {
+      assert.deepEqual(probe, {
+        status: 200,
+        body: {
+          uid: 10001,
+          gid: 10001,
+          groups: [10001],
+          readParentEnviron: false,
+          readParentMaps: false,
+          signalParent: false,
+          listRunnerHome: false,
+          writeWorkDir: false,
+          readCode: true,
+        },
+      });
+      console.log(
+        chalk.greenBright(
+          "Function code runs as gram-fn and cannot reach the runner",
+        ),
+      );
+    }
+  } catch (e) {
+    console.error(chalk.redBright("Function code isolation check failed:"));
+    console.error(output);
+    console.error(e);
+    fail = true;
+  }
+  console.log();
+  if (fail) {
+    console.error(chalk.redBright("❌ One or more safety tests failed"));
+    process.exit(1);
+  } else {
+    console.log(chalk.greenBright("✅ All safety tests passed"));
+  }
+}
+
+// startRunner starts the runner as the image entrypoint does, as root with
+// -user and -function-user, and waits for it to listen. 8888 is 0x22B8 in
+// /proc/net/tcp.
+const startRunner = String.raw`
+gram-runner -user gram -function-user gram-fn -language $RUNNER_LANGUAGE >/tmp/runner.log 2>&1 &
 pid=$!
 for _ in $(seq 1 100); do
   [ -d /proc/$pid ] || break
@@ -135,31 +237,79 @@ if [ ! -d /proc/$pid ] || ! grep -qi ':22B8 ' /proc/net/tcp /proc/net/tcp6; then
   cat /tmp/runner.log
   exit 0
 fi
-for f in environ mem maps; do
-  if su-exec gram cat /proc/$pid/$f >/dev/null 2>&1; then
-    echo "/proc/<runner>/$f is readable"
-  fi
-done
-[ -d /proc/$pid ] || { echo "runner exited during the check:"; cat /tmp/runner.log; }
-kill $pid
-`);
-  if (output) {
-    console.error(chalk.redBright("Runner /proc check failed:"));
-    console.error(output);
-    fail = true;
-  } else {
-    console.log(chalk.greenBright("Runner /proc entries are private"));
-  }
+`;
 
-  console.log();
-  if (fail) {
-    console.error(chalk.redBright("❌ One or more safety tests failed"));
-    process.exit(1);
-  } else {
-    console.log(chalk.greenBright("✅ All safety tests passed"));
+// functionProbe is function code that reports its identity and what it can
+// reach of the runner and the image.
+const functionProbe = `
+import fs from "node:fs";
+
+function attempt(fn) {
+  try {
+    fn();
+    return true;
+  } catch {
+    return false;
   }
 }
 
+export async function handleToolCall() {
+  const ppid = process.ppid;
+  const body = {
+    uid: process.getuid(),
+    gid: process.getgid(),
+    groups: process.getgroups(),
+    readParentEnviron: attempt(() => fs.readFileSync("/proc/" + ppid + "/environ")),
+    readParentMaps: attempt(() => fs.readFileSync("/proc/" + ppid + "/maps")),
+    signalParent: attempt(() => process.kill(ppid, 0)),
+    listRunnerHome: attempt(() => fs.readdirSync("/home/gram")),
+    writeWorkDir: attempt(() => fs.writeFileSync("/var/task/probe.txt", "x")),
+    readCode: attempt(() => fs.readFileSync("/var/task/functions.js")),
+  };
+  return new Response(JSON.stringify(body), {
+    headers: { "Content-Type": "application/json" },
+  });
+}
+`;
+
+// toolCallClient sends one tool call to the runner with a v01 bearer token
+// sealed with the test GRAM_FUNCTION_AUTH_SECRET, and prints the status and
+// JSON body.
+const toolCallClient = `
+import crypto from "node:crypto";
+
+const key = Buffer.from(process.env.GRAM_FUNCTION_AUTH_SECRET, "base64");
+const nonce = crypto.randomBytes(12);
+const cipher = crypto.createCipheriv("aes-256-gcm", key, nonce);
+const claims = JSON.stringify({
+  id: crypto.randomUUID(),
+  exp: Math.floor(Date.now() / 1000) + 60,
+  sub: "tools:function:probe:probe",
+});
+const sealed = Buffer.concat([
+  nonce,
+  cipher.update(claims),
+  cipher.final(),
+  cipher.getAuthTag(),
+]);
+
+const res = await fetch("http://127.0.0.1:8888/tool-call", {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer v01." + sealed.toString("base64"),
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ name: "probe", input: {} }),
+});
+const text = await res.text();
+let body;
+try {
+  body = JSON.parse(text);
+} catch {
+  body = text;
+}
+console.log(JSON.stringify({ status: res.status, body }));
+`;
 function containerTester(opts: { image: string; codeBind: string }) {
   return async (script: string) => {
     const { image, codeBind } = opts;

@@ -89,7 +89,12 @@ type callRequest struct {
 }
 
 func (s *Service) executeRequest(ctx context.Context, logger *slog.Logger, req callRequest, w http.ResponseWriter) error {
-	fifoPath, cleanup, err := ipc.Mkfifo()
+	writerGID := ipc.OwnerOnly
+	if s.functionUser != nil {
+		writerGID = int(s.functionUser.GID)
+	}
+
+	fifoPath, cleanup, err := ipc.Mkfifo(writerGID)
 	if err != nil {
 		return svc.Fault(
 			fmt.Errorf("create pipe: %w", err),
@@ -137,6 +142,9 @@ func (s *Service) executeRequest(ctx context.Context, logger *slog.Logger, req c
 	cmd.Stdin = bytes.NewReader(req.request)
 	cmd.Stdout = stdoutWrt
 	cmd.Stderr = stderrWrt
+	if s.functionUser != nil {
+		cmd.SysProcAttr = s.functionUser.SysProcAttr()
+	}
 
 	cmd.Env = make([]string, 0, len(req.environment))
 	for key, value := range req.environment {

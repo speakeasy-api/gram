@@ -26,6 +26,7 @@ const (
 	SpawnDurationKey  = attribute.Key("gram.function.spawn_duration")
 	InFlightKey       = attribute.Key("gram.function.in_flight")
 	MaxConcurrencyKey = attribute.Key("gram.function.max_concurrency")
+	FunctionUIDKey    = attribute.Key("gram.function.uid")
 	RetryAfterKey     = attribute.Key("gram.function.retry_after")
 
 	ComponentKey = attribute.Key("gram.component")
@@ -87,6 +88,9 @@ func SlogInFlight(v int) slog.Attr      { return slog.Int(string(InFlightKey), v
 
 func MaxConcurrency(v int) attribute.KeyValue { return MaxConcurrencyKey.Int(v) }
 func SlogMaxConcurrency(v int) slog.Attr      { return slog.Int(string(MaxConcurrencyKey), v) }
+
+func FunctionUID(v int) attribute.KeyValue { return FunctionUIDKey.Int(v) }
+func SlogFunctionUID(v int) slog.Attr      { return slog.Int(string(FunctionUIDKey), v) }
 
 func RetryAfter(v time.Duration) attribute.KeyValue { return RetryAfterKey.Float64(v.Seconds()) }
 func SlogRetryAfter(v time.Duration) slog.Attr {

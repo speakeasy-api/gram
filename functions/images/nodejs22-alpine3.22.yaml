@@ -18,19 +18,24 @@ entrypoint:
       -e 's|^mozilla/Comodo_AAA_Services_root.crt|!&|' /etc/ca-certificates.conf
     update-ca-certificates
     gram-runner -init -language javascript
-    exec su-exec gram "$0" "$@"
+    exec "$0" -user gram -function-user gram-fn "$@"
 
 accounts:
-  # The actual container will be run as gram. This just allows an init process
-  # to prepare the filesystem.
+  # The entrypoint starts as root to prepare the filesystem. The runner then
+  # switches to gram and starts function code as gram-fn.
   run-as: root
   groups:
     - groupname: gram
       gid: 10000
+    - groupname: gram-fn
+      gid: 10001
   users:
     - username: gram
       uid: 10000
       gid: 10000
+    - username: gram-fn
+      uid: 10001
+      gid: 10001
 
 work-dir: /var/task
 

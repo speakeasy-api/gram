@@ -25,6 +25,7 @@ func newLimiterService(maxConcurrency int, hold time.Duration) *Service {
 		workDir:        "",
 		command:        "",
 		args:           nil,
+		functionUser:   nil,
 		maxConcurrency: maxConcurrency,
 		slots:          slots,
 		inFlight:       atomic.Int64{},

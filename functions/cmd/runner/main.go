@@ -43,6 +43,9 @@ var (
 	addrFile = flag.String("addr-file", "", "Optional file that receives the bound HTTP server address")
 	version  = flag.Bool("version", false, "Print version information and exit")
 	doinit   = flag.Bool("init", false, "Initialize the filesystem and exit")
+
+	runnerUser   = flag.String("user", "", "When started as root, the user the runner switches to before serving")
+	functionUser = flag.String("function-user", "", "When started as root, the user that function code runs as. Must differ from -user.")
 )
 
 type ToolCallRequest struct {
@@ -119,14 +122,19 @@ func run(ctx context.Context, logger *slog.Logger, ident auth.RunnerIdentity) er
 		}); err != nil {
 			return fmt.Errorf("initialize machine: %w", err)
 		}
+		if err := restrictMachineAPISocket(); err != nil {
+			return fmt.Errorf("restrict machine API socket: %w", err)
+		}
 		logger.InfoContext(ctx, "initialized function runtime")
 		return nil
 	}
 
-	if os.Geteuid() == 0 {
-		return fmt.Errorf("refusing to run as root")
+	fnUser, err := dropPrivileges(ctx, logger)
+	if err != nil {
+		return err
 	}
 
+	// Set after dropping privileges: a change of user resets the dumpable flag.
 	if err := isolation.SetNonDumpable(); err != nil {
 		return fmt.Errorf("set runner non-dumpable: %w", err)
 	}
@@ -165,7 +173,7 @@ func run(ctx context.Context, logger *slog.Logger, ident auth.RunnerIdentity) er
 		_, _ = w.Write([]byte("ok"))
 	}))
 
-	runner.NewService(logger, enc, args.workDir, cmd, cmdArgs, maxConcurrency).Attach(mux)
+	runner.NewService(logger, enc, args.workDir, cmd, cmdArgs, fnUser, maxConcurrency).Attach(mux)
 
 	var handler http.Handler = mux
 	handler = middleware.NewVersion(handler)
@@ -223,6 +231,82 @@ func run(ctx context.Context, logger *slog.Logger, ident auth.RunnerIdentity) er
 	err = srv.Serve(listener)
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("server error: %w", err)
+	}
+
+	return nil
+}
+
+// dropPrivileges settles which users the runner and function code run as.
+//
+// Started as root (the runner images), the runner switches to -user, keeps
+// only the capabilities needed to start function code as -function-user, and
+// returns that identity. Started as any other user (local development), it
+// cannot switch users, so function code runs as the runner's own user and the
+// returned identity is nil.
+func dropPrivileges(ctx context.Context, logger *slog.Logger) (*isolation.Identity, error) {
+	if os.Geteuid() != 0 {
+		if *runnerUser != "" || *functionUser != "" {
+			return nil, fmt.Errorf("-user and -function-user need the runner to start as root")
+		}
+		logger.InfoContext(ctx, "runner is not root; function code runs as the runner's user")
+		return nil, nil
+	}
+
+	if *runnerUser == "" || *functionUser == "" {
+		return nil, fmt.Errorf("refusing to run as root without -user and -function-user")
+	}
+	if *runnerUser == *functionUser {
+		return nil, fmt.Errorf("-user and -function-user must differ")
+	}
+
+	runnerID, err := isolation.LookupUser(*runnerUser)
+	if err != nil {
+		return nil, fmt.Errorf("resolve runner user: %w", err)
+	}
+	fnID, err := isolation.LookupUser(*functionUser)
+	if err != nil {
+		return nil, fmt.Errorf("resolve function user: %w", err)
+	}
+	if fnID.UID == 0 || fnID.GID == 0 {
+		return nil, fmt.Errorf("function user must not be root")
+	}
+	if runnerID.UID == fnID.UID || runnerID.GID == fnID.GID {
+		return nil, fmt.Errorf("runner and function users must have different uids and gids")
+	}
+
+	if err := isolation.DropRoot(runnerID, fnID.GID); err != nil {
+		return nil, fmt.Errorf("drop root: %w", err)
+	}
+
+	logger.InfoContext(ctx, "function code runs as a separate user",
+		attr.SlogFunctionUID(int(fnID.UID)),
+	)
+
+	return &fnID, nil
+}
+
+// machineAPISocket is the Unix socket Fly provides inside each machine for
+// the Machines API and OIDC tokens. The runner uses neither.
+const machineAPISocket = "/.fly/api"
+
+// restrictMachineAPISocket limits the machine API socket to root. It is a
+// no-op where the socket does not exist, such as local development.
+func restrictMachineAPISocket() error {
+	info, err := os.Lstat(machineAPISocket)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("stat %s: %w", machineAPISocket, err)
+	case info.Mode().Type() != os.ModeSocket:
+		return nil
+	}
+
+	if err := os.Chown(machineAPISocket, 0, 0); err != nil {
+		return fmt.Errorf("chown %s: %w", machineAPISocket, err)
+	}
+	if err := os.Chmod(machineAPISocket, os.ModeSocket|0600); err != nil {
+		return fmt.Errorf("chmod %s: %w", machineAPISocket, err)
 	}
 
 	return nil
