@@ -174,7 +174,11 @@ func VerifyRunnerThreads(runner Identity, functionGID uint32) error {
 
 	for _, path := range tasks {
 		status, err := readStatus(path)
-		if err != nil {
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			// The thread exited after it was listed.
+			continue
+		case err != nil:
 			return err
 		}
 		if err := status.check(runner, functionGID); err != nil {

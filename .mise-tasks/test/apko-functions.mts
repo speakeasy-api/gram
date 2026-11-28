@@ -94,7 +94,7 @@ async function main() {
   }
 
   console.log(chalk.yellowBright("2. Checking for setuid/setgid files"));
-  await runScript(String.raw`find / -perm /6000 -type f`);
+  output = await runScript(String.raw`find / -perm /6000 -type f`);
   if (output) {
     console.error(chalk.redBright("Found setuid/setgid files:"));
     console.error(output);
@@ -291,8 +291,10 @@ function attempt(fn) {
 
 export async function handleToolCall({ name }) {
   if (name === "hang") {
-    // Never respond; the interval keeps the event loop alive.
-    await new Promise(() => setInterval(() => {}, 1000));
+    // Never respond. The interval keeps the event loop alive and holds
+    // resolve, so the pending call (and its response pipe) stays reachable
+    // and is not garbage collected.
+    await new Promise((resolve) => setInterval(() => void resolve, 1000));
   }
 
   const ppid = process.ppid;

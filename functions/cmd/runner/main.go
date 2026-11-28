@@ -289,26 +289,32 @@ func dropPrivileges(ctx context.Context, logger *slog.Logger) (*isolation.Identi
 // the Machines API and OIDC tokens. The runner uses neither.
 const machineAPISocket = "/.fly/api"
 
-// restrictMachineAPISocket limits the machine API socket to root, following a
-// symlink to the socket it points at. It is a no-op where nothing exists at
-// the path, such as local development, and fails for anything other than a
-// socket so a changed layout is noticed rather than left open.
+// restrictMachineAPISocket limits the machine API socket to root.
 func restrictMachineAPISocket() error {
-	info, err := os.Stat(machineAPISocket)
+	return restrictSocket(machineAPISocket, 0, 0)
+}
+
+// restrictSocket makes the socket at path owned by uid and gid and accessible
+// to that owner alone, following a symlink to the socket it points at. It is a
+// no-op where nothing exists at the path, such as local development, and
+// fails for anything other than a socket so a changed layout is noticed rather
+// than left open.
+func restrictSocket(path string, uid, gid int) error {
+	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return nil
 	case err != nil:
-		return fmt.Errorf("stat %s: %w", machineAPISocket, err)
+		return fmt.Errorf("stat %s: %w", path, err)
 	case info.Mode().Type() != os.ModeSocket:
-		return fmt.Errorf("%s is not a socket (mode %s)", machineAPISocket, info.Mode())
+		return fmt.Errorf("%s is not a socket (mode %s)", path, info.Mode())
 	}
 
-	if err := os.Chown(machineAPISocket, 0, 0); err != nil {
-		return fmt.Errorf("chown %s: %w", machineAPISocket, err)
+	if err := os.Chown(path, uid, gid); err != nil {
+		return fmt.Errorf("chown %s: %w", path, err)
 	}
-	if err := os.Chmod(machineAPISocket, os.ModeSocket|0600); err != nil {
-		return fmt.Errorf("chmod %s: %w", machineAPISocket, err)
+	if err := os.Chmod(path, os.ModeSocket|0600); err != nil {
+		return fmt.Errorf("chmod %s: %w", path, err)
 	}
 
 	return nil

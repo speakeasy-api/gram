@@ -16,6 +16,9 @@ environment:
       - https://packages.wolfi.dev/os
   environment:
     GOMODCACHE: "/var/cache/melange"
+    # The runner applies capability changes to every thread with
+    # syscall.AllThreadsSyscall, which needs a binary built without cgo.
+    CGO_ENABLED: "0"
 
 vars:
   version: dev
