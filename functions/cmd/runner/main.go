@@ -111,8 +111,12 @@ func run(ctx context.Context, logger *slog.Logger, ident auth.RunnerIdentity) er
 		return fmt.Errorf("create server client: %w", err)
 	}
 
-	if os.Geteuid() != 0 && (*runnerUser != "" || *functionUser != "") {
-		return fmt.Errorf("-user and -function-user need the runner to start as root")
+	// -init runs as root without the user flags, so the root-only checks wait
+	// until serving; a non-root runner refuses the flags in both modes.
+	if euid := os.Geteuid(); euid != 0 {
+		if err := checkUserFlags(euid, *runnerUser, *functionUser); err != nil {
+			return err
+		}
 	}
 
 	if *doinit {
@@ -253,11 +257,8 @@ func dropPrivileges(ctx context.Context, logger *slog.Logger) (*isolation.Identi
 		return nil, nil
 	}
 
-	if *runnerUser == "" || *functionUser == "" {
-		return nil, fmt.Errorf("refusing to run as root without -user and -function-user")
-	}
-	if *runnerUser == *functionUser {
-		return nil, fmt.Errorf("-user and -function-user must differ")
+	if err := checkUserFlags(0, *runnerUser, *functionUser); err != nil {
+		return nil, err
 	}
 
 	runnerID, err := isolation.LookupUser(*runnerUser)
@@ -268,14 +269,8 @@ func dropPrivileges(ctx context.Context, logger *slog.Logger) (*isolation.Identi
 	if err != nil {
 		return nil, fmt.Errorf("resolve function user: %w", err)
 	}
-	if runnerID.UID == 0 || runnerID.GID == 0 {
-		return nil, fmt.Errorf("runner user must not be root")
-	}
-	if fnID.UID == 0 || fnID.GID == 0 {
-		return nil, fmt.Errorf("function user must not be root")
-	}
-	if runnerID.UID == fnID.UID || runnerID.GID == fnID.GID {
-		return nil, fmt.Errorf("runner and function users must have different uids and gids")
+	if err := checkIdentities(runnerID, fnID); err != nil {
+		return nil, err
 	}
 
 	if err := isolation.DropRoot(runnerID, fnID.GID); err != nil {
@@ -287,6 +282,41 @@ func dropPrivileges(ctx context.Context, logger *slog.Logger) (*isolation.Identi
 	)
 
 	return &fnID, nil
+}
+
+// checkUserFlags validates -user and -function-user against the user the
+// runner started as. Only a runner started as root can switch users, and it
+// must be told both users, which must differ.
+func checkUserFlags(euid int, runner, function string) error {
+	if euid != 0 {
+		if runner != "" || function != "" {
+			return fmt.Errorf("-user and -function-user need the runner to start as root")
+		}
+		return nil
+	}
+
+	if runner == "" || function == "" {
+		return fmt.Errorf("refusing to run as root without -user and -function-user")
+	}
+	if runner == function {
+		return fmt.Errorf("-user and -function-user must differ")
+	}
+	return nil
+}
+
+// checkIdentities refuses runner and function identities that are root or
+// that share a uid or gid.
+func checkIdentities(runner, function isolation.Identity) error {
+	if runner.UID == 0 || runner.GID == 0 {
+		return fmt.Errorf("runner user must not be root")
+	}
+	if function.UID == 0 || function.GID == 0 {
+		return fmt.Errorf("function user must not be root")
+	}
+	if runner.UID == function.UID || runner.GID == function.GID {
+		return fmt.Errorf("runner and function users must have different uids and gids")
+	}
+	return nil
 }
 
 // machineAPISocket is the Unix socket Fly provides inside each machine for
