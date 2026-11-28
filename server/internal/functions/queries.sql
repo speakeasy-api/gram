@@ -176,8 +176,9 @@ WHERE
 
 -- name: GetRunnerKeyForAuth :one
 -- The newest live runner key of one function, read to authenticate a runner
--- token. organization_disabled reports whether the organization that owns the
--- project is disabled, so that its runners stop authenticating. The
+-- token. A deleted project yields no row, so its runners stop authenticating.
+-- organization_disabled reports whether the organization that owns the
+-- project is disabled, so that its runners stop authenticating too. The
 -- organization is reached through the project because functions_access rows
 -- stored before organization_id existed hold NULL there. An organization with
 -- no metadata row cannot have been disabled, so it reads as not disabled.
@@ -187,7 +188,7 @@ SELECT
   , access.encryption_key_org_encrypted
   , (om.disabled_at IS NOT NULL)::boolean AS organization_disabled
 FROM functions_access access
-INNER JOIN projects p ON p.id = access.project_id
+INNER JOIN projects p ON p.id = access.project_id AND p.deleted IS FALSE
 LEFT JOIN organization_metadata om ON om.id = p.organization_id
 WHERE
   access.project_id = @project_id

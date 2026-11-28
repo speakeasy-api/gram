@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/functions/runnerkeys"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -138,6 +139,23 @@ func TestService_JWTAuth_AdmitsRunnerTokenOnceOrganizationIsEnabledAgain(t *test
 
 	_, err = ti.service.JWTAuth(ctx, token, runnerTokenScheme)
 	require.NoError(t, err)
+}
+
+func TestService_JWTAuth_RefusesRunnerTokenOfDeletedProject(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestFunctionsService(t)
+	ident, token := deployRunner(t, ctx, ti)
+
+	_, err := ti.service.JWTAuth(ctx, token, runnerTokenScheme)
+	require.NoError(t, err)
+
+	deletedID, err := projectsrepo.New(ti.conn).DeleteProject(ctx, ident.projectID)
+	require.NoError(t, err)
+	require.Equal(t, ident.projectID, deletedID, "expected the project to be deleted")
+
+	_, err = ti.service.JWTAuth(ctx, token, runnerTokenScheme)
+	requireUnauthorized(t, err)
 }
 
 // Another organization's disable must not reach this organization's runners.
