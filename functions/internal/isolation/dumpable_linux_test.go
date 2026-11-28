@@ -3,6 +3,7 @@
 package isolation_test
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -63,7 +64,6 @@ func TestSetNonDumpable_HidesProcEntriesFromSameUser(t *testing.T) {
 	require.NoError(t, err)
 
 	cmd := exec.CommandContext(t.Context(), self) //nolint:gosec // re-runs this test binary in helper mode
-
 	cmd.Env = append(os.Environ(), nonDumpableHelperEnv+"=1", "GRAM_ISOLATION_TEST_MARKER=present")
 	stdin, err := cmd.StdinPipe()
 	require.NoError(t, err)
@@ -78,9 +78,12 @@ func TestSetNonDumpable_HidesProcEntriesFromSameUser(t *testing.T) {
 	})
 
 	ready := make([]byte, len("ready\n"))
-	_, err = stdout.Read(ready)
-	require.NoError(t, err, stderr.String())
-	require.Equal(t, "ready\n", string(ready), stderr.String())
+	if _, err := io.ReadFull(stdout, ready); err != nil || string(ready) != "ready\n" {
+		// Wait for the helper to exit so its stderr is fully written.
+		_ = stdin.Close()
+		_ = cmd.Wait()
+		require.FailNow(t, "helper did not become ready", "read %q: %v\n%s", ready, err, stderr.String())
+	}
 
 	procDir, err := os.OpenRoot("/proc/" + strconv.Itoa(cmd.Process.Pid))
 	require.NoError(t, err)
