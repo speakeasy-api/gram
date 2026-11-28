@@ -74,7 +74,7 @@ type Manager struct {
 	logger *slog.Logger
 
 	// db is nil when the manager is built without a database, as tests that
-	// only exercise the session cache do.
+	// only exercise the session cache do. Checks that need it then fail.
 	db *pgxpool.Pool
 
 	tracer       trace.Tracer
@@ -265,7 +265,7 @@ func (s *Manager) CheckOrganizationEnabled(ctx context.Context, organizationID s
 		return oops.E(oops.CodeUnexpected, nil, "session manager is not configured")
 	}
 	if s.db == nil {
-		return nil
+		return oops.E(oops.CodeUnexpected, nil, "session manager has no database")
 	}
 
 	err := orgstatus.RequireEnabled(ctx, s.logger, s.db, "chat_session", organizationID)
@@ -273,7 +273,7 @@ func (s *Manager) CheckOrganizationEnabled(ctx context.Context, organizationID s
 		return oops.E(oops.CodeUnauthorized, err, "this organization is disabled, please reach out to support@speakeasy.com for more information")
 	}
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "error checking organization status").LogError(ctx, s.logger)
+		return oops.E(oops.CodeUnavailable, err, "error checking organization status").LogError(ctx, s.logger)
 	}
 
 	return nil

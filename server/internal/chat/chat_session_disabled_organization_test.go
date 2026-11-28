@@ -50,6 +50,7 @@ func TestChatSession_RefusesTokenOfDisabledOrganization(t *testing.T) {
 	_, _, _, err = ti.service.TestingAuthorizeCompletion(request, false)
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeUnauthorized, shareable.Code)
+	require.ErrorIs(t, err, orgstatus.ErrDisabled)
 
 	rows, err = adminrepo.New(ti.conn).AdminEnableOrganization(t.Context(), ti.orgID)
 	require.NoError(t, err)

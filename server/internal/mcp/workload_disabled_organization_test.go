@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
+	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgstatus"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
 )
 
@@ -25,6 +27,18 @@ func enableWorkloadOrganization(t *testing.T, f workloadGrantFixture) {
 	rows, err := adminrepo.New(f.ti.conn).AdminEnableOrganization(t.Context(), f.fx.orgID)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), rows, "expected the organization to be enabled")
+}
+
+// requireDisabledOrganizationRefusal asserts that err is the refusal a valid
+// token gets while its organization is disabled: forbidden, not a challenge to
+// authenticate again.
+func requireDisabledOrganizationRefusal(t *testing.T, err error) {
+	t.Helper()
+
+	var shareable *oops.ShareableError
+	require.ErrorAs(t, err, &shareable, "an already-issued token must observe the disable on the next request")
+	require.Equal(t, oops.CodeForbidden, shareable.Code)
+	require.ErrorIs(t, err, orgstatus.ErrDisabled)
 }
 
 // An inference token issued before its organization was disabled is refused
@@ -45,7 +59,7 @@ func TestWorkloadInference_RefusesTokenOfDisabledOrganization(t *testing.T) {
 
 	_, handled, err = f.ti.service.AuthorizeWorkloadInference(t.Context(), token)
 	require.True(t, handled)
-	require.Error(t, err, "an already-issued token must observe the disable on the next request")
+	requireDisabledOrganizationRefusal(t, err)
 
 	enableWorkloadOrganization(t, f)
 
@@ -89,7 +103,7 @@ func TestPlatformWorkload_RefusesTokenOfDisabledOrganization(t *testing.T) {
 	disableWorkloadOrganization(t, f)
 
 	_, err = servePlatformHTTP(t, f.ti, slug, toolsListBody(), token)
-	require.Error(t, err, "an already-issued token must observe the disable on the next request")
+	requireDisabledOrganizationRefusal(t, err)
 
 	enableWorkloadOrganization(t, f)
 

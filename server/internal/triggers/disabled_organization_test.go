@@ -1,6 +1,7 @@
 package triggers_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -66,6 +67,30 @@ func TestWebhookDiscardsDeliveryForDisabledOrganization(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, deliver().Code)
 }
 
+// seedTriggerInstance stores an active trigger instance for the test
+// organization without going through the service, which would also need a
+// Temporal schedule for it.
+func seedTriggerInstance(t *testing.T, ctx context.Context, ti *testInstance, definitionSlug, config string) triggerrepo.TriggerInstance {
+	t.Helper()
+
+	instance, err := triggerrepo.New(ti.conn).CreateTriggerInstance(ctx, triggerrepo.CreateTriggerInstanceParams{
+		OrganizationID: ti.organizationID,
+		ProjectID:      ti.projectID,
+		DefinitionSlug: definitionSlug,
+		Name:           "disabled-org-" + uuid.NewString()[:8],
+		EnvironmentID:  uuid.NullUUID{UUID: ti.environmentID, Valid: true},
+		AuthClientID:   uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		TargetKind:     bgtriggers.TargetKindNoop,
+		TargetRef:      "noop-ref",
+		TargetDisplay:  "Noop",
+		ConfigJson:     []byte(config),
+		Status:         bgtriggers.StatusActive,
+	})
+	require.NoError(t, err)
+
+	return instance
+}
+
 // A disabled organization's schedules produce no task, without an error that
 // would have the schedule retried, and produce tasks again once the
 // organization is enabled.
@@ -73,20 +98,7 @@ func TestScheduledTriggerProducesNoTaskForDisabledOrganization(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestService(t)
-	instance, err := triggerrepo.New(ti.conn).CreateTriggerInstance(ctx, triggerrepo.CreateTriggerInstanceParams{
-		OrganizationID: ti.organizationID,
-		ProjectID:      ti.projectID,
-		DefinitionSlug: bgtriggers.DefinitionSlugCron,
-		Name:           "disabled-org-schedule",
-		EnvironmentID:  uuid.NullUUID{UUID: ti.environmentID, Valid: true},
-		AuthClientID:   uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		TargetKind:     bgtriggers.TargetKindNoop,
-		TargetRef:      "noop-ref",
-		TargetDisplay:  "Noop",
-		ConfigJson:     []byte(`{"schedule":"0 * * * *"}`),
-		Status:         bgtriggers.StatusActive,
-	})
-	require.NoError(t, err)
+	instance := seedTriggerInstance(t, ctx, ti, bgtriggers.DefinitionSlugCron, `{"schedule":"0 * * * *"}`)
 
 	fire := func() (*bgtriggers.Task, error) {
 		return ti.app.ProcessScheduled(ctx, bgtriggers.ProcessScheduledInput{
@@ -110,4 +122,44 @@ func TestScheduledTriggerProducesNoTaskForDisabledOrganization(t *testing.T) {
 	task, err = fire()
 	require.NoError(t, err)
 	require.NotNil(t, task)
+}
+
+// The organization is checked before the instance is validated, so a disabled
+// organization's schedule whose configuration no longer validates is skipped
+// cleanly instead of failing on every tick.
+func TestScheduledTriggerSkipsValidationForDisabledOrganization(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	instance := seedTriggerInstance(t, ctx, ti, bgtriggers.DefinitionSlugCron, `{}`)
+	fire := func() (*bgtriggers.Task, error) {
+		return ti.app.ProcessScheduled(ctx, bgtriggers.ProcessScheduledInput{
+			TriggerInstanceID: instance.ID.String(),
+			FiredAt:           time.Now().UTC().Format(time.RFC3339Nano),
+		})
+	}
+
+	_, err := fire()
+	require.Error(t, err, "a schedule with no cron expression must fail validation while its organization is enabled")
+
+	disableOrganization(t, ti)
+
+	task, err := fire()
+	require.NoError(t, err)
+	require.Nil(t, task)
+}
+
+// An event the Speakeasy Slack app routed just before its organization was
+// disabled is dropped at the trigger boundary.
+func TestSpeakeasySlackEventIsDroppedForDisabledOrganization(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	instance := seedTriggerInstance(t, ctx, ti, bgtriggers.DefinitionSlugSpeakeasySlack, `{}`)
+	disableOrganization(t, ti)
+
+	body := []byte(`{"type":"event_callback","event_id":"Ev-test","event":{"type":"app_mention","channel":"C1","user":"U1","ts":"1.0"}}`)
+	result, err := ti.app.ProcessSpeakeasySlack(ctx, instance, body, http.Header{}, "synthetic-bot-token")
+	require.NoError(t, err)
+	require.Nil(t, result)
 }

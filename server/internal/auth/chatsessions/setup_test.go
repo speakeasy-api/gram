@@ -32,6 +32,18 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// cacheOnlySessionChecker is a session manager built without a database, as
+// this package's tests run against Redis alone. The manager's organization
+// check needs a database, so this answers it instead: every organization is
+// enabled.
+type cacheOnlySessionChecker struct {
+	*sessions.Manager
+}
+
+func (cacheOnlySessionChecker) CheckOrganizationEnabled(context.Context, string) error {
+	return nil
+}
+
 func newTestManager(t *testing.T) (*chatsessions.Manager, *sessions.Manager) {
 	t.Helper()
 
@@ -40,5 +52,5 @@ func newTestManager(t *testing.T) (*chatsessions.Manager, *sessions.Manager) {
 
 	logger := testenv.NewLogger(t)
 	sessionManager := sessions.NewManager(logger, testenv.NewTracerProvider(t), nil, redisClient, cache.SuffixNone, nil, nil, nil)
-	return chatsessions.NewManager(logger, redisClient, "test-jwt-secret", sessionManager), sessionManager
+	return chatsessions.NewManager(logger, redisClient, "test-jwt-secret", cacheOnlySessionChecker{Manager: sessionManager}), sessionManager
 }

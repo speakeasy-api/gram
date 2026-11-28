@@ -197,8 +197,10 @@ func (s *Service) AuthorizeWorkloadInference(ctx context.Context, token string) 
 		return denied()
 	}
 	authCtx, err := s.sessionAuthContext(ctx, issuer.ResolvedOrganizationID, &projectID, session.JTI())
+	// The token is valid, so the caller is told why it is refused rather
+	// than challenged to authenticate again.
 	if errors.Is(err, orgstatus.ErrDisabled) {
-		return denied()
+		return ctx, true, oops.E(oops.CodeForbidden, err, "this organization is disabled, please reach out to support@speakeasy.com for more information")
 	}
 	if err != nil {
 		return ctx, true, fmt.Errorf("authorize workload inference: %w", err)

@@ -864,13 +864,15 @@ func (a *App) ProcessWebhook(ctx context.Context, instanceID uuid.UUID, body []b
 
 	// Checked before the delivery is authenticated or the environment is
 	// read, so a disabled organization's webhooks are acknowledged and
-	// discarded like those of a deleted trigger.
-	err = orgstatus.RequireEnabled(ctx, a.logger, a.db, "trigger_webhook", instance.OrganizationID)
-	if errors.Is(err, orgstatus.ErrDisabled) {
-		return nil, nil
-	}
+	// discarded like those of a deleted trigger. Nothing has proven who sent
+	// the delivery yet, so the discard is logged at debug level only.
+	disabled, err := orgstatus.Disabled(ctx, a.db, instance.OrganizationID)
 	if err != nil {
 		return nil, fmt.Errorf("check trigger organization: %w", err)
+	}
+	if disabled {
+		a.logger.DebugContext(ctx, "discarding webhook delivery for disabled organization", attr.SlogTriggerInstanceID(instanceID.String()))
+		return nil, nil
 	}
 
 	definition, ok := GetDefinition(instance.DefinitionSlug)
@@ -1043,6 +1045,11 @@ func (a *App) ProcessScheduled(ctx context.Context, input ProcessScheduledInput)
 		return nil, fmt.Errorf("get trigger instance: %w", err)
 	}
 
+	disabled, err := a.discardForDisabledOrganization(ctx, "trigger_schedule", instance)
+	if err != nil || disabled {
+		return nil, err
+	}
+
 	rawConfig, err := configJSONToMap(instance.ConfigJson)
 	if err != nil {
 		return nil, fmt.Errorf("decode trigger config: %w", err)
@@ -1097,6 +1104,27 @@ func boundAssistantKey(id string) string {
 	return string(runes[:maxAssistantKeyLen-utf8.RuneCountInString(suffix)]) + suffix
 }
 
+// discardForDisabledOrganization reports whether an event for instance must be
+// dropped because the organization that owns the instance is disabled. Every
+// ingress path asks before it validates the instance, reads its environment or
+// calls out for it, so a disabled organization's triggers do no work at all.
+// surface names the ingress path in the refusal log line.
+func (a *App) discardForDisabledOrganization(ctx context.Context, surface string, instance triggerrepo.TriggerInstance) (bool, error) {
+	err := orgstatus.RequireEnabled(ctx, a.logger, a.db, surface, instance.OrganizationID)
+	if errors.Is(err, orgstatus.ErrDisabled) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check trigger organization: %w", err)
+	}
+
+	return false, nil
+}
+
+// ProcessEvent turns an event for instance into a task, or returns nil when
+// the instance is paused, the event is filtered out or nothing routes it. Its
+// callers are the ingress paths, each of which has already dropped events for
+// a disabled organization.
 func (a *App) ProcessEvent(ctx context.Context, instance triggerrepo.TriggerInstance, envelope EventEnvelope) (*Task, error) {
 	rawConfig, err := configJSONToMap(instance.ConfigJson)
 	if err != nil {
@@ -1113,18 +1141,6 @@ func (a *App) ProcessEvent(ctx context.Context, instance triggerrepo.TriggerInst
 	if instance.Status != StatusActive {
 		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusSkipped, "trigger is paused", nil)
 		return nil, nil
-	}
-
-	// Every ingress path ends here, so a disabled organization's triggers
-	// produce no task whichever way the event arrived.
-	err = orgstatus.RequireEnabled(ctx, a.logger, a.db, "trigger_event", instance.OrganizationID)
-	if errors.Is(err, orgstatus.ErrDisabled) {
-		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusSkipped, "organization is disabled", nil)
-		return nil, nil
-	}
-	if err != nil {
-		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusFailed, "check trigger organization", err)
-		return nil, fmt.Errorf("check trigger organization: %w", err)
 	}
 
 	match, err := config.Filter(envelope.Event)
@@ -1194,6 +1210,11 @@ func (a *App) IngestDirect(ctx context.Context, instanceID uuid.UUID, payload []
 	instance, err := a.repo.GetTriggerInstanceByIDPublic(ctx, instanceID)
 	if err != nil {
 		return nil, fmt.Errorf("get trigger instance: %w", err)
+	}
+
+	disabled, err := a.discardForDisabledOrganization(ctx, "trigger_direct", instance)
+	if err != nil || disabled {
+		return nil, err
 	}
 
 	rawConfig, err := configJSONToMap(instance.ConfigJson)
