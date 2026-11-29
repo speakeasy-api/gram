@@ -105,8 +105,7 @@ cache it; other models pay for it on every turn.
 
 ### In pull requests
 
-The `platform-tool-eval` job blocks the merge through the CI Gate when a
-change makes the agent worse:
+The `platform-tool-eval` job reports regressions without blocking the merge:
 
 - It starts when `catalogue.json`, a case, the baseline or the eval harness
   changes. Every tool or instruction change regenerates `catalogue.json`, so
