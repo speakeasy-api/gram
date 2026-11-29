@@ -33,6 +33,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
 
 // ResolvedMcpEndpoint carries everything the issuer-gated OAuth handlers
@@ -79,6 +80,12 @@ type ResolvedMcpEndpoint struct {
 	// capability discovery only; the token exchange validates the live linked
 	// issuer and its JWKS configuration independently.
 	idJAGConfigured bool
+
+	// issuerAttachmentScope is the owner kind of the endpoint's user session
+	// issuer, which may differ from the endpoint's own scope: a project's
+	// server can sign in through its organization's issuer. Stamped by
+	// RequireUserSessionIssuer; empty on an unstamped endpoint.
+	issuerAttachmentScope dcr.IssuerAttachmentScope
 
 	// issuerStamped reports that RequireUserSessionIssuer has copied the
 	// issuer's configuration onto this endpoint. The runtime issuer gate builds
@@ -522,6 +529,7 @@ func NewResolvedMcpEndpointFromMcpServer(
 		CustomDomainID:            mcpEndpoint.CustomDomainID,
 		IsPublic:                  mcpServer.Visibility == mcpservers.VisibilityPublic,
 		idJAGConfigured:           false,
+		issuerAttachmentScope:     "",
 		issuerStamped:             false,
 		useAuthenticationHost:     false,
 		McpServerID:               uuid.NullUUID{UUID: mcpServer.ID, Valid: true},
@@ -585,6 +593,7 @@ func NewResolvedMcpEndpointFromMetaMcpServer(
 		CustomDomainID:            mcpEndpoint.CustomDomainID,
 		IsPublic:                  false,
 		idJAGConfigured:           false,
+		issuerAttachmentScope:     "",
 		issuerStamped:             false,
 		useAuthenticationHost:     false,
 		McpServerID:               uuid.NullUUID{UUID: uuid.Nil, Valid: false},
