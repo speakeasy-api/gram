@@ -17,7 +17,6 @@ func TestSetClientAdmissionRequiresConfirmationAndAValidMode(t *testing.T) {
 	// must happen before trying to resolve the target.
 	registerClientAdmissionTools(registrar, nil)
 	tool := descriptorByName(t, registrar, "set_mcp_client_admission")
-	ctx := ContextWithPrincipal(t.Context(), registrationServicePrincipal())
 	for _, tc := range []struct {
 		args string
 		code string
@@ -29,6 +28,8 @@ func TestSetClientAdmissionRequiresConfirmationAndAValidMode(t *testing.T) {
 		{args: `{"project_slug":"default","mcp_id":"target","confirmed":true}`, code: "invalid_request"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
+			t.Parallel()
+			ctx := ContextWithPrincipal(t.Context(), registrationServicePrincipal())
 			_, err := tool.Invoke(ctx, json.RawMessage(tc.args))
 			var refusal *ToolRefusalError
 			require.ErrorAs(t, err, &refusal)

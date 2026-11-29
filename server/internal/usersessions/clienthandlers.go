@@ -331,10 +331,6 @@ func (s *Service) RefreshUserSessionClientCIMD(ctx context.Context, payload *gen
 		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("cimd resolver reported %q outcome for an uncached resolve", result.Outcome), "refresh client metadata").LogError(ctx, logger)
 	}
 
-	if denial := oauthwire.ValidateRegistrationRedirectHosts(issuer.AllowedRedirectHosts, result.Document.RedirectURIs); denial != nil {
-		return nil, oops.E(oops.CodeInvalid, denial, "metadata document failed validation: %s; the cached copy was discarded and the document will be re-read on the client's next authorization", denial.Description).LogError(ctx, logger)
-	}
-
 	// A document that drops private_key_jwt after committing to it is
 	// indistinguishable from a domain takeover. The stored method stands, and
 	// the operator is told how to reset it deliberately: revoking the client
@@ -349,7 +345,19 @@ func (s *Service) RefreshUserSessionClientCIMD(ctx context.Context, payload *gen
 	// unique index over live rows, so against a row revoked during the fetch
 	// it would take the INSERT branch and silently resurrect the client the
 	// operator just watched someone revoke.
-	fresh, err := queries.UpdateUserSessionClientFromCIMD(ctx, repo.UpdateUserSessionClientFromCIMDParams{
+	refreshTx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "begin refresh transaction").LogError(ctx, logger)
+	}
+	defer o11y.NoLogDefer(func() error { return refreshTx.Rollback(ctx) })
+	refreshQueries := repo.New(refreshTx)
+	if err := validateLockedRedirectPolicy(ctx, refreshQueries, issuer, authCtx.ActiveOrganizationID, result.Document.RedirectURIs); err != nil {
+		if denial, ok := errors.AsType[*oauthwire.Error](err); ok {
+			return nil, oops.E(oops.CodeInvalid, denial, "metadata document failed validation: %s; the cached copy was discarded and the document will be re-read on the client's next authorization", denial.Description).LogError(ctx, logger)
+		}
+		return nil, err.LogError(ctx, logger)
+	}
+	fresh, err := refreshQueries.UpdateUserSessionClientFromCIMD(ctx, repo.UpdateUserSessionClientFromCIMDParams{
 		ID:                      row.ID,
 		ProjectID:               *authCtx.ProjectID,
 		OrganizationID:          authCtx.ActiveOrganizationID,
@@ -369,6 +377,10 @@ func (s *Service) RefreshUserSessionClientCIMD(ctx context.Context, payload *gen
 			return nil, oops.E(oops.CodeNotFound, err, "user session client not found").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "persist refreshed cimd metadata").LogError(ctx, logger)
+	}
+
+	if err := refreshTx.Commit(ctx); err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "commit refresh transaction").LogError(ctx, logger)
 	}
 
 	counts, err := activeSessionCounts(ctx, queries, []uuid.UUID{fresh.ID})
