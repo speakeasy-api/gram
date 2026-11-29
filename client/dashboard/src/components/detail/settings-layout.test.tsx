@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { useState } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
@@ -120,10 +126,10 @@ describe("SettingsLayout index", () => {
       </MemoryRouter>,
     );
     const outline = screen.getByRole("navigation", { name: "On this page" });
-    expect(outline.querySelector("a")?.getAttribute("href")).toBe(
-      "#provider-redirect-hosts",
-    );
-    expect(outline.querySelector("a")?.textContent).toContain("New");
+    const link = within(outline).getByRole("link", {
+      name: "Allowed redirect hosts New",
+    });
+    expect(link.getAttribute("href")).toBe("#provider-redirect-hosts");
   });
 
   it("lists the section titles that render as one flat list, with no area labels", () => {

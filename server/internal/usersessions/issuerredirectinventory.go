@@ -51,7 +51,7 @@ func (s *Service) registeredRedirectClients(ctx context.Context, q *repo.Queries
 
 	clients := make([]*types.UserSessionIssuerRegisteredRedirectClient, 0, len(rows))
 	for _, row := range rows {
-		source := "registered"
+		source := types.UserSessionIssuerRegisteredRedirectClientSource("registered")
 		if row.IsCimd {
 			source = "cimd"
 		}

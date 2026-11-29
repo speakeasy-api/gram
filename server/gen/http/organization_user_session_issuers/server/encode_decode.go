@@ -480,15 +480,27 @@ func DecodeGetIssuerRequest(mux goahttp.Muxer, decoder func(*http.Request) goaht
 	return func(r *http.Request) (*organizationusersessionissuers.GetIssuerPayload, error) {
 		var payload *organizationusersessionissuers.GetIssuerPayload
 		var (
-			id           string
-			sessionToken *string
-			err          error
+			id                               string
+			includeRegisteredRedirectClients *bool
+			sessionToken                     *string
+			err                              error
 		)
-		id = r.URL.Query().Get("id")
+		qp := r.URL.Query()
+		id = qp.Get("id")
 		if id == "" {
 			err = goa.MergeErrors(err, goa.MissingFieldError("id", "query string"))
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
+		{
+			includeRegisteredRedirectClientsRaw := qp.Get("include_registered_redirect_clients")
+			if includeRegisteredRedirectClientsRaw != "" {
+				v, err2 := strconv.ParseBool(includeRegisteredRedirectClientsRaw)
+				if err2 != nil {
+					err = goa.MergeErrors(err, goa.InvalidFieldTypeError("include_registered_redirect_clients", includeRegisteredRedirectClientsRaw, "boolean"))
+				}
+				includeRegisteredRedirectClients = &v
+			}
+		}
 		sessionTokenRaw := r.Header.Get("Gram-Session")
 		if sessionTokenRaw != "" {
 			sessionToken = &sessionTokenRaw
@@ -496,7 +508,7 @@ func DecodeGetIssuerRequest(mux goahttp.Muxer, decoder func(*http.Request) goaht
 		if err != nil {
 			return payload, err
 		}
-		payload = NewGetIssuerPayload(id, sessionToken)
+		payload = NewGetIssuerPayload(id, includeRegisteredRedirectClients, sessionToken)
 		if payload.SessionToken != nil {
 			if strings.Contains(*payload.SessionToken, " ") {
 				// Remove authorization scheme prefix (e.g. "Bearer")
@@ -3429,7 +3441,7 @@ func marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerReg
 	res := &UserSessionIssuerRegisteredRedirectClientResponseBody{
 		ID:                     v.ID,
 		Name:                   v.Name,
-		Source:                 v.Source,
+		Source:                 string(v.Source),
 		HasUnsupportedRedirect: v.HasUnsupportedRedirect,
 	}
 	if v.Hosts != nil {

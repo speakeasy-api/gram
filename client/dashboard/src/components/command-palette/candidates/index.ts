@@ -17,6 +17,7 @@ import { useGatewayCandidates } from "./useGatewayCandidates";
 import { useMarketplaceCandidate } from "./useMarketplaceCandidate";
 import { useManagedDeviceCandidates } from "./useManagedDeviceCandidates";
 import { useMcpServerCandidates } from "./useMcpServerCandidates";
+import { useMcpSignInCandidates } from "./useMcpSignInCandidates";
 import { usePersonCandidates } from "./usePersonCandidates";
 import { usePlatformSetupCandidates } from "./usePlatformSetupCandidates";
 import { usePluginCandidates } from "./usePluginCandidates";
@@ -113,7 +114,7 @@ export function useLauncherCandidates({
   // rather than the looser any-of gate the catalog page renders behind: an
   // mcp:write-only reader would pass that one and then have the request
   // refused. Named on the project, as the server checks it.
-  const canBrowseCatalog = hasScope("project:read", project.id);
+  const canReadProject = hasScope("project:read", project.id);
   // Assistants are hidden across a deployment that does not run them, so
   // neither the assistant list nor indexed assistant results are offered.
   const assistantsAvailable = useAssistantsAvailable();
@@ -176,7 +177,7 @@ export function useLauncherCandidates({
     enabled: fallback("gateway") && canListGateways,
   });
   const catalog = useCatalogCandidates({
-    enabled: projectRemoteCandidatesEnabled && canBrowseCatalog,
+    enabled: projectRemoteCandidatesEnabled && canReadProject,
   });
   const plugins = usePluginCandidates({
     enabled: fallback("plugin") && canListPlugins,
@@ -197,6 +198,12 @@ export function useLauncherCandidates({
   });
   const agentIdentities = useAgentIdentityCandidates({
     enabled: remoteCandidatesEnabled && !inProject,
+  });
+  // Provider pages require project read; their Settings tab also requires
+  // organization read or admin.
+  const mcpSignIns = useMcpSignInCandidates({
+    enabled: projectRemoteCandidatesEnabled && canReadProject,
+    canReadSettings: canReadPeople,
   });
   const environments = useEnvironmentCandidates({
     enabled: fallback("environment"),
@@ -264,11 +271,12 @@ export function useLauncherCandidates({
       ...(fallback("gateway") && canListGateways ? gateways : []),
       // Directly below the project's own servers: when a name matches both,
       // what you already run should read first and the catalog offer second.
-      ...(inProject && canBrowseCatalog ? catalog : []),
+      ...(inProject && canReadProject ? catalog : []),
       ...(fallback("plugin") && canListPlugins ? plugins : []),
       ...(fallback("assistant") && canReadAssistants ? assistants : []),
       ...(fallback("skill") && canReadSkills ? skills : []),
       ...(!inProject ? agentIdentities : []),
+      ...mcpSignIns,
       ...inferenceSetup,
       ...platformSetups,
       ...(fallback("environment") ? projectOnly(environments) : []),
@@ -292,7 +300,7 @@ export function useLauncherCandidates({
     canListMcp,
     canListGateways,
     canListPlugins,
-    canBrowseCatalog,
+    canReadProject,
     canReadAssistants,
     assistantsAvailable,
     canReadSkills,
@@ -300,6 +308,7 @@ export function useLauncherCandidates({
     fallback,
     skills,
     agentIdentities,
+    mcpSignIns,
     inferenceSetup,
     platformSetups,
     actions,

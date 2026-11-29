@@ -15,6 +15,10 @@ export type GetOrganizationUserSessionIssuerRequest = {
    */
   id: string;
   /**
+   * Include the complete active client redirect inventory when authorized. The inventory is omitted unless requested and fully readable.
+   */
+  includeRegisteredRedirectClients?: boolean | undefined;
+  /**
    * Session header
    */
   gramSession?: string | undefined;
@@ -55,6 +59,7 @@ export function getOrganizationUserSessionIssuerSecurityToJSON(
 /** @internal */
 export type GetOrganizationUserSessionIssuerRequest$Outbound = {
   id: string;
+  include_registered_redirect_clients?: boolean | undefined;
   "Gram-Session"?: string | undefined;
 };
 
@@ -66,10 +71,12 @@ export const GetOrganizationUserSessionIssuerRequest$outboundSchema:
   > = z.pipe(
     z.object({
       id: z.string(),
+      includeRegisteredRedirectClients: z.optional(z.boolean()),
       gramSession: z.optional(z.string()),
     }),
     z.transform((v) => {
       return remap$(v, {
+        includeRegisteredRedirectClients: "include_registered_redirect_clients",
         gramSession: "Gram-Session",
       });
     }),

@@ -141,7 +141,7 @@ func TestConsentPostRedirectHostDenialEndsFlowOnce(t *testing.T) {
 			recorder.RequireNothing()
 			require.ErrorContains(t, submit(state.CSRFToken), oauthwire.RedirectHostDeniedDescription)
 			require.ErrorContains(t, submit(state.CSRFToken), "authn challenge state not found or expired")
-			recorder.RequireEnded(mcpconnectionattempts.StepInboundConsent, mcpconnectionattempts.CodeRedirectURIMismatch)
+			recorder.RequireEnded(mcpconnectionattempts.StepInboundConsent, mcpconnectionattempts.CodeRedirectHostDenied)
 
 			var data metricdata.ResourceMetrics
 			require.NoError(t, reader.Collect(ctx, &data))

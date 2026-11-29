@@ -178,6 +178,10 @@ func TestOperatorClientRedirectHostPolicy(t *testing.T) {
 	const denied = "https://other.example/return"
 	_, err = ti.service.CreateUserSessionClient(ctx, createClientPayload(id.String(), allowed, denied))
 	requireOopsCode(t, err, oops.CodeBadRequest)
+	var storedCount int
+	require.NoError(t, ti.conn.QueryRow(ctx, `SELECT count(*) FROM user_session_clients WHERE user_session_issuer_id = $1`, id).Scan(&storedCount))
+	require.Zero(t, storedCount, "rejected creates must not persist any client row")
+
 	created, err := ti.service.CreateUserSessionClient(ctx, createClientPayload(id.String(), allowed))
 	require.NoError(t, err)
 	_, err = ti.service.UpdateUserSessionClientRedirectURIs(ctx, updateRedirectURIsPayload(created.Client.ID, denied))
@@ -189,4 +193,10 @@ func TestOperatorClientRedirectHostPolicy(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{allowed}, stored.RedirectUris)
+
+	_, err = ti.service.UpdateUserSessionIssuer(ctx, &issuersgen.UpdateUserSessionIssuerPayload{ID: id.String(), AllowedRedirectHosts: []string{}})
+	require.NoError(t, err)
+	created, err = ti.service.CreateUserSessionClient(ctx, createClientPayload(id.String(), denied))
+	require.NoError(t, err)
+	require.Equal(t, []string{denied}, created.Client.RedirectUris)
 }

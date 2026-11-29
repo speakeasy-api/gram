@@ -13,11 +13,8 @@ type UserSessionIssuerRegisteredRedirectClient struct {
 	// The internal registration id.
 	ID string
 	// The registered client name.
-	Name string
-	// Registration source: 'cimd' for a client discovered through a Client ID
-	// Metadata Document, or 'registered' when the registration method is not
-	// distinguished.
-	Source string
+	Name   string
+	Source UserSessionIssuerRegisteredRedirectClientSource
 	// Distinct normalized HTTP and HTTPS hostnames or IP addresses.
 	Hosts []string
 	// Whether at least one registered redirect cannot be represented by an allowed

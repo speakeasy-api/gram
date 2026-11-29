@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
-import { parseRedirectHost } from "./redirectHosts";
+import { parseRedirectHost, redirectImpact } from "./redirectHosts";
 
 it.each([
   [" HTTPS://Auth.Example.COM.:8443/oauth/return ", "auth.example.com", true],
@@ -25,4 +25,27 @@ it.each([
   "https://bücher.example/oauth/return",
 ])("rejects unsupported host input %s", (raw) => {
   expect(parseRedirectHost(raw)).toHaveProperty("error");
+});
+
+it("counts a client with only unsupported redirects as fully blocked", () => {
+  const unsupported = {
+    id: "unsupported",
+    name: "Unsupported client",
+    source: "dcr",
+    hosts: [],
+    hasUnsupportedRedirect: true,
+  };
+  const partly = {
+    ...unsupported,
+    id: "partly",
+    hosts: ["allowed.example.com"],
+  };
+  const impact = redirectImpact(
+    [unsupported, partly],
+    new Set(["allowed.example.com"]),
+  );
+  expect(impact.fullyBlocked).toBe(1);
+  expect(impact.partiallyBlocked).toBe(1);
+  expect(impact.blockedByHost.size).toBe(0);
+  expect(impact.unsupportedClients.size).toBe(2);
 });

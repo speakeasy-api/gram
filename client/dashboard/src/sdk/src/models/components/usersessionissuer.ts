@@ -112,7 +112,7 @@ export type UserSessionIssuer = {
    */
   projectName?: string | undefined;
   /**
-   * Active client redirect inventory, included only in organization issuer detail when the caller can read the registration projects.
+   * Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations.
    */
   registeredRedirectClients?:
     | Array<UserSessionIssuerRegisteredRedirectClient>

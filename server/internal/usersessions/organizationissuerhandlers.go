@@ -320,6 +320,9 @@ func (s *Service) GetIssuer(ctx context.Context, payload *orggen.GetIssuerPayloa
 		return nil, oops.E(oops.CodeUnexpected, err, "get organization user session issuer").LogError(ctx, s.logger)
 	}
 	view := s.organizationIssuerView(ctx, row.UserSessionIssuer, row.ProjectName)
+	if payload.IncludeRegisteredRedirectClients == nil || !*payload.IncludeRegisteredRedirectClients {
+		return view, nil
+	}
 	view.RegisteredRedirectClients, err = s.registeredRedirectClients(ctx, q, row.UserSessionIssuer, authCtx.ActiveOrganizationID)
 	if err != nil {
 		return nil, err

@@ -124,7 +124,7 @@ func BuildListIssuersPayload(organizationUserSessionIssuersListIssuersCursor str
 
 // BuildGetIssuerPayload builds the payload for the
 // organizationUserSessionIssuers getIssuer endpoint from CLI flags.
-func BuildGetIssuerPayload(organizationUserSessionIssuersGetIssuerID string, organizationUserSessionIssuersGetIssuerSessionToken string) (*organizationusersessionissuers.GetIssuerPayload, error) {
+func BuildGetIssuerPayload(organizationUserSessionIssuersGetIssuerID string, organizationUserSessionIssuersGetIssuerIncludeRegisteredRedirectClients string, organizationUserSessionIssuersGetIssuerSessionToken string) (*organizationusersessionissuers.GetIssuerPayload, error) {
 	var err error
 	var id string
 	{
@@ -132,6 +132,17 @@ func BuildGetIssuerPayload(organizationUserSessionIssuersGetIssuerID string, org
 		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
 		if err != nil {
 			return nil, err
+		}
+	}
+	var includeRegisteredRedirectClients *bool
+	{
+		if organizationUserSessionIssuersGetIssuerIncludeRegisteredRedirectClients != "" {
+			var val bool
+			val, err = strconv.ParseBool(organizationUserSessionIssuersGetIssuerIncludeRegisteredRedirectClients)
+			includeRegisteredRedirectClients = &val
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for includeRegisteredRedirectClients, must be BOOL")
+			}
 		}
 	}
 	var sessionToken *string
@@ -142,6 +153,7 @@ func BuildGetIssuerPayload(organizationUserSessionIssuersGetIssuerID string, org
 	}
 	v := &organizationusersessionissuers.GetIssuerPayload{}
 	v.ID = id
+	v.IncludeRegisteredRedirectClients = includeRegisteredRedirectClients
 	v.SessionToken = sessionToken
 
 	return v, nil

@@ -207,7 +207,12 @@ func IsOIDCReservedScope(scope string) bool {
 type Error struct {
 	Code        string
 	Description string
+
+	redirectHostDenied bool
 }
+
+// IsRedirectHostDenied distinguishes issuer policy from invalid client metadata.
+func (e *Error) IsRedirectHostDenied() bool { return e.redirectHostDenied }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Description }
 

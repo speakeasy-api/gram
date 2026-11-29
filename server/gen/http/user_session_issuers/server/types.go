@@ -73,8 +73,9 @@ type CreateUserSessionIssuerResponseBody struct {
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
-	// Active client redirect inventory, included only in organization issuer
-	// detail when the caller can read the registration projects.
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations.
 	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
@@ -152,8 +153,9 @@ type UpdateUserSessionIssuerResponseBody struct {
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
-	// Active client redirect inventory, included only in organization issuer
-	// detail when the caller can read the registration projects.
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations.
 	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
@@ -239,8 +241,9 @@ type GetUserSessionIssuerResponseBody struct {
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
-	// Active client redirect inventory, included only in organization issuer
-	// detail when the caller can read the registration projects.
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations.
 	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
@@ -1464,10 +1467,7 @@ type UserSessionIssuerRegisteredRedirectClientResponseBody struct {
 	// The internal registration id.
 	ID string `form:"id" json:"id" xml:"id"`
 	// The registered client name.
-	Name string `form:"name" json:"name" xml:"name"`
-	// Registration source: 'cimd' for a client discovered through a Client ID
-	// Metadata Document, or 'registered' when the registration method is not
-	// distinguished.
+	Name   string `form:"name" json:"name" xml:"name"`
 	Source string `form:"source" json:"source" xml:"source"`
 	// Distinct normalized HTTP and HTTPS hostnames or IP addresses.
 	Hosts []string `form:"hosts" json:"hosts" xml:"hosts"`
@@ -1495,8 +1495,9 @@ type UserSessionIssuerResponseBody struct {
 	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
 	// list adds no restriction.
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
-	// Active client redirect inventory, included only in organization issuer
-	// detail when the caller can read the registration projects.
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations.
 	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to

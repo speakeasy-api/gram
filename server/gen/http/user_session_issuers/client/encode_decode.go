@@ -1499,7 +1499,7 @@ func unmarshalUserSessionIssuerRegisteredRedirectClientResponseBodyToTypesUserSe
 	res := &types.UserSessionIssuerRegisteredRedirectClient{
 		ID:                     *v.ID,
 		Name:                   *v.Name,
-		Source:                 *v.Source,
+		Source:                 types.UserSessionIssuerRegisteredRedirectClientSource(*v.Source),
 		HasUnsupportedRedirect: *v.HasUnsupportedRedirect,
 	}
 	res.Hosts = make([]string, len(v.Hosts))

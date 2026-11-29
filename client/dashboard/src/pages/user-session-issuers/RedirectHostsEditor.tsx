@@ -21,6 +21,7 @@ import {
   MAX_REDIRECT_HOSTS,
   parseRedirectHost,
   redirectImpact,
+  redirectImpactTitle,
   sortedHosts,
   type RedirectClient,
 } from "./redirectHosts";
@@ -94,7 +95,7 @@ function RedirectCallout({
     <div className="rh-callout" data-kind={kind}>
       <Icon aria-hidden="true" />
       <div>
-        <strong role="status">{title}</strong>
+        <strong>{title}</strong>
         {children}
       </div>
     </div>
@@ -118,12 +119,10 @@ function RedirectImpact({
     );
   }
 
-  const { blockedClients, blockedByHost, unsupportedClients } = redirectImpact(
-    clients,
-    allowed,
-  );
-  const count = blockedClients.size;
-  if (!count) {
+  const { fullyBlocked, partiallyBlocked, blockedByHost, unsupportedClients } =
+    redirectImpact(clients, allowed);
+  const title = redirectImpactTitle(fullyBlocked, partiallyBlocked);
+  if (!title) {
     const clientCount = new Set(clients.map((client) => client.id)).size;
     return (
       <RedirectCallout
@@ -143,18 +142,12 @@ function RedirectImpact({
     );
   }
 
-  const hasPartialBlock = [...blockedClients.values()].some((client) =>
-    client.hosts.some((host) => allowed.has(host)),
-  );
-  const title = hasPartialBlock
-    ? `${count} registered ${count === 1 ? "client has" : "clients have"} at least one blocked redirect`
-    : `${count} ${count === 1 ? "client" : "clients"} ${restricted ? "can’t finish signing in" : "will stop signing in"}`;
   return (
     <RedirectCallout kind="warn" title={title}>
       {blockedByHost.size > 0 && (
         <>
           <p>
-            {hasPartialBlock || unsupportedClients.size || restricted
+            {partiallyBlocked || unsupportedClients.size || restricted
               ? "These clients registered a redirect URI on a host outside the list."
               : "They registered a redirect URI on a host you cleared."}
           </p>
@@ -612,6 +605,13 @@ export function RedirectHostsEditor({
                     <span>
                       New clients must register only redirect URIs on these
                       hosts, or registration is rejected.
+                    </span>
+                  </li>
+                  <li>
+                    <CheckIcon aria-hidden="true" />
+                    <span>
+                      Dashboard Inspect sign-in also requires the dashboard’s
+                      callback host to be on the list.
                     </span>
                   </li>
                 </ul>

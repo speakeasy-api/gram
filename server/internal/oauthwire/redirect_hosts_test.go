@@ -10,29 +10,81 @@ import (
 
 func TestNormalizeRedirectHosts(t *testing.T) {
 	t.Parallel()
-	for _, hosts := range [][]string{nil, {}} {
-		got, err := oauthwire.NormalizeRedirectHosts(hosts)
-		require.NoError(t, err)
-		require.Equal(t, hosts, got)
+	cases := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{name: "omitted"},
+		{name: "explicitly empty", in: []string{}, want: []string{}},
+		{
+			name: "canonical sorted unique hosts",
+			in:   []string{" EXAMPLE.com. ", "example.com", "[::1]", "127.0.0.1", "localhost"},
+			want: []string{"127.0.0.1", "::1", "example.com", "localhost"},
+		},
+		{
+			name: "mapped IPv6 remains distinct",
+			in:   []string{"[::ffff:7f00:1]", "127.0.0.1"},
+			want: []string{"127.0.0.1", "::ffff:127.0.0.1"},
+		},
 	}
-	got, err := oauthwire.NormalizeRedirectHosts([]string{" EXAMPLE.com. ", "example.com", "[::1]", "127.0.0.1", "localhost"})
-	require.NoError(t, err)
-	require.Equal(t, []string{"127.0.0.1", "::1", "example.com", "localhost"}, got)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := oauthwire.NormalizeRedirectHosts(tc.in)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
 	// The Kelvin sign must not pass validation through non-ASCII case folding.
 	for _, host := range []string{"", ".", "https://example.com", "example.com/cb", "example.com:443", "a@b.test", "*.example.com", "example..com", "[example.com]", "-bad.test", "::1%eth0", "\u212a.test", "127.1", "0x7f000001", "example.123"} {
-		_, err := oauthwire.NormalizeRedirectHosts([]string{host})
-		require.Errorf(t, err, "host %q", host)
+		t.Run("invalid/"+host, func(t *testing.T) {
+			t.Parallel()
+			_, err := oauthwire.NormalizeRedirectHosts([]string{host})
+			require.Errorf(t, err, "host %q", host)
+		})
 	}
 }
 
 func TestRedirectHostAllowed(t *testing.T) {
 	t.Parallel()
-	allowed := []string{"example.com", "localhost", "::1"}
-	for _, uri := range []string{"https://Example.com/callback?next=/", "https://example.com.:444/cb", "http://localhost:1234/cb", "http://[::1]:3456"} {
-		require.Truef(t, oauthwire.RedirectHostAllowed(allowed, uri), "uri %q", uri)
+	allowed := []string{"example.com", "localhost", "::1", "127.0.0.1"}
+	for _, tc := range []struct {
+		name string
+		uri  string
+		want bool
+	}{
+		{"case insensitive", "https://Example.com/callback?next=/", true},
+		{"trailing dot and port", "https://example.com.:444/cb", true},
+		{"localhost", "http://localhost:1234/cb", true},
+		{"IPv6 loopback", "http://[::1]:3456", true},
+		{"IPv4 loopback", "http://127.0.0.1:3456", true},
+		{"IPv4 mapped IPv6 is not IPv4", "http://[::ffff:127.0.0.1]:3456", false},
+		{"unlisted IP", "http://127.0.0.2:3456", false},
+		{"subdomain", "https://sub.example.com/cb", false},
+		{"hostname lookalike", "https://example.com.evil.test/", false},
+		{"allowed host in userinfo", "https://example.com@evil.test/", false},
+		{"userinfo with allowed host", "https://evil.test@example.com/", false},
+		{"backslash authority", "https://evil.test\\@example.com/", false},
+		{"native scheme with allowed host", "native://example.com/cb", false},
+		{"opaque custom scheme", "app:callback", false},
+		{"relative path", "/example.com", false},
+		{"empty host", "https://", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, oauthwire.RedirectHostAllowed(allowed, tc.uri))
+		})
 	}
-	for _, uri := range []string{"https://sub.example.com/cb", "https://example.com.evil.test/", "https://example.com@evil.test/", "https://evil.test@example.com/", "https://evil.test\\@example.com/", "http://127.0.0.1:3456", "native://example.com/cb", "app:callback", "/example.com", "https://"} {
-		require.Falsef(t, oauthwire.RedirectHostAllowed(allowed, uri), "uri %q", uri)
-	}
-	require.True(t, oauthwire.RedirectHostAllowed(nil, "native:callback"))
+	t.Run("explicitly allowed mapped IPv6", func(t *testing.T) {
+		t.Parallel()
+		allowed, err := oauthwire.NormalizeRedirectHosts([]string{"[::ffff:7f00:1]"})
+		require.NoError(t, err)
+		require.True(t, oauthwire.RedirectHostAllowed(allowed, "http://[::ffff:127.0.0.1]:3456"))
+		require.False(t, oauthwire.RedirectHostAllowed(allowed, "http://127.0.0.1:3456"))
+	})
+	t.Run("unrestricted native callback", func(t *testing.T) {
+		t.Parallel()
+		require.True(t, oauthwire.RedirectHostAllowed(nil, "native:callback"))
+	})
 }

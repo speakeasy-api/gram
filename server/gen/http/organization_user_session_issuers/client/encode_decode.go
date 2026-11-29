@@ -527,6 +527,9 @@ func EncodeGetIssuerRequest(encoder func(*http.Request) goahttp.Encoder) func(*h
 		}
 		values := req.URL.Query()
 		values.Add("id", p.ID)
+		if p.IncludeRegisteredRedirectClients != nil {
+			values.Add("include_registered_redirect_clients", fmt.Sprintf("%v", *p.IncludeRegisteredRedirectClients))
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}
@@ -3781,7 +3784,7 @@ func unmarshalUserSessionIssuerRegisteredRedirectClientResponseBodyToTypesUserSe
 	res := &types.UserSessionIssuerRegisteredRedirectClient{
 		ID:                     *v.ID,
 		Name:                   *v.Name,
-		Source:                 *v.Source,
+		Source:                 types.UserSessionIssuerRegisteredRedirectClientSource(*v.Source),
 		HasUnsupportedRedirect: *v.HasUnsupportedRedirect,
 	}
 	res.Hosts = make([]string, len(v.Hosts))

@@ -48667,7 +48667,7 @@ paths:
         name: DeleteOrganizationUserSessionIssuerCimdClient
   /rpc/organizationUserSessionIssuers.get:
     get:
-      description: Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Includes registered redirect clients when the caller can read the projects that own the registrations.
+      description: Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Registered redirect clients are optional and require read access to all registration projects.
       operationId: getOrganizationUserSessionIssuer
       parameters:
         - allowEmptyValue: true
@@ -48679,6 +48679,13 @@ paths:
             description: The user_session_issuer id.
             format: uuid
             type: string
+        - allowEmptyValue: true
+          description: Include the complete active client redirect inventory when authorized. The inventory is omitted unless requested and fully readable.
+          in: query
+          name: include_registered_redirect_clients
+          schema:
+            description: Include the complete active client redirect inventory when authorized. The inventory is omitted unless requested and fully readable.
+            type: boolean
         - allowEmptyValue: true
           description: Session header
           in: header
@@ -130297,7 +130304,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UserSessionIssuerRegisteredRedirectClient'
-          description: Active client redirect inventory, included only in organization issuer detail when the caller can read the registration projects.
+          description: Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations.
         session_duration_hours:
           type: integer
           description: Maximum issued user session lifetime, in hours.
@@ -130573,9 +130580,7 @@ components:
         name:
           type: string
           description: The registered client name.
-        source:
-          type: string
-          description: 'Registration source: ''cimd'' for a client discovered through a Client ID Metadata Document, or ''registered'' when the registration method is not distinguished.'
+        source: {$ref: "#/components/schemas/UserSessionIssuerRegisteredRedirectClientSource"}
       description: A credential-free summary of redirect destinations for a registered OAuth client.
       required:
         - id
@@ -131708,6 +131713,10 @@ components:
       type: string
       description: The part of the MCP an OpenAPI change affects.
       enum: [security, tools, server]
+    UserSessionIssuerRegisteredRedirectClientSource:
+      type: string
+      enum: [cimd, registered]
+      x-speakeasy-unknown-values: disallow
     KillswitchScopeAllServersType: {type: string, enum: [all_servers]}
     KillswitchScopeSelectedServersType: {type: string, enum: [selected_servers]}
     KillswitchScheduleStartNow: {type: string, enum: [now], x-speakeasy-unknown-values: disallow}

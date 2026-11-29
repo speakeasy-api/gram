@@ -84,10 +84,11 @@ function IssuerDetailContent({
   editableProjectId?: string;
 }): JSX.Element {
   const { issuerId = "" } = useParams<{ issuerId: string }>();
-  const query = useOrganizationUserSessionIssuer({ id: issuerId }, undefined, {
-    throwOnError: false,
-    retry: false,
-  });
+  const query = useOrganizationUserSessionIssuer(
+    { id: issuerId, includeRegisteredRedirectClients: true },
+    undefined,
+    { throwOnError: false, retry: false },
+  );
   const issuer = query.data;
   // A removed authorization server replaces the page even after it loaded;
   // any other failed refresh keeps the page it already has.

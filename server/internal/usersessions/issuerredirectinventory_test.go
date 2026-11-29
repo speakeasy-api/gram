@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
@@ -72,7 +74,7 @@ func TestOrganizationIssuerRedirectInventory(t *testing.T) {
 	require.NoError(t, err)
 	setClientProject := func(clientID, projectID uuid.UUID) {
 		t.Helper()
-		err := q.SetUserSessionClientProjectFixture(ctx, usersessionsrepo.SetUserSessionClientProjectFixtureParams{
+		err := testrepo.New(ti.conn).SetUserSessionClientProjectFixture(ctx, testrepo.SetUserSessionClientProjectFixtureParams{
 			ID: clientID, ProjectID: projectID,
 		})
 		require.NoError(t, err)
@@ -95,7 +97,7 @@ func TestOrganizationIssuerRedirectInventory(t *testing.T) {
 	require.NoError(t, err)
 	setClientProject(mismatched.ID, otherProject.ID)
 
-	view, err := ti.service.GetIssuer(ctx, &orggen.GetIssuerPayload{ID: scoped.ID})
+	view, err := ti.service.GetIssuer(ctx, &orggen.GetIssuerPayload{ID: scoped.ID, IncludeRegisteredRedirectClients: new(true)})
 	require.NoError(t, err)
 	require.ElementsMatch(t, []*types.UserSessionIssuerRegisteredRedirectClient{
 		{ID: registered.ID.String(), Name: "Browser", Source: "registered", Hosts: []string{"::1", "example.com"}, HasUnsupportedRedirect: true},
@@ -110,15 +112,27 @@ func TestOrganizationIssuerRedirectInventory(t *testing.T) {
 	issuerhttp.MountGetIssuerHandler(mux, issuerhttp.NewGetIssuerHandler(
 		getIssuer, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil,
 	))
-	getIssuerJSON := func(ctx context.Context, id string) string {
+	getIssuerJSON := func(ctx context.Context, id string, include *bool) string {
 		t.Helper()
 		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rpc/organizationUserSessionIssuers.get?id="+id, nil)
+		if include != nil {
+			query := req.URL.Query()
+			query.Set("include_registered_redirect_clients", strconv.FormatBool(*include))
+			req.URL.RawQuery = query.Encode()
+		}
 		recorder := httptest.NewRecorder()
 		mux.ServeHTTP(recorder, req)
 		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 		return recorder.Body.String()
 	}
-	encoded := getIssuerJSON(ctx, scoped.ID)
+	const inventoryField = "registered_redirect_clients"
+	for _, include := range []*bool{nil, new(false)} {
+		var ordinaryJSON map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal([]byte(getIssuerJSON(ctx, scoped.ID, include)), &ordinaryJSON))
+		require.NotContains(t, ordinaryJSON, inventoryField)
+	}
+
+	encoded := getIssuerJSON(ctx, scoped.ID, new(true))
 	for _, private := range []string{"private-path", "opaque", "native://", "app:callback", "unexposed-", "revoked-client", "foreign-client"} {
 		require.NotContains(t, encoded, private)
 	}
@@ -126,31 +140,30 @@ func TestOrganizationIssuerRedirectInventory(t *testing.T) {
 	require.Contains(t, encoded, `"source":"registered"`)
 	require.Contains(t, encoded, `"source":"cimd"`)
 
-	projectView, err := ti.service.GetIssuer(ctx, &orggen.GetIssuerPayload{ID: projectIssuerID.String()})
+	projectView, err := ti.service.GetIssuer(ctx, &orggen.GetIssuerPayload{ID: projectIssuerID.String(), IncludeRegisteredRedirectClients: new(true)})
 	require.NoError(t, err)
 	require.Len(t, projectView.RegisteredRedirectClients, 1)
 	require.Equal(t, local.ID.String(), projectView.RegisteredRedirectClients[0].ID)
-	_, err = ti.service.GetIssuer(ctx, &orggen.GetIssuerPayload{ID: foreignIssuerID.String()})
+	_, err = ti.service.GetIssuer(ctx, &orggen.GetIssuerPayload{ID: foreignIssuerID.String(), IncludeRegisteredRedirectClients: new(true)})
 	requireOopsCode(t, err, oops.CodeNotFound)
 
 	limited := withExactAuthzGrants(t, ctx, ti.conn, authz.NewGrant(authz.ScopeOrgRead, orgID), authz.NewGrant(authz.ScopeProjectRead, auth.ProjectID.String()))
-	limitedView, err := ti.service.GetIssuer(limited, &orggen.GetIssuerPayload{ID: scoped.ID})
+	limitedView, err := ti.service.GetIssuer(limited, &orggen.GetIssuerPayload{ID: scoped.ID, IncludeRegisteredRedirectClients: new(true)})
 	require.NoError(t, err)
 	require.Nil(t, limitedView.RegisteredRedirectClients)
 
-	const inventoryField = "registered_redirect_clients"
 	var restrictedJSON map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal([]byte(getIssuerJSON(limited, scoped.ID)), &restrictedJSON))
+	require.NoError(t, json.Unmarshal([]byte(getIssuerJSON(limited, scoped.ID, new(true))), &restrictedJSON))
 	require.NotContains(t, restrictedJSON, inventoryField)
 
 	// The same issuer with no registrations returns [] when authorized, but
 	// omits the inventory when the caller lacks read access to its project.
 	emptyIssuerID := createProjectIssuer(otherProject.ID).String()
 	var emptyJSON map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal([]byte(getIssuerJSON(ctx, emptyIssuerID)), &emptyJSON))
+	require.NoError(t, json.Unmarshal([]byte(getIssuerJSON(ctx, emptyIssuerID, new(true))), &emptyJSON))
 	require.JSONEq(t, `[]`, string(emptyJSON[inventoryField]))
 	var inaccessibleJSON map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal([]byte(getIssuerJSON(limited, emptyIssuerID)), &inaccessibleJSON))
+	require.NoError(t, json.Unmarshal([]byte(getIssuerJSON(limited, emptyIssuerID, new(true))), &inaccessibleJSON))
 	require.NotContains(t, inaccessibleJSON, inventoryField)
 
 	listed, err := ti.service.ListIssuers(ctx, &orggen.ListIssuersPayload{})

@@ -1875,7 +1875,7 @@ func consentRedirectHostDenied(endpoint *ResolvedMcpEndpoint, challengeState Aut
 func (s *Service) refuseConsentRedirectHost(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, t *mcpconnectionattempts.Tracker, stateID string) error {
 	s.evictConsentToolInventory(ctx, stateID)
 	s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageConsent)
-	t.Refuse(ctx, mcpconnectionattempts.CodeRedirectURIMismatch)
+	t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
 	return oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription).LogWarn(ctx, logger)
 }
 

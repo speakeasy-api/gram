@@ -59,7 +59,7 @@ export type OrganizationUserSessionIssuerQueryError =
  * getIssuer organizationUserSessionIssuers
  *
  * @remarks
- * Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Includes registered redirect clients when the caller can read the projects that own the registrations.
+ * Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Registered redirect clients are optional and require read access to all registration projects.
  */
 export function useOrganizationUserSessionIssuer(
   request: GetOrganizationUserSessionIssuerRequest,
@@ -88,7 +88,7 @@ export function useOrganizationUserSessionIssuer(
  * getIssuer organizationUserSessionIssuers
  *
  * @remarks
- * Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Includes registered redirect clients when the caller can read the projects that own the registrations.
+ * Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Registered redirect clients are optional and require read access to all registration projects.
  */
 export function useOrganizationUserSessionIssuerSuspense(
   request: GetOrganizationUserSessionIssuerRequest,
@@ -115,7 +115,13 @@ export function useOrganizationUserSessionIssuerSuspense(
 
 export function setOrganizationUserSessionIssuerData(
   client: QueryClient,
-  queryKeyBase: [parameters: { id: string; gramSession?: string | undefined }],
+  queryKeyBase: [
+    parameters: {
+      id: string;
+      includeRegisteredRedirectClients?: boolean | undefined;
+      gramSession?: string | undefined;
+    },
+  ],
   data: OrganizationUserSessionIssuerQueryData,
 ): OrganizationUserSessionIssuerQueryData | undefined {
   const key = queryKeyOrganizationUserSessionIssuer(...queryKeyBase);
@@ -126,7 +132,11 @@ export function setOrganizationUserSessionIssuerData(
 export function invalidateOrganizationUserSessionIssuer(
   client: QueryClient,
   queryKeyBase: TupleToPrefixes<
-    [parameters: { id: string; gramSession?: string | undefined }]
+    [parameters: {
+      id: string;
+      includeRegisteredRedirectClients?: boolean | undefined;
+      gramSession?: string | undefined;
+    }]
   >,
   filters?: Omit<InvalidateQueryFilters, "queryKey" | "predicate" | "exact">,
 ): Promise<void> {

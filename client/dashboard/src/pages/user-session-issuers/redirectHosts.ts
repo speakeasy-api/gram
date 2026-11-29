@@ -24,13 +24,14 @@ export function indexRedirectClients(
   return byHost;
 }
 
-// Report clients with any affected callback, rather than claiming that a client
-// with multiple callbacks cannot sign in at all. Count registrations by ID.
+// Count affected registrations by ID and distinguish clients with a usable
+// callback from clients whose callbacks are all blocked.
 export function redirectImpact(
   clients: RedirectClient[],
   allowed: Set<string>,
 ): {
-  blockedClients: Map<string, RedirectClient>;
+  fullyBlocked: number;
+  partiallyBlocked: number;
   blockedByHost: Map<string, RedirectClient[]>;
   unsupportedClients: Map<string, RedirectClient>;
 } {
@@ -50,7 +51,29 @@ export function redirectImpact(
       else blockedByHost.set(host, [client]);
     }
   }
-  return { blockedClients, blockedByHost, unsupportedClients };
+  let partiallyBlocked = 0;
+  for (const client of blockedClients.values()) {
+    if (client.hosts.some((host) => allowed.has(host))) partiallyBlocked++;
+  }
+  return {
+    fullyBlocked: blockedClients.size - partiallyBlocked,
+    partiallyBlocked,
+    blockedByHost,
+    unsupportedClients,
+  };
+}
+
+export function redirectImpactTitle(
+  fullyBlocked: number,
+  partiallyBlocked: number,
+): string {
+  const fully = fullyBlocked
+    ? `${fullyBlocked} registered ${fullyBlocked === 1 ? "client" : "clients"} can’t finish signing in`
+    : "";
+  const partly = partiallyBlocked
+    ? `${partiallyBlocked} registered ${partiallyBlocked === 1 ? "client has" : "clients have"} a blocked redirect`
+    : "";
+  return [fully, partly].filter(Boolean).join("; ");
 }
 
 const dnsLabel = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;

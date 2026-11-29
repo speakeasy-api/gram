@@ -1469,7 +1469,7 @@ func marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerReg
 	res := &UserSessionIssuerRegisteredRedirectClientResponseBody{
 		ID:                     v.ID,
 		Name:                   v.Name,
-		Source:                 v.Source,
+		Source:                 string(v.Source),
 		HasUnsupportedRedirect: v.HasUnsupportedRedirect,
 	}
 	if v.Hosts != nil {

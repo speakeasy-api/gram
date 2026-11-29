@@ -186,9 +186,12 @@ export function SettingsLayout({
         >
           {link.title}
           {badge && (
-            <span className="ml-1.5 font-mono text-[10px] tracking-wide text-blue-700 uppercase dark:text-blue-300">
-              {badge}
-            </span>
+            <>
+              {" "}
+              <span className="ml-1.5 font-mono text-[10px] tracking-wide text-blue-700 uppercase dark:text-blue-300">
+                {badge}
+              </span>
+            </>
           )}
         </a>
       </li>

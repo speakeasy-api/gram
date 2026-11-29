@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
@@ -136,7 +137,10 @@ func (s *Service) HandleSharedRegister(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	// A shared authorization server names no server, so a refusal has no row to land on.
-	return s.serveRegister(w, r, issuer.logger, issuer.authorizationServer.issuerID, issuer.allowedRedirectHosts, func(ctx context.Context, code string) {
+	return s.serveRegister(w, r, issuer.logger, issuer.authorizationServer.issuerID, issuer.allowedRedirectHosts, func(ctx context.Context, reason mcpconnectionattempts.Code, code string) {
+		if reason == mcpconnectionattempts.CodeRedirectHostDenied {
+			code = reason.String()
+		}
 		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_"+code)
 	})
 }

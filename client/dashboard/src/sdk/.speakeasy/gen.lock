@@ -2371,6 +2371,7 @@ trackedFiles:
   src/models/components/usersessionissuermigrationclient.ts: {}
   src/models/components/usersessionissuermigrationserverimpact.ts: {}
   src/models/components/usersessionissuerregisteredredirectclient.ts: {}
+  src/models/components/usersessionissuerregisteredredirectclientsource.ts: {}
   src/models/components/usersessionupstream.ts: {}
   src/models/components/usersessionworkload.ts: {}
   src/models/components/usersessionworkloadadmission.ts: {}

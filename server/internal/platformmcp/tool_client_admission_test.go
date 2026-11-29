@@ -15,7 +15,7 @@ func TestSetClientAdmissionRequiresConfirmationAndAValidMode(t *testing.T) {
 	registrar := newRegistrar(newTestMCPServer())
 	// Register the live contract even without a database: each refusal below
 	// must happen before trying to resolve the target.
-	registerClientAdmissionTools(registrar, nil)
+	registerClientAdmissionTools(registrar, nil, nil)
 	tool := descriptorByName(t, registrar, "set_mcp_client_admission")
 	for _, tc := range []struct {
 		args string
@@ -23,6 +23,8 @@ func TestSetClientAdmissionRequiresConfirmationAndAValidMode(t *testing.T) {
 	}{
 		{args: `{"project_slug":"default","mcp_id":"target","mode":"presets","confirmed":false}`, code: "confirmation_required"},
 		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":[],"confirmed":false}`, code: "confirmation_required"},
+		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":[],"confirmed":true}`, code: "redirect_host_review_required"},
+		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":["example.test"],"confirmed":true}`, code: "redirect_host_review_required"},
 		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":["*.example.test"],"confirmed":true}`, code: "invalid_request"},
 		{args: `{"project_slug":"default","mcp_id":"target","mode":"reporting","confirmed":true}`, code: "invalid_request"},
 		{args: `{"project_slug":"default","mcp_id":"target","confirmed":true}`, code: "invalid_request"},

@@ -154,7 +154,11 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 		}
 		if oauthErr, ok := errors.AsType[*oauthwire.Error](err); ok {
 			t.Scope(connectionScope(endpoint, mcpconnectionattempts.AppOf(clientCatalog, req.ClientID, mcpconnectionattempts.ClientIDNotAdmitted)))
-			t.Refuse(ctx, mcpconnectionattempts.CodeCIMDMetadataInvalid)
+			refusal := mcpconnectionattempts.CodeCIMDMetadataInvalid
+			if oauthErr.IsRedirectHostDenied() {
+				refusal = mcpconnectionattempts.CodeRedirectHostDenied
+			}
+			t.Refuse(ctx, refusal)
 			code := oauthErr.Code
 			if code == oautherr.CodeInvalidClientMetadata || code == oautherr.CodeInvalidRedirectURI {
 				code = oautherr.CodeInvalidClient
@@ -191,7 +195,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 	}
 
 	if !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, req.RedirectURI) {
-		t.Refuse(ctx, mcpconnectionattempts.CodeRedirectURIMismatch)
+		t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
 		page.Reason = oauthui.ReasonInvalidClient
 		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidRequest, oauthwire.RedirectHostDeniedDescription)
 	}

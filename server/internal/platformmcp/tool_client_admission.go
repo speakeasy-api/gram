@@ -12,26 +12,30 @@ import (
 )
 
 type GetMCPClientAdmissionToolInput struct {
-	ProjectSlug string `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
-	MCPID       string `json:"mcp_id" jsonschema:"MCP server ID from find_mcp or get_mcp, or the mcp_id setup returned"`
+	ProjectSlug           string   `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
+	MCPID                 string   `json:"mcp_id" jsonschema:"MCP server ID from find_mcp or get_mcp, or the mcp_id setup returned"`
+	ProposedRedirectHosts []string `json:"proposed_redirect_hosts,omitempty" jsonschema:"preview the impact of this exact replacement OAuth callback host list on a dedicated project issuer; [] previews removing the host restriction; omit to read current settings and registered hosts only"`
 }
 
 type SetMCPClientAdmissionToolInput struct {
-	ProjectSlug          string   `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
-	MCPID                string   `json:"mcp_id" jsonschema:"MCP server ID from find_mcp or get_mcp, or the mcp_id setup returned"`
-	Mode                 string   `json:"mode,omitempty" jsonschema:"which MCP clients that identify themselves with a client ID metadata document may sign in; one of presets, open, or disabled; omit to leave unchanged"`
-	AllowedRedirectHosts []string `json:"allowed_redirect_hosts,omitempty" jsonschema:"replace the OAuth callback host allowlist with these exact hostnames or IP addresses, no scheme, port, path, or wildcard; [] removes the restriction; omit to leave unchanged"`
-	Confirmed            bool     `json:"confirmed" jsonschema:"set true only after the user explicitly confirms these exact settings for this exact MCP server; it takes effect for every app that connects to it"`
+	ProjectSlug             string   `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
+	MCPID                   string   `json:"mcp_id" jsonschema:"MCP server ID from find_mcp or get_mcp, or the mcp_id setup returned"`
+	Mode                    string   `json:"mode,omitempty" jsonschema:"which MCP clients that identify themselves with a client ID metadata document may sign in; one of presets, open, or disabled; omit to leave unchanged"`
+	AllowedRedirectHosts    []string `json:"allowed_redirect_hosts,omitempty" jsonschema:"replace the OAuth callback host allowlist with these exact hostnames or IP addresses, no scheme, port, path, or wildcard; [] removes the restriction; omit to leave unchanged"`
+	RedirectHostReviewToken string   `json:"redirect_host_review_token,omitempty" jsonschema:"required with allowed_redirect_hosts including []; use the review_token from get_mcp_client_admission preview for this exact MCP and proposed host list"`
+	Confirmed               bool     `json:"confirmed" jsonschema:"set true only after the user explicitly confirms these exact settings for this exact MCP server; it takes effect for every app that connects to it"`
 }
 
 type MCPClientAdmissionToolOutput struct {
-	ProjectSlug          string   `json:"project_slug"`
-	MCPID                string   `json:"mcp_id"`
-	Mode                 string   `json:"mode"`
-	AllowedModes         []string `json:"allowed_modes"`
-	CustomClientURLs     []string `json:"custom_client_urls"`
-	AllowedRedirectHosts []string `json:"allowed_redirect_hosts" jsonschema:"the issuer’s allowed OAuth callback hosts; an empty list means no extra host restriction"`
-	Message              string   `json:"message"`
+	ProjectSlug               string                      `json:"project_slug"`
+	MCPID                     string                      `json:"mcp_id"`
+	Mode                      string                      `json:"mode"`
+	AllowedModes              []string                    `json:"allowed_modes"`
+	CustomClientURLs          []string                    `json:"custom_client_urls"`
+	AllowedRedirectHosts      []string                    `json:"allowed_redirect_hosts" jsonschema:"the issuer’s allowed OAuth callback hosts; an empty list means no extra host restriction"`
+	RegisteredRedirectClients *[]RegisteredRedirectClient `json:"registered_redirect_clients,omitempty" jsonschema:"credential-free registered callback hosts by client; omitted unless this MCP has a dedicated project issuer"`
+	RedirectHostPreview       *RedirectHostPreview        `json:"redirect_host_preview,omitempty" jsonschema:"normalized proposed hosts, affected registrations and a review token for the confirmed write"`
+	Message                   string                      `json:"message"`
 }
 
 type clientAdmissionErrorResult struct {
@@ -83,11 +87,11 @@ func setMCPClientAdmissionAnnotations() *mcp.ToolAnnotations {
 // -> Authentication. Both tools are connection-less: the registration is
 // resolved by user and project, so the managed project assistant reaches the
 // same state an external client does.
-func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationService) {
+func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationService, checkProject clientAdmissionProjectCheck) {
 	addTool(reg, &mcp.Tool{
 		Name:        "get_mcp_client_admission",
 		Title:       "See Which Apps Can Sign In",
-		Description: "Show which MCP clients are allowed to sign in to one MCP server: the setting in force now, the settings you can choose, any custom client ID metadata URLs, and any issuer-level OAuth callback host restriction. Read this before proposing a change.",
+		Description: "Show which MCP clients are allowed to sign in to one MCP server: the setting in force now, the settings you can choose, any custom client ID metadata URLs, and any issuer-level OAuth callback host restriction. For a dedicated project issuer, show registered callback hosts by client. Pass proposed_redirect_hosts to preview which registered callbacks a proposed replacement would block and obtain the review token required to apply it. This tool does not change settings.",
 		Annotations: readOnlyAnnotations(),
 	}, ToolMeta{Authorization: ExternalAuthorizationOrgAdmin, Audiences: bothAudiences, ProjectScope: ProjectScopeExplicit}, func(ctx context.Context, _ *mcp.CallToolRequest, input GetMCPClientAdmissionToolInput) (*mcp.CallToolResult, MCPClientAdmissionToolOutput, error) {
 		principal, err := principalFromToolContext(ctx)
@@ -101,7 +105,10 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 			}
 			return nil, MCPClientAdmissionToolOutput{}, err
 		}
-		result, err := registrations.GetClientAdmission(ctx, principal, input.ProjectSlug, registrationID)
+		if _, err := oauthwire.NormalizeRedirectHosts(input.ProposedRedirectHosts); err != nil {
+			return clientAdmissionErrorTool("invalid_request", err.Error()), MCPClientAdmissionToolOutput{}, nil
+		}
+		result, err := registrations.GetClientAdmission(ctx, principal, input.ProjectSlug, registrationID, input.ProposedRedirectHosts, checkProject)
 		if err != nil {
 			if toolResult, ok := clientAdmissionToolError(err); ok {
 				return toolResult, MCPClientAdmissionToolOutput{}, nil
@@ -114,7 +121,7 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 	addTool(reg, &mcp.Tool{
 		Name:        "set_mcp_client_admission",
 		Title:       "Choose Which Apps Can Sign In",
-		Description: "Change which MCP clients may sign in to one MCP server, restrict which hosts can receive OAuth callbacks, or both. OAuth callback hosts can only be changed here for a dedicated project issuer. Show the user the current settings from get_mcp_client_admission and the exact changes, ask them to confirm out loud, then call this with confirmed: true. A nonempty host list blocks OAuth callbacks to all other hosts and callbacks without a web hostname, including native app schemes. An empty list removes this extra host restriction, while normal OAuth redirect URI rules still apply. Constraints: \"known apps only\" turns away every app that is not on the list, with no way through — make sure the user accepts that. This tool never accepts or returns credentials, OAuth codes, tokens, or client secrets.",
+		Description: "Change which MCP clients may sign in to one MCP server, restrict which hosts can receive OAuth callbacks, or both. OAuth callback hosts can only be changed here for a dedicated project issuer. For a host change, first call get_mcp_client_admission with the proposed hosts, show the user the current settings, exact changes and affected callbacks, then obtain explicit confirmation. Apply the same hosts with the returned redirect_host_preview.review_token as redirect_host_review_token and confirmed: true. For a mode-only change, read the current mode and ask for explicit confirmation; no review token is required. A nonempty host list blocks OAuth callbacks to all other hosts and callbacks without a web hostname, including native app schemes. An empty list removes this extra host restriction, while normal OAuth redirect URI rules still apply. Constraints: \"known apps only\" turns away every app that is not on the list, with no way through — make sure the user accepts that. This tool never accepts or returns credentials, OAuth codes, tokens, or client secrets.",
 		Annotations: setMCPClientAdmissionAnnotations(),
 	}, ToolMeta{Authorization: ExternalAuthorizationOrgAdmin, Audiences: bothAudiences, ProjectScope: ProjectScopeExplicit}, func(ctx context.Context, _ *mcp.CallToolRequest, input SetMCPClientAdmissionToolInput) (*mcp.CallToolResult, MCPClientAdmissionToolOutput, error) {
 		principal, err := principalFromToolContext(ctx)
@@ -133,6 +140,10 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 		if !input.Confirmed {
 			return clientAdmissionErrorTool("confirmation_required", "Explain the exact changes to which clients may sign in or which OAuth callback hosts are allowed, ask the user to explicitly confirm them for this MCP, then call this tool again with confirmed: true."), MCPClientAdmissionToolOutput{}, nil
 		}
+		if input.AllowedRedirectHosts != nil && input.RedirectHostReviewToken == "" {
+			result, _ := clientAdmissionToolError(ErrClientAdmissionStaleReview)
+			return result, MCPClientAdmissionToolOutput{}, nil
+		}
 		registrationID, err := registrations.registrationIDForMCP(ctx, principal, input.ProjectSlug, input.MCPID, "set_mcp_client_admission")
 		if err != nil {
 			if toolResult, ok := clientAdmissionToolError(err); ok {
@@ -140,7 +151,7 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 			}
 			return nil, MCPClientAdmissionToolOutput{}, err
 		}
-		result, err := registrations.SetClientAdmission(ctx, principal, input.ProjectSlug, registrationID, input.Mode, input.AllowedRedirectHosts)
+		result, err := registrations.SetClientAdmission(ctx, principal, input.ProjectSlug, registrationID, input.Mode, input.AllowedRedirectHosts, input.RedirectHostReviewToken, checkProject)
 		if err != nil {
 			if toolResult, ok := clientAdmissionToolError(err); ok {
 				return toolResult, MCPClientAdmissionToolOutput{}, nil
@@ -153,13 +164,15 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 
 func clientAdmissionToolOutput(projectSlug, mcpID string, result ClientAdmission, message string) MCPClientAdmissionToolOutput {
 	return MCPClientAdmissionToolOutput{
-		ProjectSlug:          projectSlug,
-		MCPID:                mcpID,
-		Mode:                 result.Mode,
-		AllowedModes:         result.AllowedModes,
-		CustomClientURLs:     result.CustomClientURLs,
-		AllowedRedirectHosts: result.AllowedRedirectHosts,
-		Message:              message,
+		ProjectSlug:               projectSlug,
+		MCPID:                     mcpID,
+		Mode:                      result.Mode,
+		AllowedModes:              result.AllowedModes,
+		CustomClientURLs:          result.CustomClientURLs,
+		AllowedRedirectHosts:      result.AllowedRedirectHosts,
+		RegisteredRedirectClients: result.RegisteredRedirectClients,
+		RedirectHostPreview:       result.RedirectHostPreview,
+		Message:                   message,
 	}
 }
 
@@ -167,6 +180,10 @@ func clientAdmissionToolError(err error) (*mcp.CallToolResult, bool) {
 	switch {
 	case errors.Is(err, ErrClientAdmissionInvalid):
 		return clientAdmissionErrorTool("invalid_request", "This MCP server is not fully set up with its own sign-in settings, or something about it changed since you last looked. Read it again with find_mcp or get_mcp; do not retry the same input."), true
+	case errors.Is(err, ErrForbidden):
+		return clientAdmissionErrorTool("forbidden", "You do not have the required access to OAuth callback settings in this project."), true
+	case errors.Is(err, ErrClientAdmissionStaleReview):
+		return clientAdmissionErrorTool("redirect_host_review_required", "Nothing was changed. Call get_mcp_client_admission with the exact proposed hosts, show the current settings and affected callbacks to the user, and get explicit confirmation before applying the new review token."), true
 	case errors.Is(err, ErrClientAdmissionSharedIssuer):
 		return clientAdmissionErrorTool("invalid_request", "This MCP server does not have a dedicated project issuer. Manage its OAuth callback hosts in the issuer settings instead; nothing was changed."), true
 	case errors.Is(err, ErrClientAdmissionUnavailable):

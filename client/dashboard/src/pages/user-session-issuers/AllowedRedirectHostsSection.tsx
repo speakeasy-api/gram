@@ -22,6 +22,7 @@ import {
   hostCount,
   indexRedirectClients,
   redirectImpact,
+  redirectImpactTitle,
   sortedHosts,
   type RedirectClient,
 } from "./redirectHosts";
@@ -67,7 +68,7 @@ export function AllowedRedirectHostsSection({
   const [confirmOff, setConfirmOff] = useState<string>();
   const editorTrigger = useRef<HTMLButtonElement>(null);
   const turnOffTrigger = useRef<HTMLButtonElement>(null);
-  const [turningOff, setTurningOff] = useState(false);
+  const [saveAction, setSaveAction] = useState<"edit" | "turn-off">();
   const saved = sortedHosts(issuer.allowedRedirectHosts ?? []);
   const restricted = saved.length > 0;
   const savedKey = saved.join("\n");
@@ -75,14 +76,9 @@ export function AllowedRedirectHostsSection({
   const byHost = indexRedirectClients(registeredClients ?? []);
   const hosts = sortedHosts([...saved, ...byHost.keys()]);
   const allowed = new Set(saved);
-  const { blockedClients, unsupportedClients } = redirectImpact(
-    registeredClients ?? [],
-    allowed,
-  );
-  const blockedCount = blockedClients.size;
-  const partialBlock = [...blockedClients.values()].some((client) =>
-    client.hosts.some((host) => allowed.has(host)),
-  );
+  const { fullyBlocked, partiallyBlocked, unsupportedClients, blockedByHost } =
+    redirectImpact(registeredClients ?? [], allowed);
+  const impactTitle = redirectImpactTitle(fullyBlocked, partiallyBlocked);
   const update = useSaveProviderSettings(issuer, path, () => {
     setEditing(false);
     setConfirmOff(undefined);
@@ -91,7 +87,7 @@ export function AllowedRedirectHostsSection({
   const turnOffError =
     offIsStale && !update.isPending
       ? "The saved restriction changed. Reopen this confirmation to continue."
-      : turningOff
+      : saveAction === "turn-off"
         ? update.error?.message
         : undefined;
 
@@ -212,15 +208,14 @@ export function AllowedRedirectHostsSection({
             <HostsCallout title="No registered redirect hosts yet">
               <p>You can add a host before a client uses it.</p>
             </HostsCallout>
-          ) : restricted && blockedCount > 0 ? (
-            <HostsCallout
-              tone="warning"
-              title={`${blockedCount} registered ${blockedCount === 1 ? "client" : "clients"} ${partialBlock ? `${blockedCount === 1 ? "has" : "have"} a blocked redirect` : "can't finish signing in"}`}
-            >
-              <p>
-                Their redirect host isn't on the list. Add it back, or ask the
-                client to register again.
-              </p>
+          ) : restricted && impactTitle ? (
+            <HostsCallout tone="warning" title={impactTitle}>
+              {blockedByHost.size > 0 && (
+                <p>
+                  Some redirects use hosts outside the list. Add those hosts, or
+                  ask the clients to register again.
+                </p>
+              )}
             </HostsCallout>
           ) : null}
           {unsupportedClients.size > 0 && (
@@ -261,7 +256,7 @@ export function AllowedRedirectHostsSection({
                         ref={turnOffTrigger}
                         disabled={disabled || update.isPending}
                         onClick={() => {
-                          setTurningOff(false);
+                          setSaveAction(undefined);
                           setConfirmOff(savedKey);
                         }}
                       >
@@ -276,7 +271,10 @@ export function AllowedRedirectHostsSection({
                       disabled={
                         disabled || update.isPending || !registeredClients
                       }
-                      onClick={() => setEditing(true)}
+                      onClick={() => {
+                        setSaveAction(undefined);
+                        setEditing(true);
+                      }}
                     >
                       {restricted ? (
                         <PencilIcon aria-hidden="true" />
@@ -293,12 +291,13 @@ export function AllowedRedirectHostsSection({
                       registeredClients={registeredClients}
                       disabled={disabled}
                       isPending={update.isPending}
-                      error={update.error}
+                      error={saveAction === "edit" ? update.error : null}
                       onClose={() => setEditing(false)}
                       onRestoreFocus={() => editorTrigger.current?.focus()}
-                      onSave={(hosts) =>
-                        update.save({ allowedRedirectHosts: hosts })
-                      }
+                      onSave={(hosts) => {
+                        setSaveAction("edit");
+                        update.save({ allowedRedirectHosts: hosts });
+                      }}
                     />
                   )}
                   <Dialog.Root
@@ -357,7 +356,7 @@ export function AllowedRedirectHostsSection({
                                 update.isPending
                               )
                                 return;
-                              setTurningOff(true);
+                              setSaveAction("turn-off");
                               update.save({ allowedRedirectHosts: [] });
                             }}
                           >

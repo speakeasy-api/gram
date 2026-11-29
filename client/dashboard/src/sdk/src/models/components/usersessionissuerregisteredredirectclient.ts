@@ -7,6 +7,10 @@ import { remap as remap$ } from "../../lib/primitives.js";
 import { safeParse } from "../../lib/schemas.js";
 import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
+import {
+  UserSessionIssuerRegisteredRedirectClientSource,
+  UserSessionIssuerRegisteredRedirectClientSource$inboundSchema,
+} from "./usersessionissuerregisteredredirectclientsource.js";
 
 /**
  * A credential-free summary of redirect destinations for a registered OAuth client.
@@ -28,10 +32,7 @@ export type UserSessionIssuerRegisteredRedirectClient = {
    * The registered client name.
    */
   name: string;
-  /**
-   * Registration source: 'cimd' for a client discovered through a Client ID Metadata Document, or 'registered' when the registration method is not distinguished.
-   */
-  source: string;
+  source: UserSessionIssuerRegisteredRedirectClientSource;
 };
 
 /** @internal */
@@ -42,7 +43,7 @@ export const UserSessionIssuerRegisteredRedirectClient$inboundSchema:
       hosts: z.array(z.string()),
       id: z.string(),
       name: z.string(),
-      source: z.string(),
+      source: UserSessionIssuerRegisteredRedirectClientSource$inboundSchema,
     }),
     z.transform((v) => {
       return remap$(v, {

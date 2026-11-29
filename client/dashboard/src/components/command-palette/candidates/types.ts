@@ -7,6 +7,7 @@ type CandidateKind =
   | "page"
   | "recent"
   | "mcp_server"
+  | "mcp_sign_in"
   | "gateway"
   | "catalog"
   | "plugin"

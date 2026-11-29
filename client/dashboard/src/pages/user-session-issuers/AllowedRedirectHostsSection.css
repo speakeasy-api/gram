@@ -1,53 +1,53 @@
 /* Revision 4 settings card and its portalled confirmation. */
 .redirect-hosts-card,
 .redirect-hosts-dialog {
-  --rh-line: #dbdbdb;
-  --rh-row-line: #ebebeb;
-  --rh-surface: #fff;
-  --rh-subtle: #f8f8f8;
-  --rh-footer: #fbfbfb;
-  --rh-chip: #f3f3f3;
-  --rh-hover: #f2f2f2;
-  --rh-ink: #121212;
-  --rh-muted: rgb(18 18 18 / 64%);
-  --rh-ok: #3d5534;
-  --rh-ok-bg: #eef5eb;
-  --rh-ok-line: #cfe0c8;
-  --rh-warning: #9a4a1c;
-  --rh-warning-bg: #fff5ea;
-  --rh-warning-line: #f2d5b6;
-  --rh-info: #2463c4;
-  --rh-info-bg: #eef3fc;
-  --rh-info-line: #c9d9f3;
-  --rh-danger: #852220;
-  --rh-danger-bg: #fff2f2;
-  color: var(--rh-ink);
-  background: var(--rh-surface);
-  border-color: var(--rh-line);
+  --redirect-hosts-line: #dbdbdb;
+  --redirect-hosts-row-line: #ebebeb;
+  --redirect-hosts-surface: #fff;
+  --redirect-hosts-subtle: #f8f8f8;
+  --redirect-hosts-footer: #fbfbfb;
+  --redirect-hosts-chip: #f3f3f3;
+  --redirect-hosts-hover: #f2f2f2;
+  --redirect-hosts-ink: #121212;
+  --redirect-hosts-muted: rgb(18 18 18 / 64%);
+  --redirect-hosts-ok: #3d5534;
+  --redirect-hosts-ok-bg: #eef5eb;
+  --redirect-hosts-ok-line: #cfe0c8;
+  --redirect-hosts-warning: #9a4a1c;
+  --redirect-hosts-warning-bg: #fff5ea;
+  --redirect-hosts-warning-line: #f2d5b6;
+  --redirect-hosts-info: #2463c4;
+  --redirect-hosts-info-bg: #eef3fc;
+  --redirect-hosts-info-line: #c9d9f3;
+  --redirect-hosts-danger: #852220;
+  --redirect-hosts-danger-bg: #fff2f2;
+  color: var(--redirect-hosts-ink);
+  background: var(--redirect-hosts-surface);
+  border-color: var(--redirect-hosts-line);
   font: 14px/1.5 var(--font-diatype);
 }
 
 .dark :is(.redirect-hosts-card, .redirect-hosts-dialog) {
-  --rh-line: var(--border);
-  --rh-row-line: var(--border);
-  --rh-surface: var(--card);
-  --rh-subtle: var(--muted);
-  --rh-footer: color-mix(in srgb, var(--muted) 30%, var(--card));
-  --rh-chip: var(--muted);
-  --rh-hover: var(--accent);
-  --rh-ink: var(--foreground);
-  --rh-muted: var(--muted-foreground);
-  --rh-ok: #a9d09c;
-  --rh-ok-bg: #232f23;
-  --rh-ok-line: #3b5237;
-  --rh-warning: #f5b181;
-  --rh-warning-bg: #3a2920;
-  --rh-warning-line: #63432d;
-  --rh-info: #a0c5fd;
-  --rh-info-bg: #212f44;
-  --rh-info-line: #3d5576;
-  --rh-danger: #f2908d;
-  --rh-danger-bg: #482927;
+  --redirect-hosts-line: var(--border);
+  --redirect-hosts-row-line: var(--border);
+  --redirect-hosts-surface: var(--card);
+  --redirect-hosts-subtle: var(--muted);
+  --redirect-hosts-footer: color-mix(in srgb, var(--muted) 30%, var(--card));
+  --redirect-hosts-chip: var(--muted);
+  --redirect-hosts-hover: var(--accent);
+  --redirect-hosts-ink: var(--foreground);
+  --redirect-hosts-muted: var(--muted-foreground);
+  --redirect-hosts-ok: #a9d09c;
+  --redirect-hosts-ok-bg: #232f23;
+  --redirect-hosts-ok-line: #3b5237;
+  --redirect-hosts-warning: #f5b181;
+  --redirect-hosts-warning-bg: #3a2920;
+  --redirect-hosts-warning-line: #63432d;
+  --redirect-hosts-info: #a0c5fd;
+  --redirect-hosts-info-bg: #212f44;
+  --redirect-hosts-info-line: #3d5576;
+  --redirect-hosts-danger: #f2908d;
+  --redirect-hosts-danger-bg: #482927;
 }
 
 .redirect-hosts-heading,
@@ -58,7 +58,7 @@
 
 .redirect-hosts-description {
   max-width: 640px;
-  color: var(--rh-muted, var(--muted-foreground));
+  color: var(--redirect-hosts-muted, var(--muted-foreground));
   font: 14px/21px var(--font-diatype);
 }
 
@@ -74,8 +74,8 @@
   place-items: center;
   width: 36px;
   height: 36px;
-  border: 1px solid var(--rh-line);
-  background: var(--rh-subtle);
+  border: 1px solid var(--redirect-hosts-line);
+  background: var(--redirect-hosts-subtle);
 }
 
 .redirect-hosts-status-title {
@@ -102,9 +102,9 @@
   gap: 5px;
   height: 20px;
   padding: 0 5px;
-  border: 1px solid var(--rh-row-line);
-  background: var(--rh-chip);
-  color: var(--rh-ink);
+  border: 1px solid var(--redirect-hosts-row-line);
+  background: var(--redirect-hosts-chip);
+  color: var(--redirect-hosts-ink);
   font: 12px/1 var(--font-diatype-mono);
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -117,15 +117,15 @@
 
 .redirect-hosts-status-icon[data-tone="ok"],
 .redirect-hosts-tag[data-tone="ok"] {
-  color: var(--rh-ok);
-  background: var(--rh-ok-bg);
-  border-color: var(--rh-ok-line);
+  color: var(--redirect-hosts-ok);
+  background: var(--redirect-hosts-ok-bg);
+  border-color: var(--redirect-hosts-ok-line);
 }
 
 .redirect-hosts-tag[data-tone="warning"] {
-  color: var(--rh-warning);
-  background: var(--rh-warning-bg);
-  border-color: var(--rh-warning-line);
+  color: var(--redirect-hosts-warning);
+  background: var(--redirect-hosts-warning-bg);
+  border-color: var(--redirect-hosts-warning-line);
 }
 
 .redirect-hosts-dot {
@@ -137,7 +137,7 @@
 
 .redirect-hosts-table-wrap {
   overflow-x: auto;
-  border-top: 1px solid var(--rh-line);
+  border-top: 1px solid var(--redirect-hosts-line);
 }
 
 .redirect-hosts-table {
@@ -148,9 +148,9 @@
 
 .redirect-hosts-table thead th {
   padding: 9px 16px;
-  border-bottom: 1px solid var(--rh-line);
-  background: var(--rh-subtle);
-  color: var(--rh-muted);
+  border-bottom: 1px solid var(--redirect-hosts-line);
+  background: var(--redirect-hosts-subtle);
+  color: var(--redirect-hosts-muted);
   font: 12px var(--font-diatype-mono);
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -159,7 +159,7 @@
 
 .redirect-hosts-table tbody :is(th, td) {
   padding: 12px 16px;
-  border-bottom: 1px solid var(--rh-row-line);
+  border-bottom: 1px solid var(--redirect-hosts-row-line);
   font-weight: 400;
   vertical-align: middle;
   overflow-wrap: anywhere;
@@ -188,7 +188,7 @@
 .redirect-hosts-inventory,
 .redirect-hosts-callout p,
 .redirect-hosts-dialog p {
-  color: var(--rh-muted);
+  color: var(--redirect-hosts-muted);
 }
 
 .redirect-hosts-notices:not(:empty) {
@@ -209,24 +209,24 @@
   align-items: flex-start;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid var(--rh-info-line);
-  background: var(--rh-info-bg);
+  border: 1px solid var(--redirect-hosts-info-line);
+  background: var(--redirect-hosts-info-bg);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 
 .redirect-hosts-callout svg {
   margin-top: 1px;
-  color: var(--rh-info);
+  color: var(--redirect-hosts-info);
 }
 
 .redirect-hosts-callout[data-tone="warning"] {
-  border-color: var(--rh-warning-line);
-  background: var(--rh-warning-bg);
+  border-color: var(--redirect-hosts-warning-line);
+  background: var(--redirect-hosts-warning-bg);
 }
 
 .redirect-hosts-callout[data-tone="warning"] svg {
-  color: var(--rh-warning);
+  color: var(--redirect-hosts-warning);
 }
 
 .redirect-hosts-callout strong {
@@ -242,12 +242,12 @@
   gap: 16px;
   min-height: 56px;
   padding: 12px 24px;
-  border-top: 1px solid var(--rh-line);
-  background: var(--rh-footer);
+  border-top: 1px solid var(--redirect-hosts-line);
+  background: var(--redirect-hosts-footer);
 }
 
 .redirect-hosts-hint {
-  color: var(--rh-muted);
+  color: var(--redirect-hosts-muted);
   font-size: 13px;
 }
 
@@ -259,7 +259,7 @@
   height: 32px;
   padding: 0 12px;
   border: 1px solid transparent;
-  color: var(--rh-ink);
+  color: var(--redirect-hosts-ink);
   font: 13px/1 var(--font-diatype-mono);
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -273,45 +273,49 @@
 }
 
 .redirect-hosts-button:hover {
-  background: var(--rh-hover);
+  background: var(--redirect-hosts-hover);
 }
 
 .redirect-hosts-button[data-kind="primary"] {
-  color: var(--rh-surface);
-  background: var(--rh-ink);
+  color: var(--redirect-hosts-surface);
+  background: var(--redirect-hosts-ink);
 }
 
 .redirect-hosts-button[data-kind="primary"]:hover {
-  background: color-mix(in srgb, var(--rh-ink) 85%, var(--rh-surface));
+  background: color-mix(
+    in srgb,
+    var(--redirect-hosts-ink) 85%,
+    var(--redirect-hosts-surface)
+  );
 }
 
 .redirect-hosts-button[data-kind="secondary"] {
-  border-color: var(--rh-line);
+  border-color: var(--redirect-hosts-line);
 }
 
 .redirect-hosts-button[data-kind="secondary"]:hover {
-  border-color: var(--rh-muted);
+  border-color: var(--redirect-hosts-muted);
 }
 
 .redirect-hosts-button[data-kind="danger-ghost"] {
-  color: var(--rh-danger);
+  color: var(--redirect-hosts-danger);
 }
 
 .redirect-hosts-button[data-kind="danger-ghost"]:hover {
-  background: var(--rh-danger-bg);
+  background: var(--redirect-hosts-danger-bg);
 }
 
 .redirect-hosts-button[data-kind="danger"] {
-  color: var(--rh-surface);
-  background: var(--rh-danger);
+  color: var(--redirect-hosts-surface);
+  background: var(--redirect-hosts-danger);
 }
 
 .redirect-hosts-button[data-kind="danger"]:hover {
-  background: color-mix(in srgb, var(--rh-danger) 80%, #121212);
+  background: color-mix(in srgb, var(--redirect-hosts-danger) 80%, #121212);
 }
 
 .redirect-hosts-button:focus-visible {
-  outline: 2px solid var(--rh-info);
+  outline: 2px solid var(--redirect-hosts-info);
   outline-offset: 2px;
 }
 
@@ -336,7 +340,7 @@
   max-height: calc(100dvh - 32px);
   overflow: auto;
   transform: translate(-50%, -50%);
-  border: 1px solid var(--rh-line);
+  border: 1px solid var(--redirect-hosts-line);
   box-shadow: 0 20px 60px rgb(0 0 0 / 18%);
 }
 
@@ -347,7 +351,7 @@
 }
 
 .redirect-hosts-dialog-body [role="alert"] {
-  color: var(--rh-danger);
+  color: var(--redirect-hosts-danger);
 }
 
 .redirect-hosts-dialog-footer {

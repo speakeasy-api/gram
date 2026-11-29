@@ -308,12 +308,6 @@ WHERE issuer.id = @id
     OR (issuer.project_id IS NOT NULL AND project.organization_id = @organization_id::text AND project.deleted IS FALSE)
   );
 
--- name: SetUserSessionClientProjectFixture :exec
--- Test fixture: build legacy placements that normal registration cannot create.
-UPDATE user_session_clients
-SET project_id = @project_id::uuid
-WHERE id = @id::uuid;
-
 -- name: ListOrganizationUserSessionIssuerRedirectClients :many
 -- Read callback registrations for a visible issuer without selecting OAuth credentials.
 SELECT client.id, client.project_id, client.client_name, client.redirect_uris,

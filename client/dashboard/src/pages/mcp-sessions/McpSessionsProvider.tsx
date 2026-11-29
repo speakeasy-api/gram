@@ -309,7 +309,10 @@ function HeaderSettingLink({
  * The organization's view of the provider, which Settings and MCP servers
  * read. Gated on the organization's scopes, as the provider page was.
  */
-function useProviderDetail(issuerId: string): {
+function useProviderDetail(
+  issuerId: string,
+  includeRegisteredRedirectClients?: boolean,
+): {
   issuer: UserSessionIssuer | undefined;
   isPending: boolean;
   missing: boolean;
@@ -317,10 +320,11 @@ function useProviderDetail(issuerId: string): {
   isFetching: boolean;
   refetch: () => void;
 } {
-  const query = useOrganizationUserSessionIssuer({ id: issuerId }, undefined, {
-    throwOnError: false,
-    retry: false,
-  });
+  const query = useOrganizationUserSessionIssuer(
+    { id: issuerId, includeRegisteredRedirectClients },
+    undefined,
+    { throwOnError: false, retry: false },
+  );
   return {
     issuer: query.data,
     isPending: query.isPending,
@@ -411,7 +415,7 @@ function ProviderSettings({ issuerId }: { issuerId: string }): JSX.Element {
   const project = useProject();
   const routes = useRoutes();
   const { issuer, isPending, missing, error, isFetching, refetch } =
-    useProviderDetail(issuerId);
+    useProviderDetail(issuerId, true);
   // Header links and old bookmarks land on a section or an area.
   useScrollToSettingsHash(SCROLLABLE_SETTINGS_IDS, !!issuer);
   if (isPending) return <SkeletonTable label="Loading settings" />;

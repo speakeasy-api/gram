@@ -17,6 +17,7 @@ import (
 	goahttp "goa.design/goa/v3/http"
 
 	"github.com/speakeasy-api/gram/server/internal/mcp"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -38,6 +39,7 @@ func TestOAuthIssuerRedirectHostsDCR(t *testing.T) {
 		t.Run(route, func(t *testing.T) {
 			t.Parallel()
 			ctx, ti := newTestMCPService(t)
+			rec := recordConnections(t, ti)
 			f := seedSharedIssuer(t, ctx, ti)
 			path := "/mcp/" + f.slugA
 			if route == "shared" {
@@ -57,6 +59,9 @@ func TestOAuthIssuerRedirectHostsDCR(t *testing.T) {
 			var registrationError map[string]string
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &registrationError))
 			require.Equal(t, "invalid_redirect_uri", registrationError["error"])
+			if route == "endpoint" {
+				rec.RequireEnded(mcpconnectionattempts.StepInboundAuthorize, mcpconnectionattempts.CodeRedirectHostDenied)
+			}
 
 			clientID := registerErrorTestClient(t, ctx, mux, path, sharedTestRedirectURI)
 			q := url.Values{
@@ -77,9 +82,15 @@ func TestOAuthIssuerRedirectHostsDCR(t *testing.T) {
 			require.Equal(t, http.StatusFound, authorize().Code)
 
 			setIssuerRedirectHosts(t, ctx, ti, f.issuer.ID, "other.example")
+			before := len(rec.Rows())
 			w = authorize()
 			requireAuthorizeOAuthError(t, w, http.StatusBadRequest, "invalid_request")
 			require.Empty(t, w.Header().Get("Location"))
+			rows := rec.Rows()
+			require.Len(t, rows, before+1)
+			require.Equal(t, mcpconnectionattempts.StepInboundAuthorize.String(), rows[before].Step)
+			require.Equal(t, mcpconnectionattempts.CodeRedirectHostDenied.String(), rows[before].Reason)
+			require.True(t, rows[before].IsFinal)
 			if route == "shared" {
 				// A rejected resource would normally auto-redirect to this
 				// registered loopback URI, even before authentication.
@@ -95,6 +106,7 @@ func TestOAuthIssuerRedirectHostsDCR(t *testing.T) {
 func TestOAuthIssuerRedirectHostsCIMD(t *testing.T) {
 	t.Parallel()
 	ctx, ti, ds, toolset := newTestCIMDService(t)
+	rec := recordConnections(t, ti)
 	issuerID := toolset.UserSessionIssuerID.UUID
 	setIssuerRedirectHosts(t, ctx, ti, issuerID, "127.0.0.1")
 	const registeredURI = "http://127.0.0.1:33418/callback"
@@ -108,6 +120,7 @@ func TestOAuthIssuerRedirectHostsCIMD(t *testing.T) {
 	w := authorize()
 	requireAuthorizeOAuthError(t, w, http.StatusBadRequest, "invalid_client")
 	require.Empty(t, w.Header().Get("Location"))
+	rec.RequireEnded(mcpconnectionattempts.StepInboundAuthorize, mcpconnectionattempts.CodeRedirectHostDenied)
 	_, err := usersessions_repo.New(ti.conn).GetUserSessionClientByClientID(ctx, usersessions_repo.GetUserSessionClientByClientIDParams{
 		UserSessionIssuerID: issuerID,
 		ClientID:            ds.clientID,

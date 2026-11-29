@@ -28,6 +28,7 @@ const clientAdmissionCustomURLLimit = 50
 var (
 	ErrClientAdmissionInvalid      = errors.New("invalid platform mcp client admission request")
 	ErrClientAdmissionUnavailable  = errors.New("platform mcp client admission unavailable")
+	ErrClientAdmissionStaleReview  = errors.New("platform mcp redirect host review missing or stale")
 	ErrClientAdmissionSharedIssuer = errors.New("platform mcp redirect hosts require a dedicated project issuer")
 )
 
@@ -35,10 +36,12 @@ var (
 // issuer. Mode is always the EFFECTIVE mode: an issuer that never had one set
 // reports the resolved default, matching what the dashboard shows.
 type ClientAdmission struct {
-	Mode                 string
-	AllowedModes         []string
-	CustomClientURLs     []string
-	AllowedRedirectHosts []string
+	Mode                      string
+	AllowedModes              []string
+	CustomClientURLs          []string
+	AllowedRedirectHosts      []string
+	RegisteredRedirectClients *[]RegisteredRedirectClient
+	RedirectHostPreview       *RedirectHostPreview
 }
 
 // ClientAdmissionService reads and writes the CIMD admission policy of the
@@ -62,16 +65,29 @@ func (s *ClientAdmissionService) valid() bool {
 	return s != nil && s.db != nil && s.audit != nil
 }
 
-func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (ClientAdmission, error) {
+func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, proposedRedirectHosts []string, includeRedirectInventory bool) (ClientAdmission, error) {
 	if !s.valid() || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
 		return ClientAdmission{}, ErrClientAdmissionUnavailable
 	}
-	registration, err := s.admissionRegistration(ctx, s.db, principal, project, registrationID)
+	hosts, err := oauthwire.NormalizeRedirectHosts(proposedRedirectHosts)
+	if err != nil {
+		return ClientAdmission{}, fmt.Errorf("%w: %w", ErrClientAdmissionInvalid, err)
+	}
+	// Read the policy version, attachment scope and inventory in one snapshot.
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly,
+		DeferrableMode: "", BeginQuery: "", CommitQuery: "",
+	})
+	if err != nil {
+		return ClientAdmission{}, fmt.Errorf("begin platform mcp client admission read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	registration, err := s.admissionRegistration(ctx, tx, principal, project, registrationID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
 	issuerID := registration.UserSessionIssuerID.UUID
-	q := usersessionsrepo.New(s.db)
+	q := usersessionsrepo.New(tx)
 	issuer, err := q.GetUserSessionIssuerByID(ctx, usersessionsrepo.GetUserSessionIssuerByIDParams{ID: issuerID, ProjectID: project.ID, OrganizationID: principal.OrganizationID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ClientAdmission{}, ErrRegistrationInvalid
@@ -83,12 +99,36 @@ func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, p
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	return clientAdmission(issuer, urls), nil
+	result := clientAdmission(issuer, urls)
+	if !includeRedirectInventory {
+		return result, nil
+	}
+	dedicated, err := dedicatedRedirectHostIssuer(ctx, q, issuer, registration, principal.OrganizationID, project.ID)
+	if err != nil {
+		return ClientAdmission{}, err
+	}
+	if dedicated {
+		clients, err := registeredRedirectClients(ctx, q, issuer.ID, principal.OrganizationID, project.ID)
+		if err != nil {
+			return ClientAdmission{}, err
+		}
+		result.RegisteredRedirectClients = &clients
+		if hosts != nil {
+			preview, err := previewRedirectHosts(issuer, registration.ID, hosts, clients)
+			if err != nil {
+				return ClientAdmission{}, err
+			}
+			result.RedirectHostPreview = &preview
+		}
+	} else if hosts != nil {
+		return ClientAdmission{}, ErrClientAdmissionSharedIssuer
+	}
+	return result, nil
 }
 
 // Set patches the admission mode and/or redirect hosts. The caller is
 // responsible for having obtained explicit user confirmation of the changes.
-func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, mode string, allowedRedirectHosts []string) (ClientAdmission, error) {
+func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, mode string, allowedRedirectHosts []string, redirectHostReviewToken string) (ClientAdmission, error) {
 	if !s.valid() || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
 		return ClientAdmission{}, ErrClientAdmissionUnavailable
 	}
@@ -131,17 +171,23 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 		// The issuer row lock also conflicts with foreign-key checks on new
 		// attachments. Read live attachments after taking the lock; registration
 		// ownership alone does not establish that this setting only affects one MCP.
-		attachments, err := q.ListOrganizationManagedUserSessionIssuerMCPServers(ctx, usersessionsrepo.ListOrganizationManagedUserSessionIssuerMCPServersParams{
-			UserSessionIssuerID: issuerID,
-			OrganizationID:      principal.OrganizationID,
-			Cursor:              uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-			LimitValue:          2,
-		})
+		dedicated, err := dedicatedRedirectHostIssuer(ctx, q, existing, registration, principal.OrganizationID, project.ID)
 		if err != nil {
-			return ClientAdmission{}, fmt.Errorf("check platform mcp redirect host scope: %w", err)
+			return ClientAdmission{}, err
 		}
-		if existing.AuthorizationServerMode != "endpoint" || len(attachments) != 1 || attachments[0].Kind != "mcp_server" || attachments[0].ID != registration.McpServerID.UUID || attachments[0].ProjectID != project.ID {
+		if !dedicated {
 			return ClientAdmission{}, ErrClientAdmissionSharedIssuer
+		}
+		clients, err := registeredRedirectClients(ctx, q, issuerID, principal.OrganizationID, project.ID)
+		if err != nil {
+			return ClientAdmission{}, err
+		}
+		token, err := redirectHostReviewTokenFor(existing, registration.ID, hosts, clients)
+		if err != nil {
+			return ClientAdmission{}, err
+		}
+		if redirectHostReviewToken != token {
+			return ClientAdmission{}, ErrClientAdmissionStaleReview
 		}
 	}
 	updated, err := q.UpdateUserSessionIssuer(ctx, usersessionsrepo.UpdateUserSessionIssuerParams{
@@ -226,5 +272,9 @@ func clientAdmission(issuer usersessionsrepo.UserSessionIssuer, urls []string) C
 	for _, value := range admission.Modes() {
 		allowed = append(allowed, string(value))
 	}
-	return ClientAdmission{Mode: string(mode), AllowedModes: allowed, CustomClientURLs: urls, AllowedRedirectHosts: append([]string{}, issuer.AllowedRedirectHosts...)}
+	return ClientAdmission{
+		Mode: string(mode), AllowedModes: allowed, CustomClientURLs: urls,
+		AllowedRedirectHosts:      append([]string{}, issuer.AllowedRedirectHosts...),
+		RegisteredRedirectClients: nil, RedirectHostPreview: nil,
+	}
 }

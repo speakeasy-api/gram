@@ -248,9 +248,10 @@ var _ = Service("organizationUserSessionIssuers", func() {
 	})
 
 	Method("getIssuer", func() {
-		Description("Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Includes registered redirect clients when the caller can read the projects that own the registrations.")
+		Description("Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Registered redirect clients are optional and require read access to all registration projects.")
 		Payload(func() {
 			Attribute("id", String, "The user_session_issuer id.", func() { Format(FormatUUID) })
+			Attribute("include_registered_redirect_clients", Boolean, "Include the complete active client redirect inventory when authorized. The inventory is omitted unless requested and fully readable.")
 			Required("id")
 			security.SessionPayload()
 		})
@@ -258,6 +259,7 @@ var _ = Service("organizationUserSessionIssuers", func() {
 		HTTP(func() {
 			GET("/rpc/organizationUserSessionIssuers.get")
 			Param("id")
+			Param("include_registered_redirect_clients")
 			security.SessionHeader()
 			Response(StatusOK)
 		})
@@ -608,7 +610,7 @@ var UserSessionIssuer = Type("UserSessionIssuer", func() {
 	Attribute("authn_challenge_mode", String, "chain | interactive.")
 	Attribute("session_duration_hours", Int, "Maximum issued user session lifetime, in hours.")
 	Attribute("allowed_redirect_hosts", ArrayOf(String), "Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.")
-	Attribute("registered_redirect_clients", ArrayOf(UserSessionIssuerRegisteredRedirectClient), "Active client redirect inventory, included only in organization issuer detail when the caller can read the registration projects.", func() {
+	Attribute("registered_redirect_clients", ArrayOf(UserSessionIssuerRegisteredRedirectClient), "Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations.", func() {
 		// Distinguish a confirmed empty inventory from one the caller cannot read.
 		Meta("struct:tag:json", "registered_redirect_clients,omitzero")
 	})
@@ -648,10 +650,17 @@ var UserSessionIssuerRegisteredRedirectClient = Type("UserSessionIssuerRegistere
 	Description("A credential-free summary of redirect destinations for a registered OAuth client.")
 	Attribute("id", String, "The internal registration id.", func() { Format(FormatUUID) })
 	Attribute("name", String, "The registered client name.")
-	Attribute("source", String, "Registration source: 'cimd' for a client discovered through a Client ID Metadata Document, or 'registered' when the registration method is not distinguished.")
+	Attribute("source", UserSessionIssuerRegisteredRedirectClientSource)
 	Attribute("hosts", ArrayOf(String), "Distinct normalized HTTP and HTTPS hostnames or IP addresses.")
 	Attribute("has_unsupported_redirect", Boolean, "Whether at least one registered redirect cannot be represented by an allowed host.")
 	Required("id", "name", "source", "hosts", "has_unsupported_redirect")
+})
+
+var UserSessionIssuerRegisteredRedirectClientSource = Type("UserSessionIssuerRegisteredRedirectClientSource", String, func() {
+	Meta("struct:pkg:path", "types")
+	Description("Registration source: 'cimd' for a client discovered through a Client ID Metadata Document, or 'registered' when the registration method is not distinguished.")
+	Enum("cimd", "registered")
+	Meta("openapi:extension:x-speakeasy-unknown-values", "disallow")
 })
 
 var UserSessionIssuerAuthenticationHostImpact = Type("UserSessionIssuerAuthenticationHostImpact", func() {

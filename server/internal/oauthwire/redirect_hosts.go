@@ -50,6 +50,7 @@ func canonicalRedirectHost(s string) (string, bool) {
 		ip = strings.TrimSuffix(ip, ".")
 	}
 	if addr, err := netip.ParseAddr(ip); err == nil {
+		// Preserve the literal address family: a mapped IPv6 host is not an exact IPv4 host match.
 		return addr.String(), addr.Zone() == ""
 	}
 	// Require ASCII (internationalized names can be supplied as Punycode).
@@ -101,7 +102,7 @@ func RedirectHost(rawURI string) (string, bool) {
 func ValidateRegistrationRedirectHosts(allowed, uris []string) *Error {
 	for _, uri := range uris {
 		if !RedirectHostAllowed(allowed, uri) {
-			return &Error{Code: "invalid_redirect_uri", Description: RedirectHostDeniedDescription}
+			return &Error{Code: "invalid_redirect_uri", Description: RedirectHostDeniedDescription, redirectHostDenied: true}
 		}
 	}
 	return nil

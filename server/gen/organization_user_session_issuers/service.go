@@ -25,8 +25,8 @@ type Service interface {
 	// its owning project name. Requires org:read.
 	ListIssuers(context.Context, *ListIssuersPayload) (res *ListOrganizationUserSessionIssuersResult, err error)
 	// Get any user_session_issuer in the caller's organization, organization-owned
-	// or project-specific, by id. Requires org:read. Includes registered redirect
-	// clients when the caller can read the projects that own the registrations.
+	// or project-specific, by id. Requires org:read. Registered redirect clients
+	// are optional and require read access to all registration projects.
 	GetIssuer(context.Context, *GetIssuerPayload) (res *types.UserSessionIssuer, err error)
 	// Update an organization-owned user_session_issuer. Requires org:admin.
 	UpdateIssuer(context.Context, *UpdateIssuerPayload) (res *types.UserSessionIssuer, err error)
@@ -212,8 +212,11 @@ type GetIssuerMigratePreflightPayload struct {
 // service getIssuer method.
 type GetIssuerPayload struct {
 	// The user_session_issuer id.
-	ID           string
-	SessionToken *string
+	ID string
+	// Include the complete active client redirect inventory when authorized. The
+	// inventory is omitted unless requested and fully readable.
+	IncludeRegisteredRedirectClients *bool
+	SessionToken                     *string
 }
 
 // ListCimdClientsPayload is the payload type of the

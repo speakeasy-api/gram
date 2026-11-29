@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/internal/assets"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 )
 
 var ErrRegistrationUnavailable = errors.New("platform mcp catalog registration unavailable")
@@ -226,23 +227,56 @@ func (s *RegistrationService) WithClientAdmission(clientAdmission *ClientAdmissi
 	return s
 }
 
-func (s *RegistrationService) GetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID string) (ClientAdmission, error) {
+type clientAdmissionProjectCheck func(context.Context, ...authz.Check) error
+
+func (s *RegistrationService) GetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID string, proposedRedirectHosts []string, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
 	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, registrationID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	return s.clientAdmission.Get(ctx, principal, project, parsedID)
+	// The inventory is an additional project-scoped read. Preserve mode-only
+	// reads for existing callers that do not have project read access.
+	allowed, err := clientAdmissionProjectAllowed(ctx, checkProject, authz.Project(authz.ProjectIDOf(project.ID)).Read())
+	if err != nil {
+		return ClientAdmission{}, err
+	}
+	if !allowed && proposedRedirectHosts != nil {
+		return ClientAdmission{}, ErrForbidden
+	}
+	return s.clientAdmission.Get(ctx, principal, project, parsedID, proposedRedirectHosts, allowed)
 }
 
 // SetClientAdmission applies a confirmed client admission change. Confirmation is
 // enforced at the tool boundary; this path assumes it and only verifies that
 // the caller may act on the registration.
-func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID, mode string, allowedRedirectHosts []string) (ClientAdmission, error) {
+func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID, mode string, allowedRedirectHosts []string, redirectHostReviewToken string, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
 	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, registrationID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	return s.clientAdmission.Set(ctx, principal, project, parsedID, mode, allowedRedirectHosts)
+	if allowedRedirectHosts != nil {
+		allowed, err := clientAdmissionProjectAllowed(ctx, checkProject, authz.Project(authz.ProjectIDOf(project.ID)).Write())
+		if err != nil {
+			return ClientAdmission{}, err
+		}
+		if !allowed {
+			return ClientAdmission{}, ErrForbidden
+		}
+	}
+	return s.clientAdmission.Set(ctx, principal, project, parsedID, mode, allowedRedirectHosts, redirectHostReviewToken)
+}
+
+func clientAdmissionProjectAllowed(ctx context.Context, checkProject clientAdmissionProjectCheck, check authz.Check) (bool, error) {
+	if checkProject == nil {
+		return false, nil
+	}
+	if err := checkProject(ctx, check); err != nil {
+		if isAuthorizationDenied(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("authorize platform mcp redirect host settings: %w", err)
+	}
+	return true, nil
 }
 
 // clientAdmissionTarget applies the shared preconditions of both admission

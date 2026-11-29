@@ -17,6 +17,7 @@ const mutations = vi.hoisted(() => ({
   organization: vi.fn(),
   project: vi.fn(),
   disabled: false,
+  organizationError: null as Error | null,
 }));
 
 vi.mock(
@@ -25,7 +26,7 @@ vi.mock(
     useUpdateOrganizationUserSessionIssuerMutation: () => ({
       mutate: mutations.organization,
       isPending: false,
-      error: null,
+      error: mutations.organizationError,
     }),
   }),
 );
@@ -92,6 +93,7 @@ afterEach(() => {
   mutations.organization.mockReset();
   mutations.project.mockReset();
   mutations.disabled = false;
+  mutations.organizationError = null;
 });
 
 function issuer(projectId: string, mode = "open"): UserSessionIssuer {
@@ -234,12 +236,19 @@ it("selects distinct registered hosts, reports affected clients and sends only e
     dialog.getByRole("checkbox", { name: "b.example.com", checked: true }),
   ).toBeTruthy();
   expect(
-    dialog.getByText("1 registered client has at least one blocked redirect"),
+    dialog.getByText("1 registered client has a blocked redirect"),
   ).toBeTruthy();
   fireEvent.click(a);
+  expect(dialog.getByText("1 of 2 selected").getAttribute("role")).toBe(
+    "status",
+  );
   expect(
-    dialog.getByText("2 registered clients have at least one blocked redirect"),
-  ).toBeTruthy();
+    dialog
+      .getByText(
+        "1 registered client can’t finish signing in; 1 registered client has a blocked redirect",
+      )
+      .getAttribute("role"),
+  ).toBeNull();
   const field = dialog.getByRole("textbox", { name: "Add a host" });
   fireEvent.change(field, { target: { value: "*.example.com" } });
   fireEvent.click(dialog.getByRole("button", { name: "Add" }));
@@ -255,6 +264,9 @@ it("selects distinct registered hosts, reports affected clients and sends only e
   fireEvent.click(dialog.getByRole("button", { name: "Review" }));
   expect(dialog.getByText("What changes")).toBeTruthy();
   expect(dialog.getByText("How matching works")).toBeTruthy();
+  expect(
+    dialog.getByText(/Dashboard Inspect sign-in also requires/),
+  ).toBeTruthy();
   const changes = within(dialog.getByRole("list", { name: "Host changes" }));
   expect(changes.getAllByText("Allow")).toHaveLength(2);
   expect(changes.getByText("Blocked")).toBeTruthy();
@@ -291,6 +303,11 @@ it("prevents empty and unchanged edits and distinguishes changes from already bl
   const blockedRow = table.getByRole("row", { name: /b\.example\.com/ });
   expect(within(blockedRow).getByText("Blocked")).toBeTruthy();
   expect(table.getAllByText("Allowed")).toHaveLength(2);
+  expect(
+    screen.getByText(
+      "1 registered client can’t finish signing in; 1 registered client has a blocked redirect",
+    ),
+  ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Edit hosts" }));
   const dialog = within(screen.getByRole("dialog"));
   fireEvent.click(dialog.getByRole("button", { name: "Review" }));
@@ -353,6 +370,36 @@ it("only clears redirect hosts when explicitly confirmed", () => {
   expect(mutations.project).not.toHaveBeenCalled();
 });
 
+it("keeps a turn-off error out of the host editor", () => {
+  mutations.organization.mockImplementation(() => {
+    mutations.organizationError = new Error("Could not turn off restriction");
+  });
+  show(
+    <AllowedRedirectHostsSection
+      issuer={{ ...issuer(""), allowedRedirectHosts: ["a.example.com"] }}
+      registeredClients={registeredClients}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+  const confirmation = within(screen.getByRole("dialog"));
+  expect(confirmation.queryByRole("alert")).toBeNull();
+  fireEvent.click(confirmation.getByRole("button", { name: "Turn off" }));
+  expect(confirmation.getByRole("alert").textContent).toBe(
+    "Could not turn off restriction",
+  );
+  fireEvent.click(confirmation.getByRole("button", { name: "Keep it on" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit hosts" }));
+  const editor = within(screen.getByRole("dialog"));
+  fireEvent.click(editor.getByRole("checkbox", { name: "b.example.com" }));
+  fireEvent.click(editor.getByRole("button", { name: "Review" }));
+  expect(editor.queryByRole("alert")).toBeNull();
+  mutations.organization.mockImplementation(() => {
+    mutations.organizationError = new Error("Could not save hosts");
+  });
+  fireEvent.click(editor.getByRole("button", { name: "Save changes" }));
+  expect(editor.getByRole("alert").textContent).toBe("Could not save hosts");
+});
+
 it("does not edit another project's redirect hosts or bypass the write scope", () => {
   const other = show(
     <AllowedRedirectHostsSection
@@ -363,9 +410,10 @@ it("does not edit another project's redirect hosts or bypass the write scope", (
   );
   expect(screen.getByText("a.example.com")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Edit hosts" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Turn off" })).toBeNull();
   other.unmount();
   mutations.disabled = true;
-  show(
+  const unrestricted = show(
     <AllowedRedirectHostsSection
       issuer={issuer("")}
       registeredClients={registeredClients}
@@ -375,6 +423,19 @@ it("does not edit another project's redirect hosts or bypass the write scope", (
     screen.getByRole<HTMLButtonElement>("button", { name: "Restrict hosts" })
       .disabled,
   ).toBe(true);
+  unrestricted.unmount();
+  show(
+    <AllowedRedirectHostsSection
+      issuer={{ ...issuer("p_a"), allowedRedirectHosts: ["a.example.com"] }}
+      editableProjectId="p_a"
+      registeredClients={registeredClients}
+    />,
+  );
+  for (const name of ["Edit hosts", "Turn off"]) {
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name }).disabled,
+    ).toBe(true);
+  }
 });
 
 it("explains an unreadable inventory without offering a retry", () => {
