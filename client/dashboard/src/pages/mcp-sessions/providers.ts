@@ -82,7 +82,7 @@ export function providerScopeLabel(
 }
 
 /** The client access mode as Settings words it. */
-export function clientAccessLabel(mode: string): string {
+function clientAccessLabel(mode: string): string {
   if (mode === "presets") return "Known clients";
   // "reporting" is a legacy value that admits what "open" admits.
   if (mode === "open" || mode === "reporting") return "Any client";
