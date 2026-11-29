@@ -373,7 +373,7 @@ it("does not edit another project's redirect hosts or bypass the write scope", (
 });
 
 it("treats unavailable inventory differently from an empty inventory", () => {
-  const retry = vi.fn();
+  const retry = vi.fn<() => void>();
   const section = show(
     <AllowedRedirectHostsSection issuer={issuer("")} retryInventory={retry} />,
   );
