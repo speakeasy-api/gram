@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-redis/redis_rate/v10"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -72,7 +73,8 @@ import (
 )
 
 type Service struct {
-	pluginRepositoryGitHub *plugins.GitHubConfig
+	pluginRepositoryGitHub       *plugins.GitHubConfig
+	pluginRepositoryPreviewLimit *redis_rate.Limiter
 
 	catalogPromotion *catalogpromotion.Service
 	providerHealth   *mcpconnectionattempts.ProviderHealth
@@ -308,6 +310,8 @@ func NewService(
 	)
 
 	return &Service{pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+		pluginRepositoryPreviewLimit: redis_rate.NewLimiter(redisClient),
+
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
 		orgCreations:               nil,
 		tracerProvider:             tracerProvider,

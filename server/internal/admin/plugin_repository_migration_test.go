@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-redis/redis_rate/v10"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,6 +14,7 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/admin"
 	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
@@ -33,6 +35,7 @@ type migrationGitHub struct {
 	verified []migrationGitHubRepository
 	created  []migrationGitHubRepository
 	verify   func(migrationGitHubRepository) error
+	create   func(migrationGitHubRepository) error
 }
 
 func (g *migrationGitHub) ForRepository(_ context.Context, installationID, repositoryID int64, owner, name string) (plugins.GitHubRepository, error) {
@@ -43,7 +46,13 @@ func (g *migrationGitHub) ForRepository(_ context.Context, installationID, repos
 
 func (g *migrationGitHub) CreatePrivateRepository(_ context.Context, installationID int64, owner, name string) (int64, error) {
 	id := int64(777)
-	g.created = append(g.created, migrationGitHubRepository{installationID, id, owner, name})
+	repository := migrationGitHubRepository{installationID, id, owner, name}
+	g.created = append(g.created, repository)
+	if g.create != nil {
+		if err := g.create(repository); err != nil {
+			return 0, err
+		}
+	}
 	return id, nil
 }
 
@@ -212,15 +221,61 @@ func TestPluginRepositoryMigrationAuthorization(t *testing.T) {
 	requirePluginRepositoryError(t, err, oops.CodeForbidden)
 }
 
+func TestPluginRepositoryMigrationPreviewBudget(t *testing.T) {
+	t.Parallel()
+	ctx, svc, db := newTestAdminService(t)
+	staff := withPlatformCredentialStaff(ctx)
+	seedPlatformCredentialStaff(t, db, platformCredentialStaffEmail, true)
+	org := seedPluginRepositoryMigration(t, ctx, db, "plugin-preview-budget")
+	github := &migrationGitHub{verify: func(migrationGitHubRepository) error { return nil }}
+	svc.SetPluginRepositoryGitHub(&plugins.GitHubConfig{Client: github, Org: "Publisher", InstallationID: testPluginRepositoryInstallation})
+
+	// Isolate this deliberately exhausted bucket from other admin tests.
+	redisClient, err := infra.NewRedisClient(t, 1)
+	require.NoError(t, err)
+	svc.pluginRepositoryPreviewLimit = redis_rate.NewLimiter(redisClient)
+	budget, err := svc.pluginRepositoryPreviewLimit.AllowN(ctx, pluginRepositoryPreviewKey(testPluginRepositoryInstallation), pluginRepositoryPreviewBudget, pluginRepositoryMigrationBatchSize-1)
+	require.NoError(t, err)
+	require.Equal(t, pluginRepositoryMigrationBatchSize-1, budget.Allowed)
+
+	entry := &gen.AdminPluginRepositoryMigrationEntry{ProjectID: org.projectID.String(), RepositoryID: "123", Evidence: "historical records"}
+	preview := &gen.ApplyPluginRepositoryMigrationsPayload{DryRun: true, Entries: []*gen.AdminPluginRepositoryMigrationEntry{nil, entry}}
+	result, err := svc.ApplyPluginRepositoryMigrations(staff, preview)
+	require.NoError(t, err)
+	require.Equal(t, "conflict", result.Items[0].Status)
+	require.Equal(t, "verified", result.Items[1].Status)
+
+	otherStaff := contextvalues.SetAdminAuthContext(ctx, &contextvalues.AdminAuthContext{SessionID: "other-session", OIDCSubject: "other-operator"})
+	result, err = svc.ApplyPluginRepositoryMigrations(otherStaff, preview)
+	require.NoError(t, err)
+	require.Equal(t, "unavailable", result.Items[1].Status)
+	require.Contains(t, result.Items[1].Message, "verification limit was reached")
+	require.Len(t, github.verified, 1)
+
+	result, err = svc.ApplyPluginRepositoryMigrations(staff, &gen.ApplyPluginRepositoryMigrationsPayload{Entries: []*gen.AdminPluginRepositoryMigrationEntry{entry}})
+	require.NoError(t, err)
+	require.Equal(t, "bound", result.Items[0].Status)
+	require.Len(t, github.verified, 2, "preview limits do not block authorized binding writes")
+}
+
 func TestPluginRepositoryMigrationReprovision(t *testing.T) {
 	t.Parallel()
 	ctx, svc, db := newTestAdminService(t)
 	staff := withPlatformCredentialStaff(ctx)
 	seedPlatformCredentialStaff(t, db, platformCredentialStaffEmail, true)
 	org := seedPluginRepositoryMigration(t, ctx, db, "plugin-recovery")
+	publisherQueries := pluginsrepo.New(db)
 	github := &migrationGitHub{verify: func(repository migrationGitHubRepository) error {
 		require.Equal(t, int64(777), repository.repositoryID)
 		require.Contains(t, repository.name, org.projectID.String())
+
+		// A publish that reads the old location during recovery must see it
+		// as unbound and return before any GitHub I/O or snapshot writes.
+		oldDestination, err := publisherQueries.GetPluginPublishDestination(ctx, org.projectID)
+		require.NoError(t, err)
+		require.False(t, oldDestination.Bound)
+		require.Equal(t, "plugin-recovery", oldDestination.PluginGithubConnection.RepoName)
+		require.NotEmpty(t, oldDestination.PluginGithubConnection.PublishedMcpFingerprints)
 		return nil
 	}}
 	svc.SetPluginRepositoryGitHub(&plugins.GitHubConfig{Client: github, Org: "Publisher", InstallationID: testPluginRepositoryInstallation})
@@ -251,11 +306,17 @@ func TestPluginRepositoryMigrationReprovision(t *testing.T) {
 	require.Len(t, github.created, 1)
 	require.Equal(t, github.created, github.verified, "the replacement is the only repository contacted")
 	created := github.created[0]
-	require.True(t, strings.HasPrefix(created.name, "plugins-"+org.projectID.String()+"-recovery-"))
+	require.Equal(t, "plugins-"+org.projectID.String()+"-recovery", created.name)
 	binding, err := pluginsrepo.New(db).GetPluginRepositoryBinding(ctx, org.projectID)
 	require.NoError(t, err)
 	require.Equal(t, created.repositoryID, binding.RepositoryID)
 	require.Equal(t, created.name, binding.RepoName)
+	newDestination, err := publisherQueries.GetPluginPublishDestination(ctx, org.projectID)
+	require.NoError(t, err)
+	require.True(t, newDestination.Bound)
+	require.Equal(t, created.name, newDestination.PluginGithubConnection.RepoName)
+	require.Empty(t, newDestination.PluginGithubConnection.PublishedMcpFingerprints)
+
 	var owner, name, tokenHash, tokenEncrypted, tokenOrgEncrypted, hooksSnapshot string
 	var cleared bool
 	err = db.QueryRow(ctx, //nolint:glint // notestingrawsql: inspect both stored encrypted variants and verify the recovery leaves them unchanged.
@@ -281,17 +342,63 @@ func TestPluginRepositoryMigrationReprovision(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
+func TestPluginRepositoryMigrationReprovisionRetry(t *testing.T) {
+	t.Parallel()
+	ctx, svc, db := newTestAdminService(t)
+	staff := withPlatformCredentialStaff(ctx)
+	seedPlatformCredentialStaff(t, db, platformCredentialStaffEmail, true)
+	org := seedPluginRepositoryMigration(t, ctx, db, "plugin-recovery-retry")
+	github := &migrationGitHub{
+		verify: func(migrationGitHubRepository) error { return errors.New("verification unavailable after create") },
+	}
+	github.create = func(repository migrationGitHubRepository) error {
+		if len(github.created) > 1 {
+			require.Equal(t, github.created[0], repository, "recovery must not fall back to new names")
+			return ghclient.ErrRepositoryNameTaken
+		}
+		return nil
+	}
+	svc.SetPluginRepositoryGitHub(&plugins.GitHubConfig{Client: github, Org: "Publisher", InstallationID: testPluginRepositoryInstallation})
+	payload := &gen.ReprovisionPluginRepositoryPayload{ProjectID: org.projectID.String(), Reason: "historical identity unavailable"}
+
+	_, err := svc.ReprovisionPluginRepository(staff, payload)
+	requirePluginRepositoryError(t, err, oops.CodeUnavailable)
+	_, err = svc.ReprovisionPluginRepository(staff, payload)
+	requirePluginRepositoryError(t, err, oops.CodeConflict)
+	require.Len(t, github.created, 2)
+	require.Equal(t, github.created[:1], github.verified, "a collision is not evidence of repository identity")
+	_, err = pluginsrepo.New(db).GetPluginRepositoryBinding(ctx, org.projectID)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+}
+
 func TestPluginRepositoryMigrationIDs(t *testing.T) {
 	t.Parallel()
-	for _, value := range []string{"", "0", "-1", "+1", "012.0", " 1", "9223372036854775808"} {
-		_, err := parsePluginRepositoryID(value)
-		require.Error(t, err, value)
+	for _, tc := range []struct{ name, value string }{
+		{"empty", ""},
+		{"zero", "0"},
+		{"negative", "-1"},
+		{"leading_plus", "+1"},
+		{"fractional", "012.0"},
+		{"leading_whitespace", " 1"},
+		{"overflow", "9223372036854775808"},
+	} {
+		t.Run("repository/"+tc.name, func(t *testing.T) {
+			_, err := parsePluginRepositoryID(tc.value)
+			require.Error(t, err)
+		})
 	}
 	id, err := parsePluginRepositoryID("9223372036854775807")
 	require.NoError(t, err)
 	require.Equal(t, int64(9223372036854775807), id)
-	for _, value := range []string{"", uuid.Nil.String(), "urn:uuid:" + uuid.NewString(), strings.ReplaceAll(uuid.NewString(), "-", "")} {
-		_, err := parsePluginRepositoryProjectID(value)
-		require.Error(t, err, value)
+	for _, tc := range []struct{ name, value string }{
+		{"empty", ""},
+		{"nil_uuid", uuid.Nil.String()},
+		{"urn", "urn:uuid:" + uuid.NewString()},
+		{"unhyphenated", strings.ReplaceAll(uuid.NewString(), "-", "")},
+	} {
+		t.Run("project/"+tc.name, func(t *testing.T) {
+			_, err := parsePluginRepositoryProjectID(tc.value)
+			require.Error(t, err)
+		})
 	}
 }

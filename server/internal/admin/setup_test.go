@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/go-redis/redis_rate/v10"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
@@ -87,6 +88,8 @@ func newTestAdminServiceOnDB(t *testing.T, conn *pgxpool.Pool) (context.Context,
 	validator, err := loadRegistryValidator()
 	require.NoError(t, err)
 	svc := &Service{
+		pluginRepositoryPreviewLimit: redis_rate.NewLimiter(redisClient),
+
 		registry:         mcpregistry.New(conn, validator),
 		tracer:           tracerProvider.Tracer("admin_test"),
 		logger:           logger,

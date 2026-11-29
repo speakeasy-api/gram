@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-redis/redis_rate/v10"
 	"github.com/google/uuid"
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
@@ -30,6 +31,14 @@ const (
 	pluginRepositoryMigrationBatchSize = 50
 	pluginRepositoryEvidenceMax        = 1024
 )
+
+// Permit one full preview batch immediately, then replenish slowly to leave
+// room for publishing in the shared GitHub installation quota.
+var pluginRepositoryPreviewBudget = redis_rate.Limit{Rate: 10, Burst: pluginRepositoryMigrationBatchSize, Period: time.Minute}
+
+func pluginRepositoryPreviewKey(installationID int64) string {
+	return "admin:plugin-repository-preview:" + strconv.FormatInt(installationID, 10)
+}
 
 func (s *Service) SetPluginRepositoryGitHub(config *plugins.GitHubConfig) {
 	s.pluginRepositoryGitHub = config
@@ -205,6 +214,18 @@ func (s *Service) applyPluginRepositoryMigration(ctx context.Context, entry *gen
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return s.pluginRepositoryMigrationUnavailable(ctx, err)
 	}
+	if dryRun {
+		// Charge only actual verification attempts. Share this bucket across
+		// sessions and admin replicas so a new session cannot reset the budget.
+		budget, err := s.pluginRepositoryPreviewLimit.Allow(ctx, pluginRepositoryPreviewKey(config.InstallationID), pluginRepositoryPreviewBudget)
+		if err != nil {
+			s.logger.WarnContext(ctx, "check plugin repository preview budget", attr.SlogError(err))
+			return "unavailable", "The preview verification limit could not be checked. Try again later."
+		}
+		if budget.Allowed == 0 {
+			return "unavailable", "The GitHub preview verification limit was reached. Try again later."
+		}
+	}
 	// The input is the only source of the ID. Using an ID-scoped token ensures
 	// a name that was reused for a different repository cannot be verified.
 	owner := strings.ToLower(config.Org)
@@ -326,10 +347,15 @@ func (s *Service) ReprovisionPluginRepository(ctx context.Context, payload *gen.
 		return nil, s.pluginRepositoryRecoveryFailure(ctx, err)
 	}
 	owner := strings.ToLower(config.Org)
-	name := "plugins-" + projectID.String() + "-recovery-" + uuid.NewString()[:8]
-	// Do not query the old repository. A name collision (including after a
-	// GitHub-side timeout) never authorizes reuse. A retry creates a new name.
+	name := "plugins-" + projectID.String() + "-recovery"
+	// Use one name across retries, even after an ambiguous GitHub response.
+	// Never look up, adopt, or delete a repository at that name: only a
+	// successful create proves its identity. A collision requires manual
+	// reconciliation before recovery can proceed.
 	newID, err := config.Client.CreatePrivateRepository(ctx, config.InstallationID, owner, name)
+	if errors.Is(err, ghclient.ErrRepositoryNameTaken) {
+		return nil, oops.E(oops.CodeConflict, nil, "the recovery repository name is already in use; reconcile it before retrying")
+	}
 	if err != nil {
 		return nil, s.pluginRepositoryRecoveryFailure(ctx, err)
 	}
