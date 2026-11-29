@@ -45,6 +45,7 @@ export function settingsFooterHint(path: EditPath): string {
 }
 
 export type ProviderSettingsChanges = {
+  allowedRedirectHosts?: string[];
   sessionDurationHours?: number;
   clientIdMetadataAdmissionMode?: "presets" | "open";
 };
@@ -56,14 +57,16 @@ export type ProviderSettingsChanges = {
 export function useSaveProviderSettings(
   issuer: UserSessionIssuer,
   path: EditPath,
+  onSaved?: (issuer: UserSessionIssuer) => void,
 ): {
   save: (changes: ProviderSettingsChanges) => void;
   isPending: boolean;
   error: Error | null;
 } {
   const queryClient = useQueryClient();
-  const onSuccess = async (): Promise<void> => {
+  const onSuccess = async (result: UserSessionIssuer): Promise<void> => {
     await invalidateIssuers(queryClient);
+    onSaved?.(result);
     toast.success("Saved");
   };
   const organizationUpdate = useUpdateOrganizationUserSessionIssuerMutation({

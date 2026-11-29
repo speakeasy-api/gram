@@ -34,6 +34,7 @@ import { useOrganizationUserSessionIssuer } from "@gram/client/react-query/organ
 import { useOrganizationUserSessionIssuerMcpServersInfinite } from "@gram/client/react-query/organizationUserSessionIssuerMcpServers.js";
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
+import { AllowedRedirectHostsSection } from "./AllowedRedirectHostsSection";
 import { AuthenticationHostDialog } from "./AuthenticationHostDialog";
 import { ConsolidateIssuerDialog } from "./ConsolidateIssuerDialog";
 import { EnterpriseManagedAuthSection } from "./EnterpriseManagedAuthSection";
@@ -83,10 +84,11 @@ function IssuerDetailContent({
   editableProjectId?: string;
 }): JSX.Element {
   const { issuerId = "" } = useParams<{ issuerId: string }>();
-  const query = useOrganizationUserSessionIssuer({ id: issuerId }, undefined, {
-    throwOnError: false,
-    retry: false,
-  });
+  const query = useOrganizationUserSessionIssuer(
+    { id: issuerId, includeRegisteredRedirectClients: true },
+    undefined,
+    { throwOnError: false, retry: false },
+  );
   const issuer = query.data;
   // A removed authorization server replaces the page even after it loaded;
   // any other failed refresh keeps the page it already has.
@@ -139,6 +141,26 @@ function IssuerDetailContent({
                   <ClientAccessSection
                     issuer={issuer}
                     editableProjectId={editableProjectId}
+                  />
+                ),
+              },
+              {
+                id: "allowed-redirect-hosts",
+                label: "Allowed redirect hosts",
+                content: (
+                  <AllowedRedirectHostsSection
+                    key={issuer.id}
+                    issuer={issuer}
+                    editableProjectId={editableProjectId}
+                    registeredClients={
+                      query.isError
+                        ? undefined
+                        : issuer.registeredRedirectClients
+                    }
+                    inventoryLoading={query.isFetching}
+                    retryInventory={
+                      query.isError ? () => void query.refetch() : undefined
+                    }
                   />
                 ),
               },
