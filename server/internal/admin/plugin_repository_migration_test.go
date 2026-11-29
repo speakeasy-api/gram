@@ -201,6 +201,7 @@ func TestPluginRepositoryMigrationPagination(t *testing.T) {
 	require.Nil(t, second.NextCursor)
 
 	t.Run("bounded search applies before pagination", func(t *testing.T) {
+		t.Parallel()
 		matches, err := svc.ListPluginRepositoryMigrations(staff, &gen.ListPluginRepositoryMigrationsPayload{Search: new("  PUBLISHER/PROJECT-  ")})
 		require.NoError(t, err)
 		require.Len(t, matches.Items, 8)
