@@ -221,6 +221,7 @@ func TestOrganizationUserSessionIssuerMigrateWidensScopeAndPreservesData(t *test
 	sourceID := seedIssuer(t, ctx, ti, "migrate-source")
 	target, err := ti.service.CreateIssuer(ctx, &orggen.CreateIssuerPayload{
 		Slug:                 "migrate-target",
+		AllowedRedirectHosts: []string{"client.example"},
 		AuthnChallengeMode:   "interactive",
 		SessionDurationHours: 24,
 	})
@@ -263,8 +264,10 @@ func TestOrganizationUserSessionIssuerMigrateWidensScopeAndPreservesData(t *test
 	require.Equal(t, 1, preflight.ConsentCount)
 	require.Equal(t, 1, preflight.CimdClientCount)
 	require.Empty(t, preflight.ConflictingClientIds)
-	require.Len(t, preflight.Warnings, 1)
-	require.Equal(t, "authn_challenge_mode", preflight.Warnings[0].Field)
+	require.Len(t, preflight.Warnings, 2)
+	require.Equal(t, "allowed_redirect_hosts", preflight.Warnings[0].Field)
+	require.Equal(t, "client.example", preflight.Warnings[0].TargetValue)
+	require.Equal(t, "authn_challenge_mode", preflight.Warnings[1].Field)
 	require.NotEmpty(t, preflight.WarningsFingerprint)
 
 	_, err = ti.service.MigrateIssuer(ctx, &orggen.MigrateIssuerPayload{SourceID: sourceID.String(), TargetID: target.ID})

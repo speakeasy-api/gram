@@ -18,6 +18,7 @@ import { useScrollToSettingsHash } from "@/hooks/useScrollToSettingsHash";
 import { useTabScrollReset } from "@/hooks/useTabScrollReset";
 import { activeDetailTab } from "@/lib/detail-tabs";
 import { splitIntoUnit } from "@/pages/mcp/x/tabs/settings/sections/authentication/sessionSettings";
+import { AllowedRedirectHostsSection } from "@/pages/user-session-issuers/AllowedRedirectHostsSection";
 import { ClientAccessSection } from "@/pages/user-session-issuers/ClientAccessSection";
 import { EnterpriseManagedAuthSection } from "@/pages/user-session-issuers/EnterpriseManagedAuthSection";
 import { SessionLengthSection } from "@/pages/user-session-issuers/SessionLengthSection";
@@ -65,6 +66,10 @@ const TAB_TITLES: Record<ProviderTab | "overview", string> = {
 const SETTINGS_AREAS = {
   sessions: { id: "provider-sessions", title: "Sessions" },
   clientAccess: { id: "provider-client-access", title: "Client access" },
+  redirectHosts: {
+    id: "provider-redirect-hosts",
+    title: "Allowed redirect hosts",
+  },
   ema: {
     id: "provider-enterprise-managed-auth",
     title: "Enterprise Managed Auth",
@@ -78,6 +83,7 @@ const SCROLLABLE_SETTINGS_IDS = [
   ...Object.values(SETTINGS_AREAS).map((area) => area.id),
   "session-length",
   "client-access",
+  "allowed-redirect-hosts",
 ];
 
 /**
@@ -308,6 +314,8 @@ function useProviderDetail(issuerId: string): {
   isPending: boolean;
   missing: boolean;
   error: unknown;
+  isFetching: boolean;
+  refetch: () => void;
 } {
   const query = useOrganizationUserSessionIssuer({ id: issuerId }, undefined, {
     throwOnError: false,
@@ -318,6 +326,8 @@ function useProviderDetail(issuerId: string): {
     isPending: query.isPending,
     missing: query.isError && !query.data,
     error: query.error,
+    isFetching: query.isFetching,
+    refetch: () => void query.refetch(),
   };
 }
 
@@ -400,7 +410,8 @@ function ProviderSettingsTab({ issuerId }: { issuerId: string }): JSX.Element {
 function ProviderSettings({ issuerId }: { issuerId: string }): JSX.Element {
   const project = useProject();
   const routes = useRoutes();
-  const { issuer, isPending, missing, error } = useProviderDetail(issuerId);
+  const { issuer, isPending, missing, error, isFetching, refetch } =
+    useProviderDetail(issuerId);
   // Header links and old bookmarks land on a section or an area.
   useScrollToSettingsHash(SCROLLABLE_SETTINGS_IDS, !!issuer);
   if (isPending) return <SkeletonTable label="Loading settings" />;
@@ -424,6 +435,21 @@ function ProviderSettings({ issuerId }: { issuerId: string }): JSX.Element {
             <ClientAccessSection
               issuer={issuer}
               editableProjectId={project.id}
+            />
+          ),
+        },
+        {
+          ...SETTINGS_AREAS.redirectHosts,
+          content: (
+            <AllowedRedirectHostsSection
+              key={issuer.id}
+              issuer={issuer}
+              editableProjectId={project.id}
+              registeredClients={
+                error ? undefined : issuer.registeredRedirectClients
+              }
+              inventoryLoading={isFetching}
+              retryInventory={refetch}
             />
           ),
         },

@@ -542,3 +542,14 @@ func TestRefreshUserSessionClientCIMD_RBACForbidden(t *testing.T) {
 	_, err = ti.service.RefreshUserSessionClientCIMD(ctx, refreshPayload(client.ID.String()))
 	requireOopsCode(t, err, oops.CodeForbidden)
 }
+
+func TestRefreshUserSessionClientCIMD_RedirectHostPolicy(t *testing.T) {
+	t.Parallel()
+	ctx, ti, ds, seeded := newRefreshTestSetup(t, "refresh-redirect-policy")
+	backdateFetchedAt(t, ctx, ti, seeded.ID)
+	_, err := ti.service.UpdateUserSessionIssuer(ctx, &issuersgen.UpdateUserSessionIssuerPayload{ID: seeded.UserSessionIssuerID.String(), AllowedRedirectHosts: []string{"client.example"}})
+	require.NoError(t, err)
+	ds.set(t, func(ds *cimdDocServer) { ds.doc["redirect_uris"] = []any{"https://other.example/return"} })
+	_, err = ti.service.RefreshUserSessionClientCIMD(ctx, refreshPayload(seeded.ID.String()))
+	requireOopsCode(t, err, oops.CodeInvalid)
+}

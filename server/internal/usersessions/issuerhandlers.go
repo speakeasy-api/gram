@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -66,6 +67,11 @@ func (s *Service) CreateUserSessionIssuer(ctx context.Context, payload *gen.Crea
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid session_duration_hours: %v", err).LogError(ctx, logger)
 	}
 
+	allowedRedirectHosts, err := oauthwire.NormalizeRedirectHosts(payload.AllowedRedirectHosts)
+	if err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid allowed_redirect_hosts: %v", err).LogError(ctx, logger)
+	}
+
 	mode := authserver.ModeEndpoint
 	if payload.AuthorizationServerMode != "" {
 		mode = authserver.Mode(payload.AuthorizationServerMode)
@@ -88,6 +94,7 @@ func (s *Service) CreateUserSessionIssuer(ctx context.Context, payload *gen.Crea
 		Slug:                    payload.Slug,
 		AuthnChallengeMode:      payload.AuthnChallengeMode,
 		SessionDuration:         pgtype.Interval{Microseconds: dur.Microseconds(), Days: 0, Months: 0, Valid: true},
+		AllowedRedirectHosts:    allowedRedirectHosts,
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "create user session issuer").LogError(ctx, logger)
@@ -137,6 +144,10 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
+	allowedRedirectHosts, err := oauthwire.NormalizeRedirectHosts(payload.AllowedRedirectHosts)
+	if err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid allowed_redirect_hosts: %v", err).LogError(ctx, logger)
+	}
 	var durPtr *time.Duration
 	if payload.SessionDurationHours != nil {
 		parsed, parseErr := sessionDurationFromHours(*payload.SessionDurationHours)
@@ -177,9 +188,10 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 	beforeView := UserSessionIssuerView(existing)
 
 	updated, err := txRepo.UpdateUserSessionIssuer(ctx, repo.UpdateUserSessionIssuerParams{
-		Slug:               conv.PtrToPGText(payload.Slug),
-		AuthnChallengeMode: conv.PtrToPGText(payload.AuthnChallengeMode),
-		SessionDuration:    conv.PtrToPGInterval(durPtr),
+		Slug:                 conv.PtrToPGText(payload.Slug),
+		AuthnChallengeMode:   conv.PtrToPGText(payload.AuthnChallengeMode),
+		SessionDuration:      conv.PtrToPGInterval(durPtr),
+		AllowedRedirectHosts: allowedRedirectHosts,
 		// Omitted leaves the stored value untouched, NULL included; the
 		// query COALESCEs on it.
 		ClientIDMetadataAdmissionMode: conv.PtrToPGText(payload.ClientIDMetadataAdmissionMode),
@@ -488,6 +500,10 @@ func UserSessionIssuerView(row repo.UserSessionIssuer) *types.UserSessionIssuer 
 	if authserver.IssuerInSharedMode(row) {
 		authorizationServerMode = authserver.ModeShared
 	}
+	allowedRedirectHosts := row.AllowedRedirectHosts
+	if allowedRedirectHosts == nil {
+		allowedRedirectHosts = []string{}
+	}
 	projectID := ""
 	if row.ProjectID.Valid {
 		projectID = row.ProjectID.UUID.String()
@@ -500,6 +516,7 @@ func UserSessionIssuerView(row repo.UserSessionIssuer) *types.UserSessionIssuer 
 		Slug:                                 row.Slug,
 		AuthnChallengeMode:                   row.AuthnChallengeMode,
 		SessionDurationHours:                 int(dur / time.Hour),
+		AllowedRedirectHosts:                 allowedRedirectHosts,
 		ClientIDMetadataAdmissionMode:        string(mode),
 		TrustedRemoteSessionIssuerID:         conv.FromNullableUUID(row.TrustedRemoteSessionIssuerID),
 		TrustedRemoteSessionClientID:         conv.FromNullableUUID(row.TrustedRemoteSessionClientID),

@@ -159,6 +159,9 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 			}
 			return &row, nil
 		case cimd.CacheOutcomeRefreshed:
+			if err := oauthwire.ValidateRegistrationRedirectHosts(endpoint.allowedRedirectHosts, result.Document.RedirectURIs); err != nil {
+				return nil, fmt.Errorf("resolve cimd client: %w", err)
+			}
 			if cachedRow != nil && usersessions.CIMDDocumentDowngradesAuthMethod(cachedRow, result.Document) {
 				// A document that drops private_key_jwt after committing to
 				// it is indistinguishable from a domain takeover, and no

@@ -11,6 +11,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	remoterepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -54,8 +55,9 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	require.Equal(t, "open", current.Mode, "a freshly registered MCP reports the default written at create")
 	require.Equal(t, []string{"disabled", "presets", "open"}, current.AllowedModes)
 	require.Empty(t, current.CustomClientURLs)
+	require.Equal(t, []string{}, current.AllowedRedirectHosts)
 
-	updated, err := service.Set(ctx, assistant, project, registrationID, "presets")
+	updated, err := service.Set(ctx, assistant, project, registrationID, "presets", nil)
 	require.NoError(t, err)
 	require.Equal(t, "presets", updated.Mode)
 
@@ -73,7 +75,7 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "presets", external.Mode)
 
-	_, err = service.Set(ctx, assistant, project, registrationID, "reporting")
+	_, err = service.Set(ctx, assistant, project, registrationID, "reporting", nil)
 	require.ErrorIs(t, err, ErrClientAdmissionInvalid, "reporting is a deployment default, never a caller-selectable mode")
 
 	_, err = service.Get(ctx, assistant, project, uuid.New())
@@ -81,11 +83,54 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 
 	foreign := assistant
 	foreign.UserID = "user_" + uuid.NewString()
-	_, err = service.Set(ctx, foreign, project, registrationID, "open")
+	_, err = service.Set(ctx, foreign, project, registrationID, "open", nil)
 	require.ErrorIs(t, err, ErrRegistrationInvalid, "another user's registration is not a writable target")
 
-	issuerID, err := service.registrationIssuer(ctx, conn, assistant, project, registrationID)
+	registration, err := service.admissionRegistration(ctx, conn, assistant, project, registrationID)
 	require.NoError(t, err)
+	issuerID := registration.UserSessionIssuerID.UUID
+
+	_, err = service.Set(ctx, assistant, project, registrationID, "", []string{"https://invalid.example.test"})
+	require.ErrorIs(t, err, ErrClientAdmissionInvalid)
+	_, err = service.Set(ctx, foreign, project, registrationID, "", []string{"callbacks.example.test"})
+	require.ErrorIs(t, err, ErrRegistrationInvalid)
+
+	updated, err = service.Set(ctx, assistant, project, registrationID, "", []string{"Callbacks.Example.Test.", "callbacks.example.test"})
+	require.NoError(t, err)
+	require.Equal(t, "presets", updated.Mode, "changing redirect hosts preserves admission mode")
+	require.Equal(t, []string{"callbacks.example.test"}, updated.AllowedRedirectHosts)
+	auditRecord, err = audittest.LatestAuditLogByAction(ctx, conn, audit.ActionUserSessionIssuerUpdate)
+	require.NoError(t, err)
+	require.Equal(t, issuerID.String(), auditRecord.SubjectID)
+	require.NotContains(t, string(auditRecord.BeforeSnapshot), "callbacks.example.test")
+	require.Contains(t, string(auditRecord.AfterSnapshot), "callbacks.example.test")
+
+	updated, err = service.Set(ctx, assistant, project, registrationID, "disabled", nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"callbacks.example.test"}, updated.AllowedRedirectHosts, "omitting redirect hosts preserves the list")
+
+	// Registration ownership is unchanged when a second MCP starts using its issuer.
+	servers := mcpserversrepo.New(conn)
+	secondMCP, err := servers.CreateMCPServer(ctx, mcpserversrepo.CreateMCPServerParams{
+		ID: uuid.New(), ProjectID: project.ID, UserSessionIssuerID: registration.UserSessionIssuerID,
+		RemoteMcpServerID: registration.RemoteMcpServerID, Visibility: "private",
+	})
+	require.NoError(t, err)
+	_, err = service.Set(ctx, assistant, project, registrationID, "open", []string{})
+	require.ErrorIs(t, err, ErrClientAdmissionSharedIssuer)
+	stored, err = service.Get(ctx, connected, project, registrationID)
+	require.NoError(t, err)
+	require.Equal(t, "disabled", stored.Mode, "both settings are preserved on refusal")
+	require.Equal(t, []string{"callbacks.example.test"}, stored.AllowedRedirectHosts)
+
+	_, err = servers.DeleteMCPServer(ctx, mcpserversrepo.DeleteMCPServerParams{ID: secondMCP.ID, ProjectID: project.ID})
+	require.NoError(t, err)
+	updated, err = service.Set(ctx, assistant, project, registrationID, "presets", []string{})
+	require.NoError(t, err)
+	require.Equal(t, []string{}, updated.AllowedRedirectHosts)
+	stored, err = service.Get(ctx, connected, project, registrationID)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, stored.AllowedRedirectHosts, "an explicit empty list clears the persisted policy")
 	issuer, err := usersessionsrepo.New(conn).GetUserSessionIssuerByID(ctx, usersessionsrepo.GetUserSessionIssuerByIDParams{
 		ID:        issuerID,
 		ProjectID: project.ID,
@@ -119,7 +164,7 @@ func TestClientAdmissionAllowedWithActiveEMABindings(t *testing.T) {
 			require.NoError(t, err)
 			service := NewClientAdmissionService(conn, audit.NewLogger())
 			registrationID := receipt.RegistrationID.UUID
-			issuerID, err := service.registrationIssuer(ctx, conn, principal, project, registrationID)
+			registration, err := service.admissionRegistration(ctx, conn, principal, project, registrationID)
 			require.NoError(t, err)
 			q := remoterepo.New(conn)
 			remote, err := q.CreateRemoteSessionIssuer(ctx, remoterepo.CreateRemoteSessionIssuerParams{
@@ -129,6 +174,7 @@ func TestClientAdmissionAllowedWithActiveEMABindings(t *testing.T) {
 				TokenEndpointAuthMethodsSupported: []string{}, CodeChallengeMethodsSupported: []string{},
 			})
 			require.NoError(t, err)
+			issuerID := registration.UserSessionIssuerID.UUID
 			bindingParams := remoterepo.EnsureEMABindingParams{
 				ProjectID: project.ID, OrganizationID: principal.OrganizationID,
 				UserSessionIssuerID: issuerID, RemoteSessionIssuerID: remote.ID, Resource: "https://resource.example.test/",
@@ -142,7 +188,7 @@ func TestClientAdmissionAllowedWithActiveEMABindings(t *testing.T) {
 				require.NoError(t, err)
 				done := make(chan error, 1)
 				go func() {
-					_, err := service.Set(ctx, principal, project, registrationID, "disabled")
+					_, err := service.Set(ctx, principal, project, registrationID, "disabled", nil)
 					done <- err
 				}()
 				testenv.WaitForQueryBlockedBy(t, ctx, conn, testenv.BackendPID(tx), "%LockEMAUserIssuer :one%")
@@ -156,7 +202,7 @@ func TestClientAdmissionAllowedWithActiveEMABindings(t *testing.T) {
 				}
 			} else {
 				require.NoError(t, q.EnsureEMABinding(ctx, bindingParams))
-				_, err = service.Set(ctx, principal, project, registrationID, "disabled")
+				_, err = service.Set(ctx, principal, project, registrationID, "disabled", nil)
 			}
 			require.NoError(t, err, "admission mode does not affect identity-chaining bindings")
 			stored, err := service.Get(ctx, principal, project, registrationID)

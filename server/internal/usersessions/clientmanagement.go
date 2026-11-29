@@ -132,6 +132,10 @@ func (s *Service) CreateUserSessionClient(ctx context.Context, payload *gen.Crea
 		return nil, oops.E(oops.CodeUnexpected, err, "validate client registration").LogError(ctx, logger)
 	}
 
+	if denial := oauthwire.ValidateRegistrationRedirectHosts(issuer.AllowedRedirectHosts, req.RedirectURIs); denial != nil {
+		return nil, oops.E(oops.CodeBadRequest, denial, "%s", denial.Description).LogError(ctx, logger)
+	}
+
 	secret, secretHash, err := MintClientSecret()
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "mint client secret").LogError(ctx, logger)
@@ -246,6 +250,10 @@ func (s *Service) UpdateUserSessionClientRedirectURIs(ctx context.Context, paylo
 
 	if before.ClientIDMetadataUri.Valid {
 		return nil, oops.E(oops.CodeBadRequest, nil, "redirect URIs of a CIMD client come from its metadata document and cannot be edited").LogError(ctx, logger)
+	}
+
+	if denial := oauthwire.ValidateRegistrationRedirectHosts(issuer.AllowedRedirectHosts, payload.RedirectUris); denial != nil {
+		return nil, oops.E(oops.CodeBadRequest, denial, "%s", denial.Description).LogError(ctx, logger)
 	}
 
 	for _, u := range payload.RedirectUris {

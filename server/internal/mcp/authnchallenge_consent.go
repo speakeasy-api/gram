@@ -50,6 +50,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -1827,6 +1828,10 @@ func (s *Service) validateConsentChallenge(ctx context.Context, endpoint *Resolv
 	}
 	if challengeState.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(csrfToken), []byte(challengeState.CSRFToken)) != 1 {
 		return oops.E(oops.CodeBadRequest, nil, "invalid consent csrf token")
+	}
+	// A challenge can outlive the issuer policy that allowed its callback.
+	if !challengeState.FirstParty && !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, challengeState.RedirectURI) {
+		return oops.E(oops.CodeBadRequest, nil, redirectHostDeniedDescription)
 	}
 	if challengeState.FirstParty && !challengeState.CodeReconnect.reviewReady() {
 		return oops.E(oops.CodeBadRequest, nil, "first-party connect challenges have no approval step")

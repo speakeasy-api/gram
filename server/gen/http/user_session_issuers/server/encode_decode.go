@@ -1458,6 +1458,32 @@ func EncodeDeleteUserSessionIssuerError(encoder func(context.Context, http.Respo
 	}
 }
 
+// marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody
+// builds a value of type
+// *UserSessionIssuerRegisteredRedirectClientResponseBody from a value of type
+// *types.UserSessionIssuerRegisteredRedirectClient.
+func marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(v *types.UserSessionIssuerRegisteredRedirectClient) *UserSessionIssuerRegisteredRedirectClientResponseBody {
+	if v == nil {
+		return nil
+	}
+	res := &UserSessionIssuerRegisteredRedirectClientResponseBody{
+		ID:                     v.ID,
+		Name:                   v.Name,
+		Source:                 v.Source,
+		HasUnsupportedRedirect: v.HasUnsupportedRedirect,
+	}
+	if v.Hosts != nil {
+		res.Hosts = make([]string, len(v.Hosts))
+		for i, val := range v.Hosts {
+			res.Hosts[i] = val
+		}
+	} else {
+		res.Hosts = []string{}
+	}
+
+	return res
+}
+
 // marshalTypesUserSessionIssuerToUserSessionIssuerResponseBody builds a value
 // of type *UserSessionIssuerResponseBody from a value of type
 // *types.UserSessionIssuer.
@@ -1482,6 +1508,24 @@ func marshalTypesUserSessionIssuerToUserSessionIssuerResponseBody(v *types.UserS
 		AuthenticationHostAvailable:          v.AuthenticationHostAvailable,
 		CreatedAt:                            v.CreatedAt,
 		UpdatedAt:                            v.UpdatedAt,
+	}
+	if v.AllowedRedirectHosts != nil {
+		res.AllowedRedirectHosts = make([]string, len(v.AllowedRedirectHosts))
+		for i, val := range v.AllowedRedirectHosts {
+			res.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		res.AllowedRedirectHosts = []string{}
+	}
+	if v.RegisteredRedirectClients != nil {
+		res.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(v.RegisteredRedirectClients))
+		for i, val := range v.RegisteredRedirectClients {
+			if val == nil {
+				res.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			res.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
 	}
 
 	return res

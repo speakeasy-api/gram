@@ -88,14 +88,14 @@ func (s *Service) ServeRegister(w http.ResponseWriter, r *http.Request, endpoint
 		}
 		s.connections.Once(ctx, connectionScope(endpoint, mcpconnectionattempts.AppDCR), mcpconnectionattempts.StepInboundAuthorize, what, mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Detail(code))
 	}
-	return s.serveRegister(w, r, endpoint.LogWith(s.logger).With(attr.SlogToolsetMCPSlug(endpoint.Slug)), endpoint.UserSessionIssuerID, refused)
+	return s.serveRegister(w, r, endpoint.LogWith(s.logger).With(attr.SlogToolsetMCPSlug(endpoint.Slug)), endpoint.UserSessionIssuerID, endpoint.allowedRedirectHosts, refused)
 }
 
 // serveRegister registers a client with the issuer. Clients belong to the
 // issuer, not to an MCP server, so per-endpoint and shared authorization
 // servers share it.
 // refused records registration metadata that parsed but was rejected, where a server is known.
-func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *slog.Logger, issuerID uuid.UUID, refused func(ctx context.Context, code string)) (retErr error) {
+func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *slog.Logger, issuerID uuid.UUID, allowedRedirectHosts []string, refused func(ctx context.Context, code string)) (retErr error) {
 	ctx := r.Context()
 	refusalRecorded := false
 	refuse := func(code, description string) error {
@@ -136,6 +136,10 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 			return refuse(oauthErr.Code, oauthErr.Description)
 		}
 		return oops.E(oops.CodeUnexpected, err, "validate DCR request").LogError(ctx, logger)
+	}
+
+	if err := oauthwire.ValidateRegistrationRedirectHosts(allowedRedirectHosts, req.RedirectURIs); err != nil {
+		return refuse(err.Code, err.Description)
 	}
 
 	clientID := "client_" + uuid.NewString()
@@ -235,6 +239,8 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 	}
 	return nil
 }
+
+const redirectHostDeniedDescription = "redirect_uri host is not allowed by this issuer"
 
 // writeDCRError emits an RFC 7591 §3.2.2 client registration error response.
 // Status is 400 with a JSON body { "error": "<code>", "error_description": "..." }.

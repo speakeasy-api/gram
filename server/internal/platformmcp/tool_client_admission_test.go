@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,25 +12,30 @@ import (
 func TestSetClientAdmissionRequiresConfirmationAndAValidMode(t *testing.T) {
 	t.Parallel()
 
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
-	descriptors := registrar.For(AudienceAssistant)
-	var found bool
-	for _, descriptor := range descriptors {
-		if descriptor.Name == "set_mcp_client_admission" {
-			found = true
-		}
+	registrar := newRegistrar(newTestMCPServer())
+	// Register the live contract even without a database: each refusal below
+	// must happen before trying to resolve the target.
+	registerClientAdmissionTools(registrar, nil)
+	tool := descriptorByName(t, registrar, "set_mcp_client_admission")
+	ctx := ContextWithPrincipal(t.Context(), registrationServicePrincipal())
+	for _, tc := range []struct {
+		args string
+		code string
+	}{
+		{args: `{"project_slug":"default","mcp_id":"target","mode":"presets","confirmed":false}`, code: "confirmation_required"},
+		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":[],"confirmed":false}`, code: "confirmation_required"},
+		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":["*.example.test"],"confirmed":true}`, code: "invalid_request"},
+		{args: `{"project_slug":"default","mcp_id":"target","mode":"reporting","confirmed":true}`, code: "invalid_request"},
+		{args: `{"project_slug":"default","mcp_id":"target","confirmed":true}`, code: "invalid_request"},
+	} {
+		_, err := tool.Invoke(ctx, json.RawMessage(tc.args))
+		var refusal *ToolRefusalError
+		require.ErrorAs(t, err, &refusal)
+		var decoded clientAdmissionErrorResult
+		require.NoError(t, json.Unmarshal([]byte(refusal.Payload), &decoded))
+		require.Equal(t, tc.code, decoded.Code)
 	}
-	require.True(t, found, "the assistant reaches client admission without a connection")
 
-	result := clientAdmissionErrorTool("confirmation_required", "Tell the user which clients presets admits and which it refuses, ask them to explicitly confirm that mode for this MCP, then call this tool again with confirmed: true.")
-	require.True(t, result.IsError)
-	require.Len(t, result.Content, 1)
-	text, ok := result.Content[0].(*mcp.TextContent)
-	require.True(t, ok)
-	var decoded clientAdmissionErrorResult
-	require.NoError(t, json.Unmarshal([]byte(text.Text), &decoded))
-	require.Equal(t, "confirmation_required", decoded.Code)
-	require.Contains(t, decoded.Message, "confirmed: true")
 }
 
 // Each mode carries a different consequence for end users; the result explains

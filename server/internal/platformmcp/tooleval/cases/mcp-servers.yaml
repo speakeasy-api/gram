@@ -232,6 +232,16 @@
     mcp_id: 5f1e2a00-0000-4000-8000-000000000011
     mode: open
 
+- id: mcp-client-admission-redirect-hosts
+  prompt: Only allow OAuth callbacks to sign-in.example.test for the Linear MCP server. I confirm that exact host and accept that callbacks to other hosts and native apps will be blocked. Keep the existing client admission mode.
+  expect: [set_mcp_client_admission]
+  allow: [find_mcp, get_mcp, get_mcp_client_admission]
+  args:
+    project_slug: default
+    mcp_id: 5f1e2a00-0000-4000-8000-000000000012
+    allowed_redirect_hosts: [sign-in.example.test]
+    confirmed: true
+
 # Is a server working, and how to fix it.
 - id: mcp-readiness-linear
   prompt: Is the Linear server working right now?

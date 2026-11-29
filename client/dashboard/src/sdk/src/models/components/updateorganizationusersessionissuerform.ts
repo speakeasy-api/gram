@@ -41,6 +41,10 @@ export type UpdateOrganizationUserSessionIssuerFormClientIdMetadataAdmissionMode
  */
 export type UpdateOrganizationUserSessionIssuerForm = {
   /**
+   * Restrict OAuth client redirects to these exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.
+   */
+  allowedRedirectHosts?: Array<string> | undefined;
+  /**
    * chain | interactive.
    */
   authnChallengeMode?:
@@ -90,6 +94,7 @@ export const UpdateOrganizationUserSessionIssuerFormClientIdMetadataAdmissionMod
 
 /** @internal */
 export type UpdateOrganizationUserSessionIssuerForm$Outbound = {
+  allowed_redirect_hosts?: Array<string> | undefined;
   authn_challenge_mode?: string | undefined;
   client_id_metadata_admission_mode?: string | undefined;
   id: string;
@@ -106,6 +111,7 @@ export const UpdateOrganizationUserSessionIssuerForm$outboundSchema:
     UpdateOrganizationUserSessionIssuerForm
   > = z.pipe(
     z.object({
+      allowedRedirectHosts: z.optional(z.array(z.string())),
       authnChallengeMode: z.optional(
         UpdateOrganizationUserSessionIssuerFormAuthnChallengeMode$outboundSchema,
       ),
@@ -120,6 +126,7 @@ export const UpdateOrganizationUserSessionIssuerForm$outboundSchema:
     }),
     z.transform((v) => {
       return remap$(v, {
+        allowedRedirectHosts: "allowed_redirect_hosts",
         authnChallengeMode: "authn_challenge_mode",
         clientIdMetadataAdmissionMode: "client_id_metadata_admission_mode",
         sessionDurationHours: "session_duration_hours",

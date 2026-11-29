@@ -9,6 +9,10 @@ import * as openEnums from "../../types/enums.js";
 import { OpenEnum } from "../../types/enums.js";
 import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
+import {
+  UserSessionIssuerRegisteredRedirectClient,
+  UserSessionIssuerRegisteredRedirectClient$inboundSchema,
+} from "./usersessionissuerregisteredredirectclient.js";
 
 /**
  * Which OAuth authorization server the issuer's MCP servers point clients to. 'endpoint' gives every MCP server its own authorization server, rooted at the server's URL. 'shared' serves one authorization server for the issuer, used by all of its MCP servers; issuer_url and token_endpoint locate it. A shared issuer whose authorization server this deployment does not serve falls back to per-endpoint authorization servers, and authorization_server_unavailable_reason says why.
@@ -57,6 +61,10 @@ export type ClientIdMetadataAdmissionMode = OpenEnum<
  */
 export type UserSessionIssuer = {
   /**
+   * Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.
+   */
+  allowedRedirectHosts: Array<string>;
+  /**
    * Whether this deployment has an authentication host the issuer can be moved onto. Present on responses, not audit snapshots.
    */
   authenticationHostAvailable?: boolean | undefined;
@@ -103,6 +111,12 @@ export type UserSessionIssuer = {
    * The owning project's name. Present on organization-level reads of project-specific issuers.
    */
   projectName?: string | undefined;
+  /**
+   * Active client redirect inventory, included only in organization issuer detail when the caller can read the registration projects.
+   */
+  registeredRedirectClients?:
+    | Array<UserSessionIssuerRegisteredRedirectClient>
+    | undefined;
   /**
    * Maximum issued user session lifetime, in hours.
    */
@@ -154,6 +168,7 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
   unknown
 > = z.pipe(
   z.object({
+    allowed_redirect_hosts: z.array(z.string()),
     authentication_host_available: z.optional(z.boolean()),
     authn_challenge_mode: z.string(),
     authorization_server_mode: AuthorizationServerMode$inboundSchema,
@@ -172,6 +187,9 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
     organization_id: z.string(),
     project_id: z.string(),
     project_name: z.optional(z.string()),
+    registered_redirect_clients: z.optional(
+      z.array(UserSessionIssuerRegisteredRedirectClient$inboundSchema),
+    ),
     session_duration_hours: z.int(),
     slug: z.string(),
     token_endpoint: z.optional(z.string()),
@@ -185,6 +203,7 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      "allowed_redirect_hosts": "allowedRedirectHosts",
       "authentication_host_available": "authenticationHostAvailable",
       "authn_challenge_mode": "authnChallengeMode",
       "authorization_server_mode": "authorizationServerMode",
@@ -197,6 +216,7 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
       "organization_id": "organizationId",
       "project_id": "projectId",
       "project_name": "projectName",
+      "registered_redirect_clients": "registeredRedirectClients",
       "session_duration_hours": "sessionDurationHours",
       "token_endpoint": "tokenEndpoint",
       "trusted_remote_session_client_id": "trustedRemoteSessionClientId",

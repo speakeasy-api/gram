@@ -401,6 +401,9 @@ func TestOrganizationUserSessionIssuersCRUDAndListIsolation(t *testing.T) {
 
 	loaded, err := ti.service.GetIssuer(ctx, &orggen.GetIssuerPayload{ID: first.ID, SessionToken: nil})
 	require.NoError(t, err)
+	require.Nil(t, updated.RegisteredRedirectClients)
+	require.Equal(t, []*types.UserSessionIssuerRegisteredRedirectClient{}, loaded.RegisteredRedirectClients)
+	loaded.RegisteredRedirectClients = nil
 	require.Equal(t, updated, loaded)
 
 	require.NoError(t, ti.service.DeleteIssuer(ctx, &orggen.DeleteIssuerPayload{ID: second.ID, SessionToken: nil}))

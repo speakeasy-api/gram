@@ -167,3 +167,19 @@ func TestCreateUserSessionClient_OrganizationIssuerRequiresOrgAdmin(t *testing.T
 	require.NoError(t, err)
 	require.False(t, entry.ProjectID.Valid)
 }
+
+func TestOperatorClientRedirectHostPolicy(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	id := seedIssuer(t, ctx, ti, "operator-policy")
+	_, err := ti.service.UpdateUserSessionIssuer(ctx, &issuersgen.UpdateUserSessionIssuerPayload{ID: id.String(), AllowedRedirectHosts: []string{"client.example"}})
+	require.NoError(t, err)
+	const allowed = "https://client.example/return"
+	const denied = "https://other.example/return"
+	_, err = ti.service.CreateUserSessionClient(ctx, createClientPayload(id.String(), allowed, denied))
+	requireOopsCode(t, err, oops.CodeBadRequest)
+	created, err := ti.service.CreateUserSessionClient(ctx, createClientPayload(id.String(), allowed))
+	require.NoError(t, err)
+	_, err = ti.service.UpdateUserSessionClientRedirectURIs(ctx, updateRedirectURIsPayload(created.Client.ID, denied))
+	requireOopsCode(t, err, oops.CodeBadRequest)
+}

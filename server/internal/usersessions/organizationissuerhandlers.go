@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orggateway"
@@ -162,6 +163,10 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid session_duration_hours: %v", err).LogError(ctx, logger)
 	}
+	allowedRedirectHosts, err := oauthwire.NormalizeRedirectHosts(payload.AllowedRedirectHosts)
+	if err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid allowed_redirect_hosts: %v", err).LogError(ctx, logger)
+	}
 	trustedIssuerID, err := parseTrustedRemoteSessionIssuerID(payload.TrustedRemoteSessionIssuerID, false)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "%v", err).LogError(ctx, logger)
@@ -215,6 +220,7 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 		Slug:                         payload.Slug,
 		AuthnChallengeMode:           payload.AuthnChallengeMode,
 		SessionDuration:              pgtype.Interval{Microseconds: dur.Microseconds(), Days: 0, Months: 0, Valid: true},
+		AllowedRedirectHosts:         allowedRedirectHosts,
 		TrustedRemoteSessionIssuerID: trustedIssuerID,
 		TrustedRemoteSessionClientID: trustedClientID,
 	})
@@ -302,7 +308,8 @@ func (s *Service) GetIssuer(ctx context.Context, payload *orggen.GetIssuerPayloa
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid issuer id").LogWarn(ctx, s.logger)
 	}
-	row, err := repo.New(s.db).GetOrganizationManagedUserSessionIssuerWithProjectByID(ctx, repo.GetOrganizationManagedUserSessionIssuerWithProjectByIDParams{
+	q := repo.New(s.db)
+	row, err := q.GetOrganizationManagedUserSessionIssuerWithProjectByID(ctx, repo.GetOrganizationManagedUserSessionIssuerWithProjectByIDParams{
 		ID:             id,
 		OrganizationID: authCtx.ActiveOrganizationID,
 	})
@@ -312,7 +319,12 @@ func (s *Service) GetIssuer(ctx context.Context, payload *orggen.GetIssuerPayloa
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "get organization user session issuer").LogError(ctx, s.logger)
 	}
-	return s.organizationIssuerView(ctx, row.UserSessionIssuer, row.ProjectName), nil
+	view := s.organizationIssuerView(ctx, row.UserSessionIssuer, row.ProjectName)
+	view.RegisteredRedirectClients, err = s.registeredRedirectClients(ctx, q, row.UserSessionIssuer, authCtx.ActiveOrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	return view, nil
 }
 
 // organizationIssuerView is issuerView for organization-level reads, which also
@@ -409,6 +421,10 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 	}
 	if payload.Slug != nil && *payload.Slug == "" {
 		return nil, oops.E(oops.CodeBadRequest, nil, "slug cannot be empty").LogError(ctx, logger)
+	}
+	allowedRedirectHosts, err := oauthwire.NormalizeRedirectHosts(payload.AllowedRedirectHosts)
+	if err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid allowed_redirect_hosts: %v", err).LogError(ctx, logger)
 	}
 	var durPtr *time.Duration
 	if payload.SessionDurationHours != nil {
@@ -527,6 +543,7 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 		Slug:                          conv.PtrToPGText(payload.Slug),
 		AuthnChallengeMode:            conv.PtrToPGText(payload.AuthnChallengeMode),
 		SessionDuration:               conv.PtrToPGInterval(durPtr),
+		AllowedRedirectHosts:          allowedRedirectHosts,
 		ClientIDMetadataAdmissionMode: conv.PtrToPGText(payload.ClientIDMetadataAdmissionMode),
 		TrustedRemoteSessionIssuerID:  trustedIssuerIDParam,
 		TrustedRemoteSessionClientID:  trustedClientIDParam,

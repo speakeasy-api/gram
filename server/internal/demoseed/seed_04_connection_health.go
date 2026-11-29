@@ -102,14 +102,15 @@ func healthServerByKey(key string) healthServer {
 type healthClient struct {
 	family, name string
 	metadata     bool
+	redirectURI  string
 }
 
 var healthClients = []healthClient{
-	{mcpconnectionattempts.FamilyClaudeCode, "Claude Code", true},
-	{mcpconnectionattempts.FamilyCursor, "Cursor", false},
-	{mcpconnectionattempts.FamilyOpenAIConnector, "ChatGPT", false},
-	{mcpconnectionattempts.FamilyVSCode, "Visual Studio Code", false},
-	{mcpconnectionattempts.FamilyCodexCLI, "Codex", false},
+	{mcpconnectionattempts.FamilyClaudeCode, "Claude Code", true, "http://127.0.0.1:33418/callback"},
+	{mcpconnectionattempts.FamilyCursor, "Cursor", false, "http://127.0.0.1:3182/return"},
+	{mcpconnectionattempts.FamilyOpenAIConnector, "ChatGPT", false, "https://connector.example.com/oauth/callback"},
+	{mcpconnectionattempts.FamilyVSCode, "Visual Studio Code", false, "http://localhost:6400/oauth/callback"},
+	{mcpconnectionattempts.FamilyCodexCLI, "Codex", false, "http://localhost:1455/auth/callback"},
 }
 
 func (s *seeder) healthIssuer() uuid.UUID             { return s.det("health-issuer") }
@@ -209,7 +210,7 @@ func (s *seeder) seedConnectionHealth(ctx context.Context) error {
 		}
 		if err := s.q.ServersInsertHealthClient(ctx, repo.ServersInsertHealthClientParams{
 			ID: s.healthClientID(c.family), ProjectID: proj, OrgID: org, IssuerID: issuer,
-			ClientID: clientID, ClientName: c.name, MetadataUri: metadata,
+			ClientID: clientID, ClientName: c.name, MetadataUri: metadata, RedirectUri: c.redirectURI,
 		}); err != nil {
 			return fmt.Errorf("insert connection health client %s: %w", c.name, err)
 		}

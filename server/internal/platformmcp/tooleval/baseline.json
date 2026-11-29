@@ -355,6 +355,12 @@
         "runs": 3
       }
     },
+    "mcp-client-admission-redirect-hosts": {
+      "progressive": {
+        "passes": 3,
+        "runs": 3
+      }
+    },
     "mcp-client-admission-set-linear": {
       "progressive": {
         "passes": 3,

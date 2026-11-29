@@ -136,7 +136,7 @@ func (s *Service) HandleSharedRegister(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	// A shared authorization server names no server, so a refusal has no row to land on.
-	return s.serveRegister(w, r, issuer.logger, issuer.authorizationServer.issuerID, func(ctx context.Context, code string) {
+	return s.serveRegister(w, r, issuer.logger, issuer.authorizationServer.issuerID, issuer.allowedRedirectHosts, func(ctx context.Context, code string) {
 		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_"+code)
 	})
 }
@@ -207,7 +207,7 @@ func (s *Service) rejectSharedAuthorizeResource(w http.ResponseWriter, r *http.R
 	if req.ClientID == dashboardInspectClientID {
 		client.RedirectUris = s.dashboardInspectRedirectURIs()
 	}
-	if !redirectURIMatches(&client, req.RedirectURI) {
+	if !redirectURIMatches(&client, req.RedirectURI) || !oauthwire.RedirectHostAllowed(issuer.allowedRedirectHosts, req.RedirectURI) {
 		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
 	}
 	// The rejected resource names no server this issuer will identify, so the

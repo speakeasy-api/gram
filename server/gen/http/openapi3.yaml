@@ -60386,7 +60386,7 @@ paths:
                 name: DeleteOrganizationUserSessionIssuerCimdClient
     /rpc/organizationUserSessionIssuers.get:
         get:
-            description: Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read.
+            description: Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Includes registered redirect clients when the caller can read the projects that own the registrations.
             operationId: getOrganizationUserSessionIssuer
             parameters:
                 - allowEmptyValue: true
@@ -114810,6 +114810,11 @@ components:
         CreateOrganizationUserSessionIssuerForm:
             type: object
             properties:
+                allowed_redirect_hosts:
+                    type: array
+                    items:
+                        type: string
+                    description: Restrict OAuth client redirects to these exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.
                 authn_challenge_mode:
                     type: string
                     description: 'How multi-remote authn challenges are presented: chain | interactive.'
@@ -116051,6 +116056,11 @@ components:
         CreateUserSessionIssuerForm:
             type: object
             properties:
+                allowed_redirect_hosts:
+                    type: array
+                    items:
+                        type: string
+                    description: Restrict OAuth client redirects to these exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.
                 authn_challenge_mode:
                     type: string
                     description: 'How multi-remote authn challenges are presented: chain | interactive.'
@@ -146874,6 +146884,11 @@ components:
         UpdateOrganizationUserSessionIssuerForm:
             type: object
             properties:
+                allowed_redirect_hosts:
+                    type: array
+                    items:
+                        type: string
+                    description: Restrict OAuth client redirects to these exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.
                 authn_challenge_mode:
                     type: string
                     description: chain | interactive.
@@ -148012,6 +148027,11 @@ components:
         UpdateUserSessionIssuerForm:
             type: object
             properties:
+                allowed_redirect_hosts:
+                    type: array
+                    items:
+                        type: string
+                    description: Restrict OAuth client redirects to these exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.
                 authn_challenge_mode:
                     type: string
                     description: chain | interactive.
@@ -148851,6 +148871,11 @@ components:
         UserSessionIssuer:
             type: object
             properties:
+                allowed_redirect_hosts:
+                    type: array
+                    items:
+                        type: string
+                    description: Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.
                 authentication_host_available:
                     type: boolean
                     description: Whether this deployment has an authentication host the issuer can be moved onto. Present on responses, not audit snapshots.
@@ -148899,6 +148924,11 @@ components:
                 project_name:
                     type: string
                     description: The owning project's name. Present on organization-level reads of project-specific issuers.
+                registered_redirect_clients:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/UserSessionIssuerRegisteredRedirectClient'
+                    description: Active client redirect inventory, included only in organization issuer detail when the caller can read the registration projects.
                 session_duration_hours:
                     type: integer
                     description: Maximum issued user session lifetime, in hours.
@@ -148931,6 +148961,7 @@ components:
                 - slug
                 - authn_challenge_mode
                 - session_duration_hours
+                - allowed_redirect_hosts
                 - client_id_metadata_admission_mode
                 - authorization_server_mode
                 - use_authentication_host
@@ -149155,6 +149186,34 @@ components:
                 - clients_after
                 - pinned_client_ids
                 - hosted
+        UserSessionIssuerRegisteredRedirectClient:
+            type: object
+            properties:
+                has_unsupported_redirect:
+                    type: boolean
+                    description: Whether at least one registered redirect cannot be represented by an allowed host.
+                hosts:
+                    type: array
+                    items:
+                        type: string
+                    description: Distinct normalized HTTP and HTTPS hostnames or IP addresses.
+                id:
+                    type: string
+                    description: The internal registration id.
+                    format: uuid
+                name:
+                    type: string
+                    description: The registered client name.
+                source:
+                    type: string
+                    description: 'Registration source: ''cimd'' for a client discovered through a Client ID Metadata Document, or ''registered'' when the registration method is not distinguished.'
+            description: A credential-free summary of redirect destinations for a registered OAuth client.
+            required:
+                - id
+                - name
+                - source
+                - hosts
+                - has_unsupported_redirect
         UserSessionUpstream:
             type: object
             properties:

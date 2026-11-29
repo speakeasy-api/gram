@@ -331,6 +331,10 @@ func (s *Service) RefreshUserSessionClientCIMD(ctx context.Context, payload *gen
 		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("cimd resolver reported %q outcome for an uncached resolve", result.Outcome), "refresh client metadata").LogError(ctx, logger)
 	}
 
+	if denial := oauthwire.ValidateRegistrationRedirectHosts(issuer.AllowedRedirectHosts, result.Document.RedirectURIs); denial != nil {
+		return nil, oops.E(oops.CodeInvalid, denial, "%s", denial.Description).LogError(ctx, logger)
+	}
+
 	// A document that drops private_key_jwt after committing to it is
 	// indistinguishable from a domain takeover. The stored method stands, and
 	// the operator is told how to reset it deliberately: revoking the client

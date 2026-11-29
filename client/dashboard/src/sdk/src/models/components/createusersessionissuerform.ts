@@ -39,6 +39,10 @@ export type CreateUserSessionIssuerFormAuthorizationServerMode = ClosedEnum<
  */
 export type CreateUserSessionIssuerForm = {
   /**
+   * Restrict OAuth client redirects to these exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.
+   */
+  allowedRedirectHosts?: Array<string> | undefined;
+  /**
    * How multi-remote authn challenges are presented: chain | interactive.
    */
   authnChallengeMode: CreateUserSessionIssuerFormAuthnChallengeMode;
@@ -71,6 +75,7 @@ export const CreateUserSessionIssuerFormAuthorizationServerMode$outboundSchema:
 
 /** @internal */
 export type CreateUserSessionIssuerForm$Outbound = {
+  allowed_redirect_hosts?: Array<string> | undefined;
   authn_challenge_mode: string;
   authorization_server_mode: string;
   session_duration_hours: number;
@@ -83,6 +88,7 @@ export const CreateUserSessionIssuerForm$outboundSchema: z.ZodMiniType<
   CreateUserSessionIssuerForm
 > = z.pipe(
   z.object({
+    allowedRedirectHosts: z.optional(z.array(z.string())),
     authnChallengeMode:
       CreateUserSessionIssuerFormAuthnChallengeMode$outboundSchema,
     authorizationServerMode: z._default(
@@ -94,6 +100,7 @@ export const CreateUserSessionIssuerForm$outboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      allowedRedirectHosts: "allowed_redirect_hosts",
       authnChallengeMode: "authn_challenge_mode",
       authorizationServerMode: "authorization_server_mode",
       sessionDurationHours: "session_duration_hours",
