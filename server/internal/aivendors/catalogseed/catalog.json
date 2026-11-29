@@ -40,6 +40,11 @@
           "URL": "https://claude.ai/oauth/mcp-oauth-client-metadata",
           "DisplayName": "Anthropic (Claude)",
           "Enabled": true
+        },
+        {
+          "URL": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+          "DisplayName": "Anthropic (Claude enterprise sign-in)",
+          "Enabled": true
         }
       ]
     },
