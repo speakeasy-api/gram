@@ -377,6 +377,14 @@ it("does not edit another project's redirect hosts or bypass the write scope", (
   ).toBe(true);
 });
 
+it("explains an unreadable inventory without offering a retry", () => {
+  show(<AllowedRedirectHostsSection issuer={issuer("")} />);
+  expect(screen.getByRole("status").textContent).toContain(
+    "You don’t have access to the complete redirect inventory",
+  );
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
 it("treats unavailable inventory differently from an empty inventory", () => {
   const retry = vi.fn<() => void>();
   const section = show(

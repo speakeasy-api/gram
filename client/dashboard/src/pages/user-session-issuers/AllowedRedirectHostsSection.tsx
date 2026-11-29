@@ -75,12 +75,9 @@ export function AllowedRedirectHostsSection({
   const byHost = indexRedirectClients(registeredClients ?? []);
   const hosts = sortedHosts([...saved, ...byHost.keys()]);
   const allowed = new Set(saved);
-  const { blockedByHost, unsupportedClients } = redirectImpact(
+  const { blockedClients, unsupportedClients } = redirectImpact(
     registeredClients ?? [],
     allowed,
-  );
-  const blockedClients = new Map(
-    [...blockedByHost.values()].flat().map((client) => [client.id, client]),
   );
   const blockedCount = blockedClients.size;
   const partialBlock = [...blockedClients.values()].some((client) =>
@@ -106,7 +103,9 @@ export function AllowedRedirectHostsSection({
         </SettingsSection.Title>
         <SettingsSection.Description className="redirect-hosts-description">
           Choose which hosts clients can send people back to after they sign in.
-          Sign-in codes only reach hosts on this list.
+          {restricted
+            ? " Sign-in codes only reach hosts on this list."
+            : " While the restriction is off, clients can use any redirect host they registered."}
         </SettingsSection.Description>
       </SettingsSection.Header>
       <SettingsSection.Panel className="redirect-hosts-card">
@@ -200,7 +199,9 @@ export function AllowedRedirectHostsSection({
             <div className="redirect-hosts-inventory" role="status">
               {inventoryLoading
                 ? "Loading registered redirect hosts…"
-                : "Couldn’t load registered redirect hosts. Reload the inventory before making changes."}
+                : retryInventory
+                  ? "Couldn’t load registered redirect hosts. Reload the inventory before making changes."
+                  : "You don’t have access to the complete redirect inventory. Ask an administrator with access to the registration projects to make changes."}
               {!inventoryLoading && retryInventory && (
                 <Button size="sm" variant="secondary" onClick={retryInventory}>
                   Retry

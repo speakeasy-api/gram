@@ -451,7 +451,7 @@ function ProviderSettings({ issuerId }: { issuerId: string }): JSX.Element {
                 error ? undefined : issuer.registeredRedirectClients
               }
               inventoryLoading={isFetching}
-              retryInventory={refetch}
+              retryInventory={error ? refetch : undefined}
             />
           ),
         },

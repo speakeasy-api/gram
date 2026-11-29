@@ -157,7 +157,9 @@ function IssuerDetailContent({
                         : issuer.registeredRedirectClients
                     }
                     inventoryLoading={query.isFetching}
-                    retryInventory={() => void query.refetch()}
+                    retryInventory={
+                      query.isError ? () => void query.refetch() : undefined
+                    }
                   />
                 ),
               },
