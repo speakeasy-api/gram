@@ -4811,6 +4811,8 @@ CREATE TABLE IF NOT EXISTS user_session_issuers (
   deleted_at timestamptz,
   deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) stored,
 
+  allowed_redirect_hosts text[] NOT NULL DEFAULT '{}'::text[],
+
   CONSTRAINT user_session_issuers_pkey PRIMARY KEY (id),
   CONSTRAINT user_session_issuers_project_id_fkey FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE,
   CONSTRAINT user_session_issuers_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
@@ -4834,6 +4836,7 @@ COMMENT ON COLUMN user_session_issuers.trusted_remote_session_client_id IS '@acc
 COMMENT ON COLUMN user_session_issuers.use_authentication_host IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.authorization_server_mode IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.pinned_issuer_url IS '@access: restricted';
+COMMENT ON COLUMN user_session_issuers.allowed_redirect_hosts IS '@access: restricted';
 COMMENT ON COLUMN user_session_issuers.created_at IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.updated_at IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.deleted_at IS '@access: confidential';
