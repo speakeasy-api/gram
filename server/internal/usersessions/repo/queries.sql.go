@@ -7588,6 +7588,23 @@ func (q *Queries) SetUserSessionClientCIMDFetchedAt(ctx context.Context, arg Set
 	return i, err
 }
 
+const setUserSessionClientProjectFixture = `-- name: SetUserSessionClientProjectFixture :exec
+UPDATE user_session_clients
+SET project_id = $1::uuid
+WHERE id = $2::uuid
+`
+
+type SetUserSessionClientProjectFixtureParams struct {
+	ProjectID uuid.UUID
+	ID        uuid.UUID
+}
+
+// Builds legacy registration placements that normal registration cannot create.
+func (q *Queries) SetUserSessionClientProjectFixture(ctx context.Context, arg SetUserSessionClientProjectFixtureParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionClientProjectFixture, arg.ProjectID, arg.ID)
+	return err
+}
+
 const setUserSessionIssuerMigrationPreviewLockTimeout = `-- name: SetUserSessionIssuerMigrationPreviewLockTimeout :exec
 SET LOCAL lock_timeout = '5s'
 `

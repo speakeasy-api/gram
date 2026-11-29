@@ -72,7 +72,9 @@ func TestOrganizationIssuerRedirectInventory(t *testing.T) {
 	require.NoError(t, err)
 	setClientProject := func(clientID, projectID uuid.UUID) {
 		t.Helper()
-		_, err := ti.conn.Exec(ctx, `UPDATE user_session_clients SET project_id = $1 WHERE id = $2`, projectID, clientID)
+		err := q.SetUserSessionClientProjectFixture(ctx, usersessionsrepo.SetUserSessionClientProjectFixtureParams{
+			ID: clientID, ProjectID: projectID,
+		})
 		require.NoError(t, err)
 	}
 	setClientProject(registered.ID, *auth.ProjectID)
@@ -80,7 +82,9 @@ func TestOrganizationIssuerRedirectInventory(t *testing.T) {
 
 	revoked, err := seedUserSessionClient(t, ctx, ti.conn, scopedID, "revoked-client")
 	require.NoError(t, err)
-	_, err = ti.conn.Exec(ctx, `UPDATE user_session_clients SET deleted_at = now() WHERE id = $1`, revoked.ID)
+	_, err = q.RevokeUserSessionClient(ctx, usersessionsrepo.RevokeUserSessionClientParams{
+		ID: revoked.ID, ProjectID: *auth.ProjectID, OrganizationID: orgID,
+	})
 	require.NoError(t, err)
 	foreign, err := seedUserSessionClient(t, ctx, ti.conn, scopedID, "foreign-client")
 	require.NoError(t, err)
