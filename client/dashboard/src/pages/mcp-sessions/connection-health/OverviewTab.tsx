@@ -13,7 +13,10 @@ import { scopeLabel } from "@/components/killswitch/killswitch-view-model";
 import { useSession } from "@/contexts/Auth";
 import { useKillswitchMCPServers } from "@gram/client/react-query/killswitchMCPServers.js";
 import { useMembers } from "@gram/client/react-query/members.js";
-import { clientAccessLabel } from "../providers";
+import {
+  effectiveClientAccessLabel,
+  selfRegistrationLabel,
+} from "../providers";
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
 import { ArrowRight, Pencil } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
@@ -72,6 +75,7 @@ const DENIED_CLIENT_REASONS = [
   "cimd_admission_denied",
   "ai_tool_blocked",
   "client_not_cimd",
+  "registration_disabled",
 ] as const;
 
 const SIGN_IN_ACTIVITY_FILTERS: AttemptFilters = {
@@ -478,11 +482,10 @@ function Configuration({
       "Session duration",
       formatSessionLength(provider.sessionDurationHours * 3_600),
     ],
+    ["Client access", effectiveClientAccessLabel(provider)],
     [
-      "Client access",
-      provider.clientIdMetadataAdmissionMode === "disabled"
-        ? "Self-registered clients only"
-        : clientAccessLabel(provider.clientIdMetadataAdmissionMode),
+      "Self-registration",
+      selfRegistrationLabel(provider.dynamicClientRegistrationAdmissionMode),
     ],
     ["Mode", authorizationServerModeLabel(provider)],
     [

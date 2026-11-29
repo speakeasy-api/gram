@@ -374,6 +374,15 @@ UPDATE user_session_issuers
 SET client_id_metadata_admission_mode = @client_id_metadata_admission_mode
 WHERE id = @id AND project_id = @project_id::uuid AND deleted IS FALSE;
 
+-- name: SetUserSessionIssuerDCRAdmissionMode :exec
+-- Test-only fixture: writes an issuer's dynamic client registration admission
+-- mode as a single-column update, NULL included, for the same reason as the
+-- CIMD fixture above. It matches organization-owned issuers too, which have no
+-- project.
+UPDATE user_session_issuers
+SET dynamic_client_registration_admission_mode = @dynamic_client_registration_admission_mode
+WHERE id = @id AND deleted IS FALSE;
+
 -- name: SetUserSessionIssuerOrganizationID :exec
 -- Test-only fixture: repoints an issuer's organization so tests can observe
 -- what a child row does when its parent's tenancy no longer matches its own.

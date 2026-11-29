@@ -375,6 +375,8 @@ func TestDescribeMcpServerHealth_IssuerIgnoresClientWithoutProvenance(t *testing
 	require.Equal(t, int64(720), issuer.SessionDurationHours)
 	require.Equal(t, "project", issuer.AttachmentScope)
 	require.Equal(t, "open", *issuer.ClientIDMetadataAdmissionMode, "new issuers are written with the resting policy")
+	require.Equal(t, "enabled", issuer.DynamicClientRegistrationAdmissionMode, "an unset DCR mode reports the resolved default")
+	require.False(t, issuer.DynamicClientRegistrationAdmissionModeUnrecognized)
 	require.Equal(t, "endpoint", issuer.AuthorizationServerMode)
 	require.False(t, issuer.IssuerURLPinned)
 	require.Nil(t, issuer.TrustedRemoteSession)
@@ -429,6 +431,36 @@ func TestDescribeMcpServerHealth_IssuerIgnoresClientWithoutProvenance(t *testing
 		ProjectID: f.projectID.String(), MCPServerID: serverID.String(), ToolsetSlug: "backing", URLSlug: "served",
 	}}, f.reader.targets)
 	requireNoLeaks(t, adminserver.NewGetMcpServerToolCallsResponseBody(calls))
+}
+
+// An unrecognized stored DCR mode reports what registration does with it,
+// enabled, flagged for staff, rather than failing the whole read as an
+// unrecognized CIMD mode does.
+func TestDescribeMcpServerHealth_UnrecognizedDCRModeIsFlaggedNotFatal(t *testing.T) {
+	t.Parallel()
+
+	f := newHealthFixture(t, true)
+	ctx := t.Context()
+	toolsetID := seedToolset(t, ctx, f.conn, f.orgID, f.projectID, "dcr", false)
+	issuerID := f.seedUserSessionIssuer(t, "dcr-issuer")
+	serverID := f.seedServerWithIssuer(t, toolsetID, issuerID, "dcr")
+
+	for raw, want := range map[string]struct {
+		mode         string
+		unrecognized bool
+	}{
+		"disabled": {mode: "disabled", unrecognized: false},
+		"closed":   {mode: "enabled", unrecognized: true},
+	} {
+		require.NoError(t, testrepo.New(f.conn).SetUserSessionIssuerDCRAdmissionMode(ctx, testrepo.SetUserSessionIssuerDCRAdmissionModeParams{
+			DynamicClientRegistrationAdmissionMode: conv.ToPGText(raw),
+			ID:                                     issuerID,
+		}))
+		got, err := f.describe(t, serverID, 14)
+		require.NoError(t, err, raw)
+		require.Equal(t, want.mode, got.UserSessionIssuer.DynamicClientRegistrationAdmissionMode, raw)
+		require.Equal(t, want.unrecognized, got.UserSessionIssuer.DynamicClientRegistrationAdmissionModeUnrecognized, raw)
+	}
 }
 
 func TestDescribeMcpServerHealth_SharedIssuerAndToolset(t *testing.T) {

@@ -54,8 +54,11 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	require.Equal(t, "open", current.Mode, "a freshly registered MCP reports the default written at create")
 	require.Equal(t, []string{"disabled", "presets", "open"}, current.AllowedModes)
 	require.Empty(t, current.CustomClientURLs)
+	require.Equal(t, "enabled", current.DynamicClientRegistrationMode, "an issuer created without a DCR mode reports the resolved default")
+	require.Equal(t, []string{"enabled", "disabled"}, current.DynamicClientRegistrationAllowedModes)
+	require.False(t, current.LocksOutNewClients())
 
-	updated, err := service.Set(ctx, assistant, project, registrationID, "presets")
+	updated, err := service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{Mode: "presets"})
 	require.NoError(t, err)
 	require.Equal(t, "presets", updated.Mode)
 
@@ -73,7 +76,7 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "presets", external.Mode)
 
-	_, err = service.Set(ctx, assistant, project, registrationID, "reporting")
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{Mode: "reporting"})
 	require.ErrorIs(t, err, ErrClientAdmissionInvalid, "reporting is a deployment default, never a caller-selectable mode")
 
 	_, err = service.Get(ctx, assistant, project, uuid.New())
@@ -81,7 +84,7 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 
 	foreign := assistant
 	foreign.UserID = "user_" + uuid.NewString()
-	_, err = service.Set(ctx, foreign, project, registrationID, "open")
+	_, err = service.Set(ctx, foreign, project, registrationID, ClientAdmissionChange{Mode: "open"})
 	require.ErrorIs(t, err, ErrRegistrationInvalid, "another user's registration is not a writable target")
 
 	issuerID, err := service.registrationIssuer(ctx, conn, assistant, project, registrationID)
@@ -92,6 +95,26 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, "presets", issuer.ClientIDMetadataAdmissionMode.String, "the rejected writes left the stored mode alone")
+	require.False(t, issuer.DynamicClientRegistrationAdmissionMode.Valid, "writing only the CIMD mode leaves the DCR mode unset")
+
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{})
+	require.ErrorIs(t, err, ErrClientAdmissionInvalid, "a change must set at least one mode")
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{DynamicClientRegistrationMode: "open"})
+	require.ErrorIs(t, err, ErrClientAdmissionInvalid, "open is not a DCR mode")
+
+	closed, err := service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{DynamicClientRegistrationMode: "disabled"})
+	require.NoError(t, err)
+	require.Equal(t, "disabled", closed.DynamicClientRegistrationMode)
+	require.Equal(t, "presets", closed.Mode, "writing only the DCR mode leaves the CIMD mode alone")
+	require.False(t, closed.LocksOutNewClients(), "CIMD presets still admits listed clients")
+
+	lockedOut, err := service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{Mode: "disabled", DynamicClientRegistrationMode: "disabled"})
+	require.NoError(t, err)
+	require.True(t, lockedOut.LocksOutNewClients())
+
+	dcrAudit, err := audittest.LatestAuditLogByAction(ctx, conn, audit.ActionUserSessionIssuerUpdate)
+	require.NoError(t, err)
+	require.Contains(t, string(dcrAudit.AfterSnapshot), `"DynamicClientRegistrationAdmissionMode": "disabled"`)
 }
 
 func TestClientAdmissionAllowedWithActiveEMABindings(t *testing.T) {
@@ -142,7 +165,7 @@ func TestClientAdmissionAllowedWithActiveEMABindings(t *testing.T) {
 				require.NoError(t, err)
 				done := make(chan error, 1)
 				go func() {
-					_, err := service.Set(ctx, principal, project, registrationID, "disabled")
+					_, err := service.Set(ctx, principal, project, registrationID, ClientAdmissionChange{Mode: "disabled"})
 					done <- err
 				}()
 				testenv.WaitForQueryBlockedBy(t, ctx, conn, testenv.BackendPID(tx), "%LockEMAUserIssuer :one%")
@@ -156,7 +179,7 @@ func TestClientAdmissionAllowedWithActiveEMABindings(t *testing.T) {
 				}
 			} else {
 				require.NoError(t, q.EnsureEMABinding(ctx, bindingParams))
-				_, err = service.Set(ctx, principal, project, registrationID, "disabled")
+				_, err = service.Set(ctx, principal, project, registrationID, ClientAdmissionChange{Mode: "disabled"})
 			}
 			require.NoError(t, err, "admission mode does not affect identity-chaining bindings")
 			stored, err := service.Get(ctx, principal, project, registrationID)

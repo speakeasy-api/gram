@@ -11,6 +11,7 @@ function issuer(overrides: Partial<UserSessionIssuer>): UserSessionIssuer {
     authnChallengeMode: "interactive",
     authorizationServerMode: "shared",
     clientIdMetadataAdmissionMode: "open",
+    dynamicClientRegistrationAdmissionMode: "enabled",
     sessionDurationHours: 24,
     useAuthenticationHost: false,
     issuerUrlPinned: true,

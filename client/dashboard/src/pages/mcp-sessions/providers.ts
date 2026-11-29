@@ -88,3 +88,26 @@ export function clientAccessLabel(mode: string): string {
   if (mode === "open" || mode === "reporting") return "Any client";
   return "Off";
 }
+
+/** The self-registration (DCR) mode as Settings words it. */
+export function selfRegistrationLabel(mode: string): string {
+  return mode === "disabled" ? "Off" : "On";
+}
+
+/**
+ * What client access amounts to once self-registration is counted: with
+ * client documents off, only self-registered clients get in, or none at all.
+ */
+export function effectiveClientAccessLabel(
+  provider: Pick<
+    UserSessionIssuer,
+    "clientIdMetadataAdmissionMode" | "dynamicClientRegistrationAdmissionMode"
+  >,
+): string {
+  if (provider.clientIdMetadataAdmissionMode !== "disabled") {
+    return clientAccessLabel(provider.clientIdMetadataAdmissionMode);
+  }
+  return provider.dynamicClientRegistrationAdmissionMode === "disabled"
+    ? "No new clients"
+    : "Self-registered clients only";
+}

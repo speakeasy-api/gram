@@ -74,6 +74,14 @@ vi.mock("./useOrganizationClients", () => ({
     removing: false,
   }),
 }));
+vi.mock("@/components/sessions/useCanManageIssuerClients", () => ({
+  useCanManageIssuerClients: () => true,
+}));
+vi.mock("@/components/sessions/RegisterClientAction", () => ({
+  RegisterClientAction: () => (
+    <button type="button">Register OAuth client</button>
+  ),
+}));
 vi.mock("@/components/require-scope", () => ({
   RequireScope: ({
     children,
@@ -89,7 +97,11 @@ afterEach(() => {
   mutations.project.mockReset();
 });
 
-function issuer(projectId: string, mode = "open"): UserSessionIssuer {
+function issuer(
+  projectId: string,
+  mode = "open",
+  selfRegistration = "enabled",
+): UserSessionIssuer {
   return {
     id: "usi_1",
     slug: "linear",
@@ -97,7 +109,14 @@ function issuer(projectId: string, mode = "open"): UserSessionIssuer {
     projectName: projectId ? "Default" : "",
     sessionDurationHours: 24 * 14,
     clientIdMetadataAdmissionMode: mode,
+    dynamicClientRegistrationAdmissionMode: selfRegistration,
   } as UserSessionIssuer;
+}
+
+function clientAccessRadios(): HTMLElement[] {
+  return within(
+    screen.getByRole("radiogroup", { name: "Client access" }),
+  ).getAllByRole("radio");
 }
 
 function show(node: ReactNode): void {
@@ -128,7 +147,7 @@ it("saves session length on its own through the organization for an organization
 
 it("offers Known clients and Any client only, and warns before narrowing to known clients", () => {
   show(<ClientAccessSection issuer={issuer("p_a")} editableProjectId="p_a" />);
-  expect(screen.getAllByRole("radio")).toHaveLength(2);
+  expect(clientAccessRadios()).toHaveLength(2);
   expect(screen.queryByText(/can't sign in again/)).toBeNull();
 
   fireEvent.click(screen.getByLabelText("Known clients"));
@@ -160,10 +179,10 @@ it("selects neither option for a provider that refuses client documents", () => 
       editableProjectId="p_a"
     />,
   );
-  for (const radio of screen.getAllByRole("radio")) {
+  for (const radio of clientAccessRadios()) {
     expect(radio.getAttribute("data-state")).toBe("unchecked");
   }
-  expect(screen.getByText(/each one registers itself/)).toBeTruthy();
+  expect(screen.getByText(/each one has to register itself/)).toBeTruthy();
 });
 
 it("shows another project's provider read-only and says where to change it", () => {
@@ -175,4 +194,56 @@ it("shows another project's provider read-only and says where to change it", () 
       "Change this on the MCP Sign-in page of the Default project.",
     ),
   ).toBeTruthy();
+});
+
+it("saves self-registration with the client access section", () => {
+  show(<ClientAccessSection issuer={issuer("")} editableProjectId="p_a" />);
+  const save = screen.getByRole("button", { name: "Save" });
+  expect((save as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.click(
+    within(
+      screen.getByRole("radiogroup", { name: "Self-registration" }),
+    ).getByLabelText("Off"),
+  );
+  fireEvent.click(save);
+  expect(mutations.organization).toHaveBeenCalledWith({
+    request: {
+      updateOrganizationUserSessionIssuerForm: {
+        id: "usi_1",
+        dynamicClientRegistrationAdmissionMode: "disabled",
+      },
+    },
+  });
+});
+
+it("warns as soon as self-registration is turned off on a provider that refuses client documents", () => {
+  show(
+    <ClientAccessSection
+      issuer={issuer("p_a", "disabled")}
+      editableProjectId="p_a"
+    />,
+  );
+  expect(screen.queryByText(/can't connect by themselves/)).toBeNull();
+
+  fireEvent.click(
+    within(
+      screen.getByRole("radiogroup", { name: "Self-registration" }),
+    ).getByLabelText("Off"),
+  );
+  expect(screen.getByText(/can't connect by themselves/)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Register OAuth client" }),
+  ).toBeTruthy();
+});
+
+it("does not claim clients register themselves when self-registration is off", () => {
+  show(
+    <ClientAccessSection
+      issuer={issuer("p_a", "disabled", "disabled")}
+      editableProjectId="p_a"
+    />,
+  );
+  expect(screen.queryByText(/has to register itself/)).toBeNull();
+  expect(screen.getByText(/can't connect by themselves/)).toBeTruthy();
 });

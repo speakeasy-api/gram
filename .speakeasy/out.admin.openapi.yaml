@@ -13783,6 +13783,15 @@ components:
         created_at:
           type: string
           format: date-time
+        dynamic_client_registration_admission_mode:
+          type: string
+          description: The effective Dynamic Client Registration admission mode. enabled when unset, and when the stored value is unrecognized.
+          enum:
+            - enabled
+            - disabled
+        dynamic_client_registration_admission_mode_unrecognized:
+          type: boolean
+          description: Whether the stored Dynamic Client Registration admission mode is a value Speakeasy does not recognize. Registration then stays enabled.
         id:
           type: string
           description: The user session issuer ID.
@@ -13821,6 +13830,8 @@ components:
         - authn_challenge_mode
         - session_duration_hours
         - attachment_scope
+        - dynamic_client_registration_admission_mode
+        - dynamic_client_registration_admission_mode_unrecognized
         - use_authentication_host
         - authorization_server_mode
         - issuer_url_pinned

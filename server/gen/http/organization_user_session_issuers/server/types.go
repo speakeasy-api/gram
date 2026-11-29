@@ -56,6 +56,14 @@ type UpdateIssuerRequestBody struct {
 	// 'open' admits any spec-valid document; 'disabled' admits none and stops
 	// advertising CIMD support. Omit to leave unchanged.
 	ClientIDMetadataAdmissionMode *string `form:"client_id_metadata_admission_mode,omitempty" json:"client_id_metadata_admission_mode,omitempty" xml:"client_id_metadata_admission_mode,omitempty"`
+	// Whether this issuer accepts RFC 7591 Dynamic Client Registration from
+	// clients that publish no client ID metadata document. 'enabled' accepts any
+	// client; 'disabled' refuses new registrations with access_denied and stops
+	// advertising registration_endpoint. Clients registered before it was disabled
+	// keep working; revoke one with userSessionClients.revoke. With
+	// client_id_metadata_admission_mode also 'disabled', no new client can onboard
+	// by itself. Omit to leave unchanged.
+	DynamicClientRegistrationAdmissionMode *string `form:"dynamic_client_registration_admission_mode,omitempty" json:"dynamic_client_registration_admission_mode,omitempty" xml:"dynamic_client_registration_admission_mode,omitempty"`
 }
 
 // SetAuthenticationHostRequestBody is the type of the
@@ -137,6 +145,10 @@ type CreateIssuerResponseBody struct {
 	// legacy value that admits exactly what 'open' admits, and no issuer is
 	// created with it.
 	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
 	// The organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Absent when enterprise-managed authorization is disabled.
 	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
@@ -218,6 +230,10 @@ type GetIssuerResponseBody struct {
 	// legacy value that admits exactly what 'open' admits, and no issuer is
 	// created with it.
 	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
 	// The organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Absent when enterprise-managed authorization is disabled.
 	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
@@ -291,6 +307,10 @@ type UpdateIssuerResponseBody struct {
 	// legacy value that admits exactly what 'open' admits, and no issuer is
 	// created with it.
 	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
 	// The organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Absent when enterprise-managed authorization is disabled.
 	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
@@ -395,6 +415,10 @@ type SetAuthenticationHostResponseBody struct {
 	// legacy value that admits exactly what 'open' admits, and no issuer is
 	// created with it.
 	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
 	// The organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Absent when enterprise-managed authorization is disabled.
 	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
@@ -492,6 +516,10 @@ type MoveIssuerResponseBody struct {
 	// legacy value that admits exactly what 'open' admits, and no issuer is
 	// created with it.
 	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
 	// The organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Absent when enterprise-managed authorization is disabled.
 	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
@@ -3742,6 +3770,10 @@ type UserSessionIssuerResponseBody struct {
 	// legacy value that admits exactly what 'open' admits, and no issuer is
 	// created with it.
 	ClientIDMetadataAdmissionMode string `form:"client_id_metadata_admission_mode" json:"client_id_metadata_admission_mode" xml:"client_id_metadata_admission_mode"`
+	// The EFFECTIVE Dynamic Client Registration admission policy in force for this
+	// issuer: enabled | disabled. Always populated: an issuer that never had one
+	// set reports 'enabled', as does a stored value Speakeasy does not recognize.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
 	// The organization-level or global remote_session_issuer whose assertions this
 	// issuer trusts. Absent when enterprise-managed authorization is disabled.
 	TrustedRemoteSessionIssuerID *string `form:"trusted_remote_session_issuer_id,omitempty" json:"trusted_remote_session_issuer_id,omitempty" xml:"trusted_remote_session_issuer_id,omitempty"`
@@ -3904,25 +3936,26 @@ type UserSessionIssuerCimdClientResponseBody struct {
 // the "createIssuer" endpoint of the "organizationUserSessionIssuers" service.
 func NewCreateIssuerResponseBody(res *types.UserSessionIssuer) *CreateIssuerResponseBody {
 	body := &CreateIssuerResponseBody{
-		ID:                                   res.ID,
-		ProjectID:                            res.ProjectID,
-		OrganizationID:                       res.OrganizationID,
-		Slug:                                 res.Slug,
-		AuthnChallengeMode:                   res.AuthnChallengeMode,
-		SessionDurationHours:                 res.SessionDurationHours,
-		ClientIDMetadataAdmissionMode:        res.ClientIDMetadataAdmissionMode,
-		TrustedRemoteSessionIssuerID:         res.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:         res.TrustedRemoteSessionClientID,
-		AuthorizationServerMode:              res.AuthorizationServerMode,
-		UseAuthenticationHost:                res.UseAuthenticationHost,
-		IssuerURLPinned:                      res.IssuerURLPinned,
-		IssuerURL:                            res.IssuerURL,
-		TokenEndpoint:                        res.TokenEndpoint,
-		AuthorizationServerUnavailableReason: res.AuthorizationServerUnavailableReason,
-		ProjectName:                          res.ProjectName,
-		AuthenticationHostAvailable:          res.AuthenticationHostAvailable,
-		CreatedAt:                            res.CreatedAt,
-		UpdatedAt:                            res.UpdatedAt,
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
 	}
 	return body
 }
@@ -3952,25 +3985,26 @@ func NewListIssuersResponseBody(res *organizationusersessionissuers.ListOrganiza
 // the "getIssuer" endpoint of the "organizationUserSessionIssuers" service.
 func NewGetIssuerResponseBody(res *types.UserSessionIssuer) *GetIssuerResponseBody {
 	body := &GetIssuerResponseBody{
-		ID:                                   res.ID,
-		ProjectID:                            res.ProjectID,
-		OrganizationID:                       res.OrganizationID,
-		Slug:                                 res.Slug,
-		AuthnChallengeMode:                   res.AuthnChallengeMode,
-		SessionDurationHours:                 res.SessionDurationHours,
-		ClientIDMetadataAdmissionMode:        res.ClientIDMetadataAdmissionMode,
-		TrustedRemoteSessionIssuerID:         res.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:         res.TrustedRemoteSessionClientID,
-		AuthorizationServerMode:              res.AuthorizationServerMode,
-		UseAuthenticationHost:                res.UseAuthenticationHost,
-		IssuerURLPinned:                      res.IssuerURLPinned,
-		IssuerURL:                            res.IssuerURL,
-		TokenEndpoint:                        res.TokenEndpoint,
-		AuthorizationServerUnavailableReason: res.AuthorizationServerUnavailableReason,
-		ProjectName:                          res.ProjectName,
-		AuthenticationHostAvailable:          res.AuthenticationHostAvailable,
-		CreatedAt:                            res.CreatedAt,
-		UpdatedAt:                            res.UpdatedAt,
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
 	}
 	return body
 }
@@ -3979,25 +4013,26 @@ func NewGetIssuerResponseBody(res *types.UserSessionIssuer) *GetIssuerResponseBo
 // the "updateIssuer" endpoint of the "organizationUserSessionIssuers" service.
 func NewUpdateIssuerResponseBody(res *types.UserSessionIssuer) *UpdateIssuerResponseBody {
 	body := &UpdateIssuerResponseBody{
-		ID:                                   res.ID,
-		ProjectID:                            res.ProjectID,
-		OrganizationID:                       res.OrganizationID,
-		Slug:                                 res.Slug,
-		AuthnChallengeMode:                   res.AuthnChallengeMode,
-		SessionDurationHours:                 res.SessionDurationHours,
-		ClientIDMetadataAdmissionMode:        res.ClientIDMetadataAdmissionMode,
-		TrustedRemoteSessionIssuerID:         res.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:         res.TrustedRemoteSessionClientID,
-		AuthorizationServerMode:              res.AuthorizationServerMode,
-		UseAuthenticationHost:                res.UseAuthenticationHost,
-		IssuerURLPinned:                      res.IssuerURLPinned,
-		IssuerURL:                            res.IssuerURL,
-		TokenEndpoint:                        res.TokenEndpoint,
-		AuthorizationServerUnavailableReason: res.AuthorizationServerUnavailableReason,
-		ProjectName:                          res.ProjectName,
-		AuthenticationHostAvailable:          res.AuthenticationHostAvailable,
-		CreatedAt:                            res.CreatedAt,
-		UpdatedAt:                            res.UpdatedAt,
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
 	}
 	return body
 }
@@ -4045,25 +4080,26 @@ func NewGetAuthenticationHostImpactResponseBody(res *organizationusersessionissu
 // "organizationUserSessionIssuers" service.
 func NewSetAuthenticationHostResponseBody(res *types.UserSessionIssuer) *SetAuthenticationHostResponseBody {
 	body := &SetAuthenticationHostResponseBody{
-		ID:                                   res.ID,
-		ProjectID:                            res.ProjectID,
-		OrganizationID:                       res.OrganizationID,
-		Slug:                                 res.Slug,
-		AuthnChallengeMode:                   res.AuthnChallengeMode,
-		SessionDurationHours:                 res.SessionDurationHours,
-		ClientIDMetadataAdmissionMode:        res.ClientIDMetadataAdmissionMode,
-		TrustedRemoteSessionIssuerID:         res.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:         res.TrustedRemoteSessionClientID,
-		AuthorizationServerMode:              res.AuthorizationServerMode,
-		UseAuthenticationHost:                res.UseAuthenticationHost,
-		IssuerURLPinned:                      res.IssuerURLPinned,
-		IssuerURL:                            res.IssuerURL,
-		TokenEndpoint:                        res.TokenEndpoint,
-		AuthorizationServerUnavailableReason: res.AuthorizationServerUnavailableReason,
-		ProjectName:                          res.ProjectName,
-		AuthenticationHostAvailable:          res.AuthenticationHostAvailable,
-		CreatedAt:                            res.CreatedAt,
-		UpdatedAt:                            res.UpdatedAt,
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
 	}
 	return body
 }
@@ -4110,25 +4146,26 @@ func NewGetIssuerDeletePreflightResponseBody(res *organizationusersessionissuers
 // the "moveIssuer" endpoint of the "organizationUserSessionIssuers" service.
 func NewMoveIssuerResponseBody(res *types.UserSessionIssuer) *MoveIssuerResponseBody {
 	body := &MoveIssuerResponseBody{
-		ID:                                   res.ID,
-		ProjectID:                            res.ProjectID,
-		OrganizationID:                       res.OrganizationID,
-		Slug:                                 res.Slug,
-		AuthnChallengeMode:                   res.AuthnChallengeMode,
-		SessionDurationHours:                 res.SessionDurationHours,
-		ClientIDMetadataAdmissionMode:        res.ClientIDMetadataAdmissionMode,
-		TrustedRemoteSessionIssuerID:         res.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:         res.TrustedRemoteSessionClientID,
-		AuthorizationServerMode:              res.AuthorizationServerMode,
-		UseAuthenticationHost:                res.UseAuthenticationHost,
-		IssuerURLPinned:                      res.IssuerURLPinned,
-		IssuerURL:                            res.IssuerURL,
-		TokenEndpoint:                        res.TokenEndpoint,
-		AuthorizationServerUnavailableReason: res.AuthorizationServerUnavailableReason,
-		ProjectName:                          res.ProjectName,
-		AuthenticationHostAvailable:          res.AuthenticationHostAvailable,
-		CreatedAt:                            res.CreatedAt,
-		UpdatedAt:                            res.UpdatedAt,
+		ID:                                     res.ID,
+		ProjectID:                              res.ProjectID,
+		OrganizationID:                         res.OrganizationID,
+		Slug:                                   res.Slug,
+		AuthnChallengeMode:                     res.AuthnChallengeMode,
+		SessionDurationHours:                   res.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          res.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: res.DynamicClientRegistrationAdmissionMode,
+		TrustedRemoteSessionIssuerID:           res.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           res.TrustedRemoteSessionClientID,
+		AuthorizationServerMode:                res.AuthorizationServerMode,
+		UseAuthenticationHost:                  res.UseAuthenticationHost,
+		IssuerURLPinned:                        res.IssuerURLPinned,
+		IssuerURL:                              res.IssuerURL,
+		TokenEndpoint:                          res.TokenEndpoint,
+		AuthorizationServerUnavailableReason:   res.AuthorizationServerUnavailableReason,
+		ProjectName:                            res.ProjectName,
+		AuthenticationHostAvailable:            res.AuthenticationHostAvailable,
+		CreatedAt:                              res.CreatedAt,
+		UpdatedAt:                              res.UpdatedAt,
 	}
 	return body
 }
@@ -6739,13 +6776,14 @@ func NewGetIssuerPayload(id string, sessionToken *string) *organizationusersessi
 // updateIssuer endpoint payload.
 func NewUpdateIssuerPayload(body *UpdateIssuerRequestBody, sessionToken *string) *organizationusersessionissuers.UpdateIssuerPayload {
 	v := &organizationusersessionissuers.UpdateIssuerPayload{
-		TrustedRemoteSessionIssuerID:  body.TrustedRemoteSessionIssuerID,
-		TrustedRemoteSessionClientID:  body.TrustedRemoteSessionClientID,
-		ID:                            *body.ID,
-		Slug:                          body.Slug,
-		AuthnChallengeMode:            body.AuthnChallengeMode,
-		SessionDurationHours:          body.SessionDurationHours,
-		ClientIDMetadataAdmissionMode: body.ClientIDMetadataAdmissionMode,
+		TrustedRemoteSessionIssuerID:           body.TrustedRemoteSessionIssuerID,
+		TrustedRemoteSessionClientID:           body.TrustedRemoteSessionClientID,
+		ID:                                     *body.ID,
+		Slug:                                   body.Slug,
+		AuthnChallengeMode:                     body.AuthnChallengeMode,
+		SessionDurationHours:                   body.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          body.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: body.DynamicClientRegistrationAdmissionMode,
 	}
 	v.SessionToken = sessionToken
 
@@ -6952,6 +6990,11 @@ func ValidateUpdateIssuerRequestBody(body *UpdateIssuerRequestBody) (err error) 
 	if body.ClientIDMetadataAdmissionMode != nil {
 		if !(*body.ClientIDMetadataAdmissionMode == "disabled" || *body.ClientIDMetadataAdmissionMode == "presets" || *body.ClientIDMetadataAdmissionMode == "open") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.client_id_metadata_admission_mode", *body.ClientIDMetadataAdmissionMode, []any{"disabled", "presets", "open"}))
+		}
+	}
+	if body.DynamicClientRegistrationAdmissionMode != nil {
+		if !(*body.DynamicClientRegistrationAdmissionMode == "enabled" || *body.DynamicClientRegistrationAdmissionMode == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dynamic_client_registration_admission_mode", *body.DynamicClientRegistrationAdmissionMode, []any{"enabled", "disabled"}))
 		}
 	}
 	return

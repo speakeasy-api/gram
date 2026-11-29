@@ -47,6 +47,7 @@ export function settingsFooterHint(path: EditPath): string {
 export type ProviderSettingsChanges = {
   sessionDurationHours?: number;
   clientIdMetadataAdmissionMode?: "presets" | "open";
+  dynamicClientRegistrationAdmissionMode?: "enabled" | "disabled";
 };
 
 /**

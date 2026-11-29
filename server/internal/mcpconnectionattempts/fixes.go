@@ -334,6 +334,12 @@ var adminFixes = map[string]adminFix{
 	CodeCIMDAdmissionDenied.String(): {changes: []AuditAction{
 		auditAction("user_session_issuer_cimd_client", audit.ActionUserSessionIssuerCimdClientAdd),
 	}, personFix: personCannot},
+	// Self-registration comes back with an issuer settings change; an operator
+	// can instead register the client on the person's behalf.
+	CodeRegistrationDisabled.String(): {changes: []AuditAction{
+		auditAction("user_session_issuer", audit.ActionUserSessionIssuerUpdate),
+		auditAction("user_session_client", audit.ActionUserSessionClientCreate),
+	}, personFix: personCannot},
 	CodeCustomDomainNotReady.String(): {changes: []AuditAction{
 		auditAction("custom_domain", audit.ActionCustomDomainsCreate),
 		auditAction("custom_domain", audit.ActionCustomDomainsUpdate),

@@ -29,6 +29,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
@@ -421,6 +422,9 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 	if payload.ClientIDMetadataAdmissionMode != nil && !admission.IsValidMode(*payload.ClientIDMetadataAdmissionMode) {
 		return nil, oops.E(oops.CodeBadRequest, nil, "client_id_metadata_admission_mode must be one of %v", admission.Modes()).LogError(ctx, logger)
 	}
+	if payload.DynamicClientRegistrationAdmissionMode != nil && !dcr.IsValidMode(*payload.DynamicClientRegistrationAdmissionMode) {
+		return nil, oops.E(oops.CodeBadRequest, nil, "dynamic_client_registration_admission_mode must be one of %v", dcr.Modes()).LogWarn(ctx, logger)
+	}
 	trustedIssuerID, err := parseTrustedRemoteSessionIssuerID(payload.TrustedRemoteSessionIssuerID, true)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "%v", err).LogError(ctx, logger)
@@ -524,14 +528,15 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 	}
 
 	updated, err := txRepo.UpdateOrganizationUserSessionIssuer(ctx, repo.UpdateOrganizationUserSessionIssuerParams{
-		Slug:                          conv.PtrToPGText(payload.Slug),
-		AuthnChallengeMode:            conv.PtrToPGText(payload.AuthnChallengeMode),
-		SessionDuration:               conv.PtrToPGInterval(durPtr),
-		ClientIDMetadataAdmissionMode: conv.PtrToPGText(payload.ClientIDMetadataAdmissionMode),
-		TrustedRemoteSessionIssuerID:  trustedIssuerIDParam,
-		TrustedRemoteSessionClientID:  trustedClientIDParam,
-		ID:                            id,
-		OrganizationID:                authCtx.ActiveOrganizationID,
+		Slug:                                   conv.PtrToPGText(payload.Slug),
+		AuthnChallengeMode:                     conv.PtrToPGText(payload.AuthnChallengeMode),
+		SessionDuration:                        conv.PtrToPGInterval(durPtr),
+		ClientIDMetadataAdmissionMode:          conv.PtrToPGText(payload.ClientIDMetadataAdmissionMode),
+		DynamicClientRegistrationAdmissionMode: conv.PtrToPGText(payload.DynamicClientRegistrationAdmissionMode),
+		TrustedRemoteSessionIssuerID:           trustedIssuerIDParam,
+		TrustedRemoteSessionClientID:           trustedClientIDParam,
+		ID:                                     id,
+		OrganizationID:                         authCtx.ActiveOrganizationID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

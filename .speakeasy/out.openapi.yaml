@@ -128471,6 +128471,12 @@ components:
             - disabled
             - presets
             - open
+        dynamic_client_registration_admission_mode:
+          type: string
+          description: Whether this issuer accepts RFC 7591 Dynamic Client Registration from clients that publish no client ID metadata document. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.
+          enum:
+            - enabled
+            - disabled
         id:
           type: string
           description: The user_session_issuer id.
@@ -129490,6 +129496,12 @@ components:
             - disabled
             - presets
             - open
+        dynamic_client_registration_admission_mode:
+          type: string
+          description: Whether this issuer accepts RFC 7591 Dynamic Client Registration from clients that publish no client ID metadata document. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.
+          enum:
+            - enabled
+            - disabled
         id:
           type: string
           description: The user_session_issuer id.
@@ -130249,6 +130261,12 @@ components:
         created_at:
           type: string
           format: date-time
+        dynamic_client_registration_admission_mode:
+          type: string
+          description: 'The EFFECTIVE Dynamic Client Registration admission policy in force for this issuer: enabled | disabled. Always populated: an issuer that never had one set reports ''enabled'', as does a stored value Speakeasy does not recognize.'
+          enum:
+            - enabled
+            - disabled
         id:
           type: string
           description: The user_session_issuer id.
@@ -130301,6 +130319,7 @@ components:
         - authn_challenge_mode
         - session_duration_hours
         - client_id_metadata_admission_mode
+        - dynamic_client_registration_admission_mode
         - authorization_server_mode
         - use_authentication_host
         - issuer_url_pinned

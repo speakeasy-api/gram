@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
 
 // MCPServerHealthReader reads one server's tool call telemetry. Implemented by
@@ -310,6 +311,10 @@ func (s *Service) readUserSessionIssuer(ctx context.Context, queries *repo.Queri
 		stored := string(mode)
 		admissionMode = &stored
 	}
+	// Unlike the CIMD mode above, an unrecognized DCR mode does not fail the
+	// read. Registration fails open on it, so the view reports the mode that
+	// is actually in force, enabled, and flags the stored value for staff.
+	dcrMode, dcrRecognized := dcr.ResolveMode(row.DynamicClientRegistrationAdmissionMode.String, row.DynamicClientRegistrationAdmissionMode.Valid)
 	// The column is not constrained; any value but 'shared' serves
 	// per-endpoint authorization servers.
 	authorizationServerMode := authserver.ModeEndpoint
@@ -351,19 +356,21 @@ func (s *Service) readUserSessionIssuer(ctx context.Context, queries *repo.Queri
 	}
 
 	return &gen.AdminMcpServerHealthUserSessionIssuer{
-		ID:                            row.ID.String(),
-		Slug:                          row.Slug,
-		Classification:                row.Classification,
-		AuthnChallengeMode:            row.AuthnChallengeMode,
-		SessionDurationHours:          row.SessionDurationHours,
-		AttachmentScope:               scope,
-		ClientIDMetadataAdmissionMode: admissionMode,
-		UseAuthenticationHost:         row.UseAuthenticationHost,
-		AuthorizationServerMode:       string(authorizationServerMode),
-		IssuerURLPinned:               row.IssuerUrlPinned,
-		TrustedRemoteSession:          trusted,
-		OtherServersUsingIssuer:       otherServers,
-		CreatedAt:                     row.CreatedAt.Time.UTC().Format(time.RFC3339),
+		ID:                                     row.ID.String(),
+		Slug:                                   row.Slug,
+		Classification:                         row.Classification,
+		AuthnChallengeMode:                     row.AuthnChallengeMode,
+		SessionDurationHours:                   row.SessionDurationHours,
+		AttachmentScope:                        scope,
+		ClientIDMetadataAdmissionMode:          admissionMode,
+		DynamicClientRegistrationAdmissionMode: string(dcrMode),
+		DynamicClientRegistrationAdmissionModeUnrecognized: !dcrRecognized,
+		UseAuthenticationHost:                              row.UseAuthenticationHost,
+		AuthorizationServerMode:                            string(authorizationServerMode),
+		IssuerURLPinned:                                    row.IssuerUrlPinned,
+		TrustedRemoteSession:                               trusted,
+		OtherServersUsingIssuer:                            otherServers,
+		CreatedAt:                                          row.CreatedAt.Time.UTC().Format(time.RFC3339),
 		Sessions: &gen.AdminMcpServerHealthUserSessions{
 			DistinctSubjectsEver:     stats.DistinctSubjectsEver,
 			DistinctSubjectsInWindow: stats.DistinctSubjectsInWindow,

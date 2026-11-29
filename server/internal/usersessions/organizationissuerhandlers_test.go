@@ -394,10 +394,25 @@ func TestOrganizationUserSessionIssuersCRUDAndListIsolation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "interactive", updated.AuthnChallengeMode)
 	require.Equal(t, 48, updated.SessionDurationHours)
+	require.Equal(t, "enabled", updated.DynamicClientRegistrationAdmissionMode)
 	updateAudit, err := audittest.LatestAuditLogByAction(ctx, ti.conn, audit.ActionUserSessionIssuerUpdate)
 	require.NoError(t, err)
 	require.Equal(t, authCtx.ActiveOrganizationID, updateAudit.OrganizationID)
 	require.False(t, updateAudit.ProjectID.Valid)
+
+	disabled := "disabled"
+	updated, err = ti.service.UpdateIssuer(ctx, &orggen.UpdateIssuerPayload{
+		ID:                                     first.ID,
+		DynamicClientRegistrationAdmissionMode: &disabled,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "disabled", updated.DynamicClientRegistrationAdmissionMode)
+	invalid := "presets"
+	_, err = ti.service.UpdateIssuer(ctx, &orggen.UpdateIssuerPayload{
+		ID:                                     first.ID,
+		DynamicClientRegistrationAdmissionMode: &invalid,
+	})
+	requireOopsCode(t, err, oops.CodeBadRequest)
 
 	loaded, err := ti.service.GetIssuer(ctx, &orggen.GetIssuerPayload{ID: first.ID, SessionToken: nil})
 	require.NoError(t, err)

@@ -1049,6 +1049,7 @@ SELECT
     (EXTRACT(EPOCH FROM i.session_duration) / 3600)::bigint AS session_duration_hours,
     i.attachment_scope,
     i.client_id_metadata_admission_mode,
+    i.dynamic_client_registration_admission_mode,
     i.use_authentication_host,
     i.authorization_server_mode,
     -- Matches authserver.IssuerURLPinned: a pin only counts in shared mode.
@@ -1070,19 +1071,20 @@ type AdminGetUserSessionIssuerParams struct {
 }
 
 type AdminGetUserSessionIssuerRow struct {
-	ID                            uuid.UUID
-	Slug                          string
-	Classification                string
-	AuthnChallengeMode            string
-	SessionDurationHours          int64
-	AttachmentScope               pgtype.Text
-	ClientIDMetadataAdmissionMode pgtype.Text
-	UseAuthenticationHost         bool
-	AuthorizationServerMode       string
-	IssuerUrlPinned               bool
-	TrustedRemoteSessionIssuerID  uuid.NullUUID
-	TrustedRemoteSessionClientID  uuid.NullUUID
-	CreatedAt                     pgtype.Timestamptz
+	ID                                     uuid.UUID
+	Slug                                   string
+	Classification                         string
+	AuthnChallengeMode                     string
+	SessionDurationHours                   int64
+	AttachmentScope                        pgtype.Text
+	ClientIDMetadataAdmissionMode          pgtype.Text
+	DynamicClientRegistrationAdmissionMode pgtype.Text
+	UseAuthenticationHost                  bool
+	AuthorizationServerMode                string
+	IssuerUrlPinned                        bool
+	TrustedRemoteSessionIssuerID           uuid.NullUUID
+	TrustedRemoteSessionClientID           uuid.NullUUID
+	CreatedAt                              pgtype.Timestamptz
 }
 
 // The issuer a server in the project points at. It may be attached to the
@@ -1099,6 +1101,7 @@ func (q *Queries) AdminGetUserSessionIssuer(ctx context.Context, arg AdminGetUse
 		&i.SessionDurationHours,
 		&i.AttachmentScope,
 		&i.ClientIDMetadataAdmissionMode,
+		&i.DynamicClientRegistrationAdmissionMode,
 		&i.UseAuthenticationHost,
 		&i.AuthorizationServerMode,
 		&i.IssuerUrlPinned,

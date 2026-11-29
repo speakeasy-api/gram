@@ -216,8 +216,8 @@ func (s *RegistrationService) UpdateMCPMetadata(ctx context.Context, principal P
 	return s.lifecycleMetadata.Update(ctx, principal, input)
 }
 
-// WithClientAdmission enables reading and setting the CIMD client admission
-// policy of a registered MCP's session issuer over MCP, which is otherwise
+// WithClientAdmission enables reading and setting the CIMD and DCR client
+// admission policies of a registered MCP's session issuer over MCP, which is otherwise
 // reachable only from the dashboard's Authentication settings.
 func (s *RegistrationService) WithClientAdmission(clientAdmission *ClientAdmissionService) *RegistrationService {
 	if s != nil {
@@ -237,12 +237,12 @@ func (s *RegistrationService) GetClientAdmission(ctx context.Context, principal 
 // SetClientAdmission applies a confirmed admission-mode change. Confirmation is
 // enforced at the tool boundary; this path assumes it and only verifies that
 // the caller may act on the registration.
-func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID, mode string) (ClientAdmission, error) {
+func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID string, change ClientAdmissionChange) (ClientAdmission, error) {
 	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, registrationID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	return s.clientAdmission.Set(ctx, principal, project, parsedID, mode)
+	return s.clientAdmission.Set(ctx, principal, project, parsedID, change)
 }
 
 // clientAdmissionTarget applies the shared preconditions of both admission

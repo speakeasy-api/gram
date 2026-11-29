@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
+	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
@@ -85,16 +86,52 @@ type registrationTarget struct {
 	// attachmentScope is the owner kind of that issuer.
 	attachmentScope dcr.IssuerAttachmentScope
 
+	// dcrAdmissionModeRaw is the issuer's stored dynamic client registration
+	// admission mode, verbatim for dcr.ResolveMode.
+	dcrAdmissionModeRaw pgtype.Text
+
+	// issuerPolicyLoaded reports that dcrAdmissionModeRaw was read from the
+	// issuer row. A target built from an endpoint that skipped
+	// RequireUserSessionIssuer would carry NULL, which resolves to enabled, so
+	// serveRegister refuses such a target rather than registering through it.
+	issuerPolicyLoaded bool
+
 	// logger attributes the request. It must carry the issuer id, and the
 	// organization id when the issuer has one, so every registration log line
 	// can be grouped by them.
 	logger *slog.Logger
 
-	// refused records registration metadata that parsed but was rejected, or
-	// a registration that failed on Speakeasy's side, wherever the
-	// authorization server can attribute it. code is the RFC 7591 error code,
-	// or "internal_error".
+	// refused records a registration refused by issuer policy, registration
+	// metadata that parsed but was rejected, or a registration that failed on
+	// Speakeasy's side, wherever the authorization server can attribute it.
+	// code is registrationRefusedDisabled, an RFC 7591 error code, or
+	// registrationRefusedInternal; registrationConnectionCode maps it.
 	refused func(ctx context.Context, code string)
+}
+
+const (
+	// registrationRefusedDisabled is the refusal code of a registration the
+	// issuer's admission policy refused. It is not an RFC 7591 error code: the
+	// response carries access_denied, and this names why.
+	registrationRefusedDisabled = "disabled"
+
+	// registrationRefusedInternal is the refusal code of a registration that
+	// failed on Speakeasy's side.
+	registrationRefusedInternal = "internal_error"
+)
+
+// registrationConnectionCode is the connection attempt code a registration
+// refusal records. Only a policy refusal is the operator's to fix; any other
+// RFC 7591 code is a problem with the app's request.
+func registrationConnectionCode(code string) mcpconnectionattempts.Code {
+	switch code {
+	case registrationRefusedDisabled:
+		return mcpconnectionattempts.CodeRegistrationDisabled
+	case registrationRefusedInternal:
+		return mcpconnectionattempts.CodeInternalError
+	default:
+		return mcpconnectionattempts.CodeRegistrationInvalid
+	}
 }
 
 // ServeRegister implements RFC 7591 Dynamic Client Registration for
@@ -113,15 +150,13 @@ func (s *Service) ServeRegister(w http.ResponseWriter, r *http.Request, endpoint
 		logger = logger.With(attr.SlogOrganizationID(endpoint.OrganizationID))
 	}
 	return s.serveRegister(w, r, registrationTarget{
-		issuerID:        endpoint.UserSessionIssuerID,
-		attachmentScope: endpoint.issuerAttachmentScope,
-		logger:          logger,
+		issuerID:            endpoint.UserSessionIssuerID,
+		attachmentScope:     endpoint.issuerAttachmentScope,
+		dcrAdmissionModeRaw: endpoint.dcrAdmissionModeRaw,
+		issuerPolicyLoaded:  endpoint.issuerStamped,
+		logger:              logger,
 		refused: func(ctx context.Context, code string) {
-			what := mcpconnectionattempts.CodeRegistrationInvalid
-			if code == "internal_error" {
-				what = mcpconnectionattempts.CodeInternalError
-			}
-			s.connections.Once(ctx, connectionScope(endpoint, mcpconnectionattempts.AppDCR), mcpconnectionattempts.StepInboundAuthorize, what, mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Detail(code))
+			s.connections.Once(ctx, connectionScope(endpoint, mcpconnectionattempts.AppDCR), mcpconnectionattempts.StepInboundAuthorize, registrationConnectionCode(code), mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Detail(code))
 		},
 	})
 }
@@ -164,11 +199,32 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, target r
 		recordOutcome(dcr.OutcomeError, reason, "")
 	}()
 
+	// The issuer's policy is checked before anything is read from the
+	// request, so a refused registration costs no parsing. Without the policy
+	// loaded, NULL would resolve to enabled, so the request is refused as an
+	// internal error instead.
+	if !target.issuerPolicyLoaded {
+		return oops.E(oops.CodeUnexpected, nil, "registration target carries no issuer admission policy").LogError(ctx, logger)
+	}
+	dcrMode, recognized := dcr.ResolveMode(target.dcrAdmissionModeRaw.String, target.dcrAdmissionModeRaw.Valid)
+	if !recognized {
+		logger.ErrorContext(ctx, "unrecognized dcr admission mode stored on issuer, failing open",
+			attr.SlogDCRAdmissionMode(target.dcrAdmissionModeRaw.String),
+		)
+	}
+	if dcrMode == dcr.ModeDisabled {
+		target.refused(ctx, registrationRefusedDisabled)
+		// RFC 7591 §3.2.2 defines no code for a closed registration endpoint.
+		// access_denied with an explicit description says what happened: the
+		// mode is customer policy, not something to hide from the client.
+		return writeDCRError(ctx, w, recordOutcome(dcr.OutcomeDeniedDisabled, dcr.ReasonDisabled, ""), http.StatusForbidden, oautherr.CodeAccessDenied, "this server does not accept dynamic client registration; its operator must register the client")
+	}
+
 	// A request that does not parse proves no client behind it, so it is
 	// counted without writing a connection attempt row.
 	malformed := func(reason dcr.Reason, description string) error {
 		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_malformed")
-		return writeDCRError(ctx, w, recordOutcome(dcr.OutcomeMalformed, reason, ""), "invalid_client_metadata", description)
+		return writeDCRError(ctx, w, recordOutcome(dcr.OutcomeMalformed, reason, ""), http.StatusBadRequest, "invalid_client_metadata", description)
 	}
 
 	if ct := r.Header.Get("Content-Type"); ct != "" {
@@ -201,12 +257,12 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, target r
 		if req.ClientName != "" {
 			refusalLogger = refusalLogger.With(attr.SlogOAuthClientName(req.ClientName))
 		}
-		return writeDCRError(ctx, w, refusalLogger, code, description)
+		return writeDCRError(ctx, w, refusalLogger, http.StatusBadRequest, code, description)
 	}
 	defer func() {
 		panicked := recover()
 		if (retErr != nil || panicked != nil) && !refusalRecorded && !errors.Is(ctx.Err(), context.Canceled) {
-			target.refused(ctx, "internal_error")
+			target.refused(ctx, registrationRefusedInternal)
 		}
 		if panicked != nil {
 			panic(panicked)
@@ -333,9 +389,11 @@ func isJSONMalformation(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-// writeDCRError emits an RFC 7591 §3.2.2 client registration error response.
-// Status is 400 with a JSON body { "error": "<code>", "error_description": "..." }.
-func writeDCRError(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, code, description string) error {
+// writeDCRError emits an RFC 7591 §3.2.2 client registration error response:
+// status with a JSON body { "error": "<code>", "error_description": "..." }.
+// RFC 7591 uses 400 for every error it defines; a refusal by issuer policy
+// uses 403.
+func writeDCRError(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, status int, code, description string) error {
 	body, err := json.Marshal(map[string]string{
 		"error":             code,
 		"error_description": description,
@@ -352,7 +410,7 @@ func writeDCRError(ctx context.Context, w http.ResponseWriter, logger *slog.Logg
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	w.WriteHeader(http.StatusBadRequest)
+	w.WriteHeader(status)
 	if _, werr := w.Write(body); werr != nil {
 		return oops.E(oops.CodeUnexpected, werr, "failed to write DCR error body").LogError(ctx, logger)
 	}

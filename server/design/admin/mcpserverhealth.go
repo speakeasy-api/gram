@@ -116,7 +116,7 @@ var AdminMcpServerHealthRemoteSessionClient = Type("AdminMcpServerHealthRemoteSe
 
 var AdminMcpServerHealthUserSessionIssuer = Type("AdminMcpServerHealthUserSessionIssuer", func() {
 	Description("The user session issuer that authenticates the server's users.")
-	Required("id", "slug", "classification", "authn_challenge_mode", "session_duration_hours", "attachment_scope", "use_authentication_host", "authorization_server_mode", "issuer_url_pinned", "other_servers_using_issuer", "created_at", "sessions", "remote_session_clients")
+	Required("id", "slug", "classification", "authn_challenge_mode", "session_duration_hours", "attachment_scope", "dynamic_client_registration_admission_mode", "dynamic_client_registration_admission_mode_unrecognized", "use_authentication_host", "authorization_server_mode", "issuer_url_pinned", "other_servers_using_issuer", "created_at", "sessions", "remote_session_clients")
 
 	Attribute("id", String, "The user session issuer ID.")
 	Attribute("slug", String, "The issuer slug.")
@@ -131,6 +131,10 @@ var AdminMcpServerHealthUserSessionIssuer = Type("AdminMcpServerHealthUserSessio
 	Attribute("client_id_metadata_admission_mode", String, "The stored CIMD admission mode. Absent when unset, which admits as open.", func() {
 		Enum("disabled", "presets", "reporting", "open")
 	})
+	Attribute("dynamic_client_registration_admission_mode", String, "The effective Dynamic Client Registration admission mode. enabled when unset, and when the stored value is unrecognized.", func() {
+		Enum("enabled", "disabled")
+	})
+	Attribute("dynamic_client_registration_admission_mode_unrecognized", Boolean, "Whether the stored Dynamic Client Registration admission mode is a value Speakeasy does not recognize. Registration then stays enabled.")
 	Attribute("use_authentication_host", Boolean, "Whether the issuer announces the authentication host as its origin.")
 	Attribute("authorization_server_mode", String, "Which OAuth authorization server the issuer's MCP servers point clients to: one per MCP server (endpoint), or one for the issuer at /oauth/usi/{id} (shared).", func() {
 		Enum("endpoint", "shared")

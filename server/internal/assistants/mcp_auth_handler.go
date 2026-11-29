@@ -76,6 +76,17 @@ type mcpAuthClientRegistrationResponse struct {
 	ClientSecretExpiresAt int64  `json:"client_secret_expires_at"`
 }
 
+// errMCPRegistrationDisabled reports that the MCP server's sign-in does not
+// accept dynamic client registration and the assistant has no stored client
+// there, so it cannot obtain one. A Speakeasy-hosted server omits
+// registration_endpoint and refuses /register with access_denied only when its
+// issuer has registration disabled.
+var errMCPRegistrationDisabled = errors.New("mcp authorization server does not accept dynamic client registration")
+
+// mcpRegistrationDisabledMessage is what the caller is told when
+// errMCPRegistrationDisabled stops an authorization flow.
+const mcpRegistrationDisabledMessage = "this MCP server's sign-in does not let apps register themselves, so the assistant cannot connect to it; an admin can turn self-registration back on in the server's MCP sign-in settings"
+
 type mcpAuthClientCredentials struct {
 	ClientID              string
 	ClientSecretEncrypted string
@@ -179,10 +190,6 @@ func (s *Service) handleCreateMCPAuthFlow(w http.ResponseWriter, r *http.Request
 	}
 
 	useCIMD := s.assistantCIMDAllowed(ctx, claims.OrgID, assistantOrgSlug(ctx)) && issuerSupportsAssistantCIMD(metadata)
-	if !useCIMD && metadata.RegistrationEndpoint == "" {
-		return oops.E(oops.CodeUnexpected, nil, "mcp authorization server does not advertise RFC 8414 endpoints").LogError(ctx, s.logger)
-	}
-
 	credentials, err := s.getOrRegisterMCPAuthClient(
 		ctx,
 		projectID,
@@ -192,6 +199,9 @@ func (s *Service) handleCreateMCPAuthFlow(w http.ResponseWriter, r *http.Request
 		redirectURI,
 		useCIMD,
 	)
+	if errors.Is(err, errMCPRegistrationDisabled) {
+		return oops.E(oops.CodeForbidden, err, mcpRegistrationDisabledMessage).LogWarn(ctx, s.logger)
+	}
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "resolve assistant mcp oauth client").LogError(ctx, s.logger)
 	}
@@ -571,8 +581,11 @@ func (s *Service) getOrRegisterMCPAuthClient(
 			}
 		}
 
+		// Reached only without a usable stored client. A client registered
+		// before the server stopped advertising registration was reused
+		// above, so only a new registration is refused.
 		if registrationEndpoint == "" {
-			return mcpAuthClientCredentials{}, fmt.Errorf("mcp authorization server does not advertise a registration endpoint")
+			return mcpAuthClientCredentials{}, fmt.Errorf("no stored client and no registration endpoint: %w", errMCPRegistrationDisabled)
 		}
 
 		if errors.Is(err, pgx.ErrNoRows) || existing.Claimable.Bool {
@@ -805,6 +818,12 @@ func (s *Service) registerMCPAuthClient(ctx context.Context, endpoint, redirectU
 		return mcpAuthClientRegistrationResponse{}, fmt.Errorf("read registration response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var registrationError struct {
+			Error string `json:"error"`
+		}
+		if resp.StatusCode == http.StatusForbidden && json.Unmarshal(respBody, &registrationError) == nil && registrationError.Error == oautherr.CodeAccessDenied {
+			return mcpAuthClientRegistrationResponse{}, fmt.Errorf("registration failed: status=%d: %w", resp.StatusCode, errMCPRegistrationDisabled)
+		}
 		return mcpAuthClientRegistrationResponse{}, fmt.Errorf("registration failed: status=%d body=%s", resp.StatusCode, strings.TrimSpace(string(respBody)))
 	}
 	var out mcpAuthClientRegistrationResponse

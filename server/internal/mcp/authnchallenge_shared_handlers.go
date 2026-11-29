@@ -123,7 +123,8 @@ func (s *Service) HandleSharedAuthorizationServerMetadata(w http.ResponseWriter,
 			grantTypes = append(grantTypes, oauthwire.GrantTypeJWTBearer)
 		}
 	}
-	return writeJSONMetadata(ctx, w, r, issuer.logger, s.authorizationServerMetadata(ctx, urls, issuer.cimdAdmissionModeRaw, grantTypes, grantProfiles))
+	clientAdmission := issuerClientAdmission{cimdModeRaw: issuer.cimdAdmissionModeRaw, dcrModeRaw: issuer.dcrAdmissionModeRaw}
+	return writeJSONMetadata(ctx, w, r, issuer.logger, s.authorizationServerMetadata(ctx, issuer.logger, urls, clientAdmission, grantTypes, grantProfiles))
 }
 
 // HandleSharedRegister serves RFC 7591 dynamic client registration on a
@@ -136,10 +137,16 @@ func (s *Service) HandleSharedRegister(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	return s.serveRegister(w, r, registrationTarget{
-		issuerID:        issuer.authorizationServer.issuerID,
-		attachmentScope: issuer.attachmentScope,
-		logger:          issuer.logger,
-		// A shared authorization server names no server, so a refusal has no row to land on.
+		issuerID:            issuer.authorizationServer.issuerID,
+		attachmentScope:     issuer.attachmentScope,
+		dcrAdmissionModeRaw: issuer.dcrAdmissionModeRaw,
+		// sharedIssuerForRequest always reads the issuer row.
+		issuerPolicyLoaded: true,
+		logger:             issuer.logger,
+		// A shared authorization server names no server, so a refusal has no
+		// row to land on. The reason is the refusal code: register_disabled
+		// for a policy refusal, register_internal_error, or register_ and the
+		// RFC 7591 error code.
 		refused: func(ctx context.Context, code string) {
 			s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_"+code)
 		},

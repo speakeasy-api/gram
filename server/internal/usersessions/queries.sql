@@ -184,6 +184,11 @@ SET
     -- backfill converges them, and nothing here needs to care: the API
     -- reports the resolved effective mode either way.
     client_id_metadata_admission_mode = COALESCE(sqlc.narg('client_id_metadata_admission_mode')::text, client_id_metadata_admission_mode),
+    -- Omitting it keeps the stored value, NULL included; NULL resolves to
+    -- enabled in application code (dcr.ResolveMode). An explicit 'enabled'
+    -- cannot be reset to NULL here, so a future change to what NULL resolves
+    -- to would not reach rows an operator set to 'enabled'.
+    dynamic_client_registration_admission_mode = COALESCE(sqlc.narg('dynamic_client_registration_admission_mode')::text, dynamic_client_registration_admission_mode),
     updated_at = clock_timestamp()
 WHERE id = @id
   AND project_id = @project_id::uuid
@@ -197,6 +202,11 @@ SET
     authn_challenge_mode = COALESCE(sqlc.narg('authn_challenge_mode')::text, authn_challenge_mode),
     session_duration = COALESCE(sqlc.narg('session_duration')::interval, session_duration),
     client_id_metadata_admission_mode = COALESCE(sqlc.narg('client_id_metadata_admission_mode')::text, client_id_metadata_admission_mode),
+    -- Omitting it keeps the stored value, NULL included; NULL resolves to
+    -- enabled in application code (dcr.ResolveMode). An explicit 'enabled'
+    -- cannot be reset to NULL here, so a future change to what NULL resolves
+    -- to would not reach rows an operator set to 'enabled'.
+    dynamic_client_registration_admission_mode = COALESCE(sqlc.narg('dynamic_client_registration_admission_mode')::text, dynamic_client_registration_admission_mode),
     trusted_remote_session_issuer_id = CASE
         WHEN sqlc.narg('trusted_remote_session_issuer_id')::text IS NULL THEN trusted_remote_session_issuer_id
         WHEN BTRIM(sqlc.narg('trusted_remote_session_issuer_id')::text) = '' THEN NULL

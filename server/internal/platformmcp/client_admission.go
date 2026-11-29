@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/lifecycle"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -30,17 +31,60 @@ var (
 	ErrClientAdmissionUnavailable = errors.New("platform mcp client admission unavailable")
 )
 
-// ClientAdmission is the CIMD admission state of one registered MCP's session
-// issuer. Mode is always the EFFECTIVE mode: an issuer that never had one set
-// reports the resolved default, matching what the dashboard shows.
+// ClientAdmission is the client admission state of one registered MCP's
+// session issuer. Both modes are always the EFFECTIVE modes: an issuer that
+// never had one set reports the resolved default, matching what the dashboard
+// shows.
 type ClientAdmission struct {
-	Mode             string
-	AllowedModes     []string
+	// Mode is the CIMD admission mode.
+	Mode string
+
+	// AllowedModes are the CIMD admission modes a caller may write.
+	AllowedModes []string
+
+	// CustomClientURLs are the client ID metadata document URLs the issuer
+	// admits on top of the catalog.
 	CustomClientURLs []string
+
+	// DynamicClientRegistrationMode is the DCR admission mode.
+	DynamicClientRegistrationMode string
+
+	// DynamicClientRegistrationAllowedModes are the DCR admission modes a
+	// caller may write.
+	DynamicClientRegistrationAllowedModes []string
 }
 
-// ClientAdmissionService reads and writes the CIMD admission policy of the
-// session issuer a Platform MCP registration owns. It is the tool-surface
+// LocksOutNewClients reports that the issuer accepts neither client ID
+// metadata documents nor dynamic registration, so no new client can onboard
+// without an operator registering it.
+func (a ClientAdmission) LocksOutNewClients() bool {
+	return admission.Mode(a.Mode) == admission.ModeDisabled && dcr.Mode(a.DynamicClientRegistrationMode) == dcr.ModeDisabled
+}
+
+// ClientAdmissionChange is one confirmed change to a registered MCP's client
+// admission. An empty field leaves that setting as it is; at least one is set.
+type ClientAdmissionChange struct {
+	// Mode is the CIMD admission mode to write.
+	Mode string
+
+	// DynamicClientRegistrationMode is the DCR admission mode to write.
+	DynamicClientRegistrationMode string
+}
+
+// valid reports whether the change sets at least one mode and every mode it
+// sets is writable.
+func (c ClientAdmissionChange) valid() bool {
+	if c.Mode == "" && c.DynamicClientRegistrationMode == "" {
+		return false
+	}
+	if c.Mode != "" && !admission.IsValidMode(c.Mode) {
+		return false
+	}
+	return c.DynamicClientRegistrationMode == "" || dcr.IsValidMode(c.DynamicClientRegistrationMode)
+}
+
+// ClientAdmissionService reads and writes the CIMD and DCR admission policies
+// of the session issuer a Platform MCP registration owns. It is the tool-surface
 // equivalent of MCP Server -> Settings -> Authentication, and writes the same
 // audit event the management API writes for the same change.
 //
@@ -80,21 +124,20 @@ func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, p
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	mode, _ := admission.ResolveMode(issuer.ClientIDMetadataAdmissionMode.String, issuer.ClientIDMetadataAdmissionMode.Valid)
-	return clientAdmission(string(mode), urls), nil
+	return clientAdmission(issuer, urls), nil
 }
 
-// Set writes one admission mode. The caller is responsible for having obtained
-// explicit user confirmation: this changes which MCP clients may authorize
-// against the registered server, and ModeDisabled additionally withdraws the
-// advertised CIMD support from the issuer's RFC 8414 metadata.
-func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, mode string) (ClientAdmission, error) {
+// Set writes a confirmed admission change. The caller is responsible for having
+// obtained explicit user confirmation: this changes which MCP clients may
+// authorize against the registered server, and either mode set to disabled
+// also withdraws that mechanism from the issuer's RFC 8414 metadata.
+func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, change ClientAdmissionChange) (ClientAdmission, error) {
 	if !s.valid() || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
 		return ClientAdmission{}, ErrClientAdmissionUnavailable
 	}
 	// Validated here as well as at the tool boundary: the enum documented on
 	// the tool schema only guards a well-behaved client.
-	if !admission.IsValidMode(mode) {
+	if !change.valid() {
 		return ClientAdmission{}, ErrClientAdmissionInvalid
 	}
 
@@ -123,14 +166,15 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 		return ClientAdmission{}, fmt.Errorf("load platform mcp client admission issuer: %w", err)
 	}
 	updated, err := q.UpdateUserSessionIssuer(ctx, usersessionsrepo.UpdateUserSessionIssuerParams{
-		// Omitted fields keep their stored values: only the admission mode is
-		// written here.
-		Slug:                          pgtype.Text{String: "", Valid: false},
-		AuthnChallengeMode:            pgtype.Text{String: "", Valid: false},
-		SessionDuration:               pgtype.Interval{Microseconds: 0, Days: 0, Months: 0, Valid: false},
-		ClientIDMetadataAdmissionMode: conv.ToPGText(mode),
-		ID:                            issuerID,
-		ProjectID:                     project.ID,
+		// Omitted fields keep their stored values: only the admission modes
+		// the change sets are written here.
+		Slug:                                   pgtype.Text{String: "", Valid: false},
+		AuthnChallengeMode:                     pgtype.Text{String: "", Valid: false},
+		SessionDuration:                        pgtype.Interval{Microseconds: 0, Days: 0, Months: 0, Valid: false},
+		ClientIDMetadataAdmissionMode:          conv.ToPGTextEmpty(change.Mode),
+		DynamicClientRegistrationAdmissionMode: conv.ToPGTextEmpty(change.DynamicClientRegistrationMode),
+		ID:                                     issuerID,
+		ProjectID:                              project.ID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ClientAdmission{}, ErrRegistrationInvalid
@@ -158,8 +202,7 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 	if err := tx.Commit(ctx); err != nil {
 		return ClientAdmission{}, fmt.Errorf("commit platform mcp client admission update: %w", err)
 	}
-	resolved, _ := admission.ResolveMode(updated.ClientIDMetadataAdmissionMode.String, updated.ClientIDMetadataAdmissionMode.Valid)
-	return clientAdmission(string(resolved), urls), nil
+	return clientAdmission(updated, urls), nil
 }
 
 // registrationIssuer resolves the session issuer of a complete registration the
@@ -199,10 +242,23 @@ func (s *ClientAdmissionService) customClientURLs(ctx context.Context, q *userse
 	return urls, nil
 }
 
-func clientAdmission(mode string, urls []string) ClientAdmission {
+// clientAdmission is the effective admission state of an issuer row.
+func clientAdmission(issuer usersessionsrepo.UserSessionIssuer, urls []string) ClientAdmission {
+	mode, _ := admission.ResolveMode(issuer.ClientIDMetadataAdmissionMode.String, issuer.ClientIDMetadataAdmissionMode.Valid)
+	dcrMode, _ := dcr.ResolveMode(issuer.DynamicClientRegistrationAdmissionMode.String, issuer.DynamicClientRegistrationAdmissionMode.Valid)
 	allowed := make([]string, 0, len(admission.Modes()))
 	for _, value := range admission.Modes() {
 		allowed = append(allowed, string(value))
 	}
-	return ClientAdmission{Mode: mode, AllowedModes: allowed, CustomClientURLs: urls}
+	dcrAllowed := make([]string, 0, len(dcr.Modes()))
+	for _, value := range dcr.Modes() {
+		dcrAllowed = append(dcrAllowed, string(value))
+	}
+	return ClientAdmission{
+		Mode:                                  string(mode),
+		AllowedModes:                          allowed,
+		CustomClientURLs:                      urls,
+		DynamicClientRegistrationMode:         string(dcrMode),
+		DynamicClientRegistrationAllowedModes: dcrAllowed,
+	}
 }

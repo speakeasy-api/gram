@@ -121,6 +121,7 @@ function makeIssuer(overrides: Partial<UserSessionIssuer>): UserSessionIssuer {
     authnChallengeMode: "interactive",
     authorizationServerMode: "endpoint",
     clientIdMetadataAdmissionMode: "disabled",
+    dynamicClientRegistrationAdmissionMode: "enabled",
     sessionDurationHours: 336,
     useAuthenticationHost: false,
     issuerUrlPinned: false,

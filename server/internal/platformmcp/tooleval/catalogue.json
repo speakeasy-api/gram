@@ -6097,7 +6097,7 @@
     },
     {
       "name": "get_mcp_client_admission",
-      "description": "Show which MCP clients are allowed to sign in to one MCP server: the setting in force now, the settings you can choose, and any custom client ID metadata URLs this MCP server allows on top. Read this before proposing a change.",
+      "description": "Show which MCP clients are allowed to sign in to one MCP server: the client ID metadata document setting in force now and the settings you can choose, any custom client ID metadata URLs this MCP server allows on top, and whether apps without such a document may register themselves (dynamic client registration). Read this before proposing a change.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -6123,7 +6123,7 @@
     },
     {
       "name": "set_mcp_client_admission",
-      "description": "Choose which MCP clients may sign in to one MCP server. Show the user the setting in force now, from get_mcp_client_admission, and what the new one would mean, ask them to confirm out loud, then call this with confirmed: true. Constraints: \"known apps only\" turns away every app that is not on the list, with no way through — make sure the user accepts that. This tool never accepts or returns credentials, OAuth codes, tokens, or client secrets.",
+      "description": "Choose which MCP clients may sign in to one MCP server: set mode (client ID metadata documents), dynamic_client_registration_mode (whether apps may register themselves), or both. Show the user the settings in force now, from get_mcp_client_admission, and what the new ones would mean, ask them to confirm out loud, then call this with confirmed: true. Constraints: \"known apps only\" turns away every app that is not on the list, with no way through — make sure the user accepts that. Turning self-registration off stops new apps from registering; apps that already registered keep working. This tool never accepts or returns credentials, OAuth codes, tokens, or client secrets.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -6137,14 +6137,18 @@
           },
           "mode": {
             "type": "string",
-            "description": "which MCP clients that identify themselves with a client ID metadata document may sign in; one of presets, open, or disabled"
+            "description": "which MCP clients that identify themselves with a client ID metadata document may sign in; one of presets, open, or disabled. Omit to leave it unchanged"
+          },
+          "dynamic_client_registration_mode": {
+            "type": "string",
+            "description": "whether apps that publish no client ID metadata document may register themselves; enabled or disabled. disabled stops new registrations, and apps that already registered keep working. Omit to leave it unchanged"
           },
           "confirmed": {
             "type": "boolean",
             "description": "set true only after the user explicitly confirms this exact setting for this exact MCP server; it takes effect for every app that connects to it"
           }
         },
-        "required": ["project_slug", "mcp_id", "mode", "confirmed"],
+        "required": ["project_slug", "mcp_id", "confirmed"],
         "additionalProperties": false
       },
       "read_only": false,

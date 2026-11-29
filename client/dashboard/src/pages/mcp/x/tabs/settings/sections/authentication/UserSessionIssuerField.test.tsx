@@ -151,6 +151,7 @@ function issuer(id: string): UserSessionIssuer {
     authnChallengeMode: "interactive",
     authorizationServerMode: "endpoint",
     clientIdMetadataAdmissionMode: "open",
+    dynamicClientRegistrationAdmissionMode: "enabled",
     sessionDurationHours: 24,
     useAuthenticationHost: false,
     issuerUrlPinned: false,

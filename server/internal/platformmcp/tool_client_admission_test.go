@@ -45,6 +45,43 @@ func TestClientAdmissionModeGuidanceCoversEveryResolvableMode(t *testing.T) {
 	require.Empty(t, modeGuidance("not-a-mode"))
 }
 
+func TestClientAdmissionRegistrationGuidanceCoversEveryMode(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []string{"enabled", "disabled"} {
+		require.NotEmpty(t, registrationGuidance(mode), "mode %q has no guidance", mode)
+	}
+	require.Empty(t, registrationGuidance("not-a-mode"))
+}
+
+// The lockout warning accompanies exactly the state where no new client can
+// onboard by itself, and the output always reports the DCR mode.
+func TestClientAdmissionToolOutputWarnsOnlyWhenBothMechanismsAreOff(t *testing.T) {
+	t.Parallel()
+
+	output := clientAdmissionToolOutput("default", "mcp", ClientAdmission{Mode: "disabled", DynamicClientRegistrationMode: "enabled"}, "")
+	require.Equal(t, "enabled", output.DynamicClientRegistrationMode)
+	require.Empty(t, output.LockoutWarning)
+
+	output = clientAdmissionToolOutput("default", "mcp", ClientAdmission{Mode: "presets", DynamicClientRegistrationMode: "disabled"}, "")
+	require.Empty(t, output.LockoutWarning)
+
+	output = clientAdmissionToolOutput("default", "mcp", ClientAdmission{Mode: "disabled", DynamicClientRegistrationMode: "disabled"}, "")
+	require.Equal(t, clientLockoutWarning, output.LockoutWarning)
+}
+
+func TestClientAdmissionChangeRequiresAtLeastOneValidMode(t *testing.T) {
+	t.Parallel()
+
+	require.False(t, ClientAdmissionChange{}.valid())
+	require.False(t, ClientAdmissionChange{Mode: "reporting"}.valid())
+	require.False(t, ClientAdmissionChange{DynamicClientRegistrationMode: "open"}.valid())
+	require.False(t, ClientAdmissionChange{Mode: "open", DynamicClientRegistrationMode: "off"}.valid())
+	require.True(t, ClientAdmissionChange{Mode: "open"}.valid())
+	require.True(t, ClientAdmissionChange{DynamicClientRegistrationMode: "disabled"}.valid())
+	require.True(t, ClientAdmissionChange{Mode: "disabled", DynamicClientRegistrationMode: "disabled"}.valid())
+}
+
 func TestClientAdmissionToolErrorsAreBounded(t *testing.T) {
 	t.Parallel()
 

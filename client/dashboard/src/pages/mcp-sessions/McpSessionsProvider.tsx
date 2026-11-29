@@ -45,7 +45,7 @@ import { useConnectionHealthFlag } from "./connection-health/flag";
 import { OverviewTab } from "./connection-health/OverviewTab";
 import { ProviderPicker, ProviderSwitcher } from "./ProviderPicker";
 import {
-  clientAccessLabel,
+  effectiveClientAccessLabel,
   HEALTH_PROVIDER_SEGMENTS,
   PROVIDER_TABS,
   type HealthProviderSegment,
@@ -269,7 +269,7 @@ function ProviderHeaderControls({
       control: (
         <HeaderSettingLink
           href={`${settingsHref}#client-access`}
-          label={clientAccessLabel(provider.clientIdMetadataAdmissionMode)}
+          label={effectiveClientAccessLabel(provider)}
           setting="client access"
         />
       ),

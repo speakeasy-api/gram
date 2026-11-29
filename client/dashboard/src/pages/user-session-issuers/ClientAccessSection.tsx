@@ -24,7 +24,9 @@ import type { UserSessionIssuerCimdClient } from "@gram/client/models/components
 import { useCimdClientPresets } from "@gram/client/react-query/cimdClientPresets.js";
 import { Info, Plus } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
+import { ClientLockoutWarning } from "@/components/sessions/ClientLockoutWarning";
 import { ExplainerDialog } from "@/pages/mcp/x/tabs/settings/sections/authentication/AuthRow";
+import { SELF_REGISTRATION_OPTIONS } from "@/pages/mcp/x/tabs/settings/sections/authentication/sessionSettings";
 import { AddClientDialog } from "./AddClientDialog";
 import { groupKnownClients, monogram, type KnownClient } from "./knownClients";
 import {
@@ -55,10 +57,17 @@ const MODES: {
     value: "open",
     label: "Any client",
     explanation:
-      "Allow all clients, whether they identify themselves with CIMD or DCR.",
+      "Allow any client that identifies itself with a valid CIMD document.",
     when: "Your people try new or niche clients nobody has checked yet, and you are comfortable letting each person approve them at the consent screen.",
   },
 ];
+
+type SelfRegistration = "enabled" | "disabled";
+
+/** The saved self-registration mode; anything but disabled registers. */
+function selfRegistrationOf(saved: string): SelfRegistration {
+  return saved === "disabled" ? "disabled" : "enabled";
+}
 
 /** The saved mode as one of this page's choices, or null when it is neither. */
 function selectable(saved: string): Mode | null {
@@ -69,8 +78,9 @@ function selectable(saved: string): Mode | null {
 }
 
 /**
- * Which MCP clients may identify themselves with a published document, saved
- * on its own because changing it can drop connections.
+ * Which MCP clients may identify themselves with a published document, and
+ * whether the rest may register themselves. Saved on its own because changing
+ * it can drop connections.
  */
 export function ClientAccessSection({
   issuer,
@@ -89,8 +99,26 @@ export function ClientAccessSection({
     setMode(selectable(issuer.clientIdMetadataAdmissionMode));
   }, [issuer.id, issuer.clientIdMetadataAdmissionMode]);
 
-  const dirty = !readOnly && mode !== null && mode !== saved;
+  const savedSelfRegistration = selfRegistrationOf(
+    issuer.dynamicClientRegistrationAdmissionMode,
+  );
+  const [selfRegistration, setSelfRegistration] = useState<SelfRegistration>(
+    savedSelfRegistration,
+  );
+  useEffect(() => {
+    setSelfRegistration(
+      selfRegistrationOf(issuer.dynamicClientRegistrationAdmissionMode),
+    );
+  }, [issuer.id, issuer.dynamicClientRegistrationAdmissionMode]);
+
+  const modeDirty = !readOnly && mode !== null && mode !== saved;
+  const selfRegistrationDirty =
+    !readOnly && selfRegistration !== savedSelfRegistration;
+  const dirty = modeDirty || selfRegistrationDirty;
   const update = useSaveProviderSettings(issuer, path);
+  const selfRegistrationExplanation = SELF_REGISTRATION_OPTIONS.find(
+    (option) => option.value === selfRegistration,
+  )?.explanation;
 
   return (
     <SettingsSection id="client-access">
@@ -106,9 +134,9 @@ export function ClientAccessSection({
               accepts.
             </Text>
             <Text muted small className="block">
-              Clients that publish no such file register themselves
-              automatically (Dynamic Client Registration). That path stays open
-              to every client no matter what you pick here.
+              Clients that publish no such file register themselves instead
+              (Dynamic Client Registration). The self-registration setting
+              decides whether they can; this one doesn&apos;t change it.
             </Text>
           </ExplainerDialog>
         </SettingsSection.Description>
@@ -118,7 +146,11 @@ export function ClientAccessSection({
           {saved === null && (
             <Text small muted className="block">
               Clients can&apos;t identify themselves with a document here right
-              now, so each one registers itself. Pick one to change that.
+              now
+              {savedSelfRegistration === "enabled"
+                ? ", so each one has to register itself"
+                : ""}
+              . Pick one to change that.
             </Text>
           )}
           <RadioGroup
@@ -152,6 +184,62 @@ export function ClientAccessSection({
               </div>
             ))}
           </RadioGroup>
+          <div className="flex flex-col gap-2 border-t pt-4">
+            <div className="flex flex-col gap-0.5">
+              <Text className="text-sm">Self-registration</Text>
+              <Text small muted className="max-w-2xl">
+                Whether clients that publish no document may register themselves
+                (Dynamic Client Registration). Turning it off stops new
+                registrations only; clients that already registered keep
+                working. Speakeasy&apos;s assistants register this way too,
+                unless they can use a document.
+              </Text>
+            </div>
+            <RadioGroup
+              aria-label="Self-registration"
+              aria-describedby={
+                selfRegistrationExplanation
+                  ? `${fieldId}-self-registration-explanation`
+                  : undefined
+              }
+              value={selfRegistration}
+              onValueChange={(next) =>
+                setSelfRegistration(next as SelfRegistration)
+              }
+              className="flex flex-wrap items-center gap-x-6 gap-y-2"
+              disabled={readOnly}
+            >
+              {SELF_REGISTRATION_OPTIONS.map((option) => (
+                <div key={option.value} className="flex items-center gap-2">
+                  <RadioGroupItem
+                    value={option.value}
+                    id={`${fieldId}-self-registration-${option.value}`}
+                  />
+                  <Label
+                    htmlFor={`${fieldId}-self-registration-${option.value}`}
+                    className="cursor-pointer text-sm"
+                  >
+                    {option.label}
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+            {selfRegistrationExplanation && (
+              <Text
+                small
+                muted
+                id={`${fieldId}-self-registration-explanation`}
+                className="block"
+              >
+                {selfRegistrationExplanation}
+              </Text>
+            )}
+          </div>
+          <ClientLockoutWarning
+            issuerId={issuer.id}
+            clientDocumentMode={mode ?? issuer.clientIdMetadataAdmissionMode}
+            selfRegistrationMode={selfRegistration}
+          />
           {update.error && <FieldError>{update.error.message}</FieldError>}
         </SettingsSection.Body>
 
@@ -163,17 +251,18 @@ export function ClientAccessSection({
           />
         )}
 
-        {dirty && mode === "presets" && (
+        {modeDirty && mode === "presets" && (
           <div className="border-t px-6 py-4">
             <Alert
               variant="warning"
               title="Clients not on these lists can't sign in again"
             >
               This covers clients that identify themselves with a published
-              document; clients that register themselves aren&apos;t affected.
-              People already connected through them stay connected until their
-              session ends, then have to sign in again with a listed client.
-              Enterprise Managed Auth sign-ins from them stop right away.
+              document; it doesn&apos;t change whether clients can register
+              themselves. People already connected through them stay connected
+              until their session ends, then have to sign in again with a listed
+              client. Enterprise Managed Auth sign-ins from them stop right
+              away.
             </Alert>
           </div>
         )}
@@ -188,7 +277,10 @@ export function ClientAccessSection({
                 <Button
                   variant="tertiary"
                   size="md"
-                  onClick={() => setMode(saved)}
+                  onClick={() => {
+                    setMode(saved);
+                    setSelfRegistration(savedSelfRegistration);
+                  }}
                   disabled={update.isPending}
                 >
                   <Button.Text>Discard</Button.Text>
@@ -200,9 +292,17 @@ export function ClientAccessSection({
                     pending={update.isPending}
                     disabled={disabled || !dirty || update.isPending}
                     onClick={() => {
-                      if (mode) {
-                        update.save({ clientIdMetadataAdmissionMode: mode });
-                      }
+                      update.save({
+                        ...(modeDirty && mode
+                          ? { clientIdMetadataAdmissionMode: mode }
+                          : {}),
+                        ...(selfRegistrationDirty
+                          ? {
+                              dynamicClientRegistrationAdmissionMode:
+                                selfRegistration,
+                            }
+                          : {}),
+                      });
                     }}
                   />
                 )}
