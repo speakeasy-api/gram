@@ -211,7 +211,8 @@ export function CommandPalette(): JSX.Element {
 
   const trimmed = term.trim();
   const searching = trimmed.length > 0;
-  const repositorySearchLength = [...query].length;
+  // Match the server's rune limit rather than counting UTF-16 units.
+  const repositorySearchLength = Array.from(query).length;
   const searchRepositories =
     open &&
     trimmed === query &&

@@ -517,7 +517,9 @@ export function pluginRepositoryMigrationsListQuery(
   });
 }
 
-export function pluginRepositoryMigrationsSearchQuery(search: string) {
+export function pluginRepositoryMigrationsSearchQuery(
+  search: string,
+): ReturnType<typeof pluginRepositoryMigrationsListQuery> {
   return {
     ...pluginRepositoryMigrationsListQuery({ search }),
     staleTime: 30_000,

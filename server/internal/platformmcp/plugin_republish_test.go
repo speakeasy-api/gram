@@ -197,7 +197,7 @@ func TestRepublishPluginSignalsTheProjectWhenEmissionIsDisabled(t *testing.T) {
 		WithRepublish(plugindelivery.PublicationRequests{Enabled: false}, signaler, testOperationBudget())
 	input := RepublishPluginInput{ProjectID: project.ID.String(), Plugin: "Support Tools", IdempotencyKey: "signal"}
 	_, err = service.RepublishPlugin(ctx, principal, input)
-	requireRepublishRefusal(t, err, "confirmation_required")
+	_ = requireRepublishRefusal(t, err, "confirmation_required")
 	input.Confirmed = true
 
 	got, err := service.RepublishPlugin(ctx, principal, input)
