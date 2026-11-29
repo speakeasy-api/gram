@@ -3,6 +3,7 @@ package plugins_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -68,14 +69,11 @@ func TestPublishFirstProvisioningReusesConcurrentBinding(t *testing.T) {
 		_, err := ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
 		done <- err
 	}()
-	require.Never(t, func() bool {
-		select {
-		case <-done:
-			return true
-		default:
-			return false
-		}
-	}, 250*time.Millisecond, 10*time.Millisecond, "publishing must wait for the staff migration lock")
+	select {
+	case err := <-done:
+		t.Fatalf("publishing must wait for the staff migration lock; returned %v", err)
+	case <-time.After(250 * time.Millisecond):
+	}
 
 	require.NoError(t, q.InsertPluginRepositoryBinding(ctx, repo.InsertPluginRepositoryBindingParams{
 		ProjectID: f.projectID, RepositoryID: 987, RepoOwner: "test-org", RepoName: "already-created", InstallationID: 12345,
@@ -99,7 +97,7 @@ func (m *blockedRepositoryCreator) CreatePrivateRepository(ctx context.Context, 
 	case <-m.release:
 		return m.mockGitHubPublisher.CreatePrivateRepository(ctx, installationID, owner, name)
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		return 0, fmt.Errorf("wait for repository creation: %w", ctx.Err())
 	}
 }
 
@@ -133,12 +131,13 @@ func TestPublishFirstProvisioningDoesNotHoldDatabaseTransaction(t *testing.T) {
 
 	// The advisory locks are still held while GitHub is blocked, but the
 	// owning connection must be idle, without an open transaction.
-	var holders, inTransaction int
-	err = ti.conn.QueryRow(ctx, `
+	const lockActivity = `
 		SELECT count(DISTINCT l.pid), count(DISTINCT l.pid) FILTER (WHERE a.xact_start IS NOT NULL)
 		FROM pg_locks l JOIN pg_stat_activity a ON l.pid = a.pid
 		WHERE l.locktype = 'advisory' AND l.granted AND a.datname = current_database()
-	`).Scan(&holders, &inTransaction)
+	`
+	var holders, inTransaction int
+	err = ti.conn.QueryRow(ctx, lockActivity).Scan(&holders, &inTransaction) //nolint:glint // notestingrawsql: inspect PostgreSQL runtime lock and transaction state.
 	require.NoError(t, err)
 	require.Equal(t, 1, holders)
 	require.Zero(t, inTransaction)

@@ -542,10 +542,10 @@ function PluginRepositoryMigrationResults({
   const navigate = useNavigate();
   const inventory = useQuery(pluginRepositoryMigrationsSearchQuery());
   const results = (inventory.data ?? [])
-    .filter(({ item, project }) =>
+    .filter(({ item }) =>
       matches(
         term,
-        `${item.repoOwner}/${item.repoName} ${item.projectId} ${project?.name ?? ""} ${project?.slug ?? ""}`,
+        `${item.repoOwner}/${item.repoName} ${item.projectId} ${item.projectName} ${item.projectSlug}`,
       ),
     )
     .slice(0, RESULT_LIMIT);
@@ -561,7 +561,7 @@ function PluginRepositoryMigrationResults({
           Could not search plugin repositories.
         </p>
       ) : (
-        results.map(({ after, item, project }) => (
+        results.map(({ after, item }) => (
           <CommandItem
             key={item.projectId}
             value={`plugin-repository:${item.projectId}`}
@@ -578,7 +578,7 @@ function PluginRepositoryMigrationResults({
               {item.repoOwner}/{item.repoName}
             </span>
             <span className="text-muted-foreground ml-auto truncate pl-2 text-xs">
-              {project?.name ?? item.projectId}
+              {item.projectName}
             </span>
           </CommandItem>
         ))

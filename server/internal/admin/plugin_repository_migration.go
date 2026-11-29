@@ -96,6 +96,7 @@ func (s *Service) ListPluginRepositoryMigrations(ctx context.Context, payload *g
 	for _, row := range rows {
 		result.Items = append(result.Items, &gen.AdminPluginRepositoryMigration{
 			ProjectID: row.ProjectID.String(), OrganizationID: row.OrganizationID,
+			ProjectName: row.ProjectName, ProjectSlug: row.ProjectSlug,
 			RepoOwner: row.RepoOwner, RepoName: row.RepoName, Bound: row.Bound,
 		})
 	}

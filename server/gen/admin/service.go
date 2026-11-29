@@ -2308,6 +2308,10 @@ type AdminPluginRepositoryMigration struct {
 	ProjectID string
 	// Organization that owns the project.
 	OrganizationID string
+	// Project display name.
+	ProjectName string
+	// Project slug.
+	ProjectSlug string
 	// Stored GitHub repository owner.
 	RepoOwner string
 	// Stored GitHub repository name.

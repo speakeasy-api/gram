@@ -38376,6 +38376,8 @@ func unmarshalAdminPluginRepositoryMigrationResponseBodyToAdminAdminPluginReposi
 	res := &admin.AdminPluginRepositoryMigration{
 		ProjectID:      *v.ProjectID,
 		OrganizationID: *v.OrganizationID,
+		ProjectName:    *v.ProjectName,
+		ProjectSlug:    *v.ProjectSlug,
 		RepoOwner:      *v.RepoOwner,
 		RepoName:       *v.RepoName,
 		Bound:          *v.Bound,

@@ -225,12 +225,13 @@ func (c *Client) requestInstallationToken(ctx context.Context, installationID, r
 	if result.Token == "" {
 		return cachedToken{}, fmt.Errorf("request installation token: empty token")
 	}
-	if !result.ExpiresAt.After(time.Now()) {
-		return cachedToken{}, fmt.Errorf("request installation token: missing or expired token lifetime")
+	expiresAt := result.ExpiresAt.Add(-5 * time.Minute)
+	if !expiresAt.After(time.Now()) {
+		return cachedToken{}, fmt.Errorf("request installation token: missing or insufficient token lifetime")
 	}
 	return cachedToken{
 		token:     result.Token,
-		expiresAt: result.ExpiresAt.Add(-5 * time.Minute),
+		expiresAt: expiresAt,
 	}, nil
 }
 

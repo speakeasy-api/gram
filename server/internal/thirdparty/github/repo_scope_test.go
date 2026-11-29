@@ -158,7 +158,10 @@ func TestForRepository(t *testing.T) {
 					"https://example.com/repos/org/repo/contents/item",
 					"https://user@api.github.com/repos/org/repo/contents/item",
 				} {
-					_, err = scoped.doAPI(t.Context(), 1, http.MethodGet, endpoint, nil)
+					resp, err := scoped.doAPI(t.Context(), 1, http.MethodGet, endpoint, nil)
+					if resp != nil {
+						require.NoError(t, resp.Body.Close())
+					}
 					require.ErrorContains(t, err, "scoped to a different repository", endpoint)
 				}
 				_, err = scoped.GetFileContent(t.Context(), 1, "org", "repo", "", "item")
@@ -256,7 +259,8 @@ func TestInstallationTokenResponseDiagnostics(t *testing.T) {
 		{"untrusted diagnostics", http.StatusForbidden, "secret", `{"message":"secret","token":"secret"}`, "request installation token: status 403"},
 		{"oversized response", http.StatusNotFound, requestID, `{"padding":"` + strings.Repeat("x", 4096) + `","message":"Not Found"}`, "request installation token: status 404 (GitHub request ID " + requestID + ")"},
 		{"malformed token expiry", http.StatusCreated, requestID, `{"token":"secret","expires_at":"secret"}`, "decode installation token: invalid response"},
-		{"expired token", http.StatusCreated, requestID, `{"token":"secret","expires_at":"2000-01-01T00:00:00Z"}`, "request installation token: missing or expired token lifetime"},
+		{"expired token", http.StatusCreated, requestID, `{"token":"secret","expires_at":"2000-01-01T00:00:00Z"}`, "request installation token: missing or insufficient token lifetime"},
+		{"short lived token", http.StatusCreated, requestID, fmt.Sprintf(`{"token":"secret","expires_at":%q}`, time.Now().Add(4*time.Minute).Format(time.RFC3339)), "request installation token: missing or insufficient token lifetime"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

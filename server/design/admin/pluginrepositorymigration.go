@@ -9,10 +9,12 @@ import (
 var AdminPluginRepositoryMigration = Type("AdminPluginRepositoryMigration", func() {
 	Attribute("project_id", String, "Project ID.", func() { Format(FormatUUID) })
 	Attribute("organization_id", String, "Organization that owns the project.")
+	Attribute("project_name", String, "Project display name.")
+	Attribute("project_slug", String, "Project slug.")
 	Attribute("repo_owner", String, "Stored GitHub repository owner.")
 	Attribute("repo_name", String, "Stored GitHub repository name.")
 	Attribute("bound", Boolean, "Whether the project has a trusted repository ID binding.")
-	Required("project_id", "organization_id", "repo_owner", "repo_name", "bound")
+	Required("project_id", "organization_id", "project_name", "project_slug", "repo_owner", "repo_name", "bound")
 })
 
 var AdminPluginRepositoryMigrationList = Type("AdminPluginRepositoryMigrationList", func() {

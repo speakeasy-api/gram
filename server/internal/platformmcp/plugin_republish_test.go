@@ -222,6 +222,17 @@ func TestRepublishPluginSignalsTheProjectWhenEmissionIsDisabled(t *testing.T) {
 	require.Equal(t, PluginRepublishEnqueued, spent.Outcome)
 	require.Equal(t, pluginRepublishSignalSkippedNote, spent.Note)
 	require.Len(t, signaler.recorded(), 2, "a replay over a spent allowance must not signal again")
+
+	// Simulate a pre-migration receipt for a project now known to have a legacy repository.
+	service.republishBudget = testOperationBudget()
+	seedMarketplaceConnection(t, ctx, conn, project.ID, nil)
+	legacy, err := service.RepublishPlugin(ctx, principal, input)
+	require.NoError(t, err)
+	require.True(t, legacy.Receipt.Replayed)
+	require.Equal(t, got.Receipt.ID, legacy.Receipt.ID)
+	require.Equal(t, got.Outcome, legacy.Outcome)
+	require.Contains(t, legacy.Note, "repository binding needs migration")
+	require.Len(t, signaler.recorded(), 2, "a legacy receipt must not signal again")
 }
 
 func TestRepublishPluginEnqueuesADurableRequestForAConnectedMarketplace(t *testing.T) {

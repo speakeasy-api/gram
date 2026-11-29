@@ -811,6 +811,8 @@ describe("plugin repository migration search", () => {
   const repository = {
     projectId: second,
     organizationId: "org_fixture",
+    projectName: "Invoice Automation",
+    projectSlug: "p-invoices",
     repoOwner: "fixture",
     repoName: "legacy-connector",
     bound: false,
@@ -823,11 +825,6 @@ describe("plugin repository migration search", () => {
           ? { items: [repository] }
           : { items: [], nextCursor: first },
     );
-    mocks.listOrganizationProjects.mockResolvedValue({
-      projects: [
-        { id: second, name: "Invoice Automation", slug: "p-invoices" },
-      ],
-    });
     await renderWithSubmitCaptured();
     expect(mocks.listPluginRepositoryMigrations).not.toHaveBeenCalled();
     pressTheShortcut();
@@ -840,9 +837,7 @@ describe("plugin repository migration search", () => {
     expect(
       mocks.listPluginRepositoryMigrations.mock.calls.map(([after]) => after),
     ).toEqual([undefined, first]);
-    expect(mocks.listOrganizationProjects).toHaveBeenCalledExactlyOnceWith(
-      repository.organizationId,
-    );
+    expect(mocks.listOrganizationProjects).not.toHaveBeenCalled();
     for (const term of [second, "p-invoices"]) {
       typeAndDebounce(term);
       await within(palette()).findByRole("option", {

@@ -2920,7 +2920,8 @@ WITH candidates AS (
   WHERE b.project_id > $2::uuid
     AND NOT EXISTS (SELECT 1 FROM plugin_github_connections c WHERE c.project_id = b.project_id)
 )
-SELECT p.id AS project_id, p.organization_id, c.repo_owner, c.repo_name, c.bound::boolean AS bound
+SELECT p.id AS project_id, p.organization_id, p.name AS project_name, p.slug AS project_slug,
+  c.repo_owner, c.repo_name, c.bound::boolean AS bound
 FROM candidates c
 JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
 ORDER BY c.project_id
@@ -2935,6 +2936,8 @@ type AdminListPluginRepositoryMigrationsParams struct {
 type AdminListPluginRepositoryMigrationsRow struct {
 	ProjectID      uuid.UUID
 	OrganizationID string
+	ProjectName    string
+	ProjectSlug    string
 	RepoOwner      string
 	RepoName       string
 	Bound          bool
@@ -2952,6 +2955,8 @@ func (q *Queries) AdminListPluginRepositoryMigrations(ctx context.Context, arg A
 		if err := rows.Scan(
 			&i.ProjectID,
 			&i.OrganizationID,
+			&i.ProjectName,
+			&i.ProjectSlug,
 			&i.RepoOwner,
 			&i.RepoName,
 			&i.Bound,

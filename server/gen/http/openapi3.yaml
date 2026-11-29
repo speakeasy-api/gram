@@ -106778,6 +106778,12 @@ components:
                     type: string
                     description: Project ID.
                     format: uuid
+                project_name:
+                    type: string
+                    description: Project display name.
+                project_slug:
+                    type: string
+                    description: Project slug.
                 repo_name:
                     type: string
                     description: Stored GitHub repository name.
@@ -106787,6 +106793,8 @@ components:
             required:
                 - project_id
                 - organization_id
+                - project_name
+                - project_slug
                 - repo_owner
                 - repo_name
                 - bound

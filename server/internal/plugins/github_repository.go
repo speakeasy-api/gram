@@ -144,7 +144,9 @@ func (s *Service) provisionProjectRepository(ctx context.Context, projectID uuid
 	}
 	defer s.releaseRepositoryProvisioning(ctx, conn, projectID, true)
 	q := repo.New(conn)
-	binding, err := q.GetPluginRepositoryBinding(ctx, projectID)
+	readCtx, cancelRead := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelRead()
+	binding, err := q.GetPluginRepositoryBinding(readCtx, projectID)
 	if err == nil {
 		return binding, nil
 	}
@@ -153,11 +155,13 @@ func (s *Service) provisionProjectRepository(ctx context.Context, projectID uuid
 	}
 
 	// The initial read of the connection may have preceded a concurrent write.
-	if _, err := q.GetGitHubConnection(ctx, projectID); err == nil {
+	if _, err := q.GetGitHubConnection(readCtx, projectID); err == nil {
 		return repo.PluginRepositoryBinding{}, fmt.Errorf("%w: no verified repository binding", ErrGitHubRepoConflict)
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return repo.PluginRepositoryBinding{}, fmt.Errorf("recheck repository connection: %w", err)
 	}
+
+	cancelRead()
 
 	// Once a create starts, finish saving the binding if the caller leaves.
 	// Reserve a separate write budget so an HTTP response just before the

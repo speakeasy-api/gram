@@ -22,6 +22,14 @@ export type AdminPluginRepositoryMigration = {
    */
   projectId: string;
   /**
+   * Project display name.
+   */
+  projectName: string;
+  /**
+   * Project slug.
+   */
+  projectSlug: string;
+  /**
    * Stored GitHub repository name.
    */
   repoName: string;
@@ -40,6 +48,8 @@ export const AdminPluginRepositoryMigration$inboundSchema: z.ZodMiniType<
     bound: z.boolean(),
     organization_id: z.string(),
     project_id: z.string(),
+    project_name: z.string(),
+    project_slug: z.string(),
     repo_name: z.string(),
     repo_owner: z.string(),
   }),
@@ -47,6 +57,8 @@ export const AdminPluginRepositoryMigration$inboundSchema: z.ZodMiniType<
     return remap$(v, {
       "organization_id": "organizationId",
       "project_id": "projectId",
+      "project_name": "projectName",
+      "project_slug": "projectSlug",
       "repo_name": "repoName",
       "repo_owner": "repoOwner",
     });

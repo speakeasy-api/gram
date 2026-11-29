@@ -35059,6 +35059,10 @@ type AdminPluginRepositoryMigrationResponseBody struct {
 	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
 	// Organization that owns the project.
 	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
+	// Project display name.
+	ProjectName string `form:"project_name" json:"project_name" xml:"project_name"`
+	// Project slug.
+	ProjectSlug string `form:"project_slug" json:"project_slug" xml:"project_slug"`
 	// Stored GitHub repository owner.
 	RepoOwner string `form:"repo_owner" json:"repo_owner" xml:"repo_owner"`
 	// Stored GitHub repository name.

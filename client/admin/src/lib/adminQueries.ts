@@ -39,7 +39,6 @@ import {
   type AdminStripeSubscription,
   type ListOrganizationMembersResult,
   type ListOrganizationProjectsResult,
-  type AdminProject,
   type AdminOrganizationAssistants,
   type ListOrganizationsParams,
   type ListOrganizationsResult,
@@ -528,11 +527,9 @@ export function pluginRepositoryMigrationsListQuery(
 type PluginRepositoryMigrationCandidate = {
   after: string | undefined;
   item: AdminPluginRepositoryMigration;
-  project: Pick<AdminProject, "name" | "slug"> | undefined;
 };
 
 const INVENTORY_SEARCH_STALE_TIME = 30_000;
-const PROJECT_LOOKUP_CONCURRENCY = 4;
 
 export function pluginRepositoryMigrationsSearchQuery(): AdminQuery<
   PluginRepositoryMigrationCandidate[],
@@ -543,7 +540,7 @@ export function pluginRepositoryMigrationsSearchQuery(): AdminQuery<
     staleTime: INVENTORY_SEARCH_STALE_TIME,
     retry: false,
     queryFn: async ({ client, signal }) => {
-      const rows: Omit<PluginRepositoryMigrationCandidate, "project">[] = [];
+      const rows: PluginRepositoryMigrationCandidate[] = [];
       const seen = new Set<string>();
       let after: string | undefined;
       do {
@@ -560,40 +557,8 @@ export function pluginRepositoryMigrationsSearchQuery(): AdminQuery<
         if (after) seen.add(after);
       } while (after);
 
-      // Inventory rows only carry IDs. Look up names once per organization,
-      // with bounded concurrency; a failed lookup still allows slug/ID search.
-      const organizations = [
-        ...new Set(rows.map(({ item }) => item.organizationId)),
-      ];
-      const projects = new Map<string, Pick<AdminProject, "name" | "slug">>();
-      for (
-        let i = 0;
-        i < organizations.length;
-        i += PROJECT_LOOKUP_CONCURRENCY
-      ) {
-        signal.throwIfAborted();
-        const results = await Promise.allSettled(
-          organizations.slice(i, i + PROJECT_LOOKUP_CONCURRENCY).map((id) =>
-            client.fetchQuery({
-              ...organizationProjectsQuery(id),
-              staleTime: INVENTORY_SEARCH_STALE_TIME,
-              retry: false,
-            }),
-          ),
-        );
-        for (const result of results) {
-          if (result.status === "fulfilled") {
-            for (const { id, name, slug } of result.value.projects) {
-              projects.set(id, { name, slug });
-            }
-          }
-        }
-      }
       signal.throwIfAborted();
-      return rows.map((row) => ({
-        ...row,
-        project: projects.get(row.item.projectId),
-      }));
+      return rows;
     },
   });
 }

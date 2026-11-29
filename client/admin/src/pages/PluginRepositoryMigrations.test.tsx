@@ -27,6 +27,8 @@ const items = [
   {
     project_id: first,
     organization_id: "org_fixture",
+    project_name: "First Project",
+    project_slug: "first-project",
     repo_owner: "fixture",
     repo_name: "original",
     bound: false,
@@ -34,6 +36,8 @@ const items = [
   {
     project_id: second,
     organization_id: "org_fixture",
+    project_name: "Second Project",
+    project_slug: "second-project",
     repo_owner: "fixture",
     repo_name: "already-bound",
     bound: true,
@@ -76,7 +80,7 @@ const fetch = vi.fn(async (request: Request) => {
 });
 
 beforeEach(() => {
-  fetch.mockClear();
+  fetch.mockReset();
   vi.stubGlobal("fetch", fetch);
 });
 afterEach(() => {
@@ -247,16 +251,24 @@ describe("plugin repository migrations", () => {
   });
 
   it("paginates with the API cursor and returns to the first page", async () => {
-    fetch.mockResolvedValueOnce(
-      Response.json({ items: [items[0]], next_cursor: first }),
+    fetch.mockImplementation(async (request) =>
+      new URL(request.url).searchParams.has("after")
+        ? Response.json({ items: [items[1]] })
+        : Response.json({ items: [items[0]], next_cursor: first }),
     );
-    fetch.mockResolvedValueOnce(Response.json({ items: [items[1]] }));
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("fixture/already-bound");
     expect(
       new URL(fetch.mock.calls[1]?.[0].url ?? "").searchParams.get("after"),
     ).toBe(first);
+    expect(screen.getByText("Page 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    await screen.findByText("fixture/original");
+    expect(screen.getByText("Page 1")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByText("fixture/already-bound");
     expect(screen.getByText("Page 2")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "First page" }));
     await screen.findByText("fixture/original");

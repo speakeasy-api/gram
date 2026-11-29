@@ -175,17 +175,9 @@ func (s *PluginsService) RepublishPlugin(ctx context.Context, principal Principa
 		return RepublishPluginOutput{}, err
 	}
 	// A legacy connection cannot publish until staff verifies and binds its
-	// repository. Check before the receipt so a pre-migration replay cannot
-	// re-signal an older request that is now blocked.
+	// repository. An existing receipt can still answer without side effects.
 	destination, err := pluginsrepo.New(s.db).GetPluginPublishDestination(ctx, project.ID)
-	if err == nil && !destination.Bound {
-		return RepublishPluginOutput{}, &PluginRepublishError{
-			Code:         "binding_migration_required",
-			Message:      "This project's existing plugin repository has no verified binding. Ask Speakeasy staff to migrate the repository binding, then retry after they confirm the migration. Nothing was requested.",
-			DashboardURL: "",
-			Cause:        ErrPluginRepublishBindingMigrationRequired,
-		}
-	}
+	migrationRequired := err == nil && !destination.Bound
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return RepublishPluginOutput{}, pluginRepublishUnavailable(fmt.Errorf("check plugin repository binding: %w", err))
 	}
@@ -202,7 +194,18 @@ func (s *PluginsService) RepublishPlugin(ctx context.Context, principal Principa
 	charge := func(ctx context.Context) error {
 		return s.republishBudget.AllowConnectionOrOrganization(ctx, principal)
 	}
-	receipt, err := executeChargedMutationReceipt(ctx, charge, mutationReceiptExecution[pluginRepublishReceipt]{
+	chargeNew := func(ctx context.Context) error {
+		if migrationRequired {
+			return &PluginRepublishError{
+				Code:         "binding_migration_required",
+				Message:      "This project's existing plugin repository has no verified binding. Ask Speakeasy staff to migrate the repository binding, then retry after they confirm the migration. Nothing was requested.",
+				DashboardURL: "",
+				Cause:        ErrPluginRepublishBindingMigrationRequired,
+			}
+		}
+		return charge(ctx)
+	}
+	receipt, err := executeChargedMutationReceipt(ctx, chargeNew, mutationReceiptExecution[pluginRepublishReceipt]{
 		DB: s.db, Now: s.now, Principal: principal, Project: project, Operation: operationRepublishPlugin,
 		IdempotencyKey: input.IdempotencyKey, InputHash: hex.EncodeToString(digest[:]), Label: "plugin republish",
 		Invalid: func(error) error { return pluginRepublishInvalid("The republish request is invalid.") },
@@ -273,7 +276,9 @@ func (s *PluginsService) RepublishPlugin(ctx context.Context, principal Principa
 		note = pluginAlreadyCurrentNote
 	}
 	if stored.Outcome == PluginRepublishEnqueued && stored.Publication != string(plugindelivery.ProjectPublicationEnqueued) {
-		if err := chargeRerun(ctx, receipt, charge); err != nil {
+		if migrationRequired {
+			note = "This repeats a republish that was already requested. The publish was not signalled again because the repository binding needs migration. Ask Speakeasy staff to migrate the repository binding."
+		} else if err := chargeRerun(ctx, receipt, charge); err != nil {
 			skippedRerun(ctx, s.metadataLogger, err)
 			note = pluginRepublishSignalSkippedNote
 		} else if s.publisher != nil {

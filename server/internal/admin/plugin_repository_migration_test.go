@@ -148,6 +148,8 @@ func TestPluginRepositoryMigrationApply(t *testing.T) {
 	for _, row := range list.Items {
 		require.Greater(t, row.ProjectID, prev)
 		prev = row.ProjectID
+		require.Equal(t, "p-"+row.ProjectID[:8], row.ProjectSlug)
+		require.Equal(t, row.ProjectSlug, row.ProjectName)
 		require.Equal(t, row.ProjectID == first.projectID.String(), row.Bound)
 	}
 	list, err = svc.ListPluginRepositoryMigrations(staff, &gen.ListPluginRepositoryMigrationsPayload{After: new(prev)})
@@ -194,6 +196,7 @@ func TestPluginRepositoryMigrationPagination(t *testing.T) {
 	second, err := svc.ListPluginRepositoryMigrations(staff, &gen.ListPluginRepositoryMigrationsPayload{After: first.NextCursor})
 	require.NoError(t, err)
 	require.Equal(t, []*gen.AdminPluginRepositoryMigration{{ProjectID: lastProjectID, OrganizationID: org.id,
+		ProjectName: "project-101", ProjectSlug: "project-101",
 		RepoOwner: "publisher", RepoName: "binding-only", Bound: true}}, second.Items)
 	require.Nil(t, second.NextCursor)
 }
@@ -383,6 +386,7 @@ func TestPluginRepositoryMigrationIDs(t *testing.T) {
 		{"overflow", "9223372036854775808"},
 	} {
 		t.Run("repository/"+tc.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := parsePluginRepositoryID(tc.value)
 			require.Error(t, err)
 		})
@@ -397,6 +401,7 @@ func TestPluginRepositoryMigrationIDs(t *testing.T) {
 		{"unhyphenated", strings.ReplaceAll(uuid.NewString(), "-", "")},
 	} {
 		t.Run("project/"+tc.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := parsePluginRepositoryProjectID(tc.value)
 			require.Error(t, err)
 		})
