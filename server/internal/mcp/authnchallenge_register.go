@@ -168,22 +168,43 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 		return refuse("invalid_client_metadata", fmt.Sprintf("unsupported token_endpoint_auth_method %q", req.TokenEndpointAuthMethod))
 	}
 
-	row, err := usersessions_repo.New(s.db).CreateUserSessionClient(ctx, usersessions_repo.CreateUserSessionClientParams{
-		UserSessionIssuerID: issuerID,
-		ClientID:            clientID,
-		ClientSecretHash:    clientSecretHash,
-		ClientName:          req.ClientName,
-		RedirectUris:        req.RedirectURIs,
-		// RFC 7591 §3.2.1 expires_at=0 = non-expiring; we leave the Postgres column NULL.
-		ClientSecretExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: 0, Valid: false},
-		TokenEndpointAuthMethod: req.TokenEndpointAuthMethod,
-		ClientJwks:              req.JWKS,
-		ClientJwksUri:           conv.ToPGTextEmpty(req.JWKSURI),
+	var row usersessions_repo.UserSessionClient
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		queries := usersessions_repo.New(tx)
+		// Both public routes have already resolved the issuer. Client
+		// registration is issuer-scoped, regardless of which route was used.
+		issuer, err := queries.GetSharedUserSessionIssuerByID(ctx, issuerID)
+		if err != nil {
+			return fmt.Errorf("load registration issuer: %w", err)
+		}
+		hosts, err := lockClientRedirectPolicy(ctx, queries, issuer.UserSessionIssuer)
+		if err != nil {
+			return err
+		}
+		if denial := oauthwire.ValidateRegistrationRedirectHosts(hosts, req.RedirectURIs); denial != nil {
+			return fmt.Errorf("validate issuer redirect policy: %w", denial)
+		}
+		row, err = queries.CreateUserSessionClient(ctx, usersessions_repo.CreateUserSessionClientParams{
+			UserSessionIssuerID: issuerID,
+			ClientID:            clientID,
+			ClientSecretHash:    clientSecretHash,
+			ClientName:          req.ClientName,
+			RedirectUris:        req.RedirectURIs,
+			// RFC 7591 §3.2.1 expires_at=0 = non-expiring; we leave the Postgres column NULL.
+			ClientSecretExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: 0, Valid: false},
+			TokenEndpointAuthMethod: req.TokenEndpointAuthMethod,
+			ClientJwks:              req.JWKS,
+			ClientJwksUri:           conv.ToPGTextEmpty(req.JWKSURI),
+		})
+		if err != nil {
+			return fmt.Errorf("insert user session client: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
-		// The insert re-reads the issuer under lock, so a registration that
-		// resolved the endpoint before a migration or delete retired its
-		// issuer lands here instead of on a tombstone.
+		if oauthErr, ok := errors.AsType[*oauthwire.Error](err); ok {
+			return refuse(oauthErr.Code, oauthErr.Description)
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return oops.E(oops.CodeNotFound, err, "user_session_issuer not found").LogError(ctx, logger)
 		}

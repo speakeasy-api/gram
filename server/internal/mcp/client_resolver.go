@@ -142,26 +142,7 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 		case cimd.CacheOutcomeCached:
 			return cachedRow, nil
 		case cimd.CacheOutcomeNotModified:
-			row, err := queries.UpdateUserSessionClientCIMDCache(ctx, usersessions_repo.UpdateUserSessionClientCIMDCacheParams{
-				ID:                   cachedRow.ID,
-				CacheTtlSeconds:      result.TTL.Seconds(),
-				ClientIDMetadataEtag: conv.ToPGTextEmpty(result.ETag),
-			})
-			if err != nil {
-				// No-rows means the row stopped being an updatable CIMD row
-				// between the read and the write (revoked, or replaced by a
-				// secret-bearing registration); treat it as unknown rather
-				// than serving the row the 304 was about.
-				if errors.Is(err, pgx.ErrNoRows) {
-					return nil, pgx.ErrNoRows
-				}
-				return nil, fmt.Errorf("update cimd user session client cache: %w", err)
-			}
-			return &row, nil
 		case cimd.CacheOutcomeRefreshed:
-			if err := oauthwire.ValidateRegistrationRedirectHosts(endpoint.allowedRedirectHosts, result.Document.RedirectURIs); err != nil {
-				return nil, fmt.Errorf("resolve cimd client: %w", err)
-			}
 			if cachedRow != nil && usersessions.CIMDDocumentDowngradesAuthMethod(cachedRow, result.Document) {
 				// A document that drops private_key_jwt after committing to
 				// it is indistinguishable from a domain takeover, and no
@@ -175,7 +156,46 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 				)
 				return nil, fmt.Errorf("resolve cimd client: %w", &oauthwire.Error{Code: "invalid_client_metadata", Description: "document may not downgrade token_endpoint_auth_method from private_key_jwt"})
 			}
-			row, err := queries.UpsertUserSessionClientFromCIMD(ctx, usersessions_repo.UpsertUserSessionClientFromCIMDParams{
+		default:
+			return nil, fmt.Errorf("unknown cimd resolve outcome %q", result.Outcome)
+		}
+
+		// The fetch has completed. Lock the scoped issuer before touching a
+		// client row, matching migration's lock order, and hold the policy
+		// stable until the client write commits.
+		var row usersessions_repo.UserSessionClient
+		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			queries := usersessions_repo.New(tx)
+			issuer, err := queries.GetUserSessionIssuerByID(ctx, usersessions_repo.GetUserSessionIssuerByIDParams{
+				ID: endpoint.UserSessionIssuerID, ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,
+			})
+			if err != nil {
+				return fmt.Errorf("load cimd issuer: %w", err)
+			}
+			hosts, err := lockClientRedirectPolicy(ctx, queries, issuer)
+			if err != nil {
+				return err
+			}
+			if result.Outcome == cimd.CacheOutcomeNotModified {
+				row, err = queries.UpdateUserSessionClientCIMDCache(ctx, usersessions_repo.UpdateUserSessionClientCIMDCacheParams{
+					ID:                   cachedRow.ID,
+					CacheTtlSeconds:      result.TTL.Seconds(),
+					ClientIDMetadataEtag: conv.ToPGTextEmpty(result.ETag),
+				})
+				if err != nil {
+					return fmt.Errorf("update cimd user session client cache: %w", err)
+				}
+				// Validate the actual row, not the snapshot used in the
+				// conditional fetch. A denial rolls back the cache write.
+				if denial := oauthwire.ValidateRegistrationRedirectHosts(hosts, row.RedirectUris); denial != nil {
+					return fmt.Errorf("validate issuer redirect policy: %w", denial)
+				}
+				return nil
+			}
+			if denial := oauthwire.ValidateRegistrationRedirectHosts(hosts, result.Document.RedirectURIs); denial != nil {
+				return fmt.Errorf("validate issuer redirect policy: %w", denial)
+			}
+			row, err = queries.UpsertUserSessionClientFromCIMD(ctx, usersessions_repo.UpsertUserSessionClientFromCIMDParams{
 				UserSessionIssuerID:     endpoint.UserSessionIssuerID,
 				ClientID:                clientID,
 				ClientName:              result.Document.ClientName,
@@ -187,20 +207,17 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 				ClientJwksUri:           conv.ToPGTextEmpty(result.Document.JWKSURI),
 			})
 			if err != nil {
-				// No-rows here means a DO UPDATE guard refused the write:
-				// the row is a secret-bearing registration sharing this
-				// client_id, or a concurrent refresh raced the downgrade
-				// check above. Either surfaces as an unknown client rather
-				// than a 500.
-				if errors.Is(err, pgx.ErrNoRows) {
-					return nil, pgx.ErrNoRows
-				}
-				return nil, fmt.Errorf("upsert cimd user session client: %w", err)
+				return fmt.Errorf("upsert cimd user session client: %w", err)
 			}
-			return &row, nil
-		default:
-			return nil, fmt.Errorf("unknown cimd resolve outcome %q", result.Outcome)
+			return nil
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, pgx.ErrNoRows
 		}
+		if err != nil {
+			return nil, fmt.Errorf("persist cimd client: %w", err)
+		}
+		return &row, nil
 	}
 
 	row, err := queries.GetUserSessionClientByClientID(ctx, usersessions_repo.GetUserSessionClientByClientIDParams{
@@ -211,6 +228,16 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 		return nil, fmt.Errorf("lookup user session client: %w", err)
 	}
 	return &row, nil
+}
+
+func lockClientRedirectPolicy(ctx context.Context, queries *usersessions_repo.Queries, issuer usersessions_repo.UserSessionIssuer) ([]string, error) {
+	hosts, err := queries.LockUserSessionIssuerRedirectPolicy(ctx, usersessions_repo.LockUserSessionIssuerRedirectPolicyParams{
+		ID: issuer.ID, OwnerProjectID: issuer.ProjectID, OrganizationID: issuer.OrganizationID.String,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("lock issuer redirect policy: %w", err)
+	}
+	return hosts, nil
 }
 
 // admitCIMDClient enforces the issuer's CIMD admission policy against a

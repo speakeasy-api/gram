@@ -1270,6 +1270,30 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	t.Attach(attempt)
 	defer t.Finish(ctx)
 
+	// A challenge can outlive the issuer policy that allowed its callback.
+	// Unlike an invalid form, this is a terminal refusal. Only the POST that
+	// consumes the challenge can count the failed flow.
+	if consentRedirectHostDenied(endpoint, challengeState) {
+		if err := endpoint.ValidateLiveChallenge(ctx, s.db, challengeState.Endpoint); err != nil {
+			t.Continue()
+			if errors.Is(err, networkingress.ErrAuthorityUnavailable) {
+				s.metrics.RecordOAuthAuthorityUnavailable(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			}
+			return oauthAuthorityError(err).LogWarn(ctx, logger)
+		}
+		if _, err := s.consumeChallenge(ctx, stateID, attempt); err != nil {
+			if errors.Is(err, redisCache.ErrCacheMiss) {
+				t.Continue()
+				return consentChallengeCacheError(ctx, logger, redisCache.ErrCacheMiss)
+			}
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			// Cache errors can include the challenge key.
+			return oops.E(oops.CodeUnavailable, nil, "authn challenge state is temporarily unavailable").LogError(ctx, logger)
+		}
+		t.Consumed()
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t)
+	}
+
 	catalogReview := challengeState.CodeReconnect.reviewReady()
 	if catalogReview {
 		if action == "deny" {
@@ -1690,6 +1714,9 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return err.LogError(ctx, logger)
 	}
+	if consentRedirectHostDenied(endpoint, challengeState) {
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t)
+	}
 	if reuse && !consentBrowserMatches(r, challengeState, time.Now()) {
 		t.Refuse(ctx, mcpconnectionattempts.CodeSessionChanged)
 		return fmt.Errorf("validate consent request: %w", oops.WithBrowserReason(oops.E(oops.CodeBadRequest, nil, "invalid consent browser binding").LogWarn(ctx, logger), oauthui.ReasonSessionChanged))
@@ -1829,10 +1856,6 @@ func (s *Service) validateConsentChallenge(ctx context.Context, endpoint *Resolv
 	if challengeState.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(csrfToken), []byte(challengeState.CSRFToken)) != 1 {
 		return oops.E(oops.CodeBadRequest, nil, "invalid consent csrf token")
 	}
-	// A challenge can outlive the issuer policy that allowed its callback.
-	if !challengeState.FirstParty && !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, challengeState.RedirectURI) {
-		return oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription)
-	}
 	if challengeState.FirstParty && !challengeState.CodeReconnect.reviewReady() {
 		return oops.E(oops.CodeBadRequest, nil, "first-party connect challenges have no approval step")
 	}
@@ -1840,6 +1863,16 @@ func (s *Service) validateConsentChallenge(ctx context.Context, endpoint *Resolv
 		return oops.E(oops.CodeBadRequest, nil, "authn challenge subject is not resolved")
 	}
 	return nil
+}
+
+func consentRedirectHostDenied(endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState) bool {
+	return !challengeState.FirstParty && !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, challengeState.RedirectURI)
+}
+
+func (s *Service) refuseConsentRedirectHost(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, t *mcpconnectionattempts.Tracker) error {
+	s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageConsent)
+	t.Refuse(ctx, mcpconnectionattempts.CodeRedirectURIMismatch)
+	return oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription).LogWarn(ctx, logger)
 }
 
 // resolveSubjectDisplay picks the friendliest label for the consent page's

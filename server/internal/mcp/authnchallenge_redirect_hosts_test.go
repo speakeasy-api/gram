@@ -145,13 +145,14 @@ func TestOAuthIssuerRedirectHostsPendingChallenge(t *testing.T) {
 		Subject:     &subject,
 		CreatedAt:   time.Now(),
 	}
-	require.NoError(t, ti.authnChallengeCache.Store(ctx, challenge))
 	setIssuerRedirectHosts(t, ctx, ti, issuerID, "other.example")
 
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", toolset.McpSlug.String)
 	requestCtx := context.WithValue(t.Context(), chi.RouteCtxKey, rctx)
 	for _, action := range []string{"approve", "deny"} {
+		challenge.ID = uuid.NewString()
+		require.NoError(t, ti.authnChallengeCache.Store(ctx, challenge))
 		form := url.Values{"state": {challenge.ID}, "csrf_token": {challenge.CSRFToken}, "action": {action}}
 		req := httptest.NewRequestWithContext(requestCtx, http.MethodPost, "/mcp/"+toolset.McpSlug.String+"/connect", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
