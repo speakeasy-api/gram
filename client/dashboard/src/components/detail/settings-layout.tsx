@@ -330,7 +330,8 @@ function SettingsGroupSection({
         id={`${group.id}-title`}
         className={cn(
           "text-eyebrow mb-6",
-          label === "narrow-only" && "lg:sr-only",
+          label === "narrow-only" &&
+            (outline ? "min-[1101px]:sr-only" : "lg:sr-only"),
           label === "hidden" && "sr-only",
         )}
       >

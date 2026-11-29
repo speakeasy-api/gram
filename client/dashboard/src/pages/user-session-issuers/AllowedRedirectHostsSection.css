@@ -290,7 +290,7 @@
 }
 
 .redirect-hosts-button[data-kind="secondary"]:hover {
-  border-color: #b9b9b9;
+  border-color: var(--rh-muted);
 }
 
 .redirect-hosts-button[data-kind="danger-ghost"] {

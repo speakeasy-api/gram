@@ -493,8 +493,13 @@ export function RedirectHostsEditor({
                             <RegisteredVia clients={current.get(host)} />
                           ) : (
                             <>
-                              <span className="rh-tag" data-tone="info">
-                                Added
+                              <span
+                                className="rh-tag"
+                                data-tone={
+                                  baselineSet.has(host) ? undefined : "info"
+                                }
+                              >
+                                {baselineSet.has(host) ? "Saved" : "Added"}
                               </span>
                               <button
                                 className="rh-button rh-remove"
