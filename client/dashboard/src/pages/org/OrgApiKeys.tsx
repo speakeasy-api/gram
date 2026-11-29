@@ -116,7 +116,11 @@ function OrgApiKeysInner() {
       key: "name",
       header: "Name",
       width: "1fr",
-      render: (key: Key) => <Text variant="body">{key.name}</Text>,
+      render: (key: Key) => (
+        <Text variant="body" className="min-w-0 wrap-anywhere">
+          {key.name}
+        </Text>
+      ),
     },
     {
       key: "key",
@@ -325,8 +329,10 @@ function OrgApiKeysInner() {
           <div className="space-y-4 py-4">
             <Text variant="body">
               Are you sure you want to revoke the API key{" "}
-              <span className="font-bold italic">{keyToRevoke?.name}</span>?
-              This action cannot be undone.
+              <span className="font-bold italic wrap-anywhere">
+                {keyToRevoke?.name}
+              </span>
+              ? This action cannot be undone.
             </Text>
             <div className="flex justify-end space-x-2">
               <Button variant="secondary" onClick={() => setKeyToRevoke(null)}>
