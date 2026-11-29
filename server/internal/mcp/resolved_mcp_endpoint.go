@@ -148,6 +148,9 @@ type ResolvedMcpEndpoint struct {
 	// UserSessionIssuerID is the user_session_issuer the endpoint is
 	// gated on.
 	UserSessionIssuerID uuid.UUID
+
+	// allowedRedirectHosts is stamped from the issuer by RequireUserSessionIssuer.
+	allowedRedirectHosts []string
 }
 
 // clientInfoProjectID is the project this endpoint's client-info records are keyed under.
@@ -518,6 +521,7 @@ func NewResolvedMcpEndpointFromMcpServer(
 		AudienceURN: urn.NewUserSessionIssuer(mcpServer.UserSessionIssuerID.UUID).String(),
 		// Stamped by RequireUserSessionIssuer, which every path runs next.
 		CIMDAdmissionModeRaw:      pgtype.Text{String: "", Valid: false},
+		allowedRedirectHosts:      nil,
 		clientInfoScope:           mcpServerClientInfoScope(mcpServer),
 		CustomDomainID:            mcpEndpoint.CustomDomainID,
 		IsPublic:                  mcpServer.Visibility == mcpservers.VisibilityPublic,
@@ -581,6 +585,7 @@ func NewResolvedMcpEndpointFromMetaMcpServer(
 		AudienceURN: urn.NewUserSessionIssuer(metaServer.UserSessionIssuerID.UUID).String(),
 		// Stamped by RequireUserSessionIssuer, which every path runs next.
 		CIMDAdmissionModeRaw:      pgtype.Text{String: "", Valid: false},
+		allowedRedirectHosts:      nil,
 		clientInfoScope:           metaClientInfoScope(metaServer.ID),
 		CustomDomainID:            mcpEndpoint.CustomDomainID,
 		IsPublic:                  false,

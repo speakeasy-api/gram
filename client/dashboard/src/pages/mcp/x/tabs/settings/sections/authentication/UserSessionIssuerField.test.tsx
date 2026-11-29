@@ -154,6 +154,7 @@ function issuer(id: string): UserSessionIssuer {
     sessionDurationHours: 24,
     useAuthenticationHost: false,
     issuerUrlPinned: false,
+    allowedRedirectHosts: [],
     organizationId: "org-1",
     projectId: "project-1",
     createdAt: new Date(0),

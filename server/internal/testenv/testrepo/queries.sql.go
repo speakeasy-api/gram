@@ -8233,6 +8233,23 @@ func (q *Queries) SetUserPlatformAdminFixture(ctx context.Context, arg SetUserPl
 	return err
 }
 
+const setUserSessionClientProjectFixture = `-- name: SetUserSessionClientProjectFixture :exec
+UPDATE user_session_clients
+SET project_id = $1::uuid
+WHERE id = $2::uuid
+`
+
+type SetUserSessionClientProjectFixtureParams struct {
+	ProjectID uuid.UUID
+	ID        uuid.UUID
+}
+
+// Test fixture: build legacy placements that normal registration cannot create.
+func (q *Queries) SetUserSessionClientProjectFixture(ctx context.Context, arg SetUserSessionClientProjectFixtureParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionClientProjectFixture, arg.ProjectID, arg.ID)
+	return err
+}
+
 const setUserSessionIssuerAuthorizationServerModeFixture = `-- name: SetUserSessionIssuerAuthorizationServerModeFixture :execrows
 UPDATE user_session_issuers AS issuer
 SET authorization_server_mode = $1,

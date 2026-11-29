@@ -48667,7 +48667,7 @@ paths:
         name: DeleteOrganizationUserSessionIssuerCimdClient
   /rpc/organizationUserSessionIssuers.get:
     get:
-      description: Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read.
+      description: Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Registered redirect clients are optional and require read access to all registration projects.
       operationId: getOrganizationUserSessionIssuer
       parameters:
         - allowEmptyValue: true
@@ -48679,6 +48679,13 @@ paths:
             description: The user_session_issuer id.
             format: uuid
             type: string
+        - allowEmptyValue: true
+          description: Include the complete active client redirect inventory when authorized. The inventory is omitted unless requested and fully readable.
+          in: query
+          name: include_registered_redirect_clients
+          schema:
+            description: Include the complete active client redirect inventory when authorized. The inventory is omitted unless requested and fully readable.
+            type: boolean
         - allowEmptyValue: true
           description: Session header
           in: header
@@ -98413,6 +98420,11 @@ components:
     CreateOrganizationUserSessionIssuerForm:
       type: object
       properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.
         authn_challenge_mode:
           type: string
           description: 'How multi-remote authn challenges are presented: chain | interactive.'
@@ -99536,6 +99548,11 @@ components:
     CreateUserSessionIssuerForm:
       type: object
       properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.
         authn_challenge_mode:
           type: string
           description: 'How multi-remote authn challenges are presented: chain | interactive.'
@@ -128458,6 +128475,11 @@ components:
     UpdateOrganizationUserSessionIssuerForm:
       type: object
       properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.
         authn_challenge_mode:
           type: string
           description: chain | interactive.
@@ -129477,6 +129499,11 @@ components:
     UpdateUserSessionIssuerForm:
       type: object
       properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.
         authn_challenge_mode:
           type: string
           description: chain | interactive.
@@ -130220,6 +130247,11 @@ components:
     UserSessionIssuer:
       type: object
       properties:
+        allowed_redirect_hosts:
+          type: array
+          items:
+            type: string
+          description: Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.
         authentication_host_available:
           type: boolean
           description: Whether this deployment has an authentication host the issuer can be moved onto. Present on responses, not audit snapshots.
@@ -130268,6 +130300,11 @@ components:
         project_name:
           type: string
           description: The owning project's name. Present on organization-level reads of project-specific issuers.
+        registered_redirect_clients:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSessionIssuerRegisteredRedirectClient'
+          description: Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations.
         session_duration_hours:
           type: integer
           description: Maximum issued user session lifetime, in hours.
@@ -130300,6 +130337,7 @@ components:
         - slug
         - authn_challenge_mode
         - session_duration_hours
+        - allowed_redirect_hosts
         - client_id_metadata_admission_mode
         - authorization_server_mode
         - use_authentication_host
@@ -130524,6 +130562,32 @@ components:
         - clients_after
         - pinned_client_ids
         - hosted
+    UserSessionIssuerRegisteredRedirectClient:
+      type: object
+      properties:
+        has_unsupported_redirect:
+          type: boolean
+          description: Whether at least one registered redirect cannot be represented by an allowed host.
+        hosts:
+          type: array
+          items:
+            type: string
+          description: Distinct normalized HTTP and HTTPS hostnames or IP addresses.
+        id:
+          type: string
+          description: The internal registration id.
+          format: uuid
+        name:
+          type: string
+          description: The registered client name.
+        source: {$ref: "#/components/schemas/UserSessionIssuerRegisteredRedirectClientSource"}
+      description: A credential-free summary of redirect destinations for a registered OAuth client.
+      required:
+        - id
+        - name
+        - source
+        - hosts
+        - has_unsupported_redirect
     UserSessionUpstream:
       type: object
       properties:
@@ -131649,6 +131713,10 @@ components:
       type: string
       description: The part of the MCP an OpenAPI change affects.
       enum: [security, tools, server]
+    UserSessionIssuerRegisteredRedirectClientSource:
+      type: string
+      enum: [cimd, registered]
+      x-speakeasy-unknown-values: disallow
     KillswitchScopeAllServersType: {type: string, enum: [all_servers]}
     KillswitchScopeSelectedServersType: {type: string, enum: [selected_servers]}
     KillswitchScheduleStartNow: {type: string, enum: [now], x-speakeasy-unknown-values: disallow}

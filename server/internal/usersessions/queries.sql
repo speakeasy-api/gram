@@ -7,7 +7,8 @@ INSERT INTO user_session_issuers (
     session_duration,
     client_id_metadata_admission_mode,
     authorization_server_mode,
-    use_authentication_host
+    use_authentication_host,
+    allowed_redirect_hosts
 )
 VALUES (
     @project_id::uuid,
@@ -22,7 +23,8 @@ VALUES (
     -- the mode afterwards through the update endpoint.
     'open',
     COALESCE(sqlc.narg('authorization_server_mode')::text, 'endpoint'),
-    COALESCE(sqlc.narg('use_authentication_host')::boolean, false)
+    COALESCE(sqlc.narg('use_authentication_host')::boolean, false),
+    COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], '{}'::text[])
 )
 RETURNING *;
 
@@ -35,7 +37,8 @@ INSERT INTO user_session_issuers (
     session_duration,
     client_id_metadata_admission_mode,
     trusted_remote_session_issuer_id,
-    trusted_remote_session_client_id
+    trusted_remote_session_client_id,
+    allowed_redirect_hosts
 )
 VALUES (
     NULL,
@@ -45,7 +48,8 @@ VALUES (
     @session_duration,
     'open',
     sqlc.narg('trusted_remote_session_issuer_id')::uuid,
-    sqlc.narg('trusted_remote_session_client_id')::uuid
+    sqlc.narg('trusted_remote_session_client_id')::uuid,
+    COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], '{}'::text[])
 )
 RETURNING *;
 
@@ -184,6 +188,7 @@ SET
     -- backfill converges them, and nothing here needs to care: the API
     -- reports the resolved effective mode either way.
     client_id_metadata_admission_mode = COALESCE(sqlc.narg('client_id_metadata_admission_mode')::text, client_id_metadata_admission_mode),
+    allowed_redirect_hosts = COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], allowed_redirect_hosts),
     updated_at = clock_timestamp()
 WHERE id = @id
   AND project_id = @project_id::uuid
@@ -197,6 +202,7 @@ SET
     authn_challenge_mode = COALESCE(sqlc.narg('authn_challenge_mode')::text, authn_challenge_mode),
     session_duration = COALESCE(sqlc.narg('session_duration')::interval, session_duration),
     client_id_metadata_admission_mode = COALESCE(sqlc.narg('client_id_metadata_admission_mode')::text, client_id_metadata_admission_mode),
+    allowed_redirect_hosts = COALESCE(sqlc.narg('allowed_redirect_hosts')::text[], allowed_redirect_hosts),
     trusted_remote_session_issuer_id = CASE
         WHEN sqlc.narg('trusted_remote_session_issuer_id')::text IS NULL THEN trusted_remote_session_issuer_id
         WHEN BTRIM(sqlc.narg('trusted_remote_session_issuer_id')::text) = '' THEN NULL
@@ -291,6 +297,33 @@ WHERE issuer.id = @id
     (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
     OR (issuer.project_id IS NOT NULL AND project.organization_id = @organization_id::text AND project.deleted IS FALSE)
   );
+
+-- name: ListOrganizationUserSessionIssuerRedirectClients :many
+-- Read callback registrations for a visible issuer without selecting OAuth credentials.
+SELECT client.id, client.project_id, client.client_name, client.redirect_uris,
+       (client.client_id_metadata_uri IS NOT NULL)::boolean AS is_cimd
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+LEFT JOIN projects AS client_project ON client_project.id = client.project_id
+WHERE issuer.id = @user_session_issuer_id::uuid
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+    OR (issuer_project.organization_id = @organization_id::text AND issuer_project.deleted IS FALSE)
+  )
+  AND client.deleted IS FALSE
+  AND cardinality(client.redirect_uris) > 0
+  AND (client.organization_id IS NULL OR client.organization_id = @organization_id::text)
+  AND (
+    client.project_id IS NULL
+    OR (
+      client_project.organization_id = @organization_id::text
+      AND client_project.deleted IS FALSE
+      AND (issuer.project_id IS NULL OR issuer.project_id = client.project_id)
+    )
+  )
+ORDER BY client.id;
 
 -- name: ListOrganizationManagedUserSessionIssuerMCPServers :many
 -- The live MCP servers and meta MCP servers attached to an issuer, each read

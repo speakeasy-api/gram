@@ -23,6 +23,13 @@ type UserSessionIssuer struct {
 	AuthnChallengeMode string
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClient `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
 	// reason about an unset state. 'open' is the resting policy an issuer carries

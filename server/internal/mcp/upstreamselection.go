@@ -1281,6 +1281,7 @@ func (s *Service) agentKeyMemberChoices(ctx context.Context, organizationID stri
 			endpoint := &ResolvedMcpEndpoint{
 				AudienceURN:               "",
 				CIMDAdmissionModeRaw:      pgtype.Text{String: "", Valid: false},
+				allowedRedirectHosts:      nil,
 				clientInfoScope:           "",
 				CustomDomainID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 				IsPublic:                  false,

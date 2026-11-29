@@ -26,6 +26,10 @@ type CreateUserSessionIssuerRequestBody struct {
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
+	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
+	// adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts,omitempty" json:"allowed_redirect_hosts,omitempty" xml:"allowed_redirect_hosts,omitempty"`
 }
 
 // UpdateUserSessionIssuerRequestBody is the type of the "userSessionIssuers"
@@ -39,6 +43,10 @@ type UpdateUserSessionIssuerRequestBody struct {
 	AuthnChallengeMode *string `form:"authn_challenge_mode,omitempty" json:"authn_challenge_mode,omitempty" xml:"authn_challenge_mode,omitempty"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
+	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
+	// addresses. Omit to leave unchanged; pass an empty array to remove the
+	// restriction.
+	AllowedRedirectHosts []string `json:"allowed_redirect_hosts,omitzero"`
 	// Which CIMD (OAuth Client ID Metadata Document) clients this issuer admits.
 	// 'presets' admits Speakeasy's curated catalog plus this issuer's custom URLs;
 	// 'open' admits any spec-valid document; 'disabled' admits none and stops
@@ -62,6 +70,13 @@ type CreateUserSessionIssuerResponseBody struct {
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
 	// reason about an unset state. 'open' is the resting policy an issuer carries
@@ -135,6 +150,13 @@ type UpdateUserSessionIssuerResponseBody struct {
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
 	// reason about an unset state. 'open' is the resting policy an issuer carries
@@ -216,6 +238,13 @@ type GetUserSessionIssuerResponseBody struct {
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
 	// reason about an unset state. 'open' is the resting policy an issuer carries
@@ -1432,6 +1461,21 @@ type DeleteUserSessionIssuerGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// UserSessionIssuerRegisteredRedirectClientResponseBody is used to define
+// fields on response body types.
+type UserSessionIssuerRegisteredRedirectClientResponseBody struct {
+	// The internal registration id.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The registered client name.
+	Name   string `form:"name" json:"name" xml:"name"`
+	Source string `form:"source" json:"source" xml:"source"`
+	// Distinct normalized HTTP and HTTPS hostnames or IP addresses.
+	Hosts []string `form:"hosts" json:"hosts" xml:"hosts"`
+	// Whether at least one registered redirect cannot be represented by an allowed
+	// host.
+	HasUnsupportedRedirect bool `form:"has_unsupported_redirect" json:"has_unsupported_redirect" xml:"has_unsupported_redirect"`
+}
+
 // UserSessionIssuerResponseBody is used to define fields on response body
 // types.
 type UserSessionIssuerResponseBody struct {
@@ -1448,6 +1492,13 @@ type UserSessionIssuerResponseBody struct {
 	AuthnChallengeMode string `form:"authn_challenge_mode" json:"authn_challenge_mode" xml:"authn_challenge_mode"`
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int `form:"session_duration_hours" json:"session_duration_hours" xml:"session_duration_hours"`
+	// Exact hostnames or IP addresses allowed for OAuth client redirects. An empty
+	// list adds no restriction.
+	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
+	// Complete active client redirect inventory, included only when requested in
+	// organization issuer detail and the caller can read all registration
+	// projects. An empty array confirms there are no active registrations.
+	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
 	// reason about an unset state. 'open' is the resting policy an issuer carries
@@ -1530,6 +1581,24 @@ func NewCreateUserSessionIssuerResponseBody(res *types.UserSessionIssuer) *Creat
 		CreatedAt:                            res.CreatedAt,
 		UpdatedAt:                            res.UpdatedAt,
 	}
+	if res.AllowedRedirectHosts != nil {
+		body.AllowedRedirectHosts = make([]string, len(res.AllowedRedirectHosts))
+		for i, val := range res.AllowedRedirectHosts {
+			body.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		body.AllowedRedirectHosts = []string{}
+	}
+	if res.RegisteredRedirectClients != nil {
+		body.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(res.RegisteredRedirectClients))
+		for i, val := range res.RegisteredRedirectClients {
+			if val == nil {
+				body.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			body.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
+	}
 	return body
 }
 
@@ -1557,6 +1626,24 @@ func NewUpdateUserSessionIssuerResponseBody(res *types.UserSessionIssuer) *Updat
 		AuthenticationHostAvailable:          res.AuthenticationHostAvailable,
 		CreatedAt:                            res.CreatedAt,
 		UpdatedAt:                            res.UpdatedAt,
+	}
+	if res.AllowedRedirectHosts != nil {
+		body.AllowedRedirectHosts = make([]string, len(res.AllowedRedirectHosts))
+		for i, val := range res.AllowedRedirectHosts {
+			body.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		body.AllowedRedirectHosts = []string{}
+	}
+	if res.RegisteredRedirectClients != nil {
+		body.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(res.RegisteredRedirectClients))
+		for i, val := range res.RegisteredRedirectClients {
+			if val == nil {
+				body.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			body.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
 	}
 	return body
 }
@@ -1607,6 +1694,24 @@ func NewGetUserSessionIssuerResponseBody(res *types.UserSessionIssuer) *GetUserS
 		AuthenticationHostAvailable:          res.AuthenticationHostAvailable,
 		CreatedAt:                            res.CreatedAt,
 		UpdatedAt:                            res.UpdatedAt,
+	}
+	if res.AllowedRedirectHosts != nil {
+		body.AllowedRedirectHosts = make([]string, len(res.AllowedRedirectHosts))
+		for i, val := range res.AllowedRedirectHosts {
+			body.AllowedRedirectHosts[i] = val
+		}
+	} else {
+		body.AllowedRedirectHosts = []string{}
+	}
+	if res.RegisteredRedirectClients != nil {
+		body.RegisteredRedirectClients = make([]*UserSessionIssuerRegisteredRedirectClientResponseBody, len(res.RegisteredRedirectClients))
+		for i, val := range res.RegisteredRedirectClients {
+			if val == nil {
+				body.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			body.RegisteredRedirectClients[i] = marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerRegisteredRedirectClientResponseBody(val)
+		}
 	}
 	return body
 }
@@ -2540,6 +2645,12 @@ func NewCreateUserSessionIssuerPayload(body *CreateUserSessionIssuerRequestBody,
 	if body.AuthorizationServerMode == nil {
 		v.AuthorizationServerMode = "endpoint"
 	}
+	if body.AllowedRedirectHosts != nil {
+		v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))
+		for i, val := range body.AllowedRedirectHosts {
+			v.AllowedRedirectHosts[i] = val
+		}
+	}
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken
 	v.ProjectSlugInput = projectSlugInput
@@ -2556,6 +2667,12 @@ func NewUpdateUserSessionIssuerPayload(body *UpdateUserSessionIssuerRequestBody,
 		AuthnChallengeMode:            body.AuthnChallengeMode,
 		SessionDurationHours:          body.SessionDurationHours,
 		ClientIDMetadataAdmissionMode: body.ClientIDMetadataAdmissionMode,
+	}
+	if body.AllowedRedirectHosts != nil {
+		v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))
+		for i, val := range body.AllowedRedirectHosts {
+			v.AllowedRedirectHosts[i] = val
+		}
 	}
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken

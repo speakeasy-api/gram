@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * getIssuer organizationUserSessionIssuers
  *
  * @remarks
- * Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read.
+ * Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Registered redirect clients are optional and require read access to all registration projects.
  */
 export function organizationUserSessionIssuersGet(
   client: GramCore,
@@ -109,6 +109,8 @@ async function $do(
 
   const query = encodeFormQuery({
     "id": payload.id,
+    "include_registered_redirect_clients":
+      payload.include_registered_redirect_clients,
   });
 
   const headers = new Headers(compactMap({

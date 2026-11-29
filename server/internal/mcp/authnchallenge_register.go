@@ -81,27 +81,27 @@ func (s *Service) HandleRegister(w http.ResponseWriter, r *http.Request) error {
 // Generated client_secret is returned plaintext exactly once; only its
 // bcrypt hash is persisted in user_session_clients.client_secret_hash.
 func (s *Service) ServeRegister(w http.ResponseWriter, r *http.Request, endpoint *ResolvedMcpEndpoint) error {
-	refused := func(ctx context.Context, code string) {
-		what := mcpconnectionattempts.CodeRegistrationInvalid
-		if code == "internal_error" {
-			what = mcpconnectionattempts.CodeInternalError
-		}
+	refused := func(ctx context.Context, what mcpconnectionattempts.Code, code string) {
 		s.connections.Once(ctx, connectionScope(endpoint, mcpconnectionattempts.AppDCR), mcpconnectionattempts.StepInboundAuthorize, what, mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Detail(code))
 	}
-	return s.serveRegister(w, r, endpoint.LogWith(s.logger).With(attr.SlogToolsetMCPSlug(endpoint.Slug)), endpoint.UserSessionIssuerID, refused)
+	return s.serveRegister(w, r, endpoint.LogWith(s.logger).With(attr.SlogToolsetMCPSlug(endpoint.Slug)), endpoint.UserSessionIssuerID, endpoint.allowedRedirectHosts, refused)
 }
 
 // serveRegister registers a client with the issuer. Clients belong to the
 // issuer, not to an MCP server, so per-endpoint and shared authorization
 // servers share it.
 // refused records registration metadata that parsed but was rejected, where a server is known.
-func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *slog.Logger, issuerID uuid.UUID, refused func(ctx context.Context, code string)) (retErr error) {
+func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *slog.Logger, issuerID uuid.UUID, allowedRedirectHosts []string, refused func(context.Context, mcpconnectionattempts.Code, string)) (retErr error) {
 	ctx := r.Context()
 	refusalRecorded := false
-	refuse := func(code, description string) error {
-		refused(ctx, code)
+	refuse := func(err *oauthwire.Error) error {
+		what := mcpconnectionattempts.CodeRegistrationInvalid
+		if err.IsRedirectHostDenied() {
+			what = mcpconnectionattempts.CodeRedirectHostDenied
+		}
+		refused(ctx, what, err.Code)
 		refusalRecorded = true
-		return writeDCRError(ctx, w, logger, code, description)
+		return writeDCRError(ctx, w, logger, err.Code, err.Description)
 	}
 
 	if ct := r.Header.Get("Content-Type"); ct != "" {
@@ -124,7 +124,7 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 	defer func() {
 		panicked := recover()
 		if (retErr != nil || panicked != nil) && !refusalRecorded && !errors.Is(ctx.Err(), context.Canceled) {
-			refused(ctx, "internal_error")
+			refused(ctx, mcpconnectionattempts.CodeInternalError, "internal_error")
 		}
 		if panicked != nil {
 			panic(panicked)
@@ -133,9 +133,13 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 	req.SetDefaults()
 	if err := req.Validate(usersessions.RegistrableGrantTypes, usersessions.SupportedAuthMethods); err != nil {
 		if oauthErr, ok := errors.AsType[*oauthwire.Error](err); ok {
-			return refuse(oauthErr.Code, oauthErr.Description)
+			return refuse(oauthErr)
 		}
 		return oops.E(oops.CodeUnexpected, err, "validate DCR request").LogError(ctx, logger)
+	}
+
+	if err := oauthwire.ValidateRegistrationRedirectHosts(allowedRedirectHosts, req.RedirectURIs); err != nil {
+		return refuse(err)
 	}
 
 	clientID := "client_" + uuid.NewString()
@@ -161,7 +165,7 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 		// Public clients prove PKCE possession; asymmetric clients prove
 		// possession of a key the server never holds. Neither gets a secret.
 	default:
-		return refuse("invalid_client_metadata", fmt.Sprintf("unsupported token_endpoint_auth_method %q", req.TokenEndpointAuthMethod))
+		return refuse(&oauthwire.Error{Code: "invalid_client_metadata", Description: fmt.Sprintf("unsupported token_endpoint_auth_method %q", req.TokenEndpointAuthMethod)})
 	}
 
 	row, err := usersessions_repo.New(s.db).CreateUserSessionClient(ctx, usersessions_repo.CreateUserSessionClientParams{

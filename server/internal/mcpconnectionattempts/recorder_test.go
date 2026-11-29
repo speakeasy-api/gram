@@ -289,6 +289,7 @@ func TestRowAt_CatalogSetsTheFailureResult(t *testing.T) {
 		{CodeMemberToolsMissing, resultPartial},
 		{CodeCanceled, resultDeclined},
 		{CodePolicyBlocked, resultPolicyBlocked},
+		{CodeRedirectHostDenied, resultPolicyBlocked},
 		{CodeRefreshedUnverified, ResultRefreshed},
 	}
 	for _, tc := range cases {

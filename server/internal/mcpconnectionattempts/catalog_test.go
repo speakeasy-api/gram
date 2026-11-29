@@ -29,6 +29,7 @@ var frozenCodes = []string{
 	"cimd_metadata_invalid",
 	"registration_invalid",
 	"unknown_client_id",
+	"redirect_host_denied",
 	"redirect_uri_mismatch",
 	"resource_mismatch",
 	"pkce_mismatch",

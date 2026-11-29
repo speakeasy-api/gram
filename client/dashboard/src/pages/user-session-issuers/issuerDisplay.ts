@@ -79,6 +79,10 @@ const MISMATCH_FIELDS: Record<
         reporting: "Any client",
       })[raw] ?? raw,
   },
+  allowed_redirect_hosts: {
+    label: "Allowed redirect hosts",
+    value: (raw) => raw || "Any host",
+  },
   authn_challenge_mode: {
     label: "Sign-in flow",
     value: (raw) =>

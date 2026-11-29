@@ -14,6 +14,7 @@ function issuer(overrides: Partial<UserSessionIssuer>): UserSessionIssuer {
     sessionDurationHours: 24,
     useAuthenticationHost: false,
     issuerUrlPinned: true,
+    allowedRedirectHosts: [],
     organizationId: "org-1",
     projectId: "",
     createdAt: new Date(0),

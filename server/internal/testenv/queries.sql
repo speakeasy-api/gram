@@ -2852,3 +2852,9 @@ UPDATE organization_metadata
 SET whitelisted = @whitelisted,
     disabled_at = CASE WHEN @disabled::boolean THEN clock_timestamp() ELSE NULL END
 WHERE id = @id;
+
+-- name: SetUserSessionClientProjectFixture :exec
+-- Test fixture: build legacy placements that normal registration cannot create.
+UPDATE user_session_clients
+SET project_id = @project_id::uuid
+WHERE id = @id::uuid;

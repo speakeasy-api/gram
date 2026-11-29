@@ -13,7 +13,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/stretchr/testify/require"
@@ -94,6 +97,69 @@ func TestConsentActionLiveAuthorityUnavailableMetric(t *testing.T) {
 				expectedCount = 1
 			}
 			require.Equal(t, expectedCount, count, "only transient authority failures count at consent stage")
+		})
+	}
+}
+
+func TestConsentPostRedirectHostDenialEndsFlowOnce(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"approve", "deny"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := browserTestService(t)
+			recorder := mcpconnectionattemptstest.New(t)
+			s.connections = recorder.Recorder
+			reader := sdkmetric.NewManualReader()
+			provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+			t.Cleanup(func() { require.NoError(t, provider.Shutdown(t.Context())) })
+			s.metrics = mcpmetrics.NewMetrics(provider.Meter("test"), s.logger)
+
+			endpoint := directEndpoint()
+			endpoint.Slug = "test"
+			endpoint.RouteBase = mcproute.MCP
+			endpoint.UserSessionIssuerID = uuid.New()
+			endpoint.allowedRedirectHosts = []string{"allowed.example"}
+			state := browserTestState()
+			state.UserSessionIssuerID = endpoint.UserSessionIssuerID
+			state.Endpoint = EndpointRef{McpSlug: endpoint.Slug, McpServerID: endpoint.McpServerID, RouteBase: endpoint.RouteBase}
+			state.CSRFToken = "form-token"
+			state.RedirectURI = "https://removed.example/callback"
+			require.NoError(t, s.authnChallengeCache.Store(ctx, state))
+
+			submit := func(csrf string) error {
+				form := url.Values{"state": {state.ID}, "csrf_token": {csrf}, "action": {action}}
+				req := httptest.NewRequestWithContext(ctx, http.MethodPost, "https://gram.example/mcp/test/connect", strings.NewReader(form.Encode()))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req.AddCookie(federatedBrowserCookie(state.Browser.CookieID, "origin-browser", 600))
+				response := httptest.NewRecorder()
+				err := s.serveConsentPost(response, req, endpoint)
+				require.Empty(t, response.Header().Get("Location"))
+				return err
+			}
+			require.ErrorContains(t, submit("invalid"), "invalid consent csrf token")
+			recorder.RequireNothing()
+			require.ErrorContains(t, submit(state.CSRFToken), oauthwire.RedirectHostDeniedDescription)
+			require.ErrorContains(t, submit(state.CSRFToken), "authn challenge state not found or expired")
+			recorder.RequireEnded(mcpconnectionattempts.StepInboundConsent, mcpconnectionattempts.CodeRedirectHostDenied)
+
+			var data metricdata.ResourceMetrics
+			require.NoError(t, reader.Collect(ctx, &data))
+			var failed int64
+			for _, scope := range data.ScopeMetrics {
+				for _, metric := range scope.Metrics {
+					require.NotEqual(t, "oauth.flow.declined", metric.Name)
+					if metric.Name == "oauth.flow.failed" {
+						sum, ok := metric.Data.(metricdata.Sum[int64])
+						require.True(t, ok)
+						for _, point := range sum.DataPoints {
+							require.Equal(t, attribute.NewSet(attr.UserSessionIssuerID(endpoint.UserSessionIssuerID.String()), attr.ToolsetMCPSlug(endpoint.Slug), attr.OAuthFlowStage(string(mcpmetrics.OAuthFlowStageConsent))), point.Attributes)
+							failed += point.Value
+						}
+					}
+				}
+			}
+			require.EqualValues(t, 1, failed)
 		})
 	}
 }

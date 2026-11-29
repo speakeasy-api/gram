@@ -83,6 +83,8 @@ func TestUserSessionIssuerReportsSharedAuthorizationServer(t *testing.T) {
 	listed, err := ti.service.ListUserSessionIssuers(ctx, &projectgen.ListUserSessionIssuersPayload{})
 	require.NoError(t, err)
 	require.Len(t, listed.Items, 1)
+	require.Nil(t, issuer.RegisteredRedirectClients)
+	require.Nil(t, listed.Items[0].RegisteredRedirectClients)
 	require.Equal(t, issuer, listed.Items[0])
 }
 

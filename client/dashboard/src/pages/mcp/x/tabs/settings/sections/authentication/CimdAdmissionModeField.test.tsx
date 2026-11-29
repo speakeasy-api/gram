@@ -93,6 +93,7 @@ function issuer(
     sessionDurationHours: 24,
     useAuthenticationHost: false,
     issuerUrlPinned: false,
+    allowedRedirectHosts: [],
     slug: "issuer",
     updatedAt: new Date(0),
   };

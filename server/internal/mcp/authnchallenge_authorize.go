@@ -190,6 +190,12 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, "invalid_request", "redirect_uri is not registered for this client")
 	}
 
+	if !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, req.RedirectURI) {
+		t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
+		page.Reason = oauthui.ReasonInvalidClient
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidRequest, oauthwire.RedirectHostDeniedDescription)
+	}
+
 	// Shadow AI blocking, refused inline for the same reason an admission
 	// denial is: it is policy about the client itself, so forwarding it to
 	// the client's redirect_uri would hand a blocked tool a normal-looking

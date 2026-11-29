@@ -527,6 +527,9 @@ func EncodeGetIssuerRequest(encoder func(*http.Request) goahttp.Encoder) func(*h
 		}
 		values := req.URL.Query()
 		values.Add("id", p.ID)
+		if p.IncludeRegisteredRedirectClients != nil {
+			values.Add("include_registered_redirect_clients", fmt.Sprintf("%v", *p.IncludeRegisteredRedirectClients))
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}
@@ -3771,6 +3774,27 @@ func DecodeDeleteCimdClientResponse(decoder func(*http.Response) goahttp.Decoder
 	}
 }
 
+// unmarshalUserSessionIssuerRegisteredRedirectClientResponseBodyToTypesUserSessionIssuerRegisteredRedirectClient
+// builds a value of type *types.UserSessionIssuerRegisteredRedirectClient from
+// a value of type *UserSessionIssuerRegisteredRedirectClientResponseBody.
+func unmarshalUserSessionIssuerRegisteredRedirectClientResponseBodyToTypesUserSessionIssuerRegisteredRedirectClient(v *UserSessionIssuerRegisteredRedirectClientResponseBody) *types.UserSessionIssuerRegisteredRedirectClient {
+	if v == nil {
+		return nil
+	}
+	res := &types.UserSessionIssuerRegisteredRedirectClient{
+		ID:                     *v.ID,
+		Name:                   *v.Name,
+		Source:                 types.UserSessionIssuerRegisteredRedirectClientSource(*v.Source),
+		HasUnsupportedRedirect: *v.HasUnsupportedRedirect,
+	}
+	res.Hosts = make([]string, len(v.Hosts))
+	for i, val := range v.Hosts {
+		res.Hosts[i] = val
+	}
+
+	return res
+}
+
 // unmarshalUserSessionIssuerResponseBodyToTypesUserSessionIssuer builds a
 // value of type *types.UserSessionIssuer from a value of type
 // *UserSessionIssuerResponseBody.
@@ -3795,6 +3819,20 @@ func unmarshalUserSessionIssuerResponseBodyToTypesUserSessionIssuer(v *UserSessi
 		AuthenticationHostAvailable:          v.AuthenticationHostAvailable,
 		CreatedAt:                            *v.CreatedAt,
 		UpdatedAt:                            *v.UpdatedAt,
+	}
+	res.AllowedRedirectHosts = make([]string, len(v.AllowedRedirectHosts))
+	for i, val := range v.AllowedRedirectHosts {
+		res.AllowedRedirectHosts[i] = val
+	}
+	if v.RegisteredRedirectClients != nil {
+		res.RegisteredRedirectClients = make([]*types.UserSessionIssuerRegisteredRedirectClient, len(v.RegisteredRedirectClients))
+		for i, val := range v.RegisteredRedirectClients {
+			if val == nil {
+				res.RegisteredRedirectClients[i] = nil
+				continue
+			}
+			res.RegisteredRedirectClients[i] = unmarshalUserSessionIssuerRegisteredRedirectClientResponseBodyToTypesUserSessionIssuerRegisteredRedirectClient(val)
+		}
 	}
 
 	return res

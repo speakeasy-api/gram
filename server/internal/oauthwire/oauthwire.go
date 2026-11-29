@@ -207,7 +207,12 @@ func IsOIDCReservedScope(scope string) bool {
 type Error struct {
 	Code        string
 	Description string
+
+	redirectHostDenied bool
 }
+
+// IsRedirectHostDenied distinguishes issuer policy from invalid client metadata.
+func (e *Error) IsRedirectHostDenied() bool { return e.redirectHostDenied }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Description }
 
@@ -228,13 +233,13 @@ func (e *Error) Error() string { return e.Code + ": " + e.Description }
 func ValidateRedirectURI(raw string) error {
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Scheme == "" {
-		return &Error{Code: "invalid_redirect_uri", Description: "redirect_uri must be an absolute URL"}
+		return &Error{redirectHostDenied: false, Code: "invalid_redirect_uri", Description: "redirect_uri must be an absolute URL"}
 	}
 	scheme := strings.ToLower(parsed.Scheme)
 	switch scheme {
 	case "https":
 		if parsed.Host == "" {
-			return &Error{Code: "invalid_redirect_uri", Description: "redirect_uri must include a host"}
+			return &Error{redirectHostDenied: false, Code: "invalid_redirect_uri", Description: "redirect_uri must include a host"}
 		}
 		return nil
 	case "http":
@@ -245,7 +250,7 @@ func ValidateRedirectURI(raw string) error {
 		case "127.0.0.1", "::1", "localhost":
 			return nil
 		default:
-			return &Error{Code: "invalid_redirect_uri", Description: "http redirect_uri is only allowed for loopback hosts (127.0.0.1, ::1, localhost)"}
+			return &Error{redirectHostDenied: false, Code: "invalid_redirect_uri", Description: "http redirect_uri is only allowed for loopback hosts (127.0.0.1, ::1, localhost)"}
 		}
 	default:
 		// Native-app custom scheme. Only the well-known dangerous schemes
@@ -255,7 +260,7 @@ func ValidateRedirectURI(raw string) error {
 		// rather than folded into an unrelated change.
 		switch scheme {
 		case "javascript", "data", "vbscript", "file", "blob", "view-source":
-			return &Error{Code: "invalid_redirect_uri", Description: fmt.Sprintf("redirect_uri scheme %q is not permitted", scheme)}
+			return &Error{redirectHostDenied: false, Code: "invalid_redirect_uri", Description: fmt.Sprintf("redirect_uri scheme %q is not permitted", scheme)}
 		}
 		return nil
 	}
@@ -326,7 +331,7 @@ func ValidateResourceIndicators(resources []string, canonical string) error {
 			// leg this description is carried in a redirect the client renders.
 			// The expected value is already public in the protected-resource
 			// metadata.
-			return &Error{Code: "invalid_target", Description: fmt.Sprintf("resource does not identify this MCP server (expected %q)", canonical)}
+			return &Error{redirectHostDenied: false, Code: "invalid_target", Description: fmt.Sprintf("resource does not identify this MCP server (expected %q)", canonical)}
 		}
 	}
 	return nil
