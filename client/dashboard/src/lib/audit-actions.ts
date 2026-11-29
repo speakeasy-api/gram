@@ -248,6 +248,8 @@ export const AUDIT_ACTIONS = [
   "platform-mcp-registration:create",
   "platform-mcp-registration:handoff_issue",
   "platform-mcp-registration:handoff_redeem",
+  "plugin-repository:bind",
+  "plugin-repository:reprovision",
   "plugin:assignments_set",
   "plugin:create",
   "plugin:delete",
@@ -893,6 +895,11 @@ export function staticActionPhrase(action: AuditAction): string {
       return "issued a registration handoff for";
     case "platform-mcp-registration:handoff_redeem":
       return "redeemed a registration handoff for";
+
+    case "plugin-repository:bind":
+      return "bound plugin repository";
+    case "plugin-repository:reprovision":
+      return "reprovisioned plugin repository";
 
     case "plugin:create":
       return "created plugin";
