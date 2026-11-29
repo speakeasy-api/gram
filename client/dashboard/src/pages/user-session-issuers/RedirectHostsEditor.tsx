@@ -1,22 +1,19 @@
-import { Button } from "@/components/ui/Button";
-import { Checkbox } from "@/components/ui/Checkbox";
+import * as Dialog from "@radix-ui/react-dialog";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/Sheet";
-import {
-  AlertTriangleIcon,
   ArrowRightIcon,
   CheckIcon,
-  LockIcon,
+  InfoIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react";
-import { type FormEvent, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "@/lib/utils";
 import {
   hostCount,
@@ -27,6 +24,7 @@ import {
   sortedHosts,
   type RedirectClient,
 } from "./redirectHosts";
+import "./redirect-hosts-editor.css";
 
 const registrationSources: Record<string, { label: string; title: string }> = {
   dcr: { label: "DCR", title: "Dynamic client registration" },
@@ -49,14 +47,14 @@ export function RegisteredVia({
       ),
     ),
   ];
-  if (!sources.length) return <span className="text-muted-foreground">—</span>;
+  if (!sources.length) return <span>—</span>;
   return (
-    <span className="flex flex-wrap justify-end gap-1">
+    <span className="rh-via">
       {sources.map((source) => (
         <span
           key={source}
           title={registrationSources[source]?.title}
-          className="bg-background text-muted-foreground border px-1.5 py-0.5 text-xs whitespace-nowrap"
+          className="rh-tag"
         >
           {registrationSources[source]?.label}
         </span>
@@ -65,64 +63,105 @@ export function RegisteredVia({
   );
 }
 
-export function RedirectImpact({
+function WarningIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      aria-hidden="true"
+    >
+      <path
+        d="m12 3 10 17H2zm0 6v4m0 3h.01"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function RedirectCallout({
+  kind,
+  title,
+  children,
+}: {
+  kind: "warn" | "ok" | "info";
+  title: string;
+  children: ReactNode;
+}) {
+  const Icon = { warn: WarningIcon, ok: CheckIcon, info: InfoIcon }[kind];
+  return (
+    <div className="rh-callout" data-kind={kind}>
+      <Icon aria-hidden="true" />
+      <div>
+        <strong role="status">{title}</strong>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function RedirectImpact({
   clients,
   allowed,
-  restrictionEnabled = true,
-  showSuccess = true,
+  restricted,
 }: {
   clients: RedirectClient[];
   allowed: Set<string>;
-  restrictionEnabled?: boolean;
-  showSuccess?: boolean;
-}): JSX.Element | null {
+  restricted: boolean;
+}): JSX.Element {
+  if (!allowed.size) {
+    return (
+      <RedirectCallout kind="info" title="Choose at least one host">
+        <p>Select at least one host to turn on the restriction.</p>
+      </RedirectCallout>
+    );
+  }
+
   const { blockedClients, blockedByHost, unsupportedClients } = redirectImpact(
     clients,
     allowed,
   );
-  const count = restrictionEnabled
-    ? blockedClients.size
-    : unsupportedClients.size;
-  if (!count && !showSuccess) return null;
-  const clientCount = `${count} registered ${count === 1 ? "client has" : "clients have"}`;
-  const Icon = count ? AlertTriangleIcon : CheckIcon;
-  return (
-    <div
-      className={cn(
-        "flex gap-2 border p-3 text-sm",
-        count
-          ? "border-amber-600/30 bg-amber-500/10"
-          : "border-emerald-600/30 bg-emerald-500/10",
-      )}
-    >
-      <Icon
-        className={cn(
-          "mt-0.5 size-4 shrink-0",
-          count
-            ? "text-amber-700 dark:text-amber-400"
-            : "text-emerald-700 dark:text-emerald-400",
-        )}
-        aria-hidden="true"
-      />
-      <div className="min-w-0 space-y-1">
-        <p className="font-medium" role="status">
-          {count
-            ? `${clientCount} ${restrictionEnabled ? "at least one blocked redirect" : "a redirect that requires restriction to stay off"}`
-            : clients.length
-              ? "All registered redirects stay allowed"
-              : "No registered clients to affect"}
+  const count = blockedClients.size;
+  if (!count) {
+    const clientCount = new Set(clients.map((client) => client.id)).size;
+    return (
+      <RedirectCallout
+        kind="ok"
+        title={
+          clientCount
+            ? `All ${clientCount} registered ${clientCount === 1 ? "client keeps" : "clients keep"} working`
+            : "No registered clients to affect"
+        }
+      >
+        <p>
+          {clientCount
+            ? "Every host in use today is on the list."
+            : "New clients will need to use a host on the list."}
         </p>
-        {restrictionEnabled && blockedByHost.size > 0 && (
-          <ul
-            aria-label="Blocked redirect hosts"
-            className="text-muted-foreground space-y-1"
-          >
+      </RedirectCallout>
+    );
+  }
+
+  const hasPartialBlock = [...blockedClients.values()].some((client) =>
+    client.hosts.some((host) => allowed.has(host)),
+  );
+  const title = hasPartialBlock
+    ? `${count} registered ${count === 1 ? "client has" : "clients have"} at least one blocked redirect`
+    : `${count} ${count === 1 ? "client" : "clients"} ${restricted ? "can’t finish signing in" : "will stop signing in"}`;
+  return (
+    <RedirectCallout kind="warn" title={title}>
+      {blockedByHost.size > 0 && (
+        <>
+          <p>
+            {hasPartialBlock || unsupportedClients.size || restricted
+              ? "These clients registered a redirect URI on a host outside the list."
+              : "They registered a redirect URI on a host you cleared."}
+          </p>
+          <ul aria-label="Blocked redirect hosts">
             {sortedHosts(blockedByHost.keys()).map((host) => (
-              <li
-                key={host}
-                className="flex flex-wrap items-baseline gap-x-2 break-words"
-              >
-                <code className="break-all">{host}</code>
+              <li key={host}>
+                <code className="rh-host">{host}</code>
                 <span>
                   {blockedByHost
                     .get(host)
@@ -132,24 +171,31 @@ export function RedirectImpact({
               </li>
             ))}
           </ul>
-        )}
-        {unsupportedClients.size > 0 && (
-          <p className="text-muted-foreground break-words">
-            {restrictionEnabled
-              ? "Redirects that do not support exact host matching are also blocked: "
-              : "These redirects do not support exact host matching: "}
-            {[...unsupportedClients.values()]
-              .map((client) => client.name)
-              .join(", ")}
-            .
-          </p>
-        )}
-      </div>
-    </div>
+        </>
+      )}
+      {unsupportedClients.size > 0 && (
+        <p>
+          Redirects that do not support exact host matching are blocked:{" "}
+          {[...unsupportedClients.values()]
+            .map((client) => client.name)
+            .join(", ")}
+          .
+        </p>
+      )}
+    </RedirectCallout>
   );
 }
 
+const changes = {
+  keep: { mark: "=", label: "Unchanged" },
+  allow: { mark: "+", label: "Allow", tone: "ok" },
+  add: { mark: "+", label: "Added", tone: "info" },
+  remove: { mark: "−", label: "Removed", tone: "bad" },
+  block: { mark: "!", label: "Blocked", tone: "warn" },
+};
+
 export function RedirectHostsEditor({
+  issuerSlug,
   saved,
   registeredClients,
   disabled,
@@ -159,6 +205,7 @@ export function RedirectHostsEditor({
   onRestoreFocus,
   onSave,
 }: {
+  issuerSlug: string;
   saved: string[];
   registeredClients?: RedirectClient[];
   disabled: boolean;
@@ -184,8 +231,14 @@ export function RedirectHostsEditor({
   const inputRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const stepButtonRef = useRef<HTMLButtonElement>(null);
+  const stepChanged = useRef(false);
+  const selectAllRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const pickerHosts = sortedHosts([...current.keys(), ...custom, ...selected]);
+  const allChecked =
+    pickerHosts.length > 0 && pickerHosts.every((host) => selected.has(host));
+  const mixed = selected.size > 0 && !allChecked;
   const baselineSet = new Set(baseline);
   const changed =
     [...selected].filter((host) => !baselineSet.has(host)).length +
@@ -195,11 +248,26 @@ export function RedirectHostsEditor({
   const validDraft = selected.size > 0 && selected.size <= MAX_REDIRECT_HOSTS;
   const canSave =
     !actionsDisabled && validDraft && (!restricted || changed > 0);
+  const hasUnsupportedRedirects = registeredClients?.some(
+    (client) => client.hasUnsupportedRedirect,
+  );
+
+  useLayoutEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = mixed;
+  }, [mixed, review]);
+
+  useLayoutEffect(() => {
+    if (!stepChanged.current) return;
+    stepChanged.current = false;
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    const stepButton = stepButtonRef.current;
+    if (stepButton?.disabled) titleRef.current?.focus();
+    else stepButton?.focus();
+  }, [review]);
 
   function setStep(next: boolean) {
+    stepChanged.current = true;
     setReview(next);
-    bodyRef.current?.scrollTo?.({ top: 0 });
-    titleRef.current?.focus();
   }
 
   function addHost(event: FormEvent<HTMLFormElement>) {
@@ -237,387 +305,402 @@ export function RedirectHostsEditor({
     });
   }
 
+  function hostDetails(host: string) {
+    return (
+      <span className="rh-pick-main">
+        <code className="rh-host">{host}</code>
+        <span className="rh-sub">
+          {current
+            .get(host)
+            ?.map((client) => client.name)
+            .join(", ") || "Not used by any client yet"}
+        </span>
+      </span>
+    );
+  }
+
   return (
-    <Sheet
+    <Dialog.Root
       open
       onOpenChange={(open) => {
         if (!open && !isPending) onClose();
       }}
     >
-      <SheetContent
-        className="w-full gap-0 sm:max-w-[38rem]"
-        showCloseButton={!isPending}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          onRestoreFocus();
-        }}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          titleRef.current?.focus();
-        }}
-      >
-        <SheetHeader className="shrink-0 border-b p-5 pr-12">
-          <SheetTitle
-            ref={titleRef}
-            tabIndex={-1}
-            className="text-lg outline-none"
-          >
-            {restricted
-              ? "Edit allowed redirect hosts"
-              : "Restrict redirect hosts"}
-          </SheetTitle>
-          <SheetDescription>
-            Only the exact hosts you allow can receive sign-in redirects. Port
-            and path don’t matter.
-          </SheetDescription>
-          <ol
-            aria-label="Progress"
-            className="mt-3 flex flex-wrap items-center gap-4 text-sm"
-          >
-            {["Choose hosts", "Review"].map((label, index) => {
-              const active = review === (index === 1);
-              return (
-                <li
-                  key={label}
-                  aria-current={active ? "step" : undefined}
-                  className={cn(
-                    "flex items-center gap-1.5",
-                    active ? "font-semibold" : "text-muted-foreground",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "inline-grid size-6 place-items-center border text-xs",
-                      active &&
-                        "bg-primary text-primary-foreground border-primary",
-                    )}
-                  >
-                    {index + 1}
-                  </span>
-                  {label}
-                </li>
-              );
-            })}
-          </ol>
-        </SheetHeader>
-        <div
-          ref={bodyRef}
-          className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5"
+      <Dialog.Portal>
+        <Dialog.Overlay className="rh-editor-overlay" />
+        <Dialog.Content
+          className="rh-editor"
+          aria-busy={isPending}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            onRestoreFocus();
+          }}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            titleRef.current?.focus();
+          }}
         >
-          {stale && (
-            <p role="alert" className="text-destructive text-sm">
-              The saved restriction changed. Close this sheet and reopen it to
-              continue.
-            </p>
-          )}
-          {!registeredClients && (
-            <p role="status" className="text-muted-foreground text-sm">
-              Registered redirects are unavailable. Load the inventory before
-              saving.
-            </p>
-          )}
-          {review ? (
-            <div className="space-y-3">
-              <h3 className="text-sm font-semibold">Review changes</h3>
-              <p className="text-muted-foreground text-sm">
-                {restricted
-                  ? changed === 0
-                    ? "You haven’t changed anything yet."
-                    : `${changed} ${changed === 1 ? "change" : "changes"} to the allowed hosts.`
-                  : `Only ${hostCount(selected.size)} will be allowed. All other redirects will be rejected.`}
-              </p>
-              <ul aria-label="Host changes" className="divide-y border">
-                {sortedHosts([...current.keys(), ...baseline, ...selected]).map(
-                  (host) => {
-                    const isSelected = selected.has(host);
-                    const wasSaved = baselineSet.has(host);
-                    const kind = isSelected
-                      ? wasSaved
-                        ? "Unchanged"
-                        : restricted
-                          ? "Added"
-                          : "Allow"
-                      : wasSaved
-                        ? "Removed"
-                        : "Blocked";
-                    const tone =
-                      kind === "Removed"
-                        ? "text-destructive"
-                        : kind === "Blocked"
-                          ? "text-amber-700 dark:text-amber-400"
-                          : isSelected && !wasSaved
-                            ? "text-emerald-700 dark:text-emerald-400"
-                            : "text-muted-foreground";
-                    return (
-                      <li
-                        key={host}
-                        className="flex items-start gap-3 p-3 text-sm"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "w-3 shrink-0 text-center font-semibold",
-                            tone,
-                          )}
-                        >
-                          {isSelected
-                            ? wasSaved
-                              ? "="
-                              : "+"
-                            : wasSaved
-                              ? "−"
-                              : "!"}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <code className="block break-all">{host}</code>
-                          <span className="text-muted-foreground text-xs break-words">
-                            {current
-                              .get(host)
-                              ?.map((client) => client.name)
-                              .join(", ") ?? "Not used by any client yet"}
-                          </span>
-                        </span>
-                        <span
-                          className={cn("border px-1.5 py-0.5 text-xs", tone)}
-                        >
-                          {kind}
-                        </span>
-                      </li>
-                    );
-                  },
-                )}
-              </ul>
+          <header className="rh-editor-head">
+            <div className="rh-editor-top">
+              <div>
+                <Dialog.Title ref={titleRef} tabIndex={-1}>
+                  {restricted
+                    ? "Edit allowed redirect hosts"
+                    : "Restrict redirect hosts"}
+                </Dialog.Title>
+                <Dialog.Description>{issuerSlug}</Dialog.Description>
+              </div>
+              <Dialog.Close
+                aria-label="Close"
+                className="rh-button rh-close"
+                disabled={isPending}
+              >
+                <XIcon aria-hidden="true" />
+              </Dialog.Close>
             </div>
-          ) : (
-            <div className="space-y-2">
-              <h3 className="text-sm font-semibold">Hosts</h3>
-              <p className="text-muted-foreground text-sm">
-                {restricted
-                  ? "Select the hosts you want to keep allowing."
-                  : "Hosts already registered are selected to help keep clients working. Deselect any you don’t want to allow."}
+            <ol aria-label="Progress" className="rh-steps">
+              <li
+                aria-current={!review ? "step" : undefined}
+                data-done={review || undefined}
+              >
+                <b aria-hidden="true">1</b>Choose hosts
+              </li>
+              <li aria-current={review ? "step" : undefined}>
+                <b aria-hidden="true">2</b>Review
+              </li>
+            </ol>
+          </header>
+          <div ref={bodyRef} className="rh-editor-body">
+            {stale && (
+              <p role="alert" className="rh-field-error">
+                The saved restriction changed. Close this sheet and reopen it to
+                continue.
               </p>
-              <div className="border">
-                <div className="bg-muted/40 text-muted-foreground flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-medium">
-                  <label className="flex items-center gap-2">
-                    <Checkbox
-                      aria-label="Select all hosts"
-                      disabled={actionsDisabled || !pickerHosts.length}
-                      checked={
-                        selected.size > 0 &&
-                        (selected.size === pickerHosts.length ||
-                          "indeterminate")
-                      }
-                      onCheckedChange={(checked) =>
-                        setSelected(new Set(checked ? pickerHosts : []))
-                      }
-                    />
-                    Host
-                  </label>
-                  <span>Registered via</span>
-                </div>
-                {pickerHosts.length === 0 && (
-                  <p className="text-muted-foreground border-t px-3 py-3 text-sm">
-                    No registered redirect hosts yet.
-                  </p>
-                )}
-                <ul className="divide-y border-t empty:hidden">
-                  {pickerHosts.map((host) => {
-                    const clients = current.get(host);
+            )}
+            {!registeredClients && (
+              <p role="status" className="rh-intro">
+                Registered redirects are unavailable. Load the inventory before
+                saving.
+              </p>
+            )}
+            {disabled && (
+              <p role="status" className="rh-intro">
+                You don’t have permission to edit the allowed redirect hosts.
+              </p>
+            )}
+            {review ? (
+              <section>
+                <h3 className="rh-label">What changes</h3>
+                <p className="rh-intro">
+                  {restricted
+                    ? changed === 0
+                      ? "You haven’t changed anything yet."
+                      : `${changed} ${changed === 1 ? "change" : "changes"} to the allowed hosts.`
+                    : `Only these ${hostCount(selected.size)} will be allowed. Everything else is rejected.`}
+                </p>
+                <ul aria-label="Host changes" className="rh-pick rh-diff">
+                  {sortedHosts([
+                    ...current.keys(),
+                    ...baseline,
+                    ...selected,
+                  ]).map((host) => {
+                    const kind = selected.has(host)
+                      ? baselineSet.has(host)
+                        ? "keep"
+                        : restricted
+                          ? "add"
+                          : "allow"
+                      : baselineSet.has(host)
+                        ? "remove"
+                        : "block";
+                    const change = changes[kind];
                     return (
-                      <li
-                        key={host}
-                        className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm"
-                      >
-                        <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
-                          <Checkbox
-                            className="mt-0.5"
-                            aria-label={host}
-                            disabled={actionsDisabled}
-                            checked={selected.has(host)}
-                            onCheckedChange={(checked) =>
-                              toggleHost(host, checked === true)
-                            }
-                          />
-                          <span className="min-w-0">
-                            <code className="block break-all">{host}</code>
-                            <span className="text-muted-foreground text-xs break-words">
-                              {clients
-                                ?.map((client) => client.name)
-                                .join(", ") ?? "Not used by any client yet"}
-                            </span>
-                          </span>
-                        </label>
-                        {clients ? (
-                          <RegisteredVia clients={clients} />
-                        ) : (
-                          <div className="flex shrink-0 items-center gap-1">
-                            <span className="text-muted-foreground border px-1.5 py-0.5 text-xs">
-                              {baselineSet.has(host) ? "Custom" : "Added"}
-                            </span>
-                            <Button
-                              size="sm"
-                              aria-label={`Remove ${host}`}
-                              variant="tertiary"
-                              disabled={actionsDisabled}
-                              onClick={() => {
-                                setCustom(
-                                  (previous) =>
-                                    new Set(
-                                      [...previous].filter(
-                                        (item) => item !== host,
-                                      ),
-                                    ),
-                                );
-                                toggleHost(host, false);
-                                inputRef.current?.focus();
-                              }}
-                            >
-                              <Button.LeftIcon>
-                                <XIcon />
-                              </Button.LeftIcon>
-                            </Button>
-                          </div>
-                        )}
+                      <li key={host}>
+                        <span
+                          className="rh-mark"
+                          data-change={kind}
+                          aria-hidden="true"
+                        >
+                          {change.mark}
+                        </span>
+                        {hostDetails(host)}
+                        <span
+                          className="rh-tag"
+                          data-tone={"tone" in change ? change.tone : undefined}
+                        >
+                          {change.label}
+                        </span>
                       </li>
                     );
                   })}
                 </ul>
-                <form onSubmit={addHost} className="space-y-2 border-t p-3">
-                  <label htmlFor={inputId} className="text-sm font-medium">
-                    Add a host
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      ref={inputRef}
-                      id={inputId}
-                      value={input}
-                      disabled={actionsDisabled}
-                      type="text"
-                      autoComplete="off"
-                      spellCheck={false}
-                      autoCapitalize="none"
-                      placeholder="auth.example.com or a full redirect URL"
-                      aria-invalid={message?.error || undefined}
-                      aria-describedby={`${inputId}-help`}
-                      className="border-input bg-background focus-visible:ring-ring/40 min-w-0 flex-1 border px-2 font-mono text-sm outline-none focus-visible:ring-1"
-                      onChange={(event) => {
-                        setInput(event.target.value);
-                        setMessage(undefined);
-                      }}
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      variant="secondary"
-                      disabled={actionsDisabled}
-                    >
-                      <Button.LeftIcon>
-                        <PlusIcon />
-                      </Button.LeftIcon>
-                      <Button.Text>Add</Button.Text>
-                    </Button>
+              </section>
+            ) : (
+              <section>
+                <h3 className="rh-label">Hosts</h3>
+                <p className="rh-intro">
+                  {restricted
+                    ? "Clear a host to stop allowing it. Hosts in use by clients are listed even when cleared, so you can see who is affected."
+                    : current.size
+                      ? `We found ${hostCount(current.size)} in this sign-in’s client registrations and selected them all${hasUnsupportedRedirects ? "." : ", so nothing breaks when you turn this on."}`
+                      : "Add a host to control where clients can send people after sign-in."}
+                </p>
+                <div className="rh-pick">
+                  <div className="rh-pick-head">
+                    <label className="rh-pick-hit">
+                      <input
+                        ref={selectAllRef}
+                        type="checkbox"
+                        aria-label="Select all hosts"
+                        checked={allChecked}
+                        disabled={actionsDisabled || pickerHosts.length === 0}
+                        onChange={(event) =>
+                          setSelected(
+                            new Set(event.target.checked ? pickerHosts : []),
+                          )
+                        }
+                      />
+                      <span>Host</span>
+                    </label>
+                    <span>Registered via</span>
                   </div>
-                  <p
-                    id={`${inputId}-help`}
-                    role="status"
-                    className={cn(
-                      "text-xs break-words",
-                      message?.error
-                        ? "text-destructive"
-                        : "text-muted-foreground",
-                    )}
-                  >
-                    {message?.text ??
-                      "Paste a host or a whole redirect URL. Only the host is kept."}
-                  </p>
-                </form>
-              </div>
-            </div>
-          )}
-          {registeredClients && (
-            <RedirectImpact clients={registeredClients} allowed={selected} />
-          )}
-          {submitted && error && (
-            <p role="alert" className="text-destructive text-sm">
-              {error.message}
-            </p>
-          )}
-        </div>
-        <SheetFooter className="shrink-0 flex-row flex-wrap items-center justify-between border-t p-5">
-          <p role="status" className="text-muted-foreground text-xs">
-            {review
-              ? "Takes effect on the next sign-in"
-              : selected.size > MAX_REDIRECT_HOSTS
-                ? `Choose at most ${MAX_REDIRECT_HOSTS} hosts to continue.`
-                : selected.size === 0
-                  ? "Choose at least one host to continue."
-                  : `${hostCount(selected.size)} selected`}
-          </p>
-          <div className="ml-auto flex items-center gap-2">
-            {review ? (
-              <>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={isPending}
-                  onClick={() => setStep(false)}
-                >
-                  Back
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={!canSave}
-                  onClick={() => {
-                    if (canSave) {
-                      setSubmitted(true);
-                      onSave(sortedHosts(selected));
-                    }
-                  }}
-                >
-                  {!restricted && (
-                    <Button.LeftIcon>
-                      <LockIcon />
-                    </Button.LeftIcon>
+                  {pickerHosts.length === 0 && (
+                    <p className="rh-empty">
+                      No registered redirect hosts yet.
+                    </p>
                   )}
-                  <Button.Text>
+                  <ul>
+                    {pickerHosts.map((host) => (
+                      <li
+                        key={host}
+                        className="rh-pick-row"
+                        data-cleared={!selected.has(host) || undefined}
+                      >
+                        <label className="rh-pick-hit">
+                          <input
+                            type="checkbox"
+                            aria-label={host}
+                            checked={selected.has(host)}
+                            disabled={actionsDisabled}
+                            onChange={(event) =>
+                              toggleHost(host, event.target.checked)
+                            }
+                          />
+                          {hostDetails(host)}
+                        </label>
+                        <span className="rh-pick-meta">
+                          {current.has(host) ? (
+                            <RegisteredVia clients={current.get(host)} />
+                          ) : (
+                            <>
+                              <span className="rh-tag" data-tone="info">
+                                Added
+                              </span>
+                              <button
+                                className="rh-button rh-remove"
+                                type="button"
+                                aria-label={`Remove ${host}`}
+                                disabled={actionsDisabled}
+                                onClick={() => {
+                                  setCustom(
+                                    (previous) =>
+                                      new Set(
+                                        [...previous].filter(
+                                          (item) => item !== host,
+                                        ),
+                                      ),
+                                  );
+                                  toggleHost(host, false);
+                                  inputRef.current?.focus();
+                                }}
+                              >
+                                <XIcon aria-hidden="true" />
+                              </button>
+                            </>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <form
+                    className="rh-add"
+                    autoComplete="off"
+                    noValidate
+                    onSubmit={addHost}
+                  >
+                    <label htmlFor={inputId}>Add a host</label>
+                    <div className="rh-add-row">
+                      <input
+                        ref={inputRef}
+                        id={inputId}
+                        value={input}
+                        disabled={actionsDisabled}
+                        type="text"
+                        spellCheck={false}
+                        autoCapitalize="none"
+                        aria-describedby={`${inputId}-help`}
+                        aria-invalid={message?.error || undefined}
+                        placeholder="auth.example.com or a full redirect URL"
+                        onChange={(event) => {
+                          setInput(event.target.value);
+                          setMessage(undefined);
+                        }}
+                      />
+                      <button
+                        type="submit"
+                        className="rh-button rh-add-button"
+                        data-variant="secondary"
+                        disabled={actionsDisabled}
+                      >
+                        <PlusIcon aria-hidden="true" />
+                        Add
+                      </button>
+                    </div>
+                    <p
+                      id={`${inputId}-help`}
+                      role="status"
+                      className={cn(
+                        "rh-field-note",
+                        message &&
+                          (message.error
+                            ? "rh-field-error"
+                            : "rh-field-success"),
+                      )}
+                    >
+                      {message?.text ??
+                        "Paste a host or a whole redirect URL. Only the host is kept."}
+                    </p>
+                  </form>
+                </div>
+              </section>
+            )}
+            {registeredClients && (
+              <RedirectImpact
+                clients={registeredClients}
+                allowed={selected}
+                restricted={restricted}
+              />
+            )}
+            {review && (
+              <section>
+                <h3 className="rh-label rh-rules-label">How matching works</h3>
+                <ul className="rh-rules">
+                  <li>
+                    <CheckIcon aria-hidden="true" />
+                    <span>
+                      Hosts match exactly.{" "}
+                      <code className="rh-host">auth.example.com</code> doesn’t
+                      cover <code className="rh-host">eu.auth.example.com</code>
+                      .
+                    </span>
+                  </li>
+                  <li>
+                    <CheckIcon aria-hidden="true" />
+                    <span>
+                      Port and path aren’t checked, so{" "}
+                      <code className="rh-host">127.0.0.1</code> covers any
+                      local port.
+                    </span>
+                  </li>
+                  <li>
+                    <CheckIcon aria-hidden="true" />
+                    <span>
+                      New clients must register only redirect URIs on these
+                      hosts, or registration is rejected.
+                    </span>
+                  </li>
+                </ul>
+              </section>
+            )}
+            {submitted && error && (
+              <p role="alert" className="rh-field-error">
+                {error.message}
+              </p>
+            )}
+          </div>
+          <footer className="rh-editor-foot">
+            <p role="status" className="rh-count">
+              {review
+                ? "Takes effect on the next sign-in"
+                : selected.size > MAX_REDIRECT_HOSTS
+                  ? `Choose at most ${MAX_REDIRECT_HOSTS} hosts to continue.`
+                  : `${selected.size} of ${pickerHosts.length} selected`}
+            </p>
+            <div className="rh-actions">
+              {review ? (
+                <>
+                  <button
+                    ref={stepButtonRef}
+                    type="button"
+                    className="rh-button"
+                    data-variant="secondary"
+                    disabled={isPending}
+                    onClick={() => setStep(false)}
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    className="rh-button"
+                    data-variant="primary"
+                    disabled={!canSave}
+                    onClick={() => {
+                      if (canSave) {
+                        setSubmitted(true);
+                        onSave(sortedHosts(selected));
+                      }
+                    }}
+                  >
+                    {!restricted && (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        aria-hidden="true"
+                      >
+                        <rect x="5" y="11" width="14" height="10" rx="1" />
+                        <path d="M8 11V7a4 4 0 1 1 8 0v4" />
+                      </svg>
+                    )}
                     {isPending
                       ? "Saving…"
                       : restricted
                         ? "Save changes"
                         : "Turn on restriction"}
-                  </Button.Text>
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button size="sm" variant="tertiary" onClick={onClose}>
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={actionsDisabled || !validDraft}
-                  onClick={() => {
-                    if (input.trim()) {
-                      setMessage({
-                        text: "Add this host or clear the field first.",
-                        error: true,
-                      });
-                      inputRef.current?.focus();
-                      return;
-                    }
-                    setStep(true);
-                  }}
-                >
-                  <Button.Text>Review</Button.Text>
-                  <Button.RightIcon>
-                    <ArrowRightIcon />
-                  </Button.RightIcon>
-                </Button>
-              </>
-            )}
-          </div>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Dialog.Close className="rh-button" disabled={isPending}>
+                    Cancel
+                  </Dialog.Close>
+                  <button
+                    ref={stepButtonRef}
+                    type="button"
+                    className="rh-button"
+                    data-variant="primary"
+                    disabled={actionsDisabled || !validDraft}
+                    onClick={() => {
+                      if (input.trim()) {
+                        setMessage({
+                          text: "Add this host or clear the field first.",
+                          error: true,
+                        });
+                        inputRef.current?.focus();
+                        return;
+                      }
+                      setStep(true);
+                    }}
+                  >
+                    Review
+                    <ArrowRightIcon aria-hidden="true" />
+                  </button>
+                </>
+              )}
+            </div>
+          </footer>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

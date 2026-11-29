@@ -28,6 +28,7 @@ export type SettingsGroup = {
   /** Anchor id for the group; must not reuse a section's own id. */
   id: string;
   title: string;
+  indexBadge?: string;
   /** The group's settings sections. A group with nothing to show is left out. */
   content: ReactNode;
 };
@@ -100,9 +101,12 @@ type IndexArea = {
  */
 export function SettingsLayout({
   groups,
+  indexPosition = "start",
 }: {
+  indexPosition?: "start" | "end";
   groups: (SettingsGroup | false | null | undefined)[];
 }): JSX.Element {
+  const outline = indexPosition === "end";
   const shown = groups.filter((group): group is SettingsGroup => !!group);
   const [headings, setHeadings] = useState<readonly SectionHeading[]>([]);
   const report = useCallback<ReportHeading>((key, heading) => {
@@ -161,7 +165,7 @@ export function SettingsLayout({
   const links = areas.flatMap((area) => area.links);
   const { activeKey, rootRef, select } = useActiveSection(links);
 
-  const renderLink = (link: IndexLink) => {
+  const renderLink = (link: IndexLink, badge?: string) => {
     const active = link.key === activeKey;
     return (
       <li key={link.key}>
@@ -174,12 +178,18 @@ export function SettingsLayout({
           }}
           className={cn(
             "-ml-px block border-l py-1 pl-4 text-sm transition-colors hover:no-underline",
+            outline && "py-1.5 pl-3 text-[13px]",
             active
               ? "border-foreground text-foreground font-medium"
               : "text-muted-foreground hover:text-foreground border-transparent",
           )}
         >
           {link.title}
+          {badge && (
+            <span className="ml-1.5 font-mono text-[10px] tracking-wide text-blue-700 uppercase dark:text-blue-300">
+              {badge}
+            </span>
+          )}
         </a>
       </li>
     );
@@ -192,18 +202,33 @@ export function SettingsLayout({
           deep link's native hash scroll moves the window under the frame. */}
       <div
         ref={rootRef}
-        className="relative grid gap-x-16 gap-y-8 pb-8 lg:-mb-32 lg:grid-cols-[176px_minmax(0,1fr)]"
+        className={cn(
+          "relative grid gap-y-8 pb-8 lg:-mb-32",
+          outline
+            ? "gap-x-14 min-[1101px]:grid-cols-[minmax(0,1fr)_200px]"
+            : "gap-x-16 lg:grid-cols-[176px_minmax(0,1fr)]",
+        )}
       >
         <nav
-          aria-label="Settings sections"
+          aria-label={outline ? "On this page" : "Settings sections"}
           // Sticks inside the tab's scroll container, level with its top
           // padding, below the frame's sticky tab strip.
-          className="sticky top-[calc(var(--detail-strip,0px)+2rem)] hidden self-start lg:block"
+          className={cn(
+            "sticky top-[calc(var(--detail-strip,0px)+2rem)] hidden self-start",
+            outline
+              ? "min-[1101px]:col-start-2 min-[1101px]:row-start-1 min-[1101px]:block"
+              : "lg:block",
+          )}
         >
           {/* One flat list of section links: area names live on the page,
               not in the index, so nothing here is a heading or a gap. */}
+          {outline && (
+            <div className="mb-2 text-[13px] font-semibold">On this page</div>
+          )}
           <ul className="border-border space-y-px border-l">
-            {links.map(renderLink)}
+            {areas.flatMap(({ group, links }) =>
+              links.map((link) => renderLink(link, group.indexBadge)),
+            )}
           </ul>
         </nav>
 
@@ -211,9 +236,20 @@ export function SettingsLayout({
             into the content column, so the index's row runs to the bottom of
             the scroll container and a long index never scrolls out under the
             tabs at the end of the page. */}
-        <div className="min-w-0 lg:pb-32">
+        <div
+          className={cn(
+            "min-w-0 lg:pb-32",
+            outline &&
+              "w-full max-w-[820px] min-[1101px]:col-start-1 min-[1101px]:row-start-1",
+          )}
+        >
           {/* Below lg the index is hidden; this select stands in for it. */}
-          <div className="mb-8 lg:hidden">
+          <div
+            className={cn(
+              "mb-8",
+              outline ? "min-[1101px]:hidden" : "lg:hidden",
+            )}
+          >
             <Select
               value={activeKey ?? ""}
               onValueChange={(key) => {
@@ -242,6 +278,7 @@ export function SettingsLayout({
               key={group.id}
               group={group}
               report={report}
+              outline={outline}
               // A lone section whose heading repeats the area's name needs no
               // eyebrow at any width. Any other lone section's heading names
               // the area in the index, so the eyebrow only shows where the
@@ -265,7 +302,9 @@ function SettingsGroupSection({
   group,
   report,
   label,
+  outline,
 }: {
+  outline: boolean;
   group: SettingsGroup;
   report: ReportHeading;
   label: "shown" | "narrow-only" | "hidden";
@@ -280,7 +319,12 @@ function SettingsGroupSection({
       aria-labelledby={`${group.id}-title`}
       // The last area keeps a viewport of room below it, so the index can
       // bring even a short final area to the top.
-      className="border-border scroll-mt-8 border-t pt-8 pb-14 first-of-type:border-t-0 first-of-type:pt-0 last:min-h-[calc(100vh-24rem)] last:pb-0"
+      className={cn(
+        "scroll-mt-8 last:min-h-[calc(100vh-24rem)] last:pb-0",
+        outline
+          ? "pb-12"
+          : "border-border border-t pt-8 pb-14 first-of-type:border-t-0 first-of-type:pt-0",
+      )}
     >
       <h2
         id={`${group.id}-title`}

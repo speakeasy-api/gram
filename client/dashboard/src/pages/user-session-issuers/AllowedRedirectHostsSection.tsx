@@ -1,15 +1,17 @@
 import { SettingsSection } from "@/components/detail/settings-section";
 import { RequireScope } from "@/components/require-scope";
 import { Button } from "@/components/ui/Button";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import * as Dialog from "@radix-ui/react-dialog";
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
-import { LockIcon, LockOpenIcon, PencilIcon } from "lucide-react";
-import { useRef, useState } from "react";
 import {
-  RedirectHostsEditor,
-  RedirectImpact,
-  RegisteredVia,
-} from "./RedirectHostsEditor";
+  InfoIcon,
+  LockIcon,
+  LockOpenIcon,
+  PencilIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
+import { RedirectHostsEditor, RegisteredVia } from "./RedirectHostsEditor";
 import {
   SAVE_SCOPE,
   editPathFor,
@@ -19,9 +21,33 @@ import {
 import {
   hostCount,
   indexRedirectClients,
+  redirectImpact,
   sortedHosts,
   type RedirectClient,
 } from "./redirectHosts";
+
+import "./AllowedRedirectHostsSection.css";
+
+function HostsCallout({
+  tone = "info",
+  title,
+  children,
+}: {
+  tone?: "info" | "warning";
+  title: string;
+  children: ReactNode;
+}): JSX.Element {
+  const Icon = tone === "warning" ? TriangleAlertIcon : InfoIcon;
+  return (
+    <div className="redirect-hosts-callout" data-tone={tone} role="status">
+      <Icon aria-hidden="true" />
+      <div>
+        <strong>{title}</strong>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export function AllowedRedirectHostsSection({
   issuer,
@@ -40,107 +66,138 @@ export function AllowedRedirectHostsSection({
   const [editing, setEditing] = useState(false);
   const [confirmOff, setConfirmOff] = useState<string>();
   const editorTrigger = useRef<HTMLButtonElement>(null);
+  const turnOffTrigger = useRef<HTMLButtonElement>(null);
   const [turningOff, setTurningOff] = useState(false);
   const saved = sortedHosts(issuer.allowedRedirectHosts ?? []);
   const restricted = saved.length > 0;
   const savedKey = saved.join("\n");
   const offIsStale = confirmOff !== undefined && confirmOff !== savedKey;
   const byHost = indexRedirectClients(registeredClients ?? []);
-  const hosts = restricted ? saved : sortedHosts(byHost.keys());
+  const hosts = sortedHosts([...saved, ...byHost.keys()]);
+  const allowed = new Set(saved);
+  const { blockedByHost, unsupportedClients } = redirectImpact(
+    registeredClients ?? [],
+    allowed,
+  );
+  const blockedClients = new Map(
+    [...blockedByHost.values()].flat().map((client) => [client.id, client]),
+  );
+  const blockedCount = blockedClients.size;
+  const partialBlock = [...blockedClients.values()].some((client) =>
+    client.hosts.some((host) => allowed.has(host)),
+  );
   const update = useSaveProviderSettings(issuer, path, () => {
     setEditing(false);
     setConfirmOff(undefined);
   });
   const StatusIcon = restricted ? LockIcon : LockOpenIcon;
+  const turnOffError =
+    offIsStale && !update.isPending
+      ? "The saved restriction changed. Reopen this confirmation to continue."
+      : turningOff
+        ? update.error?.message
+        : undefined;
 
   return (
     <SettingsSection id="allowed-redirect-hosts">
       <SettingsSection.Header>
-        <SettingsSection.Title>Allowed redirect hosts</SettingsSection.Title>
-        <SettingsSection.Description>
+        <SettingsSection.Title className="redirect-hosts-heading">
+          Allowed redirect hosts
+        </SettingsSection.Title>
+        <SettingsSection.Description className="redirect-hosts-description">
           Choose which hosts clients can send people back to after they sign in.
-          When restricted, sign-in codes only reach hosts on this list.
+          Sign-in codes only reach hosts on this list.
         </SettingsSection.Description>
       </SettingsSection.Header>
-      <SettingsSection.Panel>
-        <SettingsSection.Body>
-          <div className="flex items-start gap-3">
+      <SettingsSection.Panel className="redirect-hosts-card">
+        <SettingsSection.Body className="redirect-hosts-body">
+          <div className="redirect-hosts-status">
             <span
-              className={`flex size-9 shrink-0 items-center justify-center border ${restricted ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}
+              className="redirect-hosts-status-icon"
+              data-tone={restricted ? "ok" : undefined}
             >
-              <StatusIcon aria-hidden="true" className="size-4" />
+              <StatusIcon aria-hidden="true" />
             </span>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+            <div>
+              <div className="redirect-hosts-status-title">
                 {restricted
                   ? `Restricted to ${hostCount(saved.length)}`
                   : "Any host"}
                 <span
-                  className={`border px-2 py-0.5 text-xs font-medium ${restricted ? "border-emerald-600/30 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}
+                  className="redirect-hosts-tag"
+                  data-tone={restricted ? "ok" : undefined}
                 >
+                  {restricted && <span className="redirect-hosts-dot" />}
                   {restricted ? "On" : "Off"}
                 </span>
               </div>
-              <p className="text-muted-foreground text-sm">
+              <p className="redirect-hosts-description">
                 {restricted
-                  ? "Clients can only redirect to the exact hosts below."
-                  : "Clients can redirect to any host they register."}
+                  ? "Clients can only send people back to the hosts below. Registrations that point anywhere else are rejected."
+                  : "Clients can send people back to any host they register."}
+                {!restricted &&
+                  hosts.length > 0 &&
+                  ` ${hosts.length === 1 ? "This host is" : `These ${hostCount(hosts.length)} are`} in use today.`}
               </p>
             </div>
           </div>
         </SettingsSection.Body>
         {hosts.length > 0 && (
-          <div className="overflow-x-auto border-t">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/40 text-muted-foreground text-xs">
+          <div className="redirect-hosts-table-wrap">
+            <table className="redirect-hosts-table">
+              <thead>
                 <tr>
-                  <th scope="col" className="px-4 py-2.5 font-medium">
-                    Host
-                  </th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">
-                    Used by
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-2.5 text-right font-medium"
-                  >
-                    Registered via
+                  <th scope="col">Host</th>
+                  <th scope="col">Used by</th>
+                  <th scope="col">
+                    {restricted ? "Status" : "Registered via"}
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {hosts.map((host) => (
-                  <tr key={host} className="border-t align-top">
-                    <th scope="row" className="px-4 py-2.5 font-normal">
-                      <code className="break-all">{host}</code>
-                    </th>
-                    <td className="px-4 py-2.5 break-words">
-                      {registeredClients
-                        ? (byHost
-                            .get(host)
-                            ?.map((client) => client.name)
-                            .join(", ") ?? (
-                            <span className="text-muted-foreground">
-                              No client yet
-                            </span>
-                          ))
-                        : "—"}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <RegisteredVia clients={byHost.get(host)} />
-                    </td>
-                  </tr>
-                ))}
+                {hosts.map((host) => {
+                  const clients = byHost.get(host);
+                  const blocked = !allowed.has(host);
+                  return (
+                    <tr key={host}>
+                      <th scope="row">
+                        <code>{host}</code>
+                      </th>
+                      <td>
+                        {clients ? (
+                          clients.map((client) => client.name).join(", ")
+                        ) : (
+                          <span className="redirect-hosts-muted">
+                            {registeredClients ? "No client yet" : "—"}
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        {restricted ? (
+                          <span
+                            className="redirect-hosts-tag"
+                            data-tone={
+                              blocked ? "warning" : clients ? "ok" : undefined
+                            }
+                          >
+                            {blocked ? "Blocked" : "Allowed"}
+                          </span>
+                        ) : (
+                          <span className="redirect-hosts-via">
+                            <RegisteredVia clients={clients} />
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
-        <div className="space-y-3 px-4 pb-4 empty:hidden">
-          {!registeredClients && (
-            <div
-              className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm"
-              role="status"
-            >
+        <div className="redirect-hosts-notices">
+          {!registeredClients ? (
+            <div className="redirect-hosts-inventory" role="status">
               {inventoryLoading
                 ? "Loading registered redirect hosts…"
                 : "Couldn’t load registered redirect hosts. Reload the inventory before making changes."}
@@ -150,28 +207,40 @@ export function AllowedRedirectHostsSection({
                 </Button>
               )}
             </div>
+          ) : !restricted && hosts.length === 0 ? (
+            <HostsCallout title="No registered redirect hosts yet">
+              <p>You can add a host before a client uses it.</p>
+            </HostsCallout>
+          ) : restricted && blockedCount > 0 ? (
+            <HostsCallout
+              tone="warning"
+              title={`${blockedCount} registered ${blockedCount === 1 ? "client" : "clients"} ${partialBlock ? `${blockedCount === 1 ? "has" : "have"} a blocked redirect` : "can't finish signing in"}`}
+            >
+              <p>
+                Their redirect host isn't on the list. Add it back, or ask the
+                client to register again.
+              </p>
+            </HostsCallout>
+          ) : null}
+          {unsupportedClients.size > 0 && (
+            <HostsCallout
+              tone="warning"
+              title="Some redirects do not support exact host matching"
+            >
+              <p>
+                {restricted
+                  ? "These redirects are blocked: "
+                  : "Turning on host restriction blocks these redirects: "}
+                {[...unsupportedClients.values()]
+                  .map((client) => client.name)
+                  .join(", ")}
+                .
+              </p>
+            </HostsCallout>
           )}
-          {registeredClients && !restricted && hosts.length === 0 && (
-            <p className="text-muted-foreground text-sm">
-              No registered redirect hosts yet. You can add a host before a
-              client uses it.
-            </p>
-          )}
-          {registeredClients &&
-            (restricted ||
-              registeredClients.some(
-                (client) => client.hasUnsupportedRedirect,
-              )) && (
-              <RedirectImpact
-                clients={registeredClients}
-                allowed={new Set(restricted ? saved : hosts)}
-                restrictionEnabled={restricted}
-                showSuccess={false}
-              />
-            )}
         </div>
-        <SettingsSection.Footer>
-          <SettingsSection.FooterHint>
+        <SettingsSection.Footer className="redirect-hosts-footer">
+          <SettingsSection.FooterHint className="redirect-hosts-hint">
             {path.kind === "elsewhere"
               ? settingsFooterHint(path)
               : restricted
@@ -184,9 +253,11 @@ export function AllowedRedirectHostsSection({
                 <>
                   <SettingsSection.FooterActions>
                     {restricted && (
-                      <Button
-                        size="sm"
-                        variant="destructive-secondary"
+                      <button
+                        type="button"
+                        className="redirect-hosts-button"
+                        data-kind="danger-ghost"
+                        ref={turnOffTrigger}
                         disabled={disabled || update.isPending}
                         onClick={() => {
                           setTurningOff(false);
@@ -194,27 +265,29 @@ export function AllowedRedirectHostsSection({
                         }}
                       >
                         Turn off
-                      </Button>
+                      </button>
                     )}
-                    <Button
-                      size="sm"
+                    <button
+                      type="button"
+                      className="redirect-hosts-button"
                       ref={editorTrigger}
-                      variant={restricted ? "secondary" : "primary"}
+                      data-kind={restricted ? "secondary" : "primary"}
                       disabled={
                         disabled || update.isPending || !registeredClients
                       }
                       onClick={() => setEditing(true)}
                     >
-                      <Button.LeftIcon>
-                        {restricted ? <PencilIcon /> : <LockIcon />}
-                      </Button.LeftIcon>
-                      <Button.Text>
-                        {restricted ? "Edit hosts" : "Restrict hosts"}
-                      </Button.Text>
-                    </Button>
+                      {restricted ? (
+                        <PencilIcon aria-hidden="true" />
+                      ) : (
+                        <LockIcon aria-hidden="true" />
+                      )}
+                      {restricted ? "Edit hosts" : "Restrict hosts"}
+                    </button>
                   </SettingsSection.FooterActions>
                   {editing && (
                     <RedirectHostsEditor
+                      issuerSlug={issuer.slug}
                       saved={saved}
                       registeredClients={registeredClients}
                       disabled={disabled}
@@ -227,37 +300,72 @@ export function AllowedRedirectHostsSection({
                       }
                     />
                   )}
-                  <ConfirmDialog
+                  <Dialog.Root
                     open={confirmOff !== undefined}
                     onOpenChange={(open) => {
-                      if (!open) setConfirmOff(undefined);
+                      if (!open && !update.isPending) setConfirmOff(undefined);
                     }}
-                    title="Turn off host restriction?"
-                    description={`Clients will be able to redirect to any host they register. Your list of ${hostCount(saved.length)} will be removed.`}
-                    cancelLabel="Keep it on"
-                    confirmLabel="Turn off"
-                    pendingLabel="Turning off…"
-                    confirmDisabled={disabled || !restricted || offIsStale}
-                    isPending={update.isPending}
-                    error={
-                      offIsStale && !update.isPending
-                        ? "The saved restriction changed. Reopen this confirmation to continue."
-                        : turningOff
-                          ? update.error?.message
-                          : undefined
-                    }
-                    onConfirm={() => {
-                      if (
-                        disabled ||
-                        !restricted ||
-                        offIsStale ||
-                        update.isPending
-                      )
-                        return;
-                      setTurningOff(true);
-                      update.save({ allowedRedirectHosts: [] });
-                    }}
-                  />
+                  >
+                    <Dialog.Portal>
+                      <Dialog.Overlay className="redirect-hosts-dialog-overlay" />
+                      <Dialog.Content
+                        className="redirect-hosts-dialog"
+                        onCloseAutoFocus={(event) => {
+                          event.preventDefault();
+                          (
+                            turnOffTrigger.current ?? editorTrigger.current
+                          )?.focus();
+                        }}
+                      >
+                        <div className="redirect-hosts-dialog-body">
+                          <Dialog.Title>
+                            Turn off host restriction?
+                          </Dialog.Title>
+                          <Dialog.Description>
+                            Clients will be able to send people back to any host
+                            they register. Your list of{" "}
+                            {hostCount(saved.length)} is removed.
+                          </Dialog.Description>
+                          {turnOffError && <p role="alert">{turnOffError}</p>}
+                        </div>
+                        <div className="redirect-hosts-footer redirect-hosts-dialog-footer">
+                          <Dialog.Close asChild>
+                            <button
+                              type="button"
+                              className="redirect-hosts-button"
+                              disabled={update.isPending}
+                            >
+                              Keep it on
+                            </button>
+                          </Dialog.Close>
+                          <button
+                            type="button"
+                            className="redirect-hosts-button"
+                            data-kind="danger"
+                            disabled={
+                              disabled ||
+                              !restricted ||
+                              offIsStale ||
+                              update.isPending
+                            }
+                            onClick={() => {
+                              if (
+                                disabled ||
+                                !restricted ||
+                                offIsStale ||
+                                update.isPending
+                              )
+                                return;
+                              setTurningOff(true);
+                              update.save({ allowedRedirectHosts: [] });
+                            }}
+                          >
+                            {update.isPending ? "Turning off…" : "Turn off"}
+                          </button>
+                        </div>
+                      </Dialog.Content>
+                    </Dialog.Portal>
+                  </Dialog.Root>
                 </>
               )}
             </RequireScope>

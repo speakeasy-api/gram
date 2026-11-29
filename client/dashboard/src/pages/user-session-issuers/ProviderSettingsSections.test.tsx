@@ -226,13 +226,13 @@ it("selects distinct registered hosts, reports affected clients and sends only e
   expect(table.getByText("Registered")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Restrict hosts" }));
   const dialog = within(screen.getByRole("dialog"));
-  const a = dialog.getByRole("checkbox", { name: "a.example.com" });
-  expect(a.getAttribute("aria-checked")).toBe("true");
+  const a = dialog.getByRole("checkbox", {
+    name: "a.example.com",
+    checked: true,
+  });
   expect(
-    dialog
-      .getByRole("checkbox", { name: "b.example.com" })
-      .getAttribute("aria-checked"),
-  ).toBe("true");
+    dialog.getByRole("checkbox", { name: "b.example.com", checked: true }),
+  ).toBeTruthy();
   expect(
     dialog.getByText("1 registered client has at least one blocked redirect"),
   ).toBeTruthy();
@@ -253,16 +253,16 @@ it("selects distinct registered hosts, reports affected clients and sends only e
   ).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Add" }));
   fireEvent.click(dialog.getByRole("button", { name: "Review" }));
+  expect(dialog.getByText("What changes")).toBeTruthy();
+  expect(dialog.getByText("How matching works")).toBeTruthy();
   const changes = within(dialog.getByRole("list", { name: "Host changes" }));
   expect(changes.getAllByText("Allow")).toHaveLength(2);
   expect(changes.getByText("Blocked")).toBeTruthy();
   expect(mutations.project).not.toHaveBeenCalled();
   fireEvent.click(dialog.getByRole("button", { name: "Back" }));
   expect(
-    dialog
-      .getByRole("checkbox", { name: "new.example.com" })
-      .getAttribute("aria-checked"),
-  ).toBe("true");
+    dialog.getByRole("checkbox", { name: "new.example.com", checked: true }),
+  ).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Review" }));
   fireEvent.click(dialog.getByRole("button", { name: "Turn on restriction" }));
   expect(mutations.project).toHaveBeenCalledExactlyOnceWith({
@@ -286,6 +286,11 @@ it("prevents empty and unchanged edits and distinguishes changes from already bl
       registeredClients={registeredClients}
     />,
   );
+  const table = within(screen.getByRole("table"));
+  expect(table.getByRole("columnheader", { name: "Status" })).toBeTruthy();
+  const blockedRow = table.getByRole("row", { name: /b\.example\.com/ });
+  expect(within(blockedRow).getByText("Blocked")).toBeTruthy();
+  expect(table.getAllByText("Allowed")).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "Edit hosts" }));
   const dialog = within(screen.getByRole("dialog"));
   fireEvent.click(dialog.getByRole("button", { name: "Review" }));

@@ -419,6 +419,7 @@ function ProviderSettings({ issuerId }: { issuerId: string }): JSX.Element {
 
   return (
     <SettingsLayout
+      indexPosition="end"
       groups={[
         {
           ...SETTINGS_AREAS.sessions,
@@ -440,6 +441,7 @@ function ProviderSettings({ issuerId }: { issuerId: string }): JSX.Element {
         },
         {
           ...SETTINGS_AREAS.redirectHosts,
+          indexBadge: "New",
           content: (
             <AllowedRedirectHostsSection
               key={issuer.id}

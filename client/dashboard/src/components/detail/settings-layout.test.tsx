@@ -103,6 +103,29 @@ function Section({ id, title }: { id?: string; title: string }): JSX.Element {
 }
 
 describe("SettingsLayout index", () => {
+  it("shows the sign-in page outline and its new section link", () => {
+    render(
+      <MemoryRouter>
+        <SettingsLayout
+          indexPosition="end"
+          groups={[
+            {
+              id: "provider-redirect-hosts",
+              title: "Allowed redirect hosts",
+              indexBadge: "New",
+              content: <Section title="Allowed redirect hosts" />,
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const outline = screen.getByRole("navigation", { name: "On this page" });
+    expect(outline.querySelector("a")?.getAttribute("href")).toBe(
+      "#provider-redirect-hosts",
+    );
+    expect(outline.querySelector("a")?.textContent).toContain("New");
+  });
+
   it("lists the section titles that render as one flat list, with no area labels", () => {
     render(
       <MemoryRouter>
