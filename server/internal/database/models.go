@@ -9281,6 +9281,8 @@ type UserSessionIssuer struct {
 	DeletedAt pgtype.Timestamptz
 	// @access: confidential
 	Deleted bool
+	// @access: restricted
+	AllowedRedirectHosts []string
 }
 
 type UserSessionIssuerCimdClient struct {
