@@ -83,6 +83,10 @@ func TestUserSessionIssuerReportsSharedAuthorizationServer(t *testing.T) {
 	listed, err := ti.service.ListUserSessionIssuers(ctx, &projectgen.ListUserSessionIssuersPayload{})
 	require.NoError(t, err)
 	require.Len(t, listed.Items, 1)
+	// Redirect inventory is loaded for issuer detail only.
+	require.NotNil(t, issuer.RegisteredRedirectClients)
+	require.Nil(t, listed.Items[0].RegisteredRedirectClients)
+	issuer.RegisteredRedirectClients = nil
 	require.Equal(t, issuer, listed.Items[0])
 }
 
