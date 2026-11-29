@@ -16,6 +16,10 @@
     "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata"
   },
   {
+    "name": "Anthropic (Claude enterprise sign-in)",
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client"
+  },
+  {
     "name": "Anthropic (Claude Code)",
     "client_id": "https://claude.ai/oauth/claude-code-client-metadata"
   },

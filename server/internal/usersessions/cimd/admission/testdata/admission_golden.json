@@ -610,6 +610,311 @@
     }
   },
   {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+    "match_reason": "admitted_catalog_exact",
+    "matched": true,
+    "preset": {
+      "url": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+      "vendor_key": "anthropic",
+      "display_name": "Anthropic (Claude enterprise sign-in)",
+      "enabled": true,
+      "pattern": false
+    },
+    "shadow": {
+      "Outcome": "admitted",
+      "Admit": "admitted_catalog_exact",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "admitted",
+        "Admit": "admitted_catalog_exact",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "admitted",
+        "Admit": "admitted_catalog_exact",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client/",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client?x=1",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client#frag",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "HTTPS://CLAUDE.AI/OAUTH/MCP-OAUTH-CLIENT-METADATA/CONFIDENTIAL_CLIENT",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "http://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://www.claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_clientx",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_clien",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://claude.ai//oauth/mcp-oauth-client-metadata/confidential_client",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://claude.ai:443/oauth/mcp-oauth-client-metadata/confidential_client",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "HTTPS://CLAUDE.AI/oauth/mcp-oauth-client-metadata/confidential_client",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
+    "client_id": "https://claude.ai/OAUTH/MCP-OAUTH-CLIENT-METADATA/CONFIDENTIAL_CLIENT",
+    "match_reason": "",
+    "matched": false,
+    "preset": null,
+    "shadow": {
+      "Outcome": "check_custom",
+      "Admit": "",
+      "Denial": ""
+    },
+    "evaluate": {
+      "presets": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      },
+      "reporting": {
+        "Outcome": "check_custom",
+        "Admit": "",
+        "Denial": ""
+      }
+    }
+  },
+  {
     "client_id": "https://vscode.dev/oauth/client-metadata.json",
     "match_reason": "admitted_catalog_exact",
     "matched": true,

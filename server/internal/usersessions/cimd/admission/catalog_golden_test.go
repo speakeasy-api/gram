@@ -15,6 +15,7 @@ func TestCatalogMatchesTheCatalogAsShipped(t *testing.T) {
 	expected := []Preset{
 		{ProductID: "claude-code", Pattern: false, VendorKey: "anthropic", URL: "https://claude.ai/oauth/claude-code-client-metadata", DisplayName: "Anthropic (Claude Code)", Enabled: true},
 		{ProductID: "claude", Pattern: false, VendorKey: "anthropic", URL: "https://claude.ai/oauth/mcp-oauth-client-metadata", DisplayName: "Anthropic (Claude)", Enabled: true},
+		{ProductID: "claude", Pattern: false, VendorKey: "anthropic", URL: "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client", DisplayName: "Anthropic (Claude enterprise sign-in)", Enabled: true},
 		{ProductID: "vscode", Pattern: false, VendorKey: "microsoft", URL: "https://vscode.dev/oauth/client-metadata.json", DisplayName: "Visual Studio Code", Enabled: true},
 		{ProductID: "vscode", Pattern: false, VendorKey: "microsoft", URL: "https://insiders.vscode.dev/oauth/client-metadata.json", DisplayName: "Visual Studio Code (Insiders)", Enabled: true},
 		{ProductID: "zed", Pattern: false, VendorKey: "zed", URL: "https://zed.dev/oauth/client-metadata.json", DisplayName: "Zed", Enabled: true},
