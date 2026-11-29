@@ -664,17 +664,13 @@ func (s *Service) ListMcpServers(ctx context.Context, payload *gen.ListMcpServer
 	for i, server := range servers {
 		checks[i] = authz.MCPServer(authz.MCPServerIDFrom(grantResourceID(server.ID, server.ToolsetID)), authz.ProjectIDOf(*authCtx.ProjectID)).Read()
 	}
-	allowedIDs, err := s.authz.Filter(ctx, checks)
+	decisions, err := s.authz.Decide(ctx, checks...)
 	if err != nil {
 		return nil, err
 	}
-	allowedSet := make(map[string]struct{}, len(allowedIDs))
-	for _, id := range allowedIDs {
-		allowedSet[id] = struct{}{}
-	}
-	allowed := make([]repo.McpServer, 0, len(allowedIDs))
-	for _, server := range servers {
-		if _, ok := allowedSet[grantResourceID(server.ID, server.ToolsetID)]; ok {
+	allowed := make([]repo.McpServer, 0, len(servers))
+	for i, server := range servers {
+		if decisions.Each[i].Allowed {
 			allowed = append(allowed, server)
 		}
 	}
@@ -709,18 +705,14 @@ func (s *Service) ListMcpServersForOrg(ctx context.Context, payload *gen.ListMcp
 	for i, server := range servers {
 		checks[i] = authz.MCPServer(authz.MCPServerIDFrom(grantResourceID(server.ID, server.ToolsetID)), authz.ProjectIDOf(server.ProjectID)).Read()
 	}
-	allowedIDs, err := s.authz.Filter(ctx, checks)
+	decisions, err := s.authz.Decide(ctx, checks...)
 	if err != nil {
 		return nil, err
 	}
-	allowedSet := make(map[string]struct{}, len(allowedIDs))
-	for _, id := range allowedIDs {
-		allowedSet[id] = struct{}{}
-	}
-	readable := make([]repo.McpServer, 0, len(allowedIDs))
-	readableViews := make([]*types.McpServer, 0, len(allowedIDs))
+	readable := make([]repo.McpServer, 0, len(servers))
+	readableViews := make([]*types.McpServer, 0, len(servers))
 	for i, server := range servers {
-		if _, ok := allowedSet[grantResourceID(server.ID, server.ToolsetID)]; ok {
+		if decisions.Each[i].Allowed {
 			readable = append(readable, server)
 			readableViews = append(readableViews, views[i])
 			continue
@@ -1034,14 +1026,6 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 		}
 	}
 
-	// Moving the server onto an issuer configures its sign-in, so a server
-	// that is the issuer's only consumer offers the clients bound there.
-	if ids.UserSessionIssuerID.Valid && ids.UserSessionIssuerID != existing.UserSessionIssuerID {
-		if err := upstreamclients.CaptureSoleConsumers(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, []uuid.UUID{ids.UserSessionIssuerID.UUID}, nil); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "capture mcp server upstream clients").LogError(ctx, logger)
-		}
-	}
-
 	if err := s.publicationRequests.Project(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, authCtx.UserID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "enqueue MCP server publication").LogError(ctx, logger)
 	}
@@ -1049,7 +1033,7 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
 	if ids.UserSessionIssuerID.Valid {
-		remotesessions.BestEffortResyncMCPServerRemoteSessionIssuers(ctx, logger, s.db, authCtx.ActiveOrganizationID, *authCtx.ProjectID, []uuid.UUID{ids.UserSessionIssuerID.UUID})
+		remotesessions.BestEffortRestampMCPServerRemoteSessionIssuers(ctx, logger, s.db, authCtx.ActiveOrganizationID, *authCtx.ProjectID, []uuid.UUID{ids.UserSessionIssuerID.UUID})
 		refreshed, refreshErr := repo.New(s.db).GetMCPServerByIDAndProjectID(ctx, repo.GetMCPServerByIDAndProjectIDParams{
 			ID:        serverID,
 			ProjectID: *authCtx.ProjectID,
@@ -1060,12 +1044,12 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 			updated = refreshed
 		}
 	} else {
-		// Without an issuer the server keeps no upstream client associations; a detached issuer's other servers are recomputed.
+		// Refresh the stamp for other servers if this server left their issuer.
 		var detached []uuid.UUID
 		if clearIssuer && existing.UserSessionIssuerID.Valid {
 			detached = []uuid.UUID{existing.UserSessionIssuerID.UUID}
 		}
-		remotesessions.BestEffortResyncMCPServerRemoteSessionIssuers(ctx, logger, s.db, authCtx.ActiveOrganizationID, *authCtx.ProjectID, detached)
+		remotesessions.BestEffortRestampMCPServerRemoteSessionIssuers(ctx, logger, s.db, authCtx.ActiveOrganizationID, *authCtx.ProjectID, detached)
 	}
 	afterView, _ := s.buildMcpServerView(ctx, authCtx.ActiveOrganizationID, updated)
 
@@ -1330,7 +1314,7 @@ func (s *Service) DeleteMcpServer(ctx context.Context, payload *gen.DeleteMcpSer
 	if deleted.UserSessionIssuerID.Valid {
 		releasedIssuers = []uuid.UUID{deleted.UserSessionIssuerID.UUID}
 	}
-	remotesessions.BestEffortResyncMCPServerRemoteSessionIssuers(ctx, logger, s.db, authCtx.ActiveOrganizationID, *authCtx.ProjectID, releasedIssuers)
+	remotesessions.BestEffortRestampMCPServerRemoteSessionIssuers(ctx, logger, s.db, authCtx.ActiveOrganizationID, *authCtx.ProjectID, releasedIssuers)
 	if tombstoned.DetachedPluginServers > 0 {
 		connected, connectionErr := pluginsrepo.New(s.db).HasPluginGithubConnectionForProject(ctx, *authCtx.ProjectID)
 		if connectionErr != nil {

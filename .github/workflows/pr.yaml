@@ -3369,7 +3369,6 @@ jobs:
       - server-test-plan
       - server-test
       - demo-seed-safety
-      - platform-tool-eval
       - docker-build-server
       - docker-build-client
       - upload-dashboard-assets

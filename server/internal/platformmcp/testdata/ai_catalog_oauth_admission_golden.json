@@ -130,6 +130,71 @@
     "recorded": ["admitted_open_not_listed"]
   },
   {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+    "denial": "",
+    "recorded": ["admitted_catalog_exact"]
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client/",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client?x=1",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client#frag",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "HTTPS://CLAUDE.AI/OAUTH/MCP-OAUTH-CLIENT-METADATA/CONFIDENTIAL_CLIENT",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "http://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "https://www.claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_clientx",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_clien",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "https://claude.ai//oauth/mcp-oauth-client-metadata/confidential_client",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "https://claude.ai:443/oauth/mcp-oauth-client-metadata/confidential_client",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "HTTPS://CLAUDE.AI/oauth/mcp-oauth-client-metadata/confidential_client",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
+    "client_id": "https://claude.ai/OAUTH/MCP-OAUTH-CLIENT-METADATA/CONFIDENTIAL_CLIENT",
+    "denial": "",
+    "recorded": ["admitted_open_not_listed"]
+  },
+  {
     "client_id": "https://vscode.dev/oauth/client-metadata.json",
     "denial": "",
     "recorded": ["admitted_catalog_exact"]

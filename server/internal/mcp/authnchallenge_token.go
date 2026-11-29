@@ -50,6 +50,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/signins"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/userblock"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
@@ -1384,6 +1385,25 @@ func (s *Service) rotateRefreshToken(
 			admittedAgentSessionID = refreshSession.ID
 		}
 	}
+	// A user staff blocked from the platform cannot mint new MCP access tokens,
+	// and neither can an agent they authorized. Checked only for the client the
+	// token was issued to, so a leaked token reveals nothing to another client.
+	if lookupErr == nil && refreshSession.UserSessionClientID.Valid && refreshSession.UserSessionClientID.UUID == clientRow.ID {
+		blockedUserID := refreshSession.AuthorizerUserID.String
+		if refreshSession.SubjectUrn.Kind == urn.SessionSubjectKindUser {
+			blockedUserID = refreshSession.SubjectUrn.ID
+		}
+		blocked, blockErr := s.sessions.IsUserBlocked(ctx, blockedUserID)
+		if blockErr != nil {
+			return true, oops.E(oops.CodeUnexpected, blockErr, "check refresh token user").LogError(ctx, logger)
+		}
+		if blocked {
+			userblock.LogRefusal(ctx, logger, "mcp_refresh_token", blockedUserID)
+			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", refreshUserDisabled)
+			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "refresh_token is unknown or already used")
+			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, refreshUserDisabled, mcpconnectionattempts.Subject(&refreshSession.SubjectUrn))
+		}
+	}
 	upstreamCheck := upstreamRefreshServed
 	if lookupErr == nil &&
 		refreshSession.UserSessionClientID.Valid && refreshSession.UserSessionClientID.UUID == clientRow.ID &&
@@ -1737,6 +1757,28 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 	if endpoint.MetaMcpServerID.Valid {
 		return upstreamRefreshServed
 	}
+	if endpoint.ToolsetID.Valid && endpoint.McpServerID.Valid {
+		registrationID, err := s.hostedRegistration(ctx, endpoint.OrganizationID, endpoint.ProjectID, endpoint.McpServerID.UUID)
+		if errors.Is(err, remotesessions.ErrRemoteSessionMisconfigured) {
+			return upstreamRefreshReconnect
+		}
+		if err != nil {
+			logger.WarnContext(ctx, "check hosted upstream assignment before refresh", attr.SlogError(err))
+			return upstreamRefreshCheckFailed
+		}
+		if registrationID == uuid.Nil || !s.subjectReauthorizesToReconnect(ctx, endpoint.OrganizationID, subject) {
+			return upstreamRefreshServed
+		}
+		reconnect, err := s.remoteChallengeMgr.HostedRegistrationNeedsReconnect(ctx, remotesessions.AuthClientTokenRequest{
+			ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID, UserSessionIssuerID: endpoint.UserSessionIssuerID,
+			Subject: subject, RegistrationID: registrationID, SkipUnusable: false, Attribution: remotesessions.RefreshAttribution{},
+		})
+		if err != nil {
+			logger.WarnContext(ctx, "check hosted upstream grant before refresh", attr.SlogError(err))
+			return upstreamRefreshCheckFailed
+		}
+		return upstreamRefreshOf(reconnect)
+	}
 	// Where the auth client resolver serves the organization it decides the
 	// refresh: a choice it cannot use sends the session to reconnect rather
 	// than refreshing into the same rejection. Only a registration identity
@@ -1750,7 +1792,7 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 		return upstreamRefreshOf(resolverReconnect)
 	}
 	reauthorizes := s.subjectReauthorizesToReconnect(ctx, endpoint.OrganizationID, subject)
-	routing := consentRouting{backend: consentBackendNone, upstream: endpoint.UpstreamResource, members: nil}
+	routing := consentRouting{backend: consentBackendNone, upstream: endpoint.UpstreamResource, members: nil, hostedClients: nil}
 	tunneled, proxied, err := s.consentDirectBackend(ctx, endpoint, routing)
 	if err != nil {
 		return upstreamRefreshCheckFailed
@@ -2642,6 +2684,17 @@ func (s *Service) humanReplayRevoked(ctx context.Context, endpoint *ResolvedMcpE
 	session, err := q.GetUserSessionByJTI(ctx, usersessions_repo.GetUserSessionByJTIParams{UserSessionIssuerID: endpoint.UserSessionIssuerID, Jti: jti})
 	if err != nil {
 		return replayLookupFailureReason(err, "refresh_token_revoked"), false, err
+	}
+	// Nor a successor for a user staff blocked since the rotation.
+	if session.SubjectUrn.Kind == urn.SessionSubjectKindUser {
+		blocked, err := s.sessions.IsUserBlocked(ctx, session.SubjectUrn.ID)
+		if err != nil {
+			return refreshReplayLookupFailed, false, fmt.Errorf("check replay user block: %w", err)
+		}
+		if blocked {
+			userblock.LogRefusal(ctx, endpoint.LogWith(s.logger), "mcp_refresh_token_replay", session.SubjectUrn.ID)
+			return refreshUserDisabled, false, nil
+		}
 	}
 	if !session.SignInID.Valid {
 		return "", true, nil

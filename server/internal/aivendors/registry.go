@@ -68,12 +68,33 @@ var registry = []Product{
 			{Name: "Anthropic/ClaudeAI", Client: ClientUnknown},
 			{Name: "claude-ai", Client: ClientDesktop},
 		},
-		Documents: []Document{{
-			URL:         "https://claude.ai/oauth/mcp-oauth-client-metadata",
-			Pattern:     false,
-			DisplayName: "Anthropic (Claude)",
-			Enabled:     true,
-		}},
+		Documents: []Document{
+			{
+				URL:         "https://claude.ai/oauth/mcp-oauth-client-metadata",
+				Pattern:     false,
+				DisplayName: "Anthropic (Claude)",
+				Enabled:     true,
+			},
+			// Verified 2026-11-29: HTTP 200, self-referential client_id,
+			// token_endpoint_auth_method "private_key_jwt" with ES256 and
+			// jwks_uri https://claude.ai/v1/mcp/jwks, and the same hosted
+			// redirect_uri as the public document above. Claude presents it
+			// for enterprise-managed authorization (ID-JAG jwt-bearer token
+			// requests), though the document also declares authorization_code.
+			// Sibling paths return 404 (/public_client, /foo), so an exact
+			// entry rather than a pattern is the right rule. The trailing-slash
+			// forms of this URL and its parent redirect (307) and are not valid
+			// client_ids. Once a client is stored with private_key_jwt, the MCP
+			// client resolver and the metadata refresh RPC refuse a refreshed
+			// document that downgrades it to "none"; such a client fails until
+			// an operator revokes it.
+			{
+				URL:         "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+				Pattern:     false,
+				DisplayName: "Anthropic (Claude enterprise sign-in)",
+				Enabled:     true,
+			},
+		},
 	},
 	// Cowork runs in the Claude desktop app but is its own product, known only
 	// from hooks.

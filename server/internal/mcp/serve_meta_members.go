@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -40,6 +39,9 @@ const (
 	metaMemberBackendHosted metaMemberBackend = iota
 	// Remote/tunneled: dispatched through the member's own upstream (AIM-87).
 	metaMemberBackendProxied
+	// Platform built-in toolset: synthetic member served in-process with no
+	// persisted toolsets or mcp_servers row.
+	metaMemberBackendPlatform
 )
 
 // metaMember is one servable, authorized member in a request's snapshot.
@@ -63,6 +65,7 @@ type metaMember struct {
 	toolsetID             uuid.NullUUID
 	remoteServerID        uuid.NullUUID
 	tunneledServerID      uuid.NullUUID
+	platformToolsetSlug   string
 	visibility            string
 	environmentID         uuid.NullUUID
 	toolVariationsGroupID uuid.NullUUID
@@ -85,6 +88,11 @@ type metaMember struct {
 	// records none. Routing accepts a grant qualified to this value; it never
 	// selects across issuers, so it is not an address and is never dialed.
 	tunneledResourceIdentifier string
+
+	// feedbackToolEnabled reports whether the member server has its feedback
+	// tool switched on, read with the member listing. The tool's name and
+	// description are loaded only when it is true.
+	feedbackToolEnabled bool
 
 	// chosenClientID is the upstream client the request's credential chose
 	// for a proxied member, when serving reads credential choices. When set,
@@ -112,13 +120,16 @@ type metaMember struct {
 	typedRegistrations bool
 }
 
+// hostedConsentPresentationKey allows consent rendering to name a blocked member.
+type hostedConsentPresentationKey struct{}
+
 // memberStatus is the list_servers connection state. Hosted members execute
 // in-process, so they are always available. A tunneled member's liveness is
 // one route-store read; a remote member's would be a credentialed network
 // probe per listing, so it stays unknown until cached health exists.
 func (s *Service) memberStatus(ctx context.Context, member metaMember) string {
 	switch {
-	case member.backend == metaMemberBackendHosted:
+	case member.backend == metaMemberBackendHosted, member.backend == metaMemberBackendPlatform:
 		return metamcp.StatusAvailable
 	case member.tunneledServerID.Valid:
 		if s.tunnelManager == nil || s.tunnelManager.routes == nil {
@@ -153,10 +164,12 @@ type metaMemberCandidate struct {
 	toolsetID                  uuid.NullUUID
 	remoteServerID             uuid.NullUUID
 	tunneledServerID           uuid.NullUUID
+	platformToolsetSlug        string
 	environmentID              uuid.NullUUID
 	toolVariationsGroupID      uuid.NullUUID
 	upstreamIssuer             upstreamIssuerKeys
 	tunneledResourceIdentifier string
+	feedbackToolEnabled        bool
 }
 
 // memberUpstreamIssuer is a listed member's two upstream issuer sources: its
@@ -214,10 +227,12 @@ func (s *Service) resolveMetaMemberSnapshot(
 			toolsetID:                  row.McpServerToolsetID,
 			remoteServerID:             row.McpServerRemoteMcpServerID,
 			tunneledServerID:           row.McpServerTunneledMcpServerID,
+			platformToolsetSlug:        "",
 			environmentID:              row.McpServerEnvironmentID,
 			toolVariationsGroupID:      row.McpServerToolVariationsGroupID,
 			upstreamIssuer:             memberUpstreamIssuer(row.McpServerRemoteSessionIssuerID, row.McpServerAssociationProviderIds),
 			tunneledResourceIdentifier: row.TunneledResourceIdentifier,
+			feedbackToolEnabled:        row.McpServerFeedbackToolEnabled,
 		})
 	}
 
@@ -263,7 +278,7 @@ func (s *Service) resolveGateMemberSnapshot(ctx context.Context, logger *slog.Lo
 		members []metaMember
 		err     error
 	)
-	storedMembership := !gate.organizationGateway && !gate.agentMembership
+	storedMembership := !gate.organizationGateway
 	if storedMembership {
 		ctx, members, gate.deniedMembers, err = s.resolveMetaMemberSnapshot(ctx, logger, mandatorySurfaceGatewayMember, gate.organizationID, metaServerID, projectID)
 	} else {
@@ -290,6 +305,9 @@ func (s *Service) resolveGateMemberSnapshot(ctx context.Context, logger *slog.Lo
 	if err == nil && gate.catalog != nil {
 		ids := make([]uuid.UUID, 0, len(members))
 		for _, member := range members {
+			if member.backend == metaMemberBackendPlatform {
+				continue
+			}
 			ids = append(ids, member.serverID)
 		}
 		hashes, otherHashes, hashErr := s.catalogMemberConfigurations(ctx, gate.organizationID, ids)
@@ -312,9 +330,8 @@ func (s *Service) resolveGateMemberSnapshot(ctx context.Context, logger *slog.Lo
 // resolveOrganizationMemberSnapshot derives a gateway's members from the
 // caller's own access rather than from stored membership rows: every servable
 // server in the organization is a candidate, and the caller's grants decide
-// which survive admission. It serves both derived gateways, the agent gateway
-// (grants carried by the agent key) and the organization gateway (grants of
-// the signed-in user). Nothing is persisted, so a grant revoked in the
+// which survive admission. It serves the organization gateway using grants of
+// the signed-in caller. Nothing is persisted, so a grant revoked in the
 // dashboard stops appearing on the caller's very next request with nothing to
 // redistribute or re-install.
 //
@@ -398,11 +415,21 @@ func (s *Service) resolveOrganizationMemberSnapshotWithRecheck(
 			toolsetID:                  row.McpServerToolsetID,
 			remoteServerID:             row.McpServerRemoteMcpServerID,
 			tunneledServerID:           row.McpServerTunneledMcpServerID,
+			platformToolsetSlug:        "",
 			environmentID:              row.McpServerEnvironmentID,
 			toolVariationsGroupID:      row.McpServerToolVariationsGroupID,
 			upstreamIssuer:             memberUpstreamIssuer(row.McpServerRemoteSessionIssuerID, row.McpServerAssociationProviderIds),
 			tunneledResourceIdentifier: row.TunneledResourceIdentifier,
+			feedbackToolEnabled:        row.McpServerFeedbackToolEnabled,
 		})
+	}
+
+	if !organizationGateway && scopeProjectID != uuid.Nil && recheck == nil {
+		platformCandidates, err := s.platformGatewayCandidates(ctx, scopeProjectID)
+		if err != nil {
+			return ctx, nil, nil, err
+		}
+		candidates = append(candidates, platformCandidates...)
 	}
 
 	ctx, members, denied, err := s.admitMetaMembers(ctx, logger, authzSurface, organizationID, candidates)
@@ -413,11 +440,14 @@ func (s *Service) resolveOrganizationMemberSnapshotWithRecheck(
 	// Hosted members and issuerless agent gateways retain their legacy rules.
 	var offers map[uuid.UUID]configuredAuthOffer
 	var offerMetadata gatewayOfferMetadata
-	typedOffers := (recheck != nil && recheck.typedOffer) || (recheck == nil && serving && userSessionIssuerID != uuid.Nil)
-	if recheck == nil && !serving && userSessionIssuerID != uuid.Nil {
-		typedOffers, err = s.typedConsentAuth(ctx, organizationID)
-		if err != nil {
-			return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "check gateway auth client mode").LogError(ctx, logger)
+	typedOffers := recheck != nil && recheck.typedOffer
+	if recheck == nil && userSessionIssuerID != uuid.Nil {
+		typedOffers = serving
+		if !serving {
+			typedOffers, err = s.typedConsentAuth(ctx, organizationID)
+			if err != nil {
+				return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "check gateway consent auth choices").LogError(ctx, logger)
+			}
 		}
 	}
 	if typedOffers {
@@ -457,7 +487,7 @@ func (s *Service) resolveOrganizationMemberSnapshotWithRecheck(
 				return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "load gateway member clients").LogError(ctx, logger)
 			}
 		}
-		if !typedConsent || hasHostedConsentMember(members) {
+		if !typedConsent {
 			clients, err = s.remoteChallengeMgr.ListOrganizationClients(ctx, organizationID, userSessionIssuerID)
 			if err != nil {
 				return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "list gateway sign-in clients").LogError(ctx, logger)
@@ -465,21 +495,6 @@ func (s *Service) resolveOrganizationMemberSnapshotWithRecheck(
 		}
 	}
 	shadow := s.newMandatoryShadow(ctx, organizationID)
-	var servingClientsErr error
-	servingClientsLoaded := false
-	loadHostedAssignments := sync.OnceValues(func() (map[uuid.UUID]hostedAssignment, error) {
-		ids := make([]uuid.UUID, 0, len(members))
-		for _, member := range members {
-			if member.backend == metaMemberBackendHosted {
-				ids = append(ids, member.serverID)
-			}
-		}
-		assignments, err := s.hostedAssignments(ctx, organizationID, ids)
-		if err != nil {
-			logger.WarnContext(ctx, "load hosted gateway placements", attr.SlogError(err))
-		}
-		return assignments, err
-	})
 	eligible := make([]metaMember, 0, len(members))
 	for _, member := range members {
 		if recheck != nil && (member.serverID != recheck.serverID || member.backend != metaMemberBackendProxied) {
@@ -529,35 +544,12 @@ func (s *Service) resolveOrganizationMemberSnapshotWithRecheck(
 		if !supported || (serving && known && len(offer.clients) == 0 && needsOAuth) {
 			continue
 		}
-		// Hosted serving checks the exact placement at dispatch, after member
-		// and toolset permission checks. Consent retains the compatibility
-		// inventory used by the existing writers and callback.
-		if serving && member.backend == metaMemberBackendHosted && needsOAuth && userSessionIssuerID != uuid.Nil {
-			assignments, err := loadHostedAssignments()
-			if err != nil {
-				continue
-			}
-			registration, err := s.resolveHostedAssignment(ctx, member.projectID, member.serverID, assignments[member.serverID])
-			if err != nil && !errors.Is(err, remotesessions.ErrRemoteSessionMisconfigured) {
-				logger.WarnContext(ctx, "load hosted gateway placement", attr.SlogError(err))
-			}
-			if err != nil || registration == uuid.Nil {
-				continue
-			}
-		} else if recheck == nil && needsOAuth && userSessionIssuerID != uuid.Nil {
-			if serving && !servingClientsLoaded {
-				servingClientsLoaded = true
-				clients, servingClientsErr = s.remoteChallengeMgr.ListOrganizationClients(ctx, organizationID, userSessionIssuerID)
-				if servingClientsErr != nil {
-					logger.WarnContext(ctx, "list gateway sign-in clients", attr.SlogError(servingClientsErr))
-				}
-			}
-			if servingClientsErr != nil || !slices.ContainsFunc(clients, func(client remotesessions.Client) bool {
-				return (!typedConsent || member.backend != metaMemberBackendProxied) && memberUsesClient(member, client.ID, client.RemoteSessionIssuerID, client.ProjectID)
-			}) {
-				continue
-			}
+		if recheck == nil && member.backend != metaMemberBackendHosted && needsOAuth && userSessionIssuerID != uuid.Nil && !slices.ContainsFunc(clients, func(client remotesessions.Client) bool {
+			return !typedConsent && memberUsesClient(member, client.ID, client.RemoteSessionIssuerID, client.ProjectID)
+		}) {
+			continue
 		}
+
 		eligible = append(eligible, member)
 	}
 	return ctx, qualifyMemberSlugsByProject(eligible), denied, nil
@@ -618,9 +610,11 @@ func (s *Service) admitMetaMembers(
 	members := make([]metaMember, 0, len(candidates))
 	var denied []metaMember
 	for _, candidate := range candidates {
-		// Only hosted, remote, and tunneled backends have a gateway dispatch path.
+		// Only platform, hosted, remote, and tunneled backends have a gateway dispatch path.
 		var backend metaMemberBackend
 		switch {
+		case candidate.platformToolsetSlug != "":
+			backend = metaMemberBackendPlatform
 		case candidate.toolsetID.Valid:
 			backend = metaMemberBackendHosted
 		case candidate.remoteServerID.Valid || candidate.tunneledServerID.Valid:
@@ -661,6 +655,7 @@ func (s *Service) admitMetaMembers(
 			toolsetID:                      candidate.toolsetID,
 			remoteServerID:                 candidate.remoteServerID,
 			tunneledServerID:               candidate.tunneledServerID,
+			platformToolsetSlug:            candidate.platformToolsetSlug,
 			visibility:                     candidate.visibility,
 			environmentID:                  candidate.environmentID,
 			toolVariationsGroupID:          candidate.toolVariationsGroupID,
@@ -668,6 +663,7 @@ func (s *Service) admitMetaMembers(
 			upstreamIssuer:                 candidate.upstreamIssuer,
 			upstreamIssuerFromAssociations: fromAssociations,
 			tunneledResourceIdentifier:     candidate.tunneledResourceIdentifier,
+			feedbackToolEnabled:            candidate.feedbackToolEnabled,
 			chosenClientID:                 uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 			upstreamNoAuth:                 false,
 			upstreamUnavailable:            nil,
@@ -677,13 +673,46 @@ func (s *Service) admitMetaMembers(
 		switch {
 		case refusal == nil:
 			members = append(members, member)
-			s.recordMemberIssuerParity(ctx, logger, organizationID, member)
+			if member.backend != metaMemberBackendPlatform {
+				s.recordMemberIssuerParity(ctx, logger, organizationID, member)
+			}
 		case candidate.visibility == mcpservers.VisibilityPrivate:
 			// Kept aside so a call that names it records its denied check.
 			// Any other visibility (malformed or future) is simply dropped.
 			denied = append(denied, member)
 		}
 	}
+
+	var hostedIDs []uuid.UUID
+	for _, member := range members {
+		if member.backend == metaMemberBackendHosted {
+			hostedIDs = append(hostedIDs, member.serverID)
+		}
+	}
+	assignments, err := s.hostedAssignments(ctx, organizationID, hostedIDs)
+	if err != nil {
+		return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "load hosted member sign-in placement").LogError(ctx, logger)
+	}
+	ready := members[:0]
+	for _, member := range members {
+		if member.backend == metaMemberBackendHosted {
+			registration, err := assignments[member.serverID].registration(member.projectID)
+			if err != nil {
+				logger.WarnContext(ctx, "hosted member upstream assignment unavailable", attr.SlogMcpServerID(member.serverID.String()), attr.SlogError(err))
+				if ctx.Value(hostedConsentPresentationKey{}) == true {
+					member.upstreamUnavailable = errHostedConsentSetupIncomplete
+					ready = append(ready, member)
+				}
+				continue
+			}
+			member.associatedClients = make(map[uuid.UUID]bool, 1)
+			if registration != uuid.Nil {
+				member.associatedClients[registration] = true
+			}
+		}
+		ready = append(ready, member)
+	}
+	members = ready
 
 	return ctx, members, denied, nil
 }

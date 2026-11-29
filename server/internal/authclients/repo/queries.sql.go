@@ -385,107 +385,6 @@ func (q *Queries) GetAuthClient(ctx context.Context, arg GetAuthClientParams) (M
 	return i, err
 }
 
-const getOrganizationMCPServer = `-- name: GetOrganizationMCPServer :one
-SELECT
-  ms.id,
-  ms.project_id,
-  ms.name,
-  ms.slug,
-  ms.visibility,
-  ms.toolset_id,
-  (
-    -- Upstream credentials the auth client records do not cover yet: no
-    -- auth client was ever linked to the server, live or detached, but it
-    -- has a live upstream OAuth client or a credential header on its source.
-    NOT EXISTS (
-      SELECT 1
-      FROM mcp_server_auth_clients AS pend_link
-      WHERE pend_link.mcp_server_id = ms.id
-        AND pend_link.project_id = ms.project_id
-        AND pend_link.organization_id = p.organization_id
-    )
-    AND (
-      EXISTS (
-        SELECT 1
-        FROM mcp_server_remote_session_clients AS pend_assoc
-        JOIN remote_session_clients AS pend_client
-          ON pend_client.id = pend_assoc.remote_session_client_id
-         AND pend_client.attachment_scope = pend_assoc.client_attachment_scope
-         AND pend_client.deleted IS FALSE
-        JOIN remote_session_issuers AS pend_issuer
-          ON pend_issuer.id = pend_client.remote_session_issuer_id
-         AND pend_issuer.deleted IS FALSE
-         AND (pend_issuer.project_id = pend_assoc.project_id
-              OR (pend_issuer.project_id IS NULL AND pend_issuer.organization_id = pend_assoc.organization_id)
-              OR (pend_issuer.project_id IS NULL AND pend_issuer.organization_id IS NULL))
-        WHERE pend_assoc.mcp_server_id = ms.id
-          AND pend_assoc.project_id = ms.project_id
-          AND pend_assoc.organization_id = p.organization_id
-          AND pend_assoc.deleted IS FALSE
-      )
-      OR EXISTS (
-        SELECT 1
-        FROM remote_mcp_server_headers AS pend_header
-        JOIN remote_mcp_servers AS pend_source
-          ON pend_source.id = pend_header.remote_mcp_server_id
-         AND pend_source.project_id = ms.project_id
-         AND pend_source.deleted IS FALSE
-        WHERE pend_header.remote_mcp_server_id = ms.remote_mcp_server_id
-          AND pend_header.deleted IS FALSE
-          AND (lower(pend_header.name) = 'authorization' OR pend_header.value_from_request_header IS NOT NULL OR pend_header.is_secret)
-      )
-      OR EXISTS (
-        SELECT 1
-        FROM tunneled_mcp_server_headers AS pend_header
-        JOIN tunneled_mcp_servers AS pend_source
-          ON pend_source.id = pend_header.tunneled_mcp_server_id
-         AND pend_source.project_id = ms.project_id
-         AND pend_source.deleted IS FALSE
-        WHERE pend_header.tunneled_mcp_server_id = ms.tunneled_mcp_server_id
-          AND pend_header.deleted IS FALSE
-          AND (lower(pend_header.name) = 'authorization' OR pend_header.value_from_request_header IS NOT NULL OR pend_header.is_secret)
-      )
-    )
-  )::boolean AS upstream_auth_pending
-FROM mcp_servers ms
-JOIN projects p
-  ON p.id = ms.project_id
- AND p.organization_id = $1
- AND p.deleted IS FALSE
-WHERE ms.id = $2
-  AND ms.deleted IS FALSE
-`
-
-type GetOrganizationMCPServerParams struct {
-	OrganizationID string
-	ID             uuid.UUID
-}
-
-type GetOrganizationMCPServerRow struct {
-	ID                  uuid.UUID
-	ProjectID           uuid.UUID
-	Name                pgtype.Text
-	Slug                pgtype.Text
-	Visibility          string
-	ToolsetID           uuid.NullUUID
-	UpstreamAuthPending bool
-}
-
-func (q *Queries) GetOrganizationMCPServer(ctx context.Context, arg GetOrganizationMCPServerParams) (GetOrganizationMCPServerRow, error) {
-	row := q.db.QueryRow(ctx, getOrganizationMCPServer, arg.OrganizationID, arg.ID)
-	var i GetOrganizationMCPServerRow
-	err := row.Scan(
-		&i.ID,
-		&i.ProjectID,
-		&i.Name,
-		&i.Slug,
-		&i.Visibility,
-		&i.ToolsetID,
-		&i.UpstreamAuthPending,
-	)
-	return i, err
-}
-
 const getOrganizationProject = `-- name: GetOrganizationProject :one
 SELECT p.id
 FROM projects p
@@ -536,6 +435,60 @@ func (q *Queries) GetOrganizationUserSessionIssuer(ctx context.Context, arg GetO
 	row := q.db.QueryRow(ctx, getOrganizationUserSessionIssuer, arg.ID, arg.OrganizationID)
 	var i GetOrganizationUserSessionIssuerRow
 	err := row.Scan(&i.ID, &i.ProjectID)
+	return i, err
+}
+
+const getSlackAppAuthClientInScope = `-- name: GetSlackAppAuthClientInScope :one
+SELECT ac.id, ac.organization_id, ac.project_id, ac.attachment_scope, ac.client_type, ac.source, ac.name, ac.enabled, ac.created_by_user_id, ac.remote_session_client_id, ac.client_attachment_scope, ac.created_at, ac.updated_at, ac.deleted_at, ac.deleted
+FROM mcp_auth_clients AS ac
+WHERE ac.id = $1
+  AND ac.organization_id = $2
+  AND ac.client_type = 'slack_app'
+  AND ac.deleted IS FALSE
+  AND (
+    ac.project_id IS NULL
+    OR (
+      ac.project_id = $3
+      AND EXISTS (
+        SELECT 1
+        FROM projects p
+        WHERE p.id = ac.project_id
+          AND p.organization_id = ac.organization_id
+          AND p.deleted IS FALSE
+      )
+    )
+  )
+`
+
+type GetSlackAppAuthClientInScopeParams struct {
+	ID             uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.NullUUID
+}
+
+// One live slack_app auth client visible to a project (confined to that project
+// or organization-wide). Returns both enabled and disabled rows so callers can
+// distinguish disabled from missing.
+func (q *Queries) GetSlackAppAuthClientInScope(ctx context.Context, arg GetSlackAppAuthClientInScopeParams) (McpAuthClient, error) {
+	row := q.db.QueryRow(ctx, getSlackAppAuthClientInScope, arg.ID, arg.OrganizationID, arg.ProjectID)
+	var i McpAuthClient
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.AttachmentScope,
+		&i.ClientType,
+		&i.Source,
+		&i.Name,
+		&i.Enabled,
+		&i.CreatedByUserID,
+		&i.RemoteSessionClientID,
+		&i.ClientAttachmentScope,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
 	return i, err
 }
 
@@ -837,6 +790,72 @@ func (q *Queries) ListAuthClients(ctx context.Context, arg ListAuthClientsParams
 	return items, nil
 }
 
+const listEnabledSlackAppAuthClientsInScope = `-- name: ListEnabledSlackAppAuthClientsInScope :many
+SELECT ac.id, ac.organization_id, ac.project_id, ac.attachment_scope, ac.client_type, ac.source, ac.name, ac.enabled, ac.created_by_user_id, ac.remote_session_client_id, ac.client_attachment_scope, ac.created_at, ac.updated_at, ac.deleted_at, ac.deleted
+FROM mcp_auth_clients AS ac
+WHERE ac.organization_id = $1
+  AND ac.client_type = 'slack_app'
+  AND ac.enabled IS TRUE
+  AND ac.deleted IS FALSE
+  AND (
+    ac.project_id IS NULL
+    OR (
+      ac.project_id = $2
+      AND EXISTS (
+        SELECT 1
+        FROM projects p
+        WHERE p.id = ac.project_id
+          AND p.organization_id = ac.organization_id
+          AND p.deleted IS FALSE
+      )
+    )
+  )
+ORDER BY ac.id
+`
+
+type ListEnabledSlackAppAuthClientsInScopeParams struct {
+	OrganizationID string
+	ProjectID      uuid.NullUUID
+}
+
+// Enabled, live slack_app auth clients visible to one project: clients confined
+// to that project and organization-wide clients. Ordered deterministically by id.
+func (q *Queries) ListEnabledSlackAppAuthClientsInScope(ctx context.Context, arg ListEnabledSlackAppAuthClientsInScopeParams) ([]McpAuthClient, error) {
+	rows, err := q.db.Query(ctx, listEnabledSlackAppAuthClientsInScope, arg.OrganizationID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []McpAuthClient
+	for rows.Next() {
+		var i McpAuthClient
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.AttachmentScope,
+			&i.ClientType,
+			&i.Source,
+			&i.Name,
+			&i.Enabled,
+			&i.CreatedByUserID,
+			&i.RemoteSessionClientID,
+			&i.ClientAttachmentScope,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIssuanceProfileChoices = `-- name: ListIssuanceProfileChoices :many
 SELECT sel.credential_id AS profile_id,
        sel.mcp_server_id,
@@ -917,6 +936,163 @@ func (q *Queries) ListIssuanceProfiles(ctx context.Context, arg ListIssuanceProf
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrganizationMCPServersByID = `-- name: ListOrganizationMCPServersByID :many
+SELECT
+  ms.id,
+  ms.project_id,
+  ms.name,
+  ms.slug,
+  ms.visibility,
+  ms.toolset_id,
+  (ms.user_session_issuer_id IS NOT NULL)::boolean AS has_sign_in,
+  COALESCE(ms.requires_upstream_auth, ms.user_session_issuer_id IS NOT NULL)::boolean AS hosted_requires_assignment,
+  COALESCE(placement.total, 0)::bigint AS hosted_placements,
+  COALESCE(placement.reachable, 0)::bigint AS reachable_hosted_placements,
+  (
+    -- Upstream credentials the auth client records do not cover yet: no
+    -- auth client was ever linked to the server, live or detached, but it
+    -- has a live upstream OAuth client or a credential header on its source.
+    NOT EXISTS (
+      SELECT 1
+      FROM mcp_server_auth_clients AS pend_link
+      WHERE pend_link.mcp_server_id = ms.id
+        AND pend_link.project_id = ms.project_id
+        AND pend_link.organization_id = p.organization_id
+    )
+    AND (
+      EXISTS (
+        SELECT 1
+        FROM mcp_server_remote_session_clients AS pend_assoc
+        JOIN remote_session_clients AS pend_client
+          ON pend_client.id = pend_assoc.remote_session_client_id
+         AND pend_client.attachment_scope = pend_assoc.client_attachment_scope
+         AND pend_client.deleted IS FALSE
+        JOIN remote_session_issuers AS pend_issuer
+          ON pend_issuer.id = pend_client.remote_session_issuer_id
+         AND pend_issuer.deleted IS FALSE
+         AND (pend_issuer.project_id = pend_assoc.project_id
+              OR (pend_issuer.project_id IS NULL AND pend_issuer.organization_id = pend_assoc.organization_id)
+              OR (pend_issuer.project_id IS NULL AND pend_issuer.organization_id IS NULL))
+        WHERE pend_assoc.mcp_server_id = ms.id
+          AND pend_assoc.project_id = ms.project_id
+          AND pend_assoc.organization_id = p.organization_id
+          AND pend_assoc.deleted IS FALSE
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM remote_mcp_server_headers AS pend_header
+        JOIN remote_mcp_servers AS pend_source
+          ON pend_source.id = pend_header.remote_mcp_server_id
+         AND pend_source.project_id = ms.project_id
+         AND pend_source.deleted IS FALSE
+        WHERE pend_header.remote_mcp_server_id = ms.remote_mcp_server_id
+          AND pend_header.deleted IS FALSE
+          AND (lower(pend_header.name) = 'authorization' OR pend_header.value_from_request_header IS NOT NULL OR pend_header.is_secret)
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM tunneled_mcp_server_headers AS pend_header
+        JOIN tunneled_mcp_servers AS pend_source
+          ON pend_source.id = pend_header.tunneled_mcp_server_id
+         AND pend_source.project_id = ms.project_id
+         AND pend_source.deleted IS FALSE
+        WHERE pend_header.tunneled_mcp_server_id = ms.tunneled_mcp_server_id
+          AND pend_header.deleted IS FALSE
+          AND (lower(pend_header.name) = 'authorization' OR pend_header.value_from_request_header IS NOT NULL OR pend_header.is_secret)
+      )
+    )
+  )::boolean AS upstream_auth_pending,
+  EXISTS (
+    SELECT 1
+    FROM mcp_server_auth_clients AS offered
+    JOIN mcp_auth_clients AS client
+      ON client.id = offered.auth_client_id
+     AND client.organization_id = offered.organization_id
+     AND client.deleted IS FALSE
+     AND client.enabled
+    WHERE offered.mcp_server_id = ms.id
+      AND offered.project_id = ms.project_id
+      AND offered.organization_id = p.organization_id
+      AND offered.deleted IS FALSE
+  ) AS offers_enabled_client
+FROM mcp_servers ms
+JOIN projects p
+  ON p.id = ms.project_id
+ AND p.organization_id = $1
+ AND p.deleted IS FALSE
+LEFT JOIN LATERAL (
+  SELECT count(*) AS total, count(i.id) AS reachable
+  FROM mcp_server_remote_session_clients AS a
+  LEFT JOIN remote_session_clients AS c
+    ON c.id = a.remote_session_client_id AND NOT c.deleted
+   AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
+  LEFT JOIN remote_session_issuers AS i
+    ON i.id = c.remote_session_issuer_id AND NOT i.deleted
+   AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = p.organization_id)))
+  WHERE ms.toolset_id IS NOT NULL AND a.mcp_server_id = ms.id
+    AND a.project_id = ms.project_id AND a.organization_id = p.organization_id AND NOT a.deleted
+) AS placement ON TRUE
+WHERE ms.id = ANY($2::uuid[])
+  AND ($3::uuid IS NULL OR ms.project_id = $3::uuid)
+  AND ms.deleted IS FALSE
+`
+
+type ListOrganizationMCPServersByIDParams struct {
+	OrganizationID string
+	Ids            []uuid.UUID
+	ProjectID      uuid.NullUUID
+}
+
+type ListOrganizationMCPServersByIDRow struct {
+	ID                        uuid.UUID
+	ProjectID                 uuid.UUID
+	Name                      pgtype.Text
+	Slug                      pgtype.Text
+	Visibility                string
+	ToolsetID                 uuid.NullUUID
+	HasSignIn                 bool
+	HostedRequiresAssignment  bool
+	HostedPlacements          int64
+	ReachableHostedPlacements int64
+	UpstreamAuthPending       bool
+	OffersEnabledClient       bool
+}
+
+// Count stale placements as well as live ones: a stale placement is not an
+// opt-out, and more than one placement is ambiguous even if only one is live.
+func (q *Queries) ListOrganizationMCPServersByID(ctx context.Context, arg ListOrganizationMCPServersByIDParams) ([]ListOrganizationMCPServersByIDRow, error) {
+	rows, err := q.db.Query(ctx, listOrganizationMCPServersByID, arg.OrganizationID, arg.Ids, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrganizationMCPServersByIDRow
+	for rows.Next() {
+		var i ListOrganizationMCPServersByIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Name,
+			&i.Slug,
+			&i.Visibility,
+			&i.ToolsetID,
+			&i.HasSignIn,
+			&i.HostedRequiresAssignment,
+			&i.HostedPlacements,
+			&i.ReachableHostedPlacements,
+			&i.UpstreamAuthPending,
+			&i.OffersEnabledClient,
 		); err != nil {
 			return nil, err
 		}
@@ -1033,6 +1209,57 @@ func (q *Queries) ListServerBackfillAuthClients(ctx context.Context, arg ListSer
 			&i.DeletedAt,
 			&i.Deleted,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSlackAppAuthClientSecrets = `-- name: ListSlackAppAuthClientSecrets :many
+SELECT h.name,
+       h.is_secret,
+       h.value
+FROM mcp_auth_client_headers AS h
+JOIN mcp_auth_clients AS ac
+  ON ac.id = h.auth_client_id
+ AND ac.organization_id = h.organization_id
+ AND ac.client_type = 'slack_app'
+ AND ac.enabled IS TRUE
+ AND ac.deleted IS FALSE
+WHERE h.auth_client_id = $1
+  AND h.organization_id = $2
+  AND h.deleted IS FALSE
+ORDER BY h.name, h.id
+`
+
+type ListSlackAppAuthClientSecretsParams struct {
+	AuthClientID   uuid.UUID
+	OrganizationID string
+}
+
+type ListSlackAppAuthClientSecretsRow struct {
+	Name     string
+	IsSecret bool
+	Value    pgtype.Text
+}
+
+// Stored credential headers of one live, enabled slack_app auth client.
+// Values remain encrypted as stored; callers decrypt in memory and never log
+// or return them.
+func (q *Queries) ListSlackAppAuthClientSecrets(ctx context.Context, arg ListSlackAppAuthClientSecretsParams) ([]ListSlackAppAuthClientSecretsRow, error) {
+	rows, err := q.db.Query(ctx, listSlackAppAuthClientSecrets, arg.AuthClientID, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSlackAppAuthClientSecretsRow
+	for rows.Next() {
+		var i ListSlackAppAuthClientSecretsRow
+		if err := rows.Scan(&i.Name, &i.IsSecret, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

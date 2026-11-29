@@ -49,6 +49,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/chat/chattitle"
 	"github.com/speakeasy-api/gram/server/internal/chat/repo"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -92,6 +93,14 @@ type Service struct {
 	// credit balance gate never blocks.
 	staffOrg     staff.Organization
 	riskFindings *chatfindings.Reader
+
+	// transcriptShadow opens encrypted shadow copies of message bodies. Nil
+	// unless some project reads through shadows.
+	transcriptShadow *transcriptstore.Store
+
+	// transcriptShadowReadProjects are the projects whose chat reads open
+	// shadows instead of plaintext.
+	transcriptShadowReadProjects map[uuid.UUID]struct{}
 	// access is the per-chat gate, shared with services that reveal session
 	// content under another name (see SessionAccess).
 	access *SessionAccess
@@ -140,6 +149,18 @@ func (s *Service) WithStreamRotation(meterProvider metric.MeterProvider, maxAge 
 	return s
 }
 
+// WithTranscriptShadowReads makes chat reads for the listed projects open
+// message bodies from encrypted shadows instead of plaintext. An empty list or
+// a nil store leaves every project on plaintext.
+func (s *Service) WithTranscriptShadowReads(store *transcriptstore.Store, projectIDs ...uuid.UUID) *Service {
+	s.transcriptShadow = store
+	s.transcriptShadowReadProjects = make(map[uuid.UUID]struct{}, len(projectIDs))
+	for _, projectID := range projectIDs {
+		s.transcriptShadowReadProjects[projectID] = struct{}{}
+	}
+	return s
+}
+
 // WithRiskFindings sets the ClickHouse reader behind chat risk counts, filters and highlights.
 func (s *Service) WithRiskFindings(findings *chatfindings.Reader) *Service {
 	s.riskFindings = findings
@@ -181,29 +202,31 @@ func NewService(
 	logger = logger.With(attr.SlogComponent("chat"))
 
 	return &Service{
-		auth:             auth.New(logger, db, sessions, authzEngine),
-		authz:            authzEngine,
-		db:               db,
-		sessions:         sessions,
-		chatSessions:     chatSessions,
-		assistantTokens:  assistantTokens,
-		logger:           logger,
-		repo:             repo.New(db),
-		tracer:           tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/chat"),
-		openRouter:       openRouter,
-		completionClient: completionClient,
-		contextWindow:    contextWindow,
-		assetStorage:     assetStorage,
-		posthog:          posthog,
-		telemetryService: telemetryService,
-		billingRepo:      billingRepo,
-		audit:            auditLogger,
-		staffOrg:         staffOrg,
-		riskFindings:     nil,
-		access:           NewSessionAccess(logger, db, authzEngine),
-		turnStream:       nil, // opt in via WithTurnStream
-		streamMetrics:    nil, // opt in via WithStreamRotation
-		streamMaxAge:     0,   // opt in via WithStreamRotation
+		auth:                         auth.New(logger, db, sessions, authzEngine),
+		authz:                        authzEngine,
+		db:                           db,
+		sessions:                     sessions,
+		chatSessions:                 chatSessions,
+		assistantTokens:              assistantTokens,
+		logger:                       logger,
+		repo:                         repo.New(db),
+		tracer:                       tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/chat"),
+		openRouter:                   openRouter,
+		completionClient:             completionClient,
+		contextWindow:                contextWindow,
+		assetStorage:                 assetStorage,
+		posthog:                      posthog,
+		telemetryService:             telemetryService,
+		billingRepo:                  billingRepo,
+		audit:                        auditLogger,
+		staffOrg:                     staffOrg,
+		riskFindings:                 nil,
+		transcriptShadow:             nil,
+		transcriptShadowReadProjects: nil,
+		access:                       NewSessionAccess(logger, db, authzEngine),
+		turnStream:                   nil, // opt in via WithTurnStream
+		streamMetrics:                nil, // opt in via WithStreamRotation
+		streamMaxAge:                 0,   // opt in via WithStreamRotation
 
 		workloadInference: nil, // opt in via WithWorkloadInference
 
@@ -240,17 +263,6 @@ func (s *Service) JWTAuth(ctx context.Context, token string, schema *security.JW
 // like KeyType, never from client-claimed headers — so a caller cannot pick
 // another slot's customer key.
 func (s *Service) directAuthorize(ctx context.Context, r *http.Request) (context.Context, *contextvalues.AuthContext, billing.ModelUsageSource, error) {
-	if token := r.Header.Get("Authorization"); token != "" {
-		authorizedCtx, _, err := s.assistantTokens.Authorize(ctx, token)
-		if err == nil {
-			authCtx, ok := contextvalues.GetAuthContext(authorizedCtx)
-			if !ok || authCtx == nil || authCtx.ProjectID == nil {
-				return authorizedCtx, nil, "", oops.C(oops.CodeUnauthorized)
-			}
-			return authorizedCtx, authCtx, billing.ModelUsageSourceAssistants, nil
-		}
-	}
-
 	// Try session auth first
 	sc := security.APIKeyScheme{
 		Name:           constants.SessionSecurityScheme,
@@ -688,11 +700,11 @@ func (s *Service) GetWorkUnitsTrend(ctx context.Context, payload *gen.GetWorkUni
 	if enforce, err := s.authz.ShouldEnforce(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to authorize work units trend").LogError(ctx, s.logger)
 	} else if enforce {
-		allowed, err := s.authz.Evaluate(ctx, authz.Chats(authz.ProjectIDFrom(projectID)).Read())
+		decision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.Chats(authz.ProjectIDFrom(projectID)).Read())
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to authorize work units trend").LogError(ctx, s.logger)
 		}
-		if !allowed {
+		if !decision.AllAllowed {
 			return nil, oops.C(oops.CodeForbidden)
 		}
 	}
@@ -1076,10 +1088,10 @@ func (s *Service) chatVisibilityScope(ctx context.Context, authCtx *contextvalue
 	// owner-matching, not via chat:read.
 	//
 	// When RBAC is not enforced for the org we must NOT fall through to "see all"
-	// — Evaluate short-circuits to true when enforcement is off, so check
+	// — Decide short-circuits to true when enforcement is off, so check
 	// ShouldEnforce explicitly and treat the disabled case as constrained.
 	//
-	// Use Evaluate rather than Require here: this is a visibility branch, not an
+	// Use Decide rather than Require here: this is a visibility branch, not an
 	// access gate. Members legitimately hold no chat:read grant and fall through
 	// to own-session visibility, so a denial is the expected, non-error outcome.
 	// Require would stamp a chat:read "DENIED" authz challenge on every such
@@ -1090,14 +1102,14 @@ func (s *Service) chatVisibilityScope(ctx context.Context, authCtx *contextvalue
 	if enforce, err := s.authz.ShouldEnforce(ctx); err != nil {
 		s.logger.WarnContext(ctx, "could not determine RBAC enforcement for chat visibility; showing own sessions", attr.SlogError(err))
 	} else if enforce {
-		allowed, err := s.authz.Evaluate(ctx, authz.Chats(authz.ProjectIDOf(*authCtx.ProjectID)).Read())
+		decision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.Chats(authz.ProjectIDOf(*authCtx.ProjectID)).Read())
 		if err != nil {
 			// An unsatisfied grant yields (false, nil); a non-nil error is
 			// unexpected. Log it but still serve own sessions rather than
 			// failing the listing.
 			s.logger.WarnContext(ctx, "chat:read visibility check failed for chat listing; showing own sessions", attr.SlogError(err))
 		} else {
-			canReadAllSessions = allowed
+			canReadAllSessions = decision.AllAllowed
 		}
 	}
 
@@ -1159,20 +1171,18 @@ func (s *Service) editableAgentIDs(ctx context.Context, authCtx *contextvalues.A
 	for _, id := range agentIDs {
 		checks = append(checks, agentWriteCheck(id))
 	}
-	allowed, err := s.authz.Filter(ctx, checks)
+	decisions, err := s.authz.Decide(ctx, checks...)
 	if err != nil {
 		// Visibility is never a hard gate: fall back to owned agents.
 		s.logger.WarnContext(ctx, "filter editable agents failed for agent session visibility; showing owned agents only", attr.SlogError(err))
 		return nil, nil
 	}
 
-	editable := make([]uuid.UUID, 0, len(allowed))
-	for _, raw := range allowed {
-		id, err := uuid.Parse(raw)
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "parse editable agent id").LogError(ctx, s.logger)
+	editable := make([]uuid.UUID, 0, len(agentIDs))
+	for i, id := range agentIDs {
+		if decisions.Each[i].Allowed {
+			editable = append(editable, id)
 		}
-		editable = append(editable, id)
 	}
 	return editable, nil
 }
@@ -1377,6 +1387,9 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to load risk-windowed messages").LogError(ctx, s.logger)
 		}
+		if err := openShadowRows(ctx, s, authCtx, rows, riskWindowedMessageBody); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "failed to open encrypted chat messages").LogError(ctx, s.logger)
+		}
 		resultMessages = make([]*gen.ChatMessage, len(rows))
 		for i := range rows {
 			r := rows[i]
@@ -1426,6 +1439,9 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to load search-windowed messages").LogError(ctx, s.logger)
 		}
+		if err := openShadowRows(ctx, s, authCtx, rows, searchWindowedMessageBody); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "failed to open encrypted chat messages").LogError(ctx, s.logger)
+		}
 		resultMessages = make([]*gen.ChatMessage, len(rows))
 		for i := range rows {
 			r := rows[i]
@@ -1473,6 +1489,9 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		}
 		// We paged forward from an existing anchor, so older messages exist.
 		hasMoreBefore = true
+		if err := openShadowRows(ctx, s, authCtx, rows, chatMessageBody); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "failed to open encrypted chat messages").LogError(ctx, s.logger)
+		}
 		resultMessages = s.buildGenMessages(ctx, rows)
 
 	case payload.FromStart && payload.BeforeSeq == nil:
@@ -1499,6 +1518,9 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		// carries source inference + ClickHouse enrichment like the newest page.
 		if isInitialLatest {
 			latestPageRows = rows
+		}
+		if err := openShadowRows(ctx, s, authCtx, rows, chatMessageBody); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "failed to open encrypted chat messages").LogError(ctx, s.logger)
 		}
 		resultMessages = s.buildGenMessages(ctx, rows)
 
@@ -1529,6 +1551,9 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		hasMoreAfter = payload.BeforeSeq != nil
 		if isInitialLatest {
 			latestPageRows = rows
+		}
+		if err := openShadowRows(ctx, s, authCtx, rows, chatMessageBody); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "failed to open encrypted chat messages").LogError(ctx, s.logger)
 		}
 		resultMessages = s.buildGenMessages(ctx, rows)
 	}

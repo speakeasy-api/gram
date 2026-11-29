@@ -68,6 +68,24 @@ actions:
     update:
       source:
         $ref: "#/components/schemas/AdminHooksRolloutSource"
+  # Same for the install status enum, which would otherwise claim the generated
+  # name Status.
+  - target: $.components.schemas
+    update:
+      AdminHooksReleaseInstallStatus:
+        type: string
+        description: How the version compares to the release Speakeasy ships.
+        enum:
+          - current
+          - behind
+          - unsupported
+          - unknown
+  - target: $.components.schemas.AdminHooksReleaseInstallVersion.properties.status
+    remove: true
+  - target: $.components.schemas.AdminHooksReleaseInstallVersion.properties
+    update:
+      status:
+        $ref: "#/components/schemas/AdminHooksReleaseInstallStatus"
   # Goa's service-method separator is not a valid generated operation name.
   - target: $.paths.*[?@.operationId=='admin#logout']
     update:
@@ -77,6 +95,9 @@ actions:
   - target: $.paths.*[?@.operationId=='adminBulkUpdateAccountType']
     update:
       x-speakeasy-name-override: bulkUpdateAccountType
+  - target: $.paths.*[?@.operationId=='adminBulkDisableOrganizations']
+    update:
+      x-speakeasy-name-override: bulkDisableOrganizations
   - target: $.paths.*[?@.operationId=='adminCancelStripeSubscription']
     update:
       x-speakeasy-name-override: cancelStripeSubscription
@@ -86,6 +107,9 @@ actions:
   - target: $.paths.*[?@.operationId=='adminCreateOrganization']
     update:
       x-speakeasy-name-override: createOrganization
+  - target: $.paths.*[?@.operationId=='adminResolveOrganizations']
+    update:
+      x-speakeasy-name-override: resolveOrganizations
   - target: $.paths.*[?@.operationId=='adminDisableOrganization']
     update:
       x-speakeasy-name-override: disableOrganization
@@ -105,6 +129,9 @@ actions:
   - target: $.components.schemas.RepairInferenceKeyRequestBody.properties.remove_causes
     update:
       uniqueItems: true
+  - target: $.paths.*[?@.operationId=='adminGetHooksReleaseProgress']
+    update:
+      x-speakeasy-name-override: getHooksReleaseProgress
   - target: $.paths.*[?@.operationId=='adminGetHooksRollout']
     update:
       x-speakeasy-name-override: getHooksRollout
@@ -138,6 +165,12 @@ actions:
   - target: $.paths.*[?@.operationId=='adminUpdateSignupOffer']
     update:
       x-speakeasy-name-override: updateSignupOffer
+  - target: $.paths.*[?@.operationId=='adminGetSelfServeStatus']
+    update:
+      x-speakeasy-name-override: getSelfServeStatus
+  - target: $.paths.*[?@.operationId=='adminSetSelfServeDisabled']
+    update:
+      x-speakeasy-name-override: setSelfServeDisabled
   - target: $.paths.*[?@.operationId=='adminListOnboardingUseCases']
     update:
       x-speakeasy-name-override: listOnboardingUseCases

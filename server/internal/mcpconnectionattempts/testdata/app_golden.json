@@ -27,6 +27,19 @@
       }
     },
     {
+      "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+      "admitted": {
+        "key": "claude.ai",
+        "family": "claude_ai",
+        "label": "claude.ai"
+      },
+      "not_admitted": {
+        "key": "claude.ai",
+        "family": "",
+        "label": "claude.ai"
+      }
+    },
+    {
       "client_id": "https://vscode.dev/oauth/client-metadata.json",
       "admitted": {
         "key": "vscode.dev",
@@ -405,6 +418,10 @@
     }
   ],
   "labels": [
+    {
+      "app_key": "claude.ai",
+      "label": "claude.ai"
+    },
     {
       "app_key": "claude.ai",
       "label": "claude.ai"

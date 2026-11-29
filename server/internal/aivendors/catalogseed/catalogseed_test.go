@@ -38,7 +38,7 @@ func TestApplyCompleteAndIdempotent(t *testing.T) {
 	documents, err := q.ListDocuments(ctx)
 	require.NoError(t, err)
 	require.Len(t, products, 53)
-	require.Len(t, documents, 26)
+	require.Len(t, documents, 27)
 
 	var data snapshot
 	require.NoError(t, json.Unmarshal(catalog, &data))
@@ -142,7 +142,7 @@ func TestApplyConcurrent(t *testing.T) {
 	}
 	docs, err := repo.New(db).ListDocuments(t.Context())
 	require.NoError(t, err)
-	require.Len(t, docs, 26)
+	require.Len(t, docs, 27)
 }
 
 func TestBackfillOnlyUnlinkedBuiltinDecisions(t *testing.T) {
@@ -240,7 +240,7 @@ func TestApplyCommitsCatalogWhenBackfillFails(t *testing.T) {
 	require.Len(t, products, 53)
 	documents, err := repo.New(db).ListDocuments(ctx)
 	require.NoError(t, err)
-	require.Len(t, documents, 26)
+	require.Len(t, documents, 27)
 }
 
 func TestBackfillSkipsDeletedProduct(t *testing.T) {
@@ -305,7 +305,7 @@ func TestApplyPreservesExistingDocumentURL(t *testing.T) {
 			require.NoError(t, Apply(ctx, testenv.NewLogger(t), db))
 			after, err := q.ListDocuments(ctx)
 			require.NoError(t, err)
-			require.Len(t, after, 26)
+			require.Len(t, after, 27)
 			require.Contains(t, after, before[0])
 		})
 	}
@@ -330,7 +330,7 @@ func TestApplySkipsDocumentsOfDeletedProduct(t *testing.T) {
 	require.NoError(t, Apply(ctx, testenv.NewLogger(t), db))
 	docs, err := q.ListDocuments(ctx)
 	require.NoError(t, err)
-	require.Len(t, docs, 25)
+	require.Len(t, docs, 26)
 	for _, d := range docs {
 		require.NotEqual(t, "claude-code", d.AiProductID)
 	}

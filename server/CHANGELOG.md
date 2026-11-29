@@ -1,5 +1,89 @@
 # server
 
+## 2.47.0
+
+### Minor Changes
+
+- cb64547: Add a bulk disable to the admin organizations page. Upload a CSV with an `id` or `slug` column, review the matched organizations (id, slug, name, account type, and whether each is already disabled) along with any the file named that could not be found, then confirm. Each confirmed organization is removed from the whitelist and disabled in a single transaction, with the same audit events as disabling one at a time.
+- 68d18fa: Add a staff switch in the admin dashboard that turns self-serve signup off across all organizations. While it is off, new self-serve organizations and self-serve trials are refused with a message pointing to sales.
+- 631693d: New self-serve free trials start after an organization admin adds a card. The card is saved with Stripe and is not charged during the 14-day trial. Prepaid cards are not accepted, and a card can start only one free trial. Until a card is added, the organization shows a **Start your free trial** page; members who are not admins are asked to contact an admin. When the trial ends, the saved card is offered when you start pay-as-you-go billing. Trials that are already running are not affected.
+
+### Patch Changes
+
+- 6dc2d1c: MCP clients configured with a URL that serves no MCP server now get JSON errors they can read instead of a parse error. The "mcp server not found" message says how to find the server's current URL in the dashboard. Requests from MCP clients to MCP URLs that match no route, such as a server URL with an extra path segment, answer with a JSON or JSON-RPC error instead of a plain text page. Root OAuth and OpenID discovery documents and `POST /register` on the dashboard answer with a JSON 404 instead of the dashboard page. Stream and session termination requests for an unknown MCP server answer not found instead of 405. A disabled MCP server now answers metadata, registration, stream, and session termination requests exactly as a missing one does.
+- 1f3d972: MCP clients that signed in before their server's MCP sign-in moved to the authentication host, including servers moved or consolidated onto a shared authorization server that uses it, can refresh again without clearing stored credentials. The MCP host keeps serving authorization server metadata under the issuer those clients recorded, and its token and revocation endpoints accept client assertions signed for that issuer. Clients whose registration did not move with the server get `invalid_client` and must sign in again.
+- e3bc505: Stop function runner tokens from authenticating while their organization is disabled. Disabling an organization now also cuts off its function runners' calls to the server, and enabling it again restores them. Runner tokens of a deleted project are refused as well.
+
+## 2.46.0
+
+### Minor Changes
+
+- c4a27a1: Add staged hooks rollouts that clear a growing share of organizations for a new hooks version and advance after each 24-hour soak.
+- 62aff2b: The Project Assistant now knows what the user was just doing in the dashboard. The dashboard keeps a short log of the pages the user opened, the result of each action they took, the errors it showed them, and repeated failures of the same action. When the user opens the docked assistant, the new `assistants.inferIntent` endpoint reads that log with a small model and returns the user's likely goal and blocker, a one-line opener, and up to three prompts written for that task. The dock shows them above its usual suggestions. Each message to the assistant also carries the log and the inferred goal in its `<dashboard_context>` block, so a question like "how can I see if this worked?" is answered about the action the user just took instead of with a clarifying question. The log stays in the browser and goes only to Speakeasy's server, it names API calls but never their arguments, and the endpoint stores nothing. The dashboard side is behind the `assistant-activity-context` feature flag. Chat titles and summaries now skip a leading `<dashboard_context>` block.
+
+### Patch Changes
+
+- 6293c96: Limit each user to one organization in a single shared rule. Self-serve organization creation refuses a user who already has one, and an organization that arrives from the identity provider for such a user is disabled and recorded as `organization:disabled_by_membership_cap`.
+- 6041fe4: Hook events and telemetry that were queued before an organization was disabled are no longer processed after it is disabled. Queued logs, metrics and spans are dropped, signal evaluation skips its messages, and risk scans leave captured messages unscanned so they are scanned if the organization is re-enabled within the scan window.
+- 0ba3402: Disabling an organization now also stops its Anthropic inference webhook, which denies every signed request, its plugin marketplace install URLs, device enrollment with join tokens issued earlier, Channels, scheduled device integration syncs, AI integration usage polls and Okta application syncs, public skill share links, and signed chat attachment URLs. Each takes effect from the next request or run, and resumes when the organization is re-enabled.
+- cb06354: Session handoff links from a disabled organization no longer open. The link is not used up, so it works again if the organization is re-enabled before the link expires.
+- 54d9746: Platform MCP checks on every request whether the organization has been disabled, and denies access to disabled organizations, including through tokens issued before the organization was disabled.
+- 8f88305: Speakeasy no longer publishes plugins for a disabled organization. The hourly plugin sweep skips its projects, and any publish already queued when the organization was disabled is refused without retries, so its plugin marketplace gets no new commits and no new plugin API keys.
+- 2dc93ed: `render-platform-mcp` reads its server URL from `--server-url` or `GRAM_SERVER_URL` and no longer falls back to a built-in host.
+- 94cba25: Gateway admission telemetry now attributes agent and workload requests to the actual caller, including rejected organization-gateway requests.
+- a9419d5: Tool calls now keep saved configuration (saved environments and resolved OAuth access tokens) apart from `MCP-*` request headers.
+  
+  - A server URL sent as a request header is used only when the server has no system or saved configuration.
+  - An OAuth token URL override is used only when it comes from the same layer as the client ID and secret, or a lower one: a request header needs both sent as headers, and a saved environment's needs neither set in system environment. Otherwise the configured URL applies.
+  - A cached client credentials token is reused only by calls with the same client secret.
+  - A variable set to system-provided or to none is no longer taken from a request header, on servers with or without a default environment.
+  - For function tools and resources, a request header no longer replaces a value that system environment or saved configuration sets, unless the variable is set to user-provided.
+  - Resource reads apply per-variable provider settings to configured values the same way tool calls do.
+  - Tool call arguments no longer set environment variables.
+- 4b3c3f1: Speakeasy no longer serves any MCP server, organization gateway or agent gateway that belongs to a disabled organization or to one that is not whitelisted. Such requests answer as not found, from the next request after the flag changes, and the dashboard stops offering the organization gateway.
+
+## 2.45.0
+
+### Minor Changes
+
+- 5cecfc1: Each intent-policy analysis now records its results. Every tool call judged on the intent policies analysis page is published as a `gram.intentpolicy.v1.Assessment` event, and `gram streams` writes those events to the lake as daily-partitioned Parquet under `gram.intentpolicy.v1.LakePrimary/`. Each row says who ran the analysis (organization, project, user), which session and tool call it judged, the guardrail version, the evaluator and model, every label and contract outcome, the final decision, cost and latency, and when the call happened and when it was judged. Tool arguments are left out; a row carries only their size. Publishing never waits on Pub/Sub or fails the analysis.
+
+### Patch Changes
+
+- fc4921c: A risk policy evaluate grant that names a server (`server_url` or `server_identity`) is now refused when saved. A policy's audience is the same on every server, so such a grant applied everywhere despite naming one server. Bypass and block grants still take a server.
+- 2c4200a: Staff can preview and apply the plugin marketplace token backfill and the function runner key organization backfill from a temporary **Secret backfills** page in the admin dashboard. Both run inside the admin server, so nobody needs database write access or the platform key on their machine.
+
+## 2.44.0
+
+### Minor Changes
+
+- 4bb4d5f: Show how far the current hooks release has reached on the admin Hooks rollout page: how many organizations the pins clear for it, how many marketplace repositories have republished it, and how many installs report its binary version. The staff Admin MCP gains a read-only `get_hooks_release_progress` tool.
+- 38df61f: Organization administrators can now see pending access requests in the device agent. `agent.listPendingAccessRequests` lists the organization's pending requests, newest first, each with a link that opens it in the dashboard to approve or deny; anyone who is not an administrator gets an empty list. It accepts only a per-user device agent key and is off unless access requests are enabled for the organization. Access requests can now also carry a suggestion of how long the requester needs the access, from the dashboard request form: a duration counted from approval (1 hour, 2 hours or 4 hours), or a deadline such as the end of their day, sent as `requested_until` and stored in UTC. The Slack card shows it ("Asked for 2 hours" or "Asked until" the requested time) and opens its time menu on the matching choice, and approving End of day on a request with a deadline gives access until that deadline.
+- 92e2d04: Members can now ask for temporary access from the device agent. `agent.listRequestableAccess` lists the temporary permissions the signed-in member can still ask for, with the projects they can ask for each on, plus their own pending requests. `agent.requestAccess` files one, with an optional message and either a duration (1, 2 or 4 hours) or a deadline such as the end of their day, and notifies administrators the same way as a request from the dashboard. When a delivered MCP server says the member has no access, `agent.getMyConnections` now names the exact access to ask for, so the device agent can request it in one step. Both endpoints accept only a per-user device agent key and are off unless access requests are enabled for the organization.
+- eb154bd: Intent-based policies now use six reusable primitive labels and ten composed rules, adding protections against broadcasting personal data and making unreviewed public releases.
+- b5a6e25: `telemetry.getObservabilityOverview` takes `tool_calls_only`. When set, chat, token, cost and session duration figures come back as 0, and overviews of two hours or more can be read from pre-summed tool call counts instead of raw logs, with periods aligned to 15-minute boundaries.
+
+### Patch Changes
+
+- 6186112: The MCP gateway no longer sends a `mcp_server_tools_list` analytics event for every `tools/list` request. No reports used it, and it was the largest share of product analytics volume. Hosted MCP servers still send `mcp_server_count`.
+- 5a611c9: The admin encryption transitions list now shows only organizations with values for the selected use case by default, with how many values each has and when one was last written, most recently written first. Staff can switch to every organization or sort oldest first, and the state counts follow the filter.
+- 637f8cc: The Agent Feedback tab, the MCP feedback API description and the `mcp_feedback.submitted_v1` webhook payload now say that secrets and personal data in a report are masked on a best-effort basis, so some may remain.
+- 5db6470: Removing a workload's credential policy at gateway admission is now safe to repeat: a second removal keeps the agent and owner policies in place.
+- 53c7c45: Signed-in MCP gateways use the upstream registration assigned to each hosted server. A hosted tool that requires an upstream connection does not run without its own usable credential.
+- b5a3729: Hosted MCP servers use the upstream registration assigned to that server. When setup is incomplete, consent asks an administrator to assign a registration or explicitly choose No upstream authentication without changing downstream sign-in.
+  
+  Removed the internal `remoteSessionClients.attachUserSessionIssuer`, `remoteSessionClients.detachUserSessionIssuer`, and `organizationUserSessionIssuers.listRemoteSessionClientBindings` RPCs. Use the server-scoped `remoteSessions.attachServerClientAssociation`, `remoteSessions.detachServerClientAssociation`, and `remoteSessions.listServerClientAssociations` operations to manage explicit placements. Those operations do not edit issuer-wide bindings.
+- 9f8cbba: Model completion spans now record which upstream provider served the call, the time to the first streamed chunk, and the reasoning and cached token counts.
+- b723114: Fix the Platform MCP consent page blocking the redirect back to ChatGPT after "Give access". Chrome checks the page's `form-action` policy on every redirect after the form posts, and ChatGPT's callback redirects onward to another origin, so the browser blocked the navigation. The page no longer sets `form-action`, matching the MCP consent page.
+- 33f2e27: Fix the Platform MCP consent page needing two clicks. Its script was inline, which the production content security policy blocks, so "Give access" gave no feedback and a second click reused the already-spent link and showed "This connection link expired or was already used." The script is now served as a separate file, so the button disables and shows "Connecting…" after the first click.
+- 00f6da4: The Project Assistant now finds its tools with less overhead. Tool search sends the full tool catalog once per turn, no longer repeats schemas it already returned that turn, leaves the per-server tool lists out, and lists oversized schemas by name instead of returning them in full. The assistant's instructions now say which Platform MCP tools to start with for project health, failures, usage and recent activity, to say plainly when no tool reports what was asked, and to keep answers short.
+- 976756c: A permission rule whose resource is the nil UUID (`00000000-0000-0000-0000-000000000000`) is now refused when saved, for roles, direct grants and agent policies. Such a rule could never match a real resource.
+- 3b8fbeb: Remove the legacy managed-assistant platform toolset and the `assistant-platform-mcp` rollout flag. The project's managed assistant now always gets the Platform MCP read toolset, which every organization already used, and its system prompt now names the Platform MCP tools instead of the removed `platform_*` tools. The changelog tool has no Platform MCP counterpart yet, so the prompt no longer mentions it. The Speakeasy Slack toolset and the base assistant toolset (memory, skills, triggers) are unchanged.
+- 567072c: Claude Code and Cowork session titles now come from what the user asked, not from the system reminders those apps add to the start of a prompt. Sessions are no longer named after connected-folder setup, and their titles no longer show raw `<system-reminder>` text.
+- 05c984d: Suspected problems where every person's app asked for a connection on a server that is missing, has expired, or can no longer be used now say "N people need to connect an account for <server>" instead of "can't sign in", and say that a connection link their app shows can fix it. Problems each person fixes themselves are now listed after the rest, and each problem can say who has to fix it (`who_fixes`). A seeded demo or local organization whose logs feature is newer than its seeded connection events has it moved back once, then left alone, so its seeded suspected problems are listed.
+- 30a2fe8: A tool call check carrying a disposition the permission model does not know is now an invalid check, like any other malformed check, instead of being matched as if it were a known disposition.
+- f188e6f: Suspected problems no longer list a person as unable to sign in to a server once that person gets in on that server again. For an app that names no client, any later sign-in or served request by the person there counts, except the Speakeasy dashboard's own sign-in. For a named app, the same app counts under any app key.
+
 ## 2.43.0
 
 ### Minor Changes

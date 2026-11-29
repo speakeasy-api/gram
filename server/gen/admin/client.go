@@ -17,283 +17,303 @@ import (
 
 // Client is the "admin" service client.
 type Client struct {
-	LoginEndpoint                                   goa.Endpoint
-	CallbackEndpoint                                goa.Endpoint
-	LogoutEndpoint                                  goa.Endpoint
-	GetSessionEndpoint                              goa.Endpoint
-	GetOrganizationFeaturesEndpoint                 goa.Endpoint
-	SetOrganizationFeatureEndpoint                  goa.Endpoint
-	GetOrganizationChatAnalysisSettingsEndpoint     goa.Endpoint
-	SetOrganizationChatAnalysisSettingsEndpoint     goa.Endpoint
-	TriggerOrganizationChatAnalysisEndpoint         goa.Endpoint
-	OpenOrganizationInDashboardEndpoint             goa.Endpoint
-	GetProjectEndpoint                              goa.Endpoint
-	UpdateOrganizationEndpoint                      goa.Endpoint
-	BulkUpdateAccountTypeEndpoint                   goa.Endpoint
-	DisableOrganizationEndpoint                     goa.Endpoint
-	EnableOrganizationEndpoint                      goa.Endpoint
-	GetOrganizationEndpoint                         goa.Endpoint
-	ListOrganizationMembersEndpoint                 goa.Endpoint
-	ListOrganizationProjectsEndpoint                goa.Endpoint
-	ListProjectMcpServersEndpoint                   goa.Endpoint
-	ListOrganizationActivityEndpoint                goa.Endpoint
-	ListUsersEndpoint                               goa.Endpoint
-	ListUserOrganizationsEndpoint                   goa.Endpoint
-	ListOrganizationsEndpoint                       goa.Endpoint
-	ExtendTrialEndpoint                             goa.Endpoint
-	CreateOrganizationEndpoint                      goa.Endpoint
-	RearmTrialEndpoint                              goa.Endpoint
-	GetOrganizationStatsEndpoint                    goa.Endpoint
-	RepairInferenceKeyEndpoint                      goa.Endpoint
-	GetInferenceKeysEndpoint                        goa.Endpoint
-	SetInferenceKeyMonthlyLimitEndpoint             goa.Endpoint
-	GetInferenceSpendHistoryEndpoint                goa.Endpoint
-	GetPaygBillingSummaryEndpoint                   goa.Endpoint
-	GetStripeCustomerEndpoint                       goa.Endpoint
-	SetStripeCustomerEndpoint                       goa.Endpoint
-	SetAdoptionDashboardURLEndpoint                 goa.Endpoint
-	GetStripeSubscriptionEndpoint                   goa.Endpoint
-	CancelStripeSubscriptionEndpoint                goa.Endpoint
-	ResumeStripeSubscriptionEndpoint                goa.Endpoint
-	MarkEnterpriseTrialConvertedEndpoint            goa.Endpoint
-	CreateGlobalIssuerEndpoint                      goa.Endpoint
-	GetGlobalIssuerDuplicatePreflightEndpoint       goa.Endpoint
-	ListGlobalIssuersEndpoint                       goa.Endpoint
-	GetGlobalIssuerEndpoint                         goa.Endpoint
-	UpdateGlobalIssuerEndpoint                      goa.Endpoint
-	DeleteGlobalIssuerEndpoint                      goa.Endpoint
-	FetchGlobalIssuerMetadataEndpoint               goa.Endpoint
-	RefreshGlobalIssuerMetadataEndpoint             goa.Endpoint
-	ListGlobalIssuerConvergenceCandidatesEndpoint   goa.Endpoint
-	GetGlobalIssuerMigratePreflightEndpoint         goa.Endpoint
-	MigrateToGlobalIssuerEndpoint                   goa.Endpoint
-	UploadPlatformImageEndpoint                     goa.Endpoint
-	ServeImageEndpoint                              goa.Endpoint
-	StartTrialEndpoint                              goa.Endpoint
-	ChangeTrialEndDateEndpoint                      goa.Endpoint
-	GetMeterUsageEndpoint                           goa.Endpoint
-	GetSpendBreakdownEndpoint                       goa.Endpoint
-	GetSupportMatrixEndpoint                        goa.Endpoint
-	UpdateSupportMatrixEndpoint                     goa.Endpoint
-	GetSupportCoverageEndpoint                      goa.Endpoint
-	DescribeMcpServerHealthEndpoint                 goa.Endpoint
-	SetMcpServerScopePinEndpoint                    goa.Endpoint
-	GetMcpServerToolCallsEndpoint                   goa.Endpoint
-	GetHookClientsEndpoint                          goa.Endpoint
-	GetOrganizationHookFleetEndpoint                goa.Endpoint
-	ListRegistryPromotionCandidatesEndpoint         goa.Endpoint
-	GetRegistryPromotionCandidateEndpoint           goa.Endpoint
-	PromoteRegistryCandidateEndpoint                goa.Endpoint
-	CurateRegistryPromotionCandidateEndpoint        goa.Endpoint
-	RetryRegistryPromotionDocsEndpoint              goa.Endpoint
-	GetRegistryOktaCandidatesEndpoint               goa.Endpoint
-	ListRegistryOktaUnmappedEndpoint                goa.Endpoint
-	ListRegistryEntriesEndpoint                     goa.Endpoint
-	GetRegistryEntryEndpoint                        goa.Endpoint
-	CreateRegistryEntryEndpoint                     goa.Endpoint
-	SaveRegistryEntryEndpoint                       goa.Endpoint
-	SetRegistryEntryPublishedEndpoint               goa.Endpoint
-	ListOnboardingStepsEndpoint                     goa.Endpoint
-	GetOnboardingStackOptionsEndpoint               goa.Endpoint
-	GetOrganizationOnboardingStackEndpoint          goa.Endpoint
-	SetOrganizationOnboardingStackEndpoint          goa.Endpoint
-	ListOnboardingUseCasesEndpoint                  goa.Endpoint
-	CreateOnboardingUseCaseEndpoint                 goa.Endpoint
-	UpdateOnboardingUseCaseEndpoint                 goa.Endpoint
-	DeleteOnboardingUseCaseEndpoint                 goa.Endpoint
-	ListOnboardingPlaybooksEndpoint                 goa.Endpoint
-	CreateOnboardingPlaybookEndpoint                goa.Endpoint
-	UpdateOnboardingPlaybookEndpoint                goa.Endpoint
-	DeleteOnboardingPlaybookEndpoint                goa.Endpoint
-	CloneOnboardingPlaybookEndpoint                 goa.Endpoint
-	GetOrganizationOnboardingPlaybookEndpoint       goa.Endpoint
-	AssignOrganizationOnboardingPlaybookEndpoint    goa.Endpoint
-	ListSignupOffersEndpoint                        goa.Endpoint
-	CreateSignupOfferEndpoint                       goa.Endpoint
-	UpdateSignupOfferEndpoint                       goa.Endpoint
-	ListPlatformMcpFeedbackEndpoint                 goa.Endpoint
-	GetStripeSubscriptionCandidateEndpoint          goa.Endpoint
-	SetStripeSubscriptionEndpoint                   goa.Endpoint
-	ListCustomerUsageEndpoint                       goa.Endpoint
-	ListUpstreamOAuthMigrationOrganizationsEndpoint goa.Endpoint
-	GetUpstreamOAuthMigrationStatusEndpoint         goa.Endpoint
-	RunUpstreamOAuthMigrationEndpoint               goa.Endpoint
-	EnableUpstreamAuthEnforcementEndpoint           goa.Endpoint
-	DisableUpstreamAuthEnforcementEndpoint          goa.Endpoint
-	BackfillMcpAuthGrantsEndpoint                   goa.Endpoint
-	BackfillMcpConnectGrantsEndpoint                goa.Endpoint
-	GetProjectRedeployPreviewEndpoint               goa.Endpoint
-	RedeployProjectEndpoint                         goa.Endpoint
-	ListCustomDomainsEndpoint                       goa.Endpoint
-	ListPlatformExternalCredentialsEndpoint         goa.Endpoint
-	GetGcpIamPlatformCredentialEndpoint             goa.Endpoint
-	CreateGcpIamPlatformCredentialEndpoint          goa.Endpoint
-	UpdateGcpIamPlatformCredentialEndpoint          goa.Endpoint
-	VerifyGcpIamPlatformCredentialEndpoint          goa.Endpoint
-	DeleteGcpIamPlatformCredentialEndpoint          goa.Endpoint
-	GetMemoryEvalOptionsEndpoint                    goa.Endpoint
-	ListMemoryEvalRunsEndpoint                      goa.Endpoint
-	GetMemoryEvalRunEndpoint                        goa.Endpoint
-	StartMemoryEvalRunEndpoint                      goa.Endpoint
-	ListAssistantOrganizationsEndpoint              goa.Endpoint
-	RepairOrganizationAssistantAgentNamesEndpoint   goa.Endpoint
-	ListOrganizationAssistantsEndpoint              goa.Endpoint
-	MigrateOrganizationAssistantIdentitiesEndpoint  goa.Endpoint
-	MigrateOrganizationAssistantsToKitEndpoint      goa.Endpoint
-	GetHooksRolloutEndpoint                         goa.Endpoint
-	SetHooksRolloutDefaultEndpoint                  goa.Endpoint
-	GetOrganizationHooksRolloutEndpoint             goa.Endpoint
-	SetOrganizationHooksRolloutEndpoint             goa.Endpoint
-	ClearOrganizationHooksRolloutEndpoint           goa.Endpoint
-	ListTailscaleOAuthMigrationEndpoint             goa.Endpoint
-	RunTailscaleOAuthMigrationStepEndpoint          goa.Endpoint
-	GetOrganizationEncryptionEndpoint               goa.Endpoint
-	ListOrganizationEncryptionTransitionsEndpoint   goa.Endpoint
-	EnrollOrganizationEncryptionEndpoint            goa.Endpoint
-	RollbackOrganizationEncryptionEndpoint          goa.Endpoint
-	RunOrganizationEncryptionEndpoint               goa.Endpoint
-	FinalizeOrganizationEncryptionEndpoint          goa.Endpoint
+	LoginEndpoint                                      goa.Endpoint
+	CallbackEndpoint                                   goa.Endpoint
+	LogoutEndpoint                                     goa.Endpoint
+	GetSessionEndpoint                                 goa.Endpoint
+	GetOrganizationFeaturesEndpoint                    goa.Endpoint
+	SetOrganizationFeatureEndpoint                     goa.Endpoint
+	GetOrganizationChatAnalysisSettingsEndpoint        goa.Endpoint
+	SetOrganizationChatAnalysisSettingsEndpoint        goa.Endpoint
+	TriggerOrganizationChatAnalysisEndpoint            goa.Endpoint
+	OpenOrganizationInDashboardEndpoint                goa.Endpoint
+	GetProjectEndpoint                                 goa.Endpoint
+	UpdateOrganizationEndpoint                         goa.Endpoint
+	BulkUpdateAccountTypeEndpoint                      goa.Endpoint
+	DisableOrganizationEndpoint                        goa.Endpoint
+	EnableOrganizationEndpoint                         goa.Endpoint
+	ResolveOrganizationsEndpoint                       goa.Endpoint
+	BulkDisableOrganizationsEndpoint                   goa.Endpoint
+	GetOrganizationEndpoint                            goa.Endpoint
+	ListOrganizationMembersEndpoint                    goa.Endpoint
+	ListOrganizationProjectsEndpoint                   goa.Endpoint
+	ListProjectMcpServersEndpoint                      goa.Endpoint
+	ListOrganizationActivityEndpoint                   goa.Endpoint
+	ListUsersEndpoint                                  goa.Endpoint
+	ListUserOrganizationsEndpoint                      goa.Endpoint
+	ListOrganizationsEndpoint                          goa.Endpoint
+	ExtendTrialEndpoint                                goa.Endpoint
+	CreateOrganizationEndpoint                         goa.Endpoint
+	RearmTrialEndpoint                                 goa.Endpoint
+	GetOrganizationStatsEndpoint                       goa.Endpoint
+	RepairInferenceKeyEndpoint                         goa.Endpoint
+	GetInferenceKeysEndpoint                           goa.Endpoint
+	SetInferenceKeyMonthlyLimitEndpoint                goa.Endpoint
+	GetInferenceSpendHistoryEndpoint                   goa.Endpoint
+	GetPaygBillingSummaryEndpoint                      goa.Endpoint
+	GetStripeCustomerEndpoint                          goa.Endpoint
+	SetStripeCustomerEndpoint                          goa.Endpoint
+	SetAdoptionDashboardURLEndpoint                    goa.Endpoint
+	GetStripeSubscriptionEndpoint                      goa.Endpoint
+	CancelStripeSubscriptionEndpoint                   goa.Endpoint
+	ResumeStripeSubscriptionEndpoint                   goa.Endpoint
+	MarkEnterpriseTrialConvertedEndpoint               goa.Endpoint
+	CreateGlobalIssuerEndpoint                         goa.Endpoint
+	GetGlobalIssuerDuplicatePreflightEndpoint          goa.Endpoint
+	ListGlobalIssuersEndpoint                          goa.Endpoint
+	GetGlobalIssuerEndpoint                            goa.Endpoint
+	UpdateGlobalIssuerEndpoint                         goa.Endpoint
+	DeleteGlobalIssuerEndpoint                         goa.Endpoint
+	FetchGlobalIssuerMetadataEndpoint                  goa.Endpoint
+	RefreshGlobalIssuerMetadataEndpoint                goa.Endpoint
+	ListGlobalIssuerConvergenceCandidatesEndpoint      goa.Endpoint
+	GetGlobalIssuerMigratePreflightEndpoint            goa.Endpoint
+	MigrateToGlobalIssuerEndpoint                      goa.Endpoint
+	UploadPlatformImageEndpoint                        goa.Endpoint
+	ServeImageEndpoint                                 goa.Endpoint
+	StartTrialEndpoint                                 goa.Endpoint
+	ChangeTrialEndDateEndpoint                         goa.Endpoint
+	GetMeterUsageEndpoint                              goa.Endpoint
+	GetSpendBreakdownEndpoint                          goa.Endpoint
+	GetSupportMatrixEndpoint                           goa.Endpoint
+	UpdateSupportMatrixEndpoint                        goa.Endpoint
+	GetSupportCoverageEndpoint                         goa.Endpoint
+	DescribeMcpServerHealthEndpoint                    goa.Endpoint
+	SetMcpServerScopePinEndpoint                       goa.Endpoint
+	GetMcpServerToolCallsEndpoint                      goa.Endpoint
+	GetHookClientsEndpoint                             goa.Endpoint
+	GetOrganizationHookFleetEndpoint                   goa.Endpoint
+	ListRegistryPromotionCandidatesEndpoint            goa.Endpoint
+	GetRegistryPromotionCandidateEndpoint              goa.Endpoint
+	PromoteRegistryCandidateEndpoint                   goa.Endpoint
+	CurateRegistryPromotionCandidateEndpoint           goa.Endpoint
+	RetryRegistryPromotionDocsEndpoint                 goa.Endpoint
+	GetRegistryOktaCandidatesEndpoint                  goa.Endpoint
+	ListRegistryOktaUnmappedEndpoint                   goa.Endpoint
+	ListRegistryEntriesEndpoint                        goa.Endpoint
+	GetRegistryEntryEndpoint                           goa.Endpoint
+	CreateRegistryEntryEndpoint                        goa.Endpoint
+	SaveRegistryEntryEndpoint                          goa.Endpoint
+	SetRegistryEntryPublishedEndpoint                  goa.Endpoint
+	ListOnboardingStepsEndpoint                        goa.Endpoint
+	GetOnboardingStackOptionsEndpoint                  goa.Endpoint
+	GetOrganizationOnboardingStackEndpoint             goa.Endpoint
+	SetOrganizationOnboardingStackEndpoint             goa.Endpoint
+	ListOnboardingUseCasesEndpoint                     goa.Endpoint
+	CreateOnboardingUseCaseEndpoint                    goa.Endpoint
+	UpdateOnboardingUseCaseEndpoint                    goa.Endpoint
+	DeleteOnboardingUseCaseEndpoint                    goa.Endpoint
+	ListOnboardingPlaybooksEndpoint                    goa.Endpoint
+	CreateOnboardingPlaybookEndpoint                   goa.Endpoint
+	UpdateOnboardingPlaybookEndpoint                   goa.Endpoint
+	DeleteOnboardingPlaybookEndpoint                   goa.Endpoint
+	CloneOnboardingPlaybookEndpoint                    goa.Endpoint
+	GetOrganizationOnboardingPlaybookEndpoint          goa.Endpoint
+	AssignOrganizationOnboardingPlaybookEndpoint       goa.Endpoint
+	ListSignupOffersEndpoint                           goa.Endpoint
+	CreateSignupOfferEndpoint                          goa.Endpoint
+	UpdateSignupOfferEndpoint                          goa.Endpoint
+	GetSelfServeStatusEndpoint                         goa.Endpoint
+	SetSelfServeDisabledEndpoint                       goa.Endpoint
+	ListPlatformMcpFeedbackEndpoint                    goa.Endpoint
+	GetStripeSubscriptionCandidateEndpoint             goa.Endpoint
+	SetStripeSubscriptionEndpoint                      goa.Endpoint
+	ListCustomerUsageEndpoint                          goa.Endpoint
+	ListUpstreamOAuthMigrationOrganizationsEndpoint    goa.Endpoint
+	GetUpstreamOAuthMigrationStatusEndpoint            goa.Endpoint
+	RunUpstreamOAuthMigrationEndpoint                  goa.Endpoint
+	EnableUpstreamAuthEnforcementEndpoint              goa.Endpoint
+	DisableUpstreamAuthEnforcementEndpoint             goa.Endpoint
+	BackfillMcpAuthGrantsEndpoint                      goa.Endpoint
+	BackfillMcpConnectGrantsEndpoint                   goa.Endpoint
+	GetSecretBackfillsEndpoint                         goa.Endpoint
+	RunMarketplaceTokenBackfillEndpoint                goa.Endpoint
+	RunRunnerKeyOrganizationBackfillEndpoint           goa.Endpoint
+	GetProjectRedeployPreviewEndpoint                  goa.Endpoint
+	RedeployProjectEndpoint                            goa.Endpoint
+	ListCustomDomainsEndpoint                          goa.Endpoint
+	ListPlatformExternalCredentialsEndpoint            goa.Endpoint
+	GetGcpIamPlatformCredentialEndpoint                goa.Endpoint
+	CreateGcpIamPlatformCredentialEndpoint             goa.Endpoint
+	UpdateGcpIamPlatformCredentialEndpoint             goa.Endpoint
+	VerifyGcpIamPlatformCredentialEndpoint             goa.Endpoint
+	DeleteGcpIamPlatformCredentialEndpoint             goa.Endpoint
+	GetMemoryEvalOptionsEndpoint                       goa.Endpoint
+	ListMemoryEvalRunsEndpoint                         goa.Endpoint
+	GetMemoryEvalRunEndpoint                           goa.Endpoint
+	StartMemoryEvalRunEndpoint                         goa.Endpoint
+	ListAssistantOrganizationsEndpoint                 goa.Endpoint
+	RepairOrganizationAssistantAgentNamesEndpoint      goa.Endpoint
+	BackfillOrganizationAssistantBuiltinGrantsEndpoint goa.Endpoint
+	MigrateOrganizationAssistantSlackEndpoint          goa.Endpoint
+	ListOrganizationAssistantsEndpoint                 goa.Endpoint
+	MigrateOrganizationAssistantIdentitiesEndpoint     goa.Endpoint
+	MigrateOrganizationAssistantsToKitEndpoint         goa.Endpoint
+	GetHooksRolloutEndpoint                            goa.Endpoint
+	GetHooksReleaseProgressEndpoint                    goa.Endpoint
+	SetHooksRolloutDefaultEndpoint                     goa.Endpoint
+	GetOrganizationHooksRolloutEndpoint                goa.Endpoint
+	SetOrganizationHooksRolloutEndpoint                goa.Endpoint
+	ClearOrganizationHooksRolloutEndpoint              goa.Endpoint
+	ListTailscaleOAuthMigrationEndpoint                goa.Endpoint
+	RunTailscaleOAuthMigrationStepEndpoint             goa.Endpoint
+	GetOrganizationEncryptionEndpoint                  goa.Endpoint
+	ListOrganizationEncryptionTransitionsEndpoint      goa.Endpoint
+	EnrollOrganizationEncryptionEndpoint               goa.Endpoint
+	RollbackOrganizationEncryptionEndpoint             goa.Endpoint
+	RunOrganizationEncryptionEndpoint                  goa.Endpoint
+	FinalizeOrganizationEncryptionEndpoint             goa.Endpoint
 }
 
 // NewClient initializes a "admin" service client given the endpoints.
-func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, listUpstreamOAuthMigrationOrganizations, getUpstreamOAuthMigrationStatus, runUpstreamOAuthMigration, enableUpstreamAuthEnforcement, disableUpstreamAuthEnforcement, backfillMcpAuthGrants, backfillMcpConnectGrants, getProjectRedeployPreview, redeployProject, listCustomDomains, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, listTailscaleOAuthMigration, runTailscaleOAuthMigrationStep, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption goa.Endpoint) *Client {
+func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, listUpstreamOAuthMigrationOrganizations, getUpstreamOAuthMigrationStatus, runUpstreamOAuthMigration, enableUpstreamAuthEnforcement, disableUpstreamAuthEnforcement, backfillMcpAuthGrants, backfillMcpConnectGrants, getSecretBackfills, runMarketplaceTokenBackfill, runRunnerKeyOrganizationBackfill, getProjectRedeployPreview, redeployProject, listCustomDomains, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, listTailscaleOAuthMigration, runTailscaleOAuthMigrationStep, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption goa.Endpoint) *Client {
 	return &Client{
-		LoginEndpoint:                                   login,
-		CallbackEndpoint:                                callback,
-		LogoutEndpoint:                                  logout,
-		GetSessionEndpoint:                              getSession,
-		GetOrganizationFeaturesEndpoint:                 getOrganizationFeatures,
-		SetOrganizationFeatureEndpoint:                  setOrganizationFeature,
-		GetOrganizationChatAnalysisSettingsEndpoint:     getOrganizationChatAnalysisSettings,
-		SetOrganizationChatAnalysisSettingsEndpoint:     setOrganizationChatAnalysisSettings,
-		TriggerOrganizationChatAnalysisEndpoint:         triggerOrganizationChatAnalysis,
-		OpenOrganizationInDashboardEndpoint:             openOrganizationInDashboard,
-		GetProjectEndpoint:                              getProject,
-		UpdateOrganizationEndpoint:                      updateOrganization,
-		BulkUpdateAccountTypeEndpoint:                   bulkUpdateAccountType,
-		DisableOrganizationEndpoint:                     disableOrganization,
-		EnableOrganizationEndpoint:                      enableOrganization,
-		GetOrganizationEndpoint:                         getOrganization,
-		ListOrganizationMembersEndpoint:                 listOrganizationMembers,
-		ListOrganizationProjectsEndpoint:                listOrganizationProjects,
-		ListProjectMcpServersEndpoint:                   listProjectMcpServers,
-		ListOrganizationActivityEndpoint:                listOrganizationActivity,
-		ListUsersEndpoint:                               listUsers,
-		ListUserOrganizationsEndpoint:                   listUserOrganizations,
-		ListOrganizationsEndpoint:                       listOrganizations,
-		ExtendTrialEndpoint:                             extendTrial,
-		CreateOrganizationEndpoint:                      createOrganization,
-		RearmTrialEndpoint:                              rearmTrial,
-		GetOrganizationStatsEndpoint:                    getOrganizationStats,
-		RepairInferenceKeyEndpoint:                      repairInferenceKey,
-		GetInferenceKeysEndpoint:                        getInferenceKeys,
-		SetInferenceKeyMonthlyLimitEndpoint:             setInferenceKeyMonthlyLimit,
-		GetInferenceSpendHistoryEndpoint:                getInferenceSpendHistory,
-		GetPaygBillingSummaryEndpoint:                   getPaygBillingSummary,
-		GetStripeCustomerEndpoint:                       getStripeCustomer,
-		SetStripeCustomerEndpoint:                       setStripeCustomer,
-		SetAdoptionDashboardURLEndpoint:                 setAdoptionDashboardURL,
-		GetStripeSubscriptionEndpoint:                   getStripeSubscription,
-		CancelStripeSubscriptionEndpoint:                cancelStripeSubscription,
-		ResumeStripeSubscriptionEndpoint:                resumeStripeSubscription,
-		MarkEnterpriseTrialConvertedEndpoint:            markEnterpriseTrialConverted,
-		CreateGlobalIssuerEndpoint:                      createGlobalIssuer,
-		GetGlobalIssuerDuplicatePreflightEndpoint:       getGlobalIssuerDuplicatePreflight,
-		ListGlobalIssuersEndpoint:                       listGlobalIssuers,
-		GetGlobalIssuerEndpoint:                         getGlobalIssuer,
-		UpdateGlobalIssuerEndpoint:                      updateGlobalIssuer,
-		DeleteGlobalIssuerEndpoint:                      deleteGlobalIssuer,
-		FetchGlobalIssuerMetadataEndpoint:               fetchGlobalIssuerMetadata,
-		RefreshGlobalIssuerMetadataEndpoint:             refreshGlobalIssuerMetadata,
-		ListGlobalIssuerConvergenceCandidatesEndpoint:   listGlobalIssuerConvergenceCandidates,
-		GetGlobalIssuerMigratePreflightEndpoint:         getGlobalIssuerMigratePreflight,
-		MigrateToGlobalIssuerEndpoint:                   migrateToGlobalIssuer,
-		UploadPlatformImageEndpoint:                     uploadPlatformImage,
-		ServeImageEndpoint:                              serveImage,
-		StartTrialEndpoint:                              startTrial,
-		ChangeTrialEndDateEndpoint:                      changeTrialEndDate,
-		GetMeterUsageEndpoint:                           getMeterUsage,
-		GetSpendBreakdownEndpoint:                       getSpendBreakdown,
-		GetSupportMatrixEndpoint:                        getSupportMatrix,
-		UpdateSupportMatrixEndpoint:                     updateSupportMatrix,
-		GetSupportCoverageEndpoint:                      getSupportCoverage,
-		DescribeMcpServerHealthEndpoint:                 describeMcpServerHealth,
-		SetMcpServerScopePinEndpoint:                    setMcpServerScopePin,
-		GetMcpServerToolCallsEndpoint:                   getMcpServerToolCalls,
-		GetHookClientsEndpoint:                          getHookClients,
-		GetOrganizationHookFleetEndpoint:                getOrganizationHookFleet,
-		ListRegistryPromotionCandidatesEndpoint:         listRegistryPromotionCandidates,
-		GetRegistryPromotionCandidateEndpoint:           getRegistryPromotionCandidate,
-		PromoteRegistryCandidateEndpoint:                promoteRegistryCandidate,
-		CurateRegistryPromotionCandidateEndpoint:        curateRegistryPromotionCandidate,
-		RetryRegistryPromotionDocsEndpoint:              retryRegistryPromotionDocs,
-		GetRegistryOktaCandidatesEndpoint:               getRegistryOktaCandidates,
-		ListRegistryOktaUnmappedEndpoint:                listRegistryOktaUnmapped,
-		ListRegistryEntriesEndpoint:                     listRegistryEntries,
-		GetRegistryEntryEndpoint:                        getRegistryEntry,
-		CreateRegistryEntryEndpoint:                     createRegistryEntry,
-		SaveRegistryEntryEndpoint:                       saveRegistryEntry,
-		SetRegistryEntryPublishedEndpoint:               setRegistryEntryPublished,
-		ListOnboardingStepsEndpoint:                     listOnboardingSteps,
-		GetOnboardingStackOptionsEndpoint:               getOnboardingStackOptions,
-		GetOrganizationOnboardingStackEndpoint:          getOrganizationOnboardingStack,
-		SetOrganizationOnboardingStackEndpoint:          setOrganizationOnboardingStack,
-		ListOnboardingUseCasesEndpoint:                  listOnboardingUseCases,
-		CreateOnboardingUseCaseEndpoint:                 createOnboardingUseCase,
-		UpdateOnboardingUseCaseEndpoint:                 updateOnboardingUseCase,
-		DeleteOnboardingUseCaseEndpoint:                 deleteOnboardingUseCase,
-		ListOnboardingPlaybooksEndpoint:                 listOnboardingPlaybooks,
-		CreateOnboardingPlaybookEndpoint:                createOnboardingPlaybook,
-		UpdateOnboardingPlaybookEndpoint:                updateOnboardingPlaybook,
-		DeleteOnboardingPlaybookEndpoint:                deleteOnboardingPlaybook,
-		CloneOnboardingPlaybookEndpoint:                 cloneOnboardingPlaybook,
-		GetOrganizationOnboardingPlaybookEndpoint:       getOrganizationOnboardingPlaybook,
-		AssignOrganizationOnboardingPlaybookEndpoint:    assignOrganizationOnboardingPlaybook,
-		ListSignupOffersEndpoint:                        listSignupOffers,
-		CreateSignupOfferEndpoint:                       createSignupOffer,
-		UpdateSignupOfferEndpoint:                       updateSignupOffer,
-		ListPlatformMcpFeedbackEndpoint:                 listPlatformMcpFeedback,
-		GetStripeSubscriptionCandidateEndpoint:          getStripeSubscriptionCandidate,
-		SetStripeSubscriptionEndpoint:                   setStripeSubscription,
-		ListCustomerUsageEndpoint:                       listCustomerUsage,
-		ListUpstreamOAuthMigrationOrganizationsEndpoint: listUpstreamOAuthMigrationOrganizations,
-		GetUpstreamOAuthMigrationStatusEndpoint:         getUpstreamOAuthMigrationStatus,
-		RunUpstreamOAuthMigrationEndpoint:               runUpstreamOAuthMigration,
-		EnableUpstreamAuthEnforcementEndpoint:           enableUpstreamAuthEnforcement,
-		DisableUpstreamAuthEnforcementEndpoint:          disableUpstreamAuthEnforcement,
-		BackfillMcpAuthGrantsEndpoint:                   backfillMcpAuthGrants,
-		BackfillMcpConnectGrantsEndpoint:                backfillMcpConnectGrants,
-		GetProjectRedeployPreviewEndpoint:               getProjectRedeployPreview,
-		RedeployProjectEndpoint:                         redeployProject,
-		ListCustomDomainsEndpoint:                       listCustomDomains,
-		ListPlatformExternalCredentialsEndpoint:         listPlatformExternalCredentials,
-		GetGcpIamPlatformCredentialEndpoint:             getGcpIamPlatformCredential,
-		CreateGcpIamPlatformCredentialEndpoint:          createGcpIamPlatformCredential,
-		UpdateGcpIamPlatformCredentialEndpoint:          updateGcpIamPlatformCredential,
-		VerifyGcpIamPlatformCredentialEndpoint:          verifyGcpIamPlatformCredential,
-		DeleteGcpIamPlatformCredentialEndpoint:          deleteGcpIamPlatformCredential,
-		GetMemoryEvalOptionsEndpoint:                    getMemoryEvalOptions,
-		ListMemoryEvalRunsEndpoint:                      listMemoryEvalRuns,
-		GetMemoryEvalRunEndpoint:                        getMemoryEvalRun,
-		StartMemoryEvalRunEndpoint:                      startMemoryEvalRun,
-		ListAssistantOrganizationsEndpoint:              listAssistantOrganizations,
-		RepairOrganizationAssistantAgentNamesEndpoint:   repairOrganizationAssistantAgentNames,
-		ListOrganizationAssistantsEndpoint:              listOrganizationAssistants,
-		MigrateOrganizationAssistantIdentitiesEndpoint:  migrateOrganizationAssistantIdentities,
-		MigrateOrganizationAssistantsToKitEndpoint:      migrateOrganizationAssistantsToKit,
-		GetHooksRolloutEndpoint:                         getHooksRollout,
-		SetHooksRolloutDefaultEndpoint:                  setHooksRolloutDefault,
-		GetOrganizationHooksRolloutEndpoint:             getOrganizationHooksRollout,
-		SetOrganizationHooksRolloutEndpoint:             setOrganizationHooksRollout,
-		ClearOrganizationHooksRolloutEndpoint:           clearOrganizationHooksRollout,
-		ListTailscaleOAuthMigrationEndpoint:             listTailscaleOAuthMigration,
-		RunTailscaleOAuthMigrationStepEndpoint:          runTailscaleOAuthMigrationStep,
-		GetOrganizationEncryptionEndpoint:               getOrganizationEncryption,
-		ListOrganizationEncryptionTransitionsEndpoint:   listOrganizationEncryptionTransitions,
-		EnrollOrganizationEncryptionEndpoint:            enrollOrganizationEncryption,
-		RollbackOrganizationEncryptionEndpoint:          rollbackOrganizationEncryption,
-		RunOrganizationEncryptionEndpoint:               runOrganizationEncryption,
-		FinalizeOrganizationEncryptionEndpoint:          finalizeOrganizationEncryption,
+		LoginEndpoint:                                      login,
+		CallbackEndpoint:                                   callback,
+		LogoutEndpoint:                                     logout,
+		GetSessionEndpoint:                                 getSession,
+		GetOrganizationFeaturesEndpoint:                    getOrganizationFeatures,
+		SetOrganizationFeatureEndpoint:                     setOrganizationFeature,
+		GetOrganizationChatAnalysisSettingsEndpoint:        getOrganizationChatAnalysisSettings,
+		SetOrganizationChatAnalysisSettingsEndpoint:        setOrganizationChatAnalysisSettings,
+		TriggerOrganizationChatAnalysisEndpoint:            triggerOrganizationChatAnalysis,
+		OpenOrganizationInDashboardEndpoint:                openOrganizationInDashboard,
+		GetProjectEndpoint:                                 getProject,
+		UpdateOrganizationEndpoint:                         updateOrganization,
+		BulkUpdateAccountTypeEndpoint:                      bulkUpdateAccountType,
+		DisableOrganizationEndpoint:                        disableOrganization,
+		EnableOrganizationEndpoint:                         enableOrganization,
+		ResolveOrganizationsEndpoint:                       resolveOrganizations,
+		BulkDisableOrganizationsEndpoint:                   bulkDisableOrganizations,
+		GetOrganizationEndpoint:                            getOrganization,
+		ListOrganizationMembersEndpoint:                    listOrganizationMembers,
+		ListOrganizationProjectsEndpoint:                   listOrganizationProjects,
+		ListProjectMcpServersEndpoint:                      listProjectMcpServers,
+		ListOrganizationActivityEndpoint:                   listOrganizationActivity,
+		ListUsersEndpoint:                                  listUsers,
+		ListUserOrganizationsEndpoint:                      listUserOrganizations,
+		ListOrganizationsEndpoint:                          listOrganizations,
+		ExtendTrialEndpoint:                                extendTrial,
+		CreateOrganizationEndpoint:                         createOrganization,
+		RearmTrialEndpoint:                                 rearmTrial,
+		GetOrganizationStatsEndpoint:                       getOrganizationStats,
+		RepairInferenceKeyEndpoint:                         repairInferenceKey,
+		GetInferenceKeysEndpoint:                           getInferenceKeys,
+		SetInferenceKeyMonthlyLimitEndpoint:                setInferenceKeyMonthlyLimit,
+		GetInferenceSpendHistoryEndpoint:                   getInferenceSpendHistory,
+		GetPaygBillingSummaryEndpoint:                      getPaygBillingSummary,
+		GetStripeCustomerEndpoint:                          getStripeCustomer,
+		SetStripeCustomerEndpoint:                          setStripeCustomer,
+		SetAdoptionDashboardURLEndpoint:                    setAdoptionDashboardURL,
+		GetStripeSubscriptionEndpoint:                      getStripeSubscription,
+		CancelStripeSubscriptionEndpoint:                   cancelStripeSubscription,
+		ResumeStripeSubscriptionEndpoint:                   resumeStripeSubscription,
+		MarkEnterpriseTrialConvertedEndpoint:               markEnterpriseTrialConverted,
+		CreateGlobalIssuerEndpoint:                         createGlobalIssuer,
+		GetGlobalIssuerDuplicatePreflightEndpoint:          getGlobalIssuerDuplicatePreflight,
+		ListGlobalIssuersEndpoint:                          listGlobalIssuers,
+		GetGlobalIssuerEndpoint:                            getGlobalIssuer,
+		UpdateGlobalIssuerEndpoint:                         updateGlobalIssuer,
+		DeleteGlobalIssuerEndpoint:                         deleteGlobalIssuer,
+		FetchGlobalIssuerMetadataEndpoint:                  fetchGlobalIssuerMetadata,
+		RefreshGlobalIssuerMetadataEndpoint:                refreshGlobalIssuerMetadata,
+		ListGlobalIssuerConvergenceCandidatesEndpoint:      listGlobalIssuerConvergenceCandidates,
+		GetGlobalIssuerMigratePreflightEndpoint:            getGlobalIssuerMigratePreflight,
+		MigrateToGlobalIssuerEndpoint:                      migrateToGlobalIssuer,
+		UploadPlatformImageEndpoint:                        uploadPlatformImage,
+		ServeImageEndpoint:                                 serveImage,
+		StartTrialEndpoint:                                 startTrial,
+		ChangeTrialEndDateEndpoint:                         changeTrialEndDate,
+		GetMeterUsageEndpoint:                              getMeterUsage,
+		GetSpendBreakdownEndpoint:                          getSpendBreakdown,
+		GetSupportMatrixEndpoint:                           getSupportMatrix,
+		UpdateSupportMatrixEndpoint:                        updateSupportMatrix,
+		GetSupportCoverageEndpoint:                         getSupportCoverage,
+		DescribeMcpServerHealthEndpoint:                    describeMcpServerHealth,
+		SetMcpServerScopePinEndpoint:                       setMcpServerScopePin,
+		GetMcpServerToolCallsEndpoint:                      getMcpServerToolCalls,
+		GetHookClientsEndpoint:                             getHookClients,
+		GetOrganizationHookFleetEndpoint:                   getOrganizationHookFleet,
+		ListRegistryPromotionCandidatesEndpoint:            listRegistryPromotionCandidates,
+		GetRegistryPromotionCandidateEndpoint:              getRegistryPromotionCandidate,
+		PromoteRegistryCandidateEndpoint:                   promoteRegistryCandidate,
+		CurateRegistryPromotionCandidateEndpoint:           curateRegistryPromotionCandidate,
+		RetryRegistryPromotionDocsEndpoint:                 retryRegistryPromotionDocs,
+		GetRegistryOktaCandidatesEndpoint:                  getRegistryOktaCandidates,
+		ListRegistryOktaUnmappedEndpoint:                   listRegistryOktaUnmapped,
+		ListRegistryEntriesEndpoint:                        listRegistryEntries,
+		GetRegistryEntryEndpoint:                           getRegistryEntry,
+		CreateRegistryEntryEndpoint:                        createRegistryEntry,
+		SaveRegistryEntryEndpoint:                          saveRegistryEntry,
+		SetRegistryEntryPublishedEndpoint:                  setRegistryEntryPublished,
+		ListOnboardingStepsEndpoint:                        listOnboardingSteps,
+		GetOnboardingStackOptionsEndpoint:                  getOnboardingStackOptions,
+		GetOrganizationOnboardingStackEndpoint:             getOrganizationOnboardingStack,
+		SetOrganizationOnboardingStackEndpoint:             setOrganizationOnboardingStack,
+		ListOnboardingUseCasesEndpoint:                     listOnboardingUseCases,
+		CreateOnboardingUseCaseEndpoint:                    createOnboardingUseCase,
+		UpdateOnboardingUseCaseEndpoint:                    updateOnboardingUseCase,
+		DeleteOnboardingUseCaseEndpoint:                    deleteOnboardingUseCase,
+		ListOnboardingPlaybooksEndpoint:                    listOnboardingPlaybooks,
+		CreateOnboardingPlaybookEndpoint:                   createOnboardingPlaybook,
+		UpdateOnboardingPlaybookEndpoint:                   updateOnboardingPlaybook,
+		DeleteOnboardingPlaybookEndpoint:                   deleteOnboardingPlaybook,
+		CloneOnboardingPlaybookEndpoint:                    cloneOnboardingPlaybook,
+		GetOrganizationOnboardingPlaybookEndpoint:          getOrganizationOnboardingPlaybook,
+		AssignOrganizationOnboardingPlaybookEndpoint:       assignOrganizationOnboardingPlaybook,
+		ListSignupOffersEndpoint:                           listSignupOffers,
+		CreateSignupOfferEndpoint:                          createSignupOffer,
+		UpdateSignupOfferEndpoint:                          updateSignupOffer,
+		GetSelfServeStatusEndpoint:                         getSelfServeStatus,
+		SetSelfServeDisabledEndpoint:                       setSelfServeDisabled,
+		ListPlatformMcpFeedbackEndpoint:                    listPlatformMcpFeedback,
+		GetStripeSubscriptionCandidateEndpoint:             getStripeSubscriptionCandidate,
+		SetStripeSubscriptionEndpoint:                      setStripeSubscription,
+		ListCustomerUsageEndpoint:                          listCustomerUsage,
+		ListUpstreamOAuthMigrationOrganizationsEndpoint:    listUpstreamOAuthMigrationOrganizations,
+		GetUpstreamOAuthMigrationStatusEndpoint:            getUpstreamOAuthMigrationStatus,
+		RunUpstreamOAuthMigrationEndpoint:                  runUpstreamOAuthMigration,
+		EnableUpstreamAuthEnforcementEndpoint:              enableUpstreamAuthEnforcement,
+		DisableUpstreamAuthEnforcementEndpoint:             disableUpstreamAuthEnforcement,
+		BackfillMcpAuthGrantsEndpoint:                      backfillMcpAuthGrants,
+		BackfillMcpConnectGrantsEndpoint:                   backfillMcpConnectGrants,
+		GetSecretBackfillsEndpoint:                         getSecretBackfills,
+		RunMarketplaceTokenBackfillEndpoint:                runMarketplaceTokenBackfill,
+		RunRunnerKeyOrganizationBackfillEndpoint:           runRunnerKeyOrganizationBackfill,
+		GetProjectRedeployPreviewEndpoint:                  getProjectRedeployPreview,
+		RedeployProjectEndpoint:                            redeployProject,
+		ListCustomDomainsEndpoint:                          listCustomDomains,
+		ListPlatformExternalCredentialsEndpoint:            listPlatformExternalCredentials,
+		GetGcpIamPlatformCredentialEndpoint:                getGcpIamPlatformCredential,
+		CreateGcpIamPlatformCredentialEndpoint:             createGcpIamPlatformCredential,
+		UpdateGcpIamPlatformCredentialEndpoint:             updateGcpIamPlatformCredential,
+		VerifyGcpIamPlatformCredentialEndpoint:             verifyGcpIamPlatformCredential,
+		DeleteGcpIamPlatformCredentialEndpoint:             deleteGcpIamPlatformCredential,
+		GetMemoryEvalOptionsEndpoint:                       getMemoryEvalOptions,
+		ListMemoryEvalRunsEndpoint:                         listMemoryEvalRuns,
+		GetMemoryEvalRunEndpoint:                           getMemoryEvalRun,
+		StartMemoryEvalRunEndpoint:                         startMemoryEvalRun,
+		ListAssistantOrganizationsEndpoint:                 listAssistantOrganizations,
+		RepairOrganizationAssistantAgentNamesEndpoint:      repairOrganizationAssistantAgentNames,
+		BackfillOrganizationAssistantBuiltinGrantsEndpoint: backfillOrganizationAssistantBuiltinGrants,
+		MigrateOrganizationAssistantSlackEndpoint:          migrateOrganizationAssistantSlack,
+		ListOrganizationAssistantsEndpoint:                 listOrganizationAssistants,
+		MigrateOrganizationAssistantIdentitiesEndpoint:     migrateOrganizationAssistantIdentities,
+		MigrateOrganizationAssistantsToKitEndpoint:         migrateOrganizationAssistantsToKit,
+		GetHooksRolloutEndpoint:                            getHooksRollout,
+		GetHooksReleaseProgressEndpoint:                    getHooksReleaseProgress,
+		SetHooksRolloutDefaultEndpoint:                     setHooksRolloutDefault,
+		GetOrganizationHooksRolloutEndpoint:                getOrganizationHooksRollout,
+		SetOrganizationHooksRolloutEndpoint:                setOrganizationHooksRollout,
+		ClearOrganizationHooksRolloutEndpoint:              clearOrganizationHooksRollout,
+		ListTailscaleOAuthMigrationEndpoint:                listTailscaleOAuthMigration,
+		RunTailscaleOAuthMigrationStepEndpoint:             runTailscaleOAuthMigrationStep,
+		GetOrganizationEncryptionEndpoint:                  getOrganizationEncryption,
+		ListOrganizationEncryptionTransitionsEndpoint:      listOrganizationEncryptionTransitions,
+		EnrollOrganizationEncryptionEndpoint:               enrollOrganizationEncryption,
+		RollbackOrganizationEncryptionEndpoint:             rollbackOrganizationEncryption,
+		RunOrganizationEncryptionEndpoint:                  runOrganizationEncryption,
+		FinalizeOrganizationEncryptionEndpoint:             finalizeOrganizationEncryption,
 	}
 }
 
@@ -631,6 +651,52 @@ func (c *Client) EnableOrganization(ctx context.Context, p *EnableOrganizationPa
 		return
 	}
 	return ires.(*AdminOrganization), nil
+}
+
+// ResolveOrganizations calls the "resolveOrganizations" endpoint of the
+// "admin" service.
+// ResolveOrganizations may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ResolveOrganizations(ctx context.Context, p *ResolveOrganizationsPayload) (res *AdminResolveOrganizationsResult, err error) {
+	var ires any
+	ires, err = c.ResolveOrganizationsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminResolveOrganizationsResult), nil
+}
+
+// BulkDisableOrganizations calls the "bulkDisableOrganizations" endpoint of
+// the "admin" service.
+// BulkDisableOrganizations may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) BulkDisableOrganizations(ctx context.Context, p *BulkDisableOrganizationsPayload) (res *AdminBulkDisableOrganizationsResult, err error) {
+	var ires any
+	ires, err = c.BulkDisableOrganizationsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminBulkDisableOrganizationsResult), nil
 }
 
 // GetOrganization calls the "getOrganization" endpoint of the "admin" service.
@@ -2459,6 +2525,52 @@ func (c *Client) UpdateSignupOffer(ctx context.Context, p *UpdateSignupOfferPayl
 	return ires.(*AdminSignupOffer), nil
 }
 
+// GetSelfServeStatus calls the "getSelfServeStatus" endpoint of the "admin"
+// service.
+// GetSelfServeStatus may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) GetSelfServeStatus(ctx context.Context, p *GetSelfServeStatusPayload) (res *AdminSelfServeStatus, err error) {
+	var ires any
+	ires, err = c.GetSelfServeStatusEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminSelfServeStatus), nil
+}
+
+// SetSelfServeDisabled calls the "setSelfServeDisabled" endpoint of the
+// "admin" service.
+// SetSelfServeDisabled may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) SetSelfServeDisabled(ctx context.Context, p *SetSelfServeDisabledPayload) (res *AdminSelfServeStatus, err error) {
+	var ires any
+	ires, err = c.SetSelfServeDisabledEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminSelfServeStatus), nil
+}
+
 // ListPlatformMcpFeedback calls the "listPlatformMcpFeedback" endpoint of the
 // "admin" service.
 // ListPlatformMcpFeedback may return the following errors:
@@ -2713,6 +2825,76 @@ func (c *Client) BackfillMcpConnectGrants(ctx context.Context, p *BackfillMcpCon
 		return
 	}
 	return ires.(*AdminBackfillMCPConnectGrantsResult), nil
+}
+
+// GetSecretBackfills calls the "getSecretBackfills" endpoint of the "admin"
+// service.
+// GetSecretBackfills may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) GetSecretBackfills(ctx context.Context, p *GetSecretBackfillsPayload) (res *AdminSecretBackfills, err error) {
+	var ires any
+	ires, err = c.GetSecretBackfillsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminSecretBackfills), nil
+}
+
+// RunMarketplaceTokenBackfill calls the "runMarketplaceTokenBackfill" endpoint
+// of the "admin" service.
+// RunMarketplaceTokenBackfill may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) RunMarketplaceTokenBackfill(ctx context.Context, p *RunMarketplaceTokenBackfillPayload) (res *AdminMarketplaceTokenBackfill, err error) {
+	var ires any
+	ires, err = c.RunMarketplaceTokenBackfillEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminMarketplaceTokenBackfill), nil
+}
+
+// RunRunnerKeyOrganizationBackfill calls the
+// "runRunnerKeyOrganizationBackfill" endpoint of the "admin" service.
+// RunRunnerKeyOrganizationBackfill may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) RunRunnerKeyOrganizationBackfill(ctx context.Context, p *RunRunnerKeyOrganizationBackfillPayload) (res *AdminRunnerKeyOrganizationBackfill, err error) {
+	var ires any
+	ires, err = c.RunRunnerKeyOrganizationBackfillEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminRunnerKeyOrganizationBackfill), nil
 }
 
 // GetProjectRedeployPreview calls the "getProjectRedeployPreview" endpoint of
@@ -3062,6 +3244,53 @@ func (c *Client) RepairOrganizationAssistantAgentNames(ctx context.Context, p *R
 	return ires.(*AdminAssistantAgentNameRepairRun), nil
 }
 
+// BackfillOrganizationAssistantBuiltinGrants calls the
+// "backfillOrganizationAssistantBuiltinGrants" endpoint of the "admin" service.
+// BackfillOrganizationAssistantBuiltinGrants may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) BackfillOrganizationAssistantBuiltinGrants(ctx context.Context, p *BackfillOrganizationAssistantBuiltinGrantsPayload) (res *AdminAssistantBuiltinGrantBackfillRun, err error) {
+	var ires any
+	ires, err = c.BackfillOrganizationAssistantBuiltinGrantsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminAssistantBuiltinGrantBackfillRun), nil
+}
+
+// MigrateOrganizationAssistantSlack calls the
+// "migrateOrganizationAssistantSlack" endpoint of the "admin" service.
+// MigrateOrganizationAssistantSlack may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) MigrateOrganizationAssistantSlack(ctx context.Context, p *MigrateOrganizationAssistantSlackPayload) (res *AdminAssistantSlackMigrationRun, err error) {
+	var ires any
+	ires, err = c.MigrateOrganizationAssistantSlackEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminAssistantSlackMigrationRun), nil
+}
+
 // ListOrganizationAssistants calls the "listOrganizationAssistants" endpoint
 // of the "admin" service.
 // ListOrganizationAssistants may return the following errors:
@@ -3152,6 +3381,29 @@ func (c *Client) GetHooksRollout(ctx context.Context, p *GetHooksRolloutPayload)
 		return
 	}
 	return ires.(*AdminHooksRollout), nil
+}
+
+// GetHooksReleaseProgress calls the "getHooksReleaseProgress" endpoint of the
+// "admin" service.
+// GetHooksReleaseProgress may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) GetHooksReleaseProgress(ctx context.Context, p *GetHooksReleaseProgressPayload) (res *AdminHooksReleaseProgress, err error) {
+	var ires any
+	ires, err = c.GetHooksReleaseProgressEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminHooksReleaseProgress), nil
 }
 
 // SetHooksRolloutDefault calls the "setHooksRolloutDefault" endpoint of the
