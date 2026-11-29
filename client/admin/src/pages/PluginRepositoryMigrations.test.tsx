@@ -257,7 +257,24 @@ describe("plugin repository migrations", () => {
     expect(
       new URL(fetch.mock.calls[1]?.[0].url ?? "").searchParams.get("after"),
     ).toBe(first);
-    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(screen.getByText("Page 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "First page" }));
+    await screen.findByText("fixture/original");
+    expect(screen.getByText("Page 1")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "First page" })).toBeNull();
+  });
+
+  it("returns to the first page after a later page fails to load", async () => {
+    fetch.mockResolvedValueOnce(
+      Response.json({ items: [items[0]], next_cursor: first }),
+    );
+    await open();
+    fetch.mockResolvedValueOnce(
+      Response.json({ message: "Inventory unavailable" }, { status: 500 }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "First page" }));
     await screen.findByText("fixture/original");
     expect(screen.getByText("Page 1")).toBeTruthy();
   });

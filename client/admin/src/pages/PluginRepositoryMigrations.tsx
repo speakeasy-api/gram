@@ -23,7 +23,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { statusCode } from "@/lib/adminAuth";
 import {
-  listPluginRepositoryMigrations,
+  pluginRepositoryMigrationsListQuery,
   pluginRepositoryMigrationInventoryKey as inventoryKey,
 } from "@/lib/adminQueries";
 import { errorMessage } from "@/lib/gramAdminApi";
@@ -69,10 +69,9 @@ export function PluginRepositoryMigrationsPage({
   const [pages, setPages] = useState<(string | undefined)[]>([initialAfter]);
   const [selectedProject, setSelectedProject] =
     useState<AdminPluginRepositoryMigration>();
+  const after = pages.at(-1);
   const inventory = useQuery({
-    queryKey: [...inventoryKey, pages.at(-1)],
-    queryFn: ({ signal }) =>
-      listPluginRepositoryMigrations(pages.at(-1), signal),
+    ...pluginRepositoryMigrationsListQuery(after),
     placeholderData: keepPreviousData,
   });
 
@@ -109,7 +108,7 @@ export function PluginRepositoryMigrationsPage({
       )}
       {!inventory.data && inventory.isError && !denied && (
         <div className="flex gap-2">
-          {pages[0] && (
+          {after && (
             <Button variant="outline" onClick={() => setPages([undefined])}>
               First page
             </Button>
@@ -226,7 +225,7 @@ export function PluginRepositoryMigrationsPage({
               </Table>
             </div>
             <div className="flex items-center justify-end gap-2">
-              {pages[0] ? (
+              {after && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -235,7 +234,8 @@ export function PluginRepositoryMigrationsPage({
                 >
                   First page
                 </Button>
-              ) : (
+              )}
+              {pages[0] === undefined && (
                 <span className="text-muted-foreground mr-2 text-sm">
                   Page {pages.length}
                 </span>

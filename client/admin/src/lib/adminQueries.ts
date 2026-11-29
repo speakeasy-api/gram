@@ -39,6 +39,7 @@ import {
   type AdminStripeSubscription,
   type ListOrganizationMembersResult,
   type ListOrganizationProjectsResult,
+  type AdminProject,
   type AdminOrganizationAssistants,
   type ListOrganizationsParams,
   type ListOrganizationsResult,
@@ -48,6 +49,7 @@ import { queryKeyAdminListOrganizationActivityInfinite } from "@gram/admin-clien
 import { buildAdminListCustomDomainsQuery } from "@gram/admin-client/react-query/adminListCustomDomains.core";
 import type { AdminListCustomDomainsRequest } from "@gram/admin-client/models/operations/adminlistcustomdomains";
 import { adminListPluginRepositoryMigrations } from "@gram/admin-client/funcs/adminListPluginRepositoryMigrations";
+import type { AdminPluginRepositoryMigration } from "@gram/admin-client/models/components/adminpluginrepositorymigration";
 import type { AdminPluginRepositoryMigrationList } from "@gram/admin-client/models/components/adminpluginrepositorymigrationlist";
 import { unwrapAsync } from "@gram/admin-client/types/fp";
 import { redirecting, redirectingClient } from "@/lib/adminSdkClient";
@@ -494,17 +496,104 @@ export const pluginRepositoryMigrationInventoryKey = [
   "plugin-repository-migrations",
 ] as const;
 
-export function listPluginRepositoryMigrations(
+export function pluginRepositoryMigrationsListQuery(
   after?: string,
-  signal?: AbortSignal,
-): Promise<AdminPluginRepositoryMigrationList> {
-  return redirecting(
-    unwrapAsync(
-      adminListPluginRepositoryMigrations(
-        redirectingClient(),
-        { after },
-        { signal },
+): AdminQuery<
+  AdminPluginRepositoryMigrationList,
+  readonly [
+    ...typeof pluginRepositoryMigrationInventoryKey,
+    "page",
+    string | null,
+  ]
+> {
+  return queryOptions({
+    queryKey: [
+      ...pluginRepositoryMigrationInventoryKey,
+      "page",
+      after ?? null,
+    ] as const,
+    queryFn: ({ signal }) =>
+      redirecting(
+        unwrapAsync(
+          adminListPluginRepositoryMigrations(
+            redirectingClient(),
+            { after },
+            { signal },
+          ),
+        ),
       ),
-    ),
-  );
+  });
+}
+
+type PluginRepositoryMigrationCandidate = {
+  after: string | undefined;
+  item: AdminPluginRepositoryMigration;
+  project: Pick<AdminProject, "name" | "slug"> | undefined;
+};
+
+const INVENTORY_SEARCH_STALE_TIME = 30_000;
+const PROJECT_LOOKUP_CONCURRENCY = 4;
+
+export function pluginRepositoryMigrationsSearchQuery(): AdminQuery<
+  PluginRepositoryMigrationCandidate[],
+  readonly [...typeof pluginRepositoryMigrationInventoryKey, "search"]
+> {
+  return queryOptions({
+    queryKey: [...pluginRepositoryMigrationInventoryKey, "search"] as const,
+    staleTime: INVENTORY_SEARCH_STALE_TIME,
+    retry: false,
+    queryFn: async ({ client, signal }) => {
+      const rows: Omit<PluginRepositoryMigrationCandidate, "project">[] = [];
+      const seen = new Set<string>();
+      let after: string | undefined;
+      do {
+        signal.throwIfAborted();
+        const page = await client.fetchQuery({
+          ...pluginRepositoryMigrationsListQuery(after),
+          staleTime: INVENTORY_SEARCH_STALE_TIME,
+          retry: false,
+        });
+        for (const item of page.items) rows.push({ after, item });
+        after = page.nextCursor;
+        if (after && seen.has(after))
+          throw new Error("Repeated inventory cursor");
+        if (after) seen.add(after);
+      } while (after);
+
+      // Inventory rows only carry IDs. Look up names once per organization,
+      // with bounded concurrency; a failed lookup still allows slug/ID search.
+      const organizations = [
+        ...new Set(rows.map(({ item }) => item.organizationId)),
+      ];
+      const projects = new Map<string, Pick<AdminProject, "name" | "slug">>();
+      for (
+        let i = 0;
+        i < organizations.length;
+        i += PROJECT_LOOKUP_CONCURRENCY
+      ) {
+        signal.throwIfAborted();
+        const results = await Promise.allSettled(
+          organizations.slice(i, i + PROJECT_LOOKUP_CONCURRENCY).map((id) =>
+            client.fetchQuery({
+              ...organizationProjectsQuery(id),
+              staleTime: INVENTORY_SEARCH_STALE_TIME,
+              retry: false,
+            }),
+          ),
+        );
+        for (const result of results) {
+          if (result.status === "fulfilled") {
+            for (const { id, name, slug } of result.value.projects) {
+              projects.set(id, { name, slug });
+            }
+          }
+        }
+      }
+      signal.throwIfAborted();
+      return rows.map((row) => ({
+        ...row,
+        project: projects.get(row.item.projectId),
+      }));
+    },
+  });
 }

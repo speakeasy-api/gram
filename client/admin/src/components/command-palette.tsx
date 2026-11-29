@@ -43,10 +43,9 @@ import {
 import { useOnUnmount } from "@/hooks/useOnUnmount";
 import {
   adminListCustomDomainsQuery,
-  listPluginRepositoryMigrations,
   organizationQuery,
   organizationsListQuery,
-  pluginRepositoryMigrationInventoryKey,
+  pluginRepositoryMigrationsSearchQuery,
 } from "@/lib/adminQueries";
 import { ADMIN_NAV } from "@/lib/adminNav";
 import {
@@ -541,44 +540,28 @@ function PluginRepositoryMigrationResults({
   onSelect: () => void;
 }): JSX.Element | null {
   const navigate = useNavigate();
-  const inventory = useQuery({
-    queryKey: [...pluginRepositoryMigrationInventoryKey, "search"],
-    queryFn: async ({ signal }) => {
-      const pages = [];
-      const seen = new Set<string>();
-      let after: string | undefined;
-      do {
-        signal.throwIfAborted();
-        const page = await listPluginRepositoryMigrations(after, signal);
-        pages.push({ after, items: page.items });
-        after = page.nextCursor;
-        if (after && seen.has(after))
-          throw new Error("Repeated inventory cursor");
-        if (after) seen.add(after);
-      } while (after);
-      return pages;
-    },
-    staleTime: 30_000,
-    retry: false,
-  });
+  const inventory = useQuery(pluginRepositoryMigrationsSearchQuery());
   const results = (inventory.data ?? [])
-    .flatMap(({ after, items }) =>
-      items
-        .filter((item) =>
-          matches(term, `${item.repoOwner}/${item.repoName} ${item.projectId}`),
-        )
-        .map((item) => ({ after, item })),
+    .filter(({ item, project }) =>
+      matches(
+        term,
+        `${item.repoOwner}/${item.repoName} ${item.projectId} ${project?.name ?? ""} ${project?.slug ?? ""}`,
+      ),
     )
     .slice(0, RESULT_LIMIT);
-  if (!inventory.isError && results.length === 0) return null;
+  if (inventory.isSuccess && results.length === 0) return null;
   return (
     <CommandGroup heading="Plugin repositories">
-      {inventory.isError ? (
+      {inventory.isPending ? (
+        <p role="status" className="text-muted-foreground px-2 py-3 text-sm">
+          Searching plugin repositories...
+        </p>
+      ) : inventory.isError ? (
         <p className="text-muted-foreground px-2 py-3 text-sm">
           Could not search plugin repositories.
         </p>
       ) : (
-        results.map(({ after, item }) => (
+        results.map(({ after, item, project }) => (
           <CommandItem
             key={item.projectId}
             value={`plugin-repository:${item.projectId}`}
@@ -595,7 +578,7 @@ function PluginRepositoryMigrationResults({
               {item.repoOwner}/{item.repoName}
             </span>
             <span className="text-muted-foreground ml-auto truncate pl-2 text-xs">
-              {item.projectId}
+              {project?.name ?? item.projectId}
             </span>
           </CommandItem>
         ))

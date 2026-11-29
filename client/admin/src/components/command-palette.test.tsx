@@ -53,11 +53,17 @@ vi.mock("@/pages/organization/Onboarding", () => ({
   OnboardingRoute: () => <h1>Tenant onboarding</h1>,
 }));
 
+vi.mock("@gram/admin-client/funcs/adminListPluginRepositoryMigrations", () => ({
+  adminListPluginRepositoryMigrations: async (
+    _client: unknown,
+    { after }: { after?: string },
+  ) => ({ ok: true, value: await mocks.listPluginRepositoryMigrations(after) }),
+}));
+
 vi.mock("@/lib/adminQueries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/adminQueries")>();
   return {
     ...actual,
-    listPluginRepositoryMigrations: mocks.listPluginRepositoryMigrations,
     adminListCustomDomainsQuery: (request = {}) =>
       queryOptions({
         queryKey: ["customDomains", request],
@@ -810,13 +816,18 @@ describe("plugin repository migration search", () => {
     bound: false,
   };
 
-  it("looks up a later page by name or project ID and focuses its inventory row", async () => {
+  it("finds a later page by repository or project name, slug, or ID and focuses its inventory row", async () => {
     mocks.listPluginRepositoryMigrations.mockImplementation(
       async (after?: string) =>
         after === first
           ? { items: [repository] }
           : { items: [], nextCursor: first },
     );
+    mocks.listOrganizationProjects.mockResolvedValue({
+      projects: [
+        { id: second, name: "Invoice Automation", slug: "p-invoices" },
+      ],
+    });
     await renderWithSubmitCaptured();
     expect(mocks.listPluginRepositoryMigrations).not.toHaveBeenCalled();
     pressTheShortcut();
@@ -829,7 +840,16 @@ describe("plugin repository migration search", () => {
     expect(
       mocks.listPluginRepositoryMigrations.mock.calls.map(([after]) => after),
     ).toEqual([undefined, first]);
-    typeAndDebounce(second);
+    expect(mocks.listOrganizationProjects).toHaveBeenCalledExactlyOnceWith(
+      repository.organizationId,
+    );
+    for (const term of [second, "p-invoices"]) {
+      typeAndDebounce(term);
+      await within(palette()).findByRole("option", {
+        name: /fixture\/legacy-connector.*Invoice Automation/,
+      });
+    }
+    typeAndDebounce("INVOICE AUTOMATION");
     fireEvent.click(
       await within(palette()).findByRole("option", {
         name: /fixture\/legacy-connector/,
@@ -850,6 +870,24 @@ describe("plugin repository migration search", () => {
     expect(
       within(row).getByRole("button", { name: `Resolve project ${second}` }),
     ).toBeTruthy();
+  });
+
+  it("shows that the inventory is being searched while a page is pending", async () => {
+    const page = Promise.withResolvers<{ items: (typeof repository)[] }>();
+    mocks.listPluginRepositoryMigrations.mockReturnValueOnce(page.promise);
+    await renderWithSubmitCaptured();
+    pressTheShortcut();
+    typeAndDebounce("legacy-connector");
+    expect(
+      await within(palette()).findByText("Searching plugin repositories..."),
+    ).toBeTruthy();
+    page.resolve({ items: [repository] });
+    await within(palette()).findByRole("option", {
+      name: /fixture\/legacy-connector/,
+    });
+    expect(
+      within(palette()).queryByText("Searching plugin repositories..."),
+    ).toBeNull();
   });
 
   it("hides inaccessible repository results without breaking other search results", async () => {
