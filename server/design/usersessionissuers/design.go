@@ -610,7 +610,7 @@ var UserSessionIssuer = Type("UserSessionIssuer", func() {
 	Attribute("authn_challenge_mode", String, "chain | interactive.")
 	Attribute("session_duration_hours", Int, "Maximum issued user session lifetime, in hours.")
 	Attribute("allowed_redirect_hosts", ArrayOf(String), "Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.")
-	Attribute("registered_redirect_clients", ArrayOf(UserSessionIssuerRegisteredRedirectClient), "Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations.", func() {
+	Attribute("registered_redirect_clients", ArrayOf(UserSessionIssuerRegisteredRedirectClient), "Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations with redirect URIs.", func() {
 		// Distinguish a confirmed empty inventory from one the caller cannot read.
 		Meta("struct:tag:json", "registered_redirect_clients,omitzero")
 	})

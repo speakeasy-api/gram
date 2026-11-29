@@ -130304,7 +130304,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UserSessionIssuerRegisteredRedirectClient'
-          description: Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations.
+          description: Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations with redirect URIs.
         session_duration_hours:
           type: integer
           description: Maximum issued user session lifetime, in hours.

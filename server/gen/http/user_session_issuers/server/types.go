@@ -75,7 +75,8 @@ type CreateUserSessionIssuerResponseBody struct {
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
 	// Complete active client redirect inventory, included only when requested in
 	// organization issuer detail and the caller can read all registration
-	// projects. An empty array confirms there are no active registrations.
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
 	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
@@ -155,7 +156,8 @@ type UpdateUserSessionIssuerResponseBody struct {
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
 	// Complete active client redirect inventory, included only when requested in
 	// organization issuer detail and the caller can read all registration
-	// projects. An empty array confirms there are no active registrations.
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
 	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
@@ -243,7 +245,8 @@ type GetUserSessionIssuerResponseBody struct {
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
 	// Complete active client redirect inventory, included only when requested in
 	// organization issuer detail and the caller can read all registration
-	// projects. An empty array confirms there are no active registrations.
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
 	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
@@ -1497,7 +1500,8 @@ type UserSessionIssuerResponseBody struct {
 	AllowedRedirectHosts []string `form:"allowed_redirect_hosts" json:"allowed_redirect_hosts" xml:"allowed_redirect_hosts"`
 	// Complete active client redirect inventory, included only when requested in
 	// organization issuer detail and the caller can read all registration
-	// projects. An empty array confirms there are no active registrations.
+	// projects. An empty array confirms there are no active registrations with
+	// redirect URIs.
 	RegisteredRedirectClients []*UserSessionIssuerRegisteredRedirectClientResponseBody `json:"registered_redirect_clients,omitzero"`
 	// The EFFECTIVE CIMD admission policy in force for this issuer: disabled |
 	// presets | reporting | open. Always populated, so clients never have to
