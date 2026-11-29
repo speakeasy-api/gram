@@ -96,6 +96,15 @@ func (f shadowHistoryFixture) capture(t *testing.T, messageIDs ...uuid.UUID) {
 	require.NoError(t, tx.Commit(t.Context()))
 }
 
+// makeStale changes one message's plaintext without recapturing, so its
+// shadow falls behind.
+func (f shadowHistoryFixture) makeStale(t *testing.T, messageID uuid.UUID) {
+	t.Helper()
+	changed, err := fixturerepo.New(f.conn).ChangeContent(t.Context(), messageID, uuid.NullUUID{UUID: f.projectID, Valid: true})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), changed, "exactly one message changes")
+}
+
 // readOutcomes sums the shadow read message counter by outcome.
 func (f shadowHistoryFixture) readOutcomes(t *testing.T) map[string]int64 {
 	t.Helper()
@@ -160,11 +169,10 @@ func TestLoadChatHistory_ReadEnabledProjectFailsOnAStaleShadow(t *testing.T) {
 	messages := f.messages(t)
 	f.capture(t, messages[0].ID, messages[1].ID)
 	// A write that skips capture leaves the shadow behind the plaintext.
-	_, err := fixturerepo.New(f.conn).ChangeContent(t.Context(), messages[0].ID, uuid.NullUUID{UUID: f.projectID, Valid: true})
-	require.NoError(t, err)
+	f.makeStale(t, messages[0].ID)
 	f.core.SetTranscriptShadowReads(f.store, f.projectID)
 
-	_, err = f.core.loadChatHistory(t.Context(), f.chatID, f.projectID)
+	_, err := f.core.loadChatHistory(t.Context(), f.chatID, f.projectID)
 	require.ErrorIs(t, err, transcriptstore.ErrStale)
 	require.Equal(t, map[string]int64{"stale": 2}, f.readOutcomes(t))
 }
@@ -177,11 +185,10 @@ func TestSelfHealCorruptHistory_StaleShadowLeavesHistoryUntouched(t *testing.T) 
 	f.core.SetChatMessageWriter(chatWriter)
 	messages := f.messages(t)
 	f.capture(t, messages[0].ID, messages[1].ID)
-	_, err := fixturerepo.New(f.conn).ChangeContent(t.Context(), messages[0].ID, uuid.NullUUID{UUID: f.projectID, Valid: true})
-	require.NoError(t, err)
+	f.makeStale(t, messages[0].ID)
 	f.core.SetTranscriptShadowReads(f.store, f.projectID)
 
-	err = f.core.selfHealCorruptHistory(t.Context(), f.chatID, f.projectID, f.assistantID)
+	err := f.core.selfHealCorruptHistory(t.Context(), f.chatID, f.projectID, f.assistantID)
 	require.ErrorIs(t, err, transcriptstore.ErrStale)
 	// Self-heal must not write a new generation from plaintext the shadow
 	// contradicts.
@@ -220,8 +227,7 @@ func TestSelfHealCorruptHistory_StaleShadowOnDroppedReplyDoesNotBlockRecovery(t 
 	f.capture(t, messages[0].ID, messages[1].ID)
 	// The reply self-heal drops has a stale shadow. Self-heal never reads it,
 	// so recovery still runs.
-	_, err := fixturerepo.New(f.conn).ChangeContent(t.Context(), messages[1].ID, uuid.NullUUID{UUID: f.projectID, Valid: true})
-	require.NoError(t, err)
+	f.makeStale(t, messages[1].ID)
 	f.core.SetTranscriptShadowReads(f.store, f.projectID)
 
 	require.NoError(t, f.core.selfHealCorruptHistory(t.Context(), f.chatID, f.projectID, f.assistantID))
