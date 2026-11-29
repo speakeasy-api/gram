@@ -1008,6 +1008,20 @@ LIMIT 1;
 -- Serialize first publish provisioning and staff migration for a project.
 SELECT pg_advisory_xact_lock(hashtextextended('plugin-repository:' || CAST(sqlc.arg(project_id) AS uuid)::text, 0));
 
+-- name: TryLockPluginRepositoryProvisioningSlot :one
+-- At most one first publish per database holds a session during GitHub I/O.
+SELECT pg_try_advisory_lock(hashtextextended('plugin-repository-provisioning-slot', 0)) AS locked;
+
+-- name: TryLockPluginRepositoryBindingSession :one
+-- Use the same key as the transaction lock used by staff migration.
+SELECT pg_try_advisory_lock(hashtextextended('plugin-repository:' || CAST(sqlc.arg(project_id) AS uuid)::text, 0)) AS locked;
+
+-- name: UnlockPluginRepositoryProvisioningSlot :one
+SELECT pg_advisory_unlock(hashtextextended('plugin-repository-provisioning-slot', 0)) AS unlocked;
+
+-- name: UnlockPluginRepositoryBindingSession :one
+SELECT pg_advisory_unlock(hashtextextended('plugin-repository:' || CAST(sqlc.arg(project_id) AS uuid)::text, 0)) AS unlocked;
+
 -- name: GetPluginRepositoryBinding :one
 SELECT *
 FROM plugin_repository_bindings

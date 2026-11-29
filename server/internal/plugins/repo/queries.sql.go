@@ -4088,6 +4088,52 @@ func (q *Queries) SyncMcpServerDisplayName(ctx context.Context, arg SyncMcpServe
 	return result.RowsAffected(), nil
 }
 
+const tryLockPluginRepositoryBindingSession = `-- name: TryLockPluginRepositoryBindingSession :one
+SELECT pg_try_advisory_lock(hashtextextended('plugin-repository:' || CAST($1 AS uuid)::text, 0)) AS locked
+`
+
+// Use the same key as the transaction lock used by staff migration.
+func (q *Queries) TryLockPluginRepositoryBindingSession(ctx context.Context, projectID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockPluginRepositoryBindingSession, projectID)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
+const tryLockPluginRepositoryProvisioningSlot = `-- name: TryLockPluginRepositoryProvisioningSlot :one
+SELECT pg_try_advisory_lock(hashtextextended('plugin-repository-provisioning-slot', 0)) AS locked
+`
+
+// At most one first publish per database holds a session during GitHub I/O.
+func (q *Queries) TryLockPluginRepositoryProvisioningSlot(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockPluginRepositoryProvisioningSlot)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
+const unlockPluginRepositoryBindingSession = `-- name: UnlockPluginRepositoryBindingSession :one
+SELECT pg_advisory_unlock(hashtextextended('plugin-repository:' || CAST($1 AS uuid)::text, 0)) AS unlocked
+`
+
+func (q *Queries) UnlockPluginRepositoryBindingSession(ctx context.Context, projectID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, unlockPluginRepositoryBindingSession, projectID)
+	var unlocked bool
+	err := row.Scan(&unlocked)
+	return unlocked, err
+}
+
+const unlockPluginRepositoryProvisioningSlot = `-- name: UnlockPluginRepositoryProvisioningSlot :one
+SELECT pg_advisory_unlock(hashtextextended('plugin-repository-provisioning-slot', 0)) AS unlocked
+`
+
+func (q *Queries) UnlockPluginRepositoryProvisioningSlot(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, unlockPluginRepositoryProvisioningSlot)
+	var unlocked bool
+	err := row.Scan(&unlocked)
+	return unlocked, err
+}
+
 const updatePlugin = `-- name: UpdatePlugin :one
 UPDATE plugins
 SET name = $1,

@@ -43,10 +43,11 @@ const pluginRepublishSignalSkippedNote = "This repeats a republish that was alre
 const pluginAlreadyCurrentNote = "The plugin's published package already matches its current inputs, and no plugin whose auto sync is off has changes waiting, so no publish was requested. Installed clients are not inspected."
 
 var (
-	ErrPluginRepublishInvalid       = errors.New("invalid platform mcp plugin republish")
-	ErrPluginRepublishUnavailable   = errors.New("platform mcp plugin republish unavailable")
-	ErrPluginRepublishNotConfigured = errors.New("platform mcp plugin publishing not configured")
-	ErrPluginRepublishConflict      = errors.New("platform mcp plugin republish conflict")
+	ErrPluginRepublishInvalid                  = errors.New("invalid platform mcp plugin republish")
+	ErrPluginRepublishUnavailable              = errors.New("platform mcp plugin republish unavailable")
+	ErrPluginRepublishNotConfigured            = errors.New("platform mcp plugin publishing not configured")
+	ErrPluginRepublishConflict                 = errors.New("platform mcp plugin republish conflict")
+	ErrPluginRepublishBindingMigrationRequired = errors.New("platform mcp plugin repository binding migration required")
 )
 
 // PluginRepublishError is a bounded refusal from republish_plugin.
@@ -172,6 +173,21 @@ func (s *PluginsService) RepublishPlugin(ctx context.Context, principal Principa
 	target, err := s.resolve(ctx, q, principal, project.ID, input.Plugin)
 	if err != nil {
 		return RepublishPluginOutput{}, err
+	}
+	// A legacy connection cannot publish until staff verifies and binds its
+	// repository. Check before the receipt so a pre-migration replay cannot
+	// re-signal an older request that is now blocked.
+	destination, err := pluginsrepo.New(s.db).GetPluginPublishDestination(ctx, project.ID)
+	if err == nil && !destination.Bound {
+		return RepublishPluginOutput{}, &PluginRepublishError{
+			Code:         "binding_migration_required",
+			Message:      "This project's existing plugin repository has no verified binding. Ask Speakeasy staff to migrate the repository binding, then retry after they confirm the migration. Nothing was requested.",
+			DashboardURL: "",
+			Cause:        ErrPluginRepublishBindingMigrationRequired,
+		}
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return RepublishPluginOutput{}, pluginRepublishUnavailable(fmt.Errorf("check plugin repository binding: %w", err))
 	}
 	payload, err := json.Marshal(normalizedRepublishPlugin{ProjectID: project.ID.String(), PluginID: target.ID.String()})
 	if err != nil {

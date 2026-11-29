@@ -1,9 +1,12 @@
 package plugins_test
 
 import (
+	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
@@ -65,7 +68,14 @@ func TestPublishFirstProvisioningReusesConcurrentBinding(t *testing.T) {
 		_, err := ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
 		done <- err
 	}()
-	testenv.WaitForQueryBlockedBy(t, ctx, ti.conn, testenv.BackendPID(tx), "%pg_advisory_xact_lock%")
+	require.Never(t, func() bool {
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}, 250*time.Millisecond, 10*time.Millisecond, "publishing must wait for the staff migration lock")
 
 	require.NoError(t, q.InsertPluginRepositoryBinding(ctx, repo.InsertPluginRepositoryBindingParams{
 		ProjectID: f.projectID, RepositoryID: 987, RepoOwner: "test-org", RepoName: "already-created", InstallationID: 12345,
@@ -75,6 +85,72 @@ func TestPublishFirstProvisioningReusesConcurrentBinding(t *testing.T) {
 	require.Empty(t, mock.createRepoNames)
 	require.Equal(t, int64(987), mock.scopedRepoID)
 	require.Equal(t, "already-created", mock.pushedRepoName)
+}
+
+type blockedRepositoryCreator struct {
+	*mockGitHubPublisher
+	started chan struct{}
+	release chan struct{}
+}
+
+func (m *blockedRepositoryCreator) CreatePrivateRepository(ctx context.Context, installationID int64, owner, name string) (int64, error) {
+	close(m.started)
+	select {
+	case <-m.release:
+		return m.mockGitHubPublisher.CreatePrivateRepository(ctx, installationID, owner, name)
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
+}
+
+func TestPublishFirstProvisioningDoesNotHoldDatabaseTransaction(t *testing.T) {
+	t.Parallel()
+	pushErr := errors.New("stop after provisioning")
+	mock := &blockedRepositoryCreator{
+		mockGitHubPublisher: &mockGitHubPublisher{pushFilesErr: pushErr},
+		started:             make(chan struct{}), release: make(chan struct{}),
+	}
+	release := sync.OnceFunc(func() { close(mock.release) })
+	defer release()
+	ctx, ti := newTestPluginsServiceWithGitHub(t, mock)
+	f := newAutoSyncFixtureFor(t, ctx, ti, mock.mockGitHubPublisher)
+	plugin, err := ti.service.CreatePlugin(ctx, &gen.CreatePluginPayload{Name: "Bound plugin"})
+	require.NoError(t, err)
+	f.addServer(t, ctx, plugin, "binding-server", "Test Server", 0)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
+		done <- err
+	}()
+	select {
+	case <-mock.started:
+	case err := <-done:
+		t.Fatalf("publish stopped before repository creation: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for repository creation")
+	}
+
+	// The advisory locks are still held while GitHub is blocked, but the
+	// owning connection must be idle, without an open transaction.
+	var holders, inTransaction int
+	err = ti.conn.QueryRow(ctx, `
+		SELECT count(DISTINCT l.pid), count(DISTINCT l.pid) FILTER (WHERE a.xact_start IS NOT NULL)
+		FROM pg_locks l JOIN pg_stat_activity a ON l.pid = a.pid
+		WHERE l.locktype = 'advisory' AND l.granted AND a.datname = current_database()
+	`).Scan(&holders, &inTransaction)
+	require.NoError(t, err)
+	require.Equal(t, 1, holders)
+	require.Zero(t, inTransaction)
+
+	// A second caller waits without taking another long-lived connection.
+	waitCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	_, err = ti.service.PublishPlugins(waitCtx, &gen.PublishPluginsPayload{})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.EqualValues(t, 1, ti.conn.Stat().AcquiredConns())
+	release()
+	require.ErrorIs(t, <-done, pushErr)
 }
 
 func TestPublishNameFallbackRetriedFromBinding(t *testing.T) {

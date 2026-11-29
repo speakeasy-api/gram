@@ -9,8 +9,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	ghclient "github.com/speakeasy-api/gram/server/internal/thirdparty/github"
 )
@@ -71,24 +72,78 @@ func (s *Service) resolveProjectRepository(ctx context.Context, projectID uuid.U
 	return client, binding.RepoName, nil
 }
 
-func (s *Service) provisionProjectRepository(ctx context.Context, projectID uuid.UUID, owner, name string) (repo.PluginRepositoryBinding, error) {
-	// Once a create starts, finish saving the binding if the caller leaves.
-	// Bound the transaction because creation makes an external request.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+// acquireRepositoryProvisioning waits without retaining a pool connection on
+// contention. Only the holder of the database-wide slot can retain a session
+// during GitHub I/O, and its project lock also excludes staff migration.
+func (s *Service) acquireRepositoryProvisioning(ctx context.Context, projectID uuid.UUID) (*pgxpool.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	tx, err := s.db.Begin(ctx)
+	for {
+		conn, err := s.db.Acquire(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("acquire repository provisioning connection: %w", err)
+		}
+		q := repo.New(conn)
+		slot, err := q.TryLockPluginRepositoryProvisioningSlot(ctx)
+		if err != nil {
+			s.closeRepositoryProvisioningSession(ctx, conn)
+			return nil, fmt.Errorf("try repository provisioning slot: %w", err)
+		}
+		if !slot {
+			conn.Release()
+		} else {
+			locked, err := q.TryLockPluginRepositoryBindingSession(ctx, projectID)
+			if err != nil {
+				s.closeRepositoryProvisioningSession(ctx, conn)
+				return nil, fmt.Errorf("try repository binding lock: %w", err)
+			}
+			if locked {
+				return conn, nil
+			}
+			s.releaseRepositoryProvisioning(ctx, conn, projectID, false)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for repository provisioning: %w", ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (s *Service) releaseRepositoryProvisioning(ctx context.Context, conn *pgxpool.Conn, projectID uuid.UUID, projectLocked bool) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	q := repo.New(conn)
+	if projectLocked {
+		if unlocked, err := q.UnlockPluginRepositoryBindingSession(ctx, projectID); err != nil || !unlocked {
+			s.closeRepositoryProvisioningSession(ctx, conn)
+			return
+		}
+	}
+	if unlocked, err := q.UnlockPluginRepositoryProvisioningSlot(ctx); err != nil || !unlocked {
+		s.closeRepositoryProvisioningSession(ctx, conn)
+		return
+	}
+	conn.Release()
+}
+
+// A cancelled lock operation might have changed session state. Never return
+// a connection with uncertain lock ownership to the pool.
+func (s *Service) closeRepositoryProvisioningSession(ctx context.Context, conn *pgxpool.Conn) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := conn.Hijack().Close(ctx); err != nil {
+		s.logger.ErrorContext(ctx, "close uncertain repository provisioning session", attr.SlogError(err))
+	}
+}
+
+func (s *Service) provisionProjectRepository(ctx context.Context, projectID uuid.UUID, owner, name string) (repo.PluginRepositoryBinding, error) {
+	conn, err := s.acquireRepositoryProvisioning(ctx, projectID)
 	if err != nil {
-		return repo.PluginRepositoryBinding{}, fmt.Errorf("begin repository provisioning: %w", err)
+		return repo.PluginRepositoryBinding{}, err
 	}
-	defer o11y.NoLogDefer(func() error {
-		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		return tx.Rollback(rollbackCtx)
-	})
-	q := repo.New(tx)
-	if err := q.LockPluginRepositoryBinding(ctx, projectID); err != nil {
-		return repo.PluginRepositoryBinding{}, fmt.Errorf("lock repository provisioning: %w", err)
-	}
+	defer s.releaseRepositoryProvisioning(ctx, conn, projectID, true)
+	q := repo.New(conn)
 	binding, err := q.GetPluginRepositoryBinding(ctx, projectID)
 	if err == nil {
 		return binding, nil
@@ -97,20 +152,34 @@ func (s *Service) provisionProjectRepository(ctx context.Context, projectID uuid
 		return repo.PluginRepositoryBinding{}, fmt.Errorf("recheck repository binding: %w", err)
 	}
 
+	// The initial read of the connection may have preceded a concurrent write.
+	if _, err := q.GetGitHubConnection(ctx, projectID); err == nil {
+		return repo.PluginRepositoryBinding{}, fmt.Errorf("%w: no verified repository binding", ErrGitHubRepoConflict)
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return repo.PluginRepositoryBinding{}, fmt.Errorf("recheck repository connection: %w", err)
+	}
+
+	// Once a create starts, finish saving the binding if the caller leaves.
+	// Reserve a separate write budget so an HTTP response just before the
+	// create deadline still has time to be recorded.
+	createCtx, cancelCreate := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancelCreate()
 	installationID := s.github.InstallationID
 	const maxNameLen = 100
 	name = name[:min(len(name), maxNameLen)]
-	id, err := s.github.Client.CreatePrivateRepository(ctx, installationID, owner, name)
+	id, err := s.github.Client.CreatePrivateRepository(createCtx, installationID, owner, name)
 	if errors.Is(err, ghclient.ErrRepositoryNameTaken) {
 		suffix := "-" + projectID.String()
 		name = name[:min(len(name), maxNameLen-len(suffix))] + suffix
-		id, err = s.github.Client.CreatePrivateRepository(ctx, installationID, owner, name)
+		id, err = s.github.Client.CreatePrivateRepository(createCtx, installationID, owner, name)
 	}
 	if err != nil {
 		return repo.PluginRepositoryBinding{}, fmt.Errorf("create private repository: %w", err)
 	}
+	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancelWrite()
 	// No upsert: neither a retry nor a concurrent publish may replace a binding.
-	err = q.InsertPluginRepositoryBinding(ctx, repo.InsertPluginRepositoryBindingParams{
+	err = q.InsertPluginRepositoryBinding(writeCtx, repo.InsertPluginRepositoryBindingParams{
 		ProjectID:      projectID,
 		InstallationID: installationID,
 		RepositoryID:   id,
@@ -120,12 +189,9 @@ func (s *Service) provisionProjectRepository(ctx context.Context, projectID uuid
 	if err != nil {
 		return repo.PluginRepositoryBinding{}, fmt.Errorf("record new repository identity: %w", err)
 	}
-	binding, err = q.GetPluginRepositoryBinding(ctx, projectID)
+	binding, err = q.GetPluginRepositoryBinding(writeCtx, projectID)
 	if err != nil {
 		return repo.PluginRepositoryBinding{}, fmt.Errorf("read new repository binding: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return repo.PluginRepositoryBinding{}, fmt.Errorf("commit repository binding: %w", err)
 	}
 	return binding, nil
 }

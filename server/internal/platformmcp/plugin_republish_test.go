@@ -120,6 +120,40 @@ func TestRepublishPluginRefusesWhenPublishingIsNotConfigured(t *testing.T) {
 	requireNoOperationReceipt(t, ctx, conn, principal, project, operationRepublishPlugin, "not-configured")
 }
 
+func TestRepublishPluginRequiresVerifiedBindingForLegacyRepository(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_republish_unbound")
+	require.NoError(t, err)
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	seedPlugin(t, ctx, conn, principal.OrganizationID, project.ID, "Support Tools", "support-tools")
+	seedMarketplaceConnection(t, ctx, conn, project.ID, nil)
+	signaler := &recordingPluginPublishSignaler{}
+	service := testPluginTargets(conn).WithPublicationEvidence(staleEvidence("support-tools", new(false))).
+		WithRepublish(plugindelivery.PublicationRequests{Enabled: true}, signaler, testOperationBudget())
+	input := RepublishPluginInput{ProjectID: project.ID.String(), Plugin: "support-tools", Confirmed: true, IdempotencyKey: "migration"}
+	baseline, err := testrepo.New(conn).CountPublishOutboxRows(ctx)
+	require.NoError(t, err)
+
+	_, err = service.RepublishPlugin(ctx, principal, input)
+	refusal := requireRepublishRefusal(t, err, "binding_migration_required")
+	require.ErrorIs(t, err, ErrPluginRepublishBindingMigrationRequired)
+	require.Contains(t, refusal.Message, "Ask Speakeasy staff")
+	require.Contains(t, refusal.Message, "retry after they confirm the migration")
+	require.Empty(t, signaler.recorded())
+	requireNoOperationReceipt(t, ctx, conn, principal, project, operationRepublishPlugin, input.IdempotencyKey)
+	count, err := testrepo.New(conn).CountPublishOutboxRows(ctx)
+	require.NoError(t, err)
+	require.Equal(t, baseline, count)
+
+	seedMarketplaceBinding(t, ctx, conn, project.ID)
+	got, err := service.RepublishPlugin(ctx, principal, input)
+	require.NoError(t, err)
+	require.Equal(t, PluginRepublishEnqueued, got.Outcome)
+	require.False(t, got.Receipt.Replayed)
+}
+
 func TestRepublishPluginReportsAlreadyCurrentWithoutRequestingAPublish(t *testing.T) {
 	t.Parallel()
 
@@ -129,6 +163,7 @@ func TestRepublishPluginReportsAlreadyCurrentWithoutRequestingAPublish(t *testin
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	plugin := seedPlugin(t, ctx, conn, principal.OrganizationID, project.ID, "Support Tools", "support-tools")
 	seedMarketplaceConnection(t, ctx, conn, project.ID, nil)
+	seedMarketplaceBinding(t, ctx, conn, project.ID)
 	signaler := &recordingPluginPublishSignaler{}
 	service := testPluginTargets(conn).WithPublicationEvidence(staleEvidence("support-tools", new(true))).
 		WithRepublish(plugindelivery.PublicationRequests{Enabled: true}, signaler, testOperationBudget())
@@ -198,6 +233,7 @@ func TestRepublishPluginEnqueuesADurableRequestForAConnectedMarketplace(t *testi
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	seedPlugin(t, ctx, conn, principal.OrganizationID, project.ID, "Support Tools", "support-tools")
 	seedMarketplaceConnection(t, ctx, conn, project.ID, nil)
+	seedMarketplaceBinding(t, ctx, conn, project.ID)
 	signaler := &recordingPluginPublishSignaler{}
 	service := testPluginTargets(conn).WithPublicationEvidence(staleEvidence("support-tools", nil)).
 		WithRepublish(plugindelivery.PublicationRequests{Enabled: true}, signaler, testOperationBudget())
@@ -313,4 +349,11 @@ func seedMarketplaceConnection(t *testing.T, ctx context.Context, conn *pgxpool.
 		PublishedMcpFingerprints: publishedFingerprints, PublishedHooksVersion: pgtype.Text{}, PublishedHooksConfig: nil,
 	})
 	require.NoError(t, err)
+}
+
+func seedMarketplaceBinding(t *testing.T, ctx context.Context, conn *pgxpool.Pool, projectID uuid.UUID) {
+	t.Helper()
+	require.NoError(t, pluginsrepo.New(conn).InsertPluginRepositoryBinding(ctx, pluginsrepo.InsertPluginRepositoryBindingParams{
+		ProjectID: projectID, InstallationID: 1, RepositoryID: 1, RepoOwner: "example-owner", RepoName: "example-marketplace",
+	}))
 }
