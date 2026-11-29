@@ -115,26 +115,22 @@ func TestPersistentGitHubPublisherRejectsCreateOverPublishedFiles(t *testing.T) 
 	require.Contains(t, stored, "platform-mcp/.mcp.json")
 }
 
-func TestPersistentGitHubPublisherReadsLegacyMixedCaseState(t *testing.T) {
+func TestPersistentGitHubPublisherSharesLegacyStateAcrossCaseVariants(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	// Seed the exact case-sensitive layout used before canonical keys.
+	// Seed the layout written by local publishing before canonical lookup.
 	const (
-		owner  = "LocalOrg"
-		name   = "FixtureRepo"
+		owner  = "Local-Fixture"
+		name   = "Default-Plugins"
 		branch = "main"
 	)
-	legacySnapshot := filepath.Join(root, "repositories-"+hashKey("LocalOrg/FixtureRepo/main")+".json")
-	legacyMarker := filepath.Join(root, "collaborator-"+hashKey("LocalOrg/FixtureRepo/")+"-"+hashKey("admin")+".marker")
+	legacySnapshot := filepath.Join(root, "repositories-"+hashKey("local-fixture/default-plugins/main")+".json")
+	legacyMarker := filepath.Join(root, "collaborator-"+hashKey("local-fixture/default-plugins/")+"-"+hashKey("admin")+".marker")
 	require.NoError(t, os.WriteFile(legacySnapshot, []byte(`{"README.md":"bGVnYWN5"}`), 0o600))
 	require.NoError(t, os.WriteFile(legacyMarker, nil, 0o600))
 
 	publisher, err := NewPersistentGitHubPublisher(root)
-	require.NoError(t, err)
-	// An opaque legacy filename cannot be found using another spelling. Even
-	// if that spelling creates a canonical snapshot, legacy data stays readable.
-	_, err = publisher.CreatePrivateRepository(t.Context(), 1, "localorg", "fixturerepo")
 	require.NoError(t, err)
 	_, err = publisher.CreatePrivateRepository(t.Context(), 1, owner, name)
 	require.ErrorIs(t, err, ghclient.ErrRepositoryNameTaken)
@@ -142,26 +138,26 @@ func TestPersistentGitHubPublisherReadsLegacyMixedCaseState(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []byte("legacy"), files["README.md"])
 
-	id := fixtureRepositoryID(1, "localorg/fixturerepo/main")
+	id := fixtureRepositoryID(1, "local-fixture/default-plugins/main")
 	_, err = publisher.ForRepository(t.Context(), 2, id, owner, name)
 	require.ErrorIs(t, err, ghclient.ErrRepoNotFound)
 	repo, err := publisher.ForRepository(t.Context(), 1, id, owner, name)
 	require.NoError(t, err)
-	content, err := repo.GetFileContent(t.Context(), 1, "localorg", "fixturerepo", branch, "README.md")
+	content, err := repo.GetFileContent(t.Context(), 1, "local-fixture", "default-plugins", branch, "README.md")
 	require.NoError(t, err)
 	require.Equal(t, []byte("legacy"), content)
-	has, err := repo.HasDirectCollaborator(t.Context(), 1, "localorg", "fixturerepo")
+	has, err := repo.HasDirectCollaborator(t.Context(), 1, "local-fixture", "default-plugins")
 	require.NoError(t, err)
 	require.True(t, has)
 
-	_, err = repo.PushFiles(t.Context(), 1, "localorg", "fixturerepo", branch, "republish", map[string][]byte{"README.md": []byte("current")})
+	_, err = repo.PushFiles(t.Context(), 1, "local-fixture", "default-plugins", branch, "republish", map[string][]byte{"README.md": []byte("current")})
 	require.NoError(t, err)
 	files, err = publisher.MainBranchFiles(t.Context(), owner, name)
 	require.NoError(t, err)
 	require.Equal(t, []byte("current"), files["README.md"])
-	files, err = publisher.MainBranchFiles(t.Context(), "localorg", "fixturerepo")
+	files, err = publisher.MainBranchFiles(t.Context(), "local-fixture", "default-plugins")
 	require.NoError(t, err)
-	require.Empty(t, files)
+	require.Equal(t, []byte("current"), files["README.md"])
 }
 
 func TestPersistentGitHubPublisherRemovesOnlyStaleTemporaryFiles(t *testing.T) {

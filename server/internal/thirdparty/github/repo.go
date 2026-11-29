@@ -28,8 +28,9 @@ import (
 
 const apiBase = "https://api.github.com"
 
-// ErrRepoNotFound indicates that GitHub could not find the repository or
-// requested branch.
+// ErrRepoNotFound from ForRepository means the bound repository is missing or
+// invisible to the scoped credential. From GetRepoFiles it can also mean the
+// requested branch has not been pushed yet.
 var ErrRepoNotFound = errors.New("github repo or branch not found")
 
 // ErrRepositoryConflict indicates that a repository name is already taken or
