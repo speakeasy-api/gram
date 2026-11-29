@@ -251,7 +251,10 @@
   allow: [list_plugins, get_plugin]
   args:
     project_slug: default
+    plugin: Engineering
     confirmed: false
+    # String matches are substrings; accept any caller-generated key.
+    idempotency_key: ""
 - id: plugin-auto-sync-off
   prompt: From now on I want Engineering plugin edits in Default held back until we push them out by hand.
   expect: [set_plugin_auto_sync]

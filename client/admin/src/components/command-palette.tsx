@@ -212,13 +212,12 @@ export function CommandPalette(): JSX.Element {
   const trimmed = term.trim();
   const searching = trimmed.length > 0;
   // Match the server's rune limit rather than counting UTF-16 units.
-  const repositorySearchLength = Array.from(query).length;
+  const repositorySearchLength = Array.from(trimmed).length;
   const searchRepositories =
     open &&
-    trimmed === query &&
     repositorySearchLength >= 2 &&
     repositorySearchLength <= 128 &&
-    !query.includes("\0");
+    !trimmed.includes("\0");
 
   const {
     data,
@@ -332,7 +331,7 @@ export function CommandPalette(): JSX.Element {
         onClick={() => changeOpen(true)}
         // Named for what it opens rather than what it is. The shortcut is on
         // the button as an attribute too, so it is announced and not only drawn.
-        aria-label="Search organizations, custom domains, and pages"
+        aria-label="Search organizations, custom domains, plugin repositories, and pages"
         aria-keyshortcuts={shortcut.announced}
         // Square and iconic where the bar is narrow, an input-shaped box where
         // there is room for one. Never hidden outright: the shortcut is the
@@ -494,7 +493,7 @@ export function CommandPalette(): JSX.Element {
 
               {searchRepositories && (
                 <PluginRepositoryMigrationResults
-                  term={query}
+                  term={settled ? query : ""}
                   onSelect={() => changeOpen(false)}
                 />
               )}
@@ -552,26 +551,47 @@ function PluginRepositoryMigrationResults({
   const navigate = useNavigate();
   // Reads are available to verified staff; platform-admin access is only
   // required for mutations. If staff access changes, don't surface results.
-  const inventory = useQuery(pluginRepositoryMigrationsSearchQuery(term));
+  // Move the observer to a disabled key during debounce so an obsolete
+  // request is aborted immediately. Keep its rows in place but inert.
+  const inventory = useQuery({
+    ...pluginRepositoryMigrationsSearchQuery(term),
+    enabled: term !== "",
+    placeholderData: keepPreviousData,
+  });
   if ([401, 403].includes(statusCode(inventory.error) ?? 0)) return null;
   const results = inventory.data?.items ?? [];
-  if (inventory.isSuccess && results.length === 0) return null;
+  const pending =
+    term === "" || inventory.isPending || inventory.isPlaceholderData;
   return (
     <CommandGroup heading="Plugin repositories">
-      {inventory.isPending ? (
-        <p role="status" className="text-muted-foreground px-2 py-3 text-sm">
+      {pending && (
+        <p
+          role="status"
+          className={
+            results.length > 0
+              ? "sr-only"
+              : "text-muted-foreground px-2 py-3 text-sm"
+          }
+        >
           Searching plugin repositories...
         </p>
-      ) : inventory.isError ? (
+      )}
+      {inventory.isError ? (
         <p className="text-muted-foreground px-2 py-3 text-sm">
           Could not search plugin repositories.
+        </p>
+      ) : !pending && results.length === 0 ? (
+        <p className="text-muted-foreground px-2 py-3 text-sm">
+          No plugin repositories match.
         </p>
       ) : (
         results.map((item) => (
           <CommandItem
             key={item.projectId}
             value={`plugin-repository:${item.projectId}`}
+            disabled={pending}
             onSelect={() => {
+              if (pending) return;
               onSelect();
               void navigate({
                 to: "/plugin-repository-migrations",

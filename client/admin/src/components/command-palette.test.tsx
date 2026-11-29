@@ -298,7 +298,7 @@ describe("CommandPalette", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Search organizations, custom domains, and pages",
+        name: "Search organizations, custom domains, plugin repositories, and pages",
       }),
     );
 
@@ -911,6 +911,47 @@ describe("plugin repository migration search", () => {
     expect(
       within(palette()).queryByText("Searching plugin repositories..."),
     ).toBeNull();
+  });
+
+  it("keeps the group and previous rows in place without allowing stale selection", async () => {
+    const page = Promise.withResolvers<{ items: (typeof repository)[] }>();
+    mocks.listPluginRepositoryMigrations
+      .mockResolvedValueOnce({ items: [repository] })
+      .mockReturnValueOnce(page.promise);
+    await renderWithSubmitCaptured();
+    pressTheShortcut();
+    typeAndDebounce("legacy");
+    const group = within(palette()).getByRole("group", {
+      name: "Plugin repositories",
+    });
+    const oldResult = await within(group).findByRole("option", {
+      name: /fixture\/legacy-connector/,
+    });
+    expect(oldResult.getAttribute("aria-disabled")).toBe("false");
+
+    withSearchClock(() => {
+      type("new search");
+      expect(
+        within(palette()).getByRole("group", { name: "Plugin repositories" }),
+      ).toBe(group);
+      expect(
+        within(group).getByRole("option", {
+          name: /fixture\/legacy-connector/,
+        }),
+      ).toBe(oldResult);
+      expect(oldResult.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(oldResult);
+      expect(palette()).toBeTruthy();
+      expect(mocks.listPluginRepositoryMigrations).toHaveBeenCalledTimes(1);
+      advanceSearchClock(200);
+    });
+    expect(mocks.listPluginRepositoryMigrations).toHaveBeenCalledTimes(2);
+    expect(oldResult.getAttribute("aria-disabled")).toBe("true");
+    page.resolve({ items: [] });
+    expect(
+      await within(group).findByText("No plugin repositories match."),
+    ).toBeTruthy();
+    expect(within(group).queryByRole("option")).toBeNull();
   });
 
   it("aborts an in-flight request when superseded or dismissed", async () => {

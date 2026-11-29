@@ -28,9 +28,8 @@ import (
 
 const apiBase = "https://api.github.com"
 
-// ErrRepoNotFound is returned by GetRepoFiles when the repository or the
-// requested branch does not exist yet, so callers can treat a never-published
-// project as a first publish rather than an error.
+// ErrRepoNotFound indicates that GitHub could not find the repository or
+// requested branch.
 var ErrRepoNotFound = errors.New("github repo or branch not found")
 
 // ErrRepositoryConflict indicates that a repository name is already taken or
@@ -170,6 +169,9 @@ func (c *Client) ForRepository(ctx context.Context, installationID, repositoryID
 		return nil, fmt.Errorf("verify private repository: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("verify private repository: %w", ErrRepoNotFound)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("verify private repository: status %d", resp.StatusCode)
 	}

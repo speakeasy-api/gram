@@ -132,6 +132,10 @@ func TestPersistentGitHubPublisherReadsLegacyMixedCaseState(t *testing.T) {
 
 	publisher, err := NewPersistentGitHubPublisher(root)
 	require.NoError(t, err)
+	// An opaque legacy filename cannot be found using another spelling. Even
+	// if that spelling creates a canonical snapshot, legacy data stays readable.
+	_, err = publisher.CreatePrivateRepository(t.Context(), 1, "localorg", "fixturerepo")
+	require.NoError(t, err)
 	_, err = publisher.CreatePrivateRepository(t.Context(), 1, owner, name)
 	require.ErrorIs(t, err, ghclient.ErrRepositoryNameTaken)
 	files, err := publisher.MainBranchFiles(t.Context(), owner, name)
@@ -150,13 +154,14 @@ func TestPersistentGitHubPublisherReadsLegacyMixedCaseState(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, has)
 
-	_, err = repo.PushFiles(t.Context(), 1, owner, name, branch, "republish", map[string][]byte{"README.md": []byte("current")})
+	_, err = repo.PushFiles(t.Context(), 1, "localorg", "fixturerepo", branch, "republish", map[string][]byte{"README.md": []byte("current")})
 	require.NoError(t, err)
-	for _, spelling := range [][2]string{{owner, name}, {"localorg", "fixturerepo"}} {
-		files, err := publisher.MainBranchFiles(t.Context(), spelling[0], spelling[1])
-		require.NoError(t, err)
-		require.Equal(t, []byte("current"), files["README.md"])
-	}
+	files, err = publisher.MainBranchFiles(t.Context(), owner, name)
+	require.NoError(t, err)
+	require.Equal(t, []byte("current"), files["README.md"])
+	files, err = publisher.MainBranchFiles(t.Context(), "localorg", "fixturerepo")
+	require.NoError(t, err)
+	require.Empty(t, files)
 }
 
 func TestPersistentGitHubPublisherRemovesOnlyStaleTemporaryFiles(t *testing.T) {

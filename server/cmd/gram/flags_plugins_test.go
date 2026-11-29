@@ -28,7 +28,6 @@ func TestPluginGitHubConfig(t *testing.T) {
 		localAssets                              bool
 	}{
 		{name: "unset in production", environment: "production"},
-		{name: "local fixture", environment: "local", localAssets: true},
 		{name: "local without assets", environment: "local", errContains: "requires assets-uri"},
 		{name: "app ID only", environment: "local", appID: 1, localAssets: true, errContains: "requires both"},
 		{name: "key only", environment: "local", key: validPEM, localAssets: true, errContains: "requires both"},
@@ -69,17 +68,6 @@ func TestPluginGitHubConfig(t *testing.T) {
 				require.Nil(t, fixture)
 				require.Equal(t, tc.org, config.Org)
 				require.Equal(t, tc.installationID, config.InstallationID)
-			case tc.environment == "local":
-				require.Nil(t, client)
-				require.Same(t, fixture, config.Client)
-				require.Equal(t, "local-fixture", config.Org)
-				require.EqualValues(t, 1, config.InstallationID)
-				_, err := fixture.CreatePrivateRepository(t.Context(), config.InstallationID, config.Org, "test-repo")
-				require.NoError(t, err)
-				otherConfig, _, otherFixture, err := newPluginGitHubConfig(c, nil, tracer)
-				require.NoError(t, err)
-				_, err = otherFixture.CreatePrivateRepository(t.Context(), otherConfig.InstallationID, otherConfig.Org, "test-repo")
-				require.ErrorIs(t, err, ghclient.ErrRepositoryNameTaken, "separate commands share the fixture store")
 			default:
 				require.Nil(t, config)
 				require.Nil(t, client)
@@ -87,4 +75,26 @@ func TestPluginGitHubConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPluginGitHubConfigLocalFixture(t *testing.T) {
+	t.Parallel()
+	flags := flag.NewFlagSet("local fixture", flag.ContinueOnError)
+	flags.String("environment", "local", "")
+	flags.String("assets-uri", t.TempDir(), "")
+	c := cli.NewContext(cli.NewApp(), flags, nil)
+	tracer := noop.NewTracerProvider()
+
+	config, client, fixture, err := newPluginGitHubConfig(c, nil, tracer)
+	require.NoError(t, err)
+	require.Nil(t, client)
+	require.Same(t, fixture, config.Client)
+	require.Equal(t, "local-fixture", config.Org)
+	require.EqualValues(t, 1, config.InstallationID)
+	_, err = fixture.CreatePrivateRepository(t.Context(), config.InstallationID, config.Org, "test-repo")
+	require.NoError(t, err)
+	otherConfig, _, otherFixture, err := newPluginGitHubConfig(c, nil, tracer)
+	require.NoError(t, err)
+	_, err = otherFixture.CreatePrivateRepository(t.Context(), otherConfig.InstallationID, otherConfig.Org, "test-repo")
+	require.ErrorIs(t, err, ghclient.ErrRepositoryNameTaken, "separate commands share the fixture store")
 }

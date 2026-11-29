@@ -179,6 +179,11 @@ func TestForRepository(t *testing.T) {
 				} else {
 					require.NotErrorIs(t, err, ErrRepositoryConflict)
 				}
+				if tt.verifyStatus == http.StatusNotFound {
+					require.ErrorIs(t, err, ErrRepoNotFound)
+				} else {
+					require.NotErrorIs(t, err, ErrRepoNotFound)
+				}
 				require.Nil(t, scoped)
 			}
 			token, err := client.InstallationToken(t.Context(), 1)

@@ -95,14 +95,10 @@ func (p *InMemoryGitHubPublisher) CreatePrivateRepository(_ context.Context, ins
 		return id, nil
 	}
 
-	if legacy := legacyRepositoryKey(owner, repo, "main"); legacy != key {
-		if _, err := os.Stat(p.snapshotPath("repositories", legacy)); err == nil {
-			return 0, fmt.Errorf("create local fixture repository: %w", ghclient.ErrRepositoryNameTaken)
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return 0, fmt.Errorf("check legacy local fixture repository: %w", err)
-		}
+	path, err := p.repositorySnapshotPath(owner, repo, "main")
+	if err != nil {
+		return 0, fmt.Errorf("check legacy local fixture repository: %w", err)
 	}
-	path := p.snapshotPath("repositories", key)
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // Path is a SHA-256 filename beneath the configured local-only root.
 	if errors.Is(err, fs.ErrExist) {
 		return 0, fmt.Errorf("create local fixture repository: %w", ghclient.ErrRepositoryNameTaken)
@@ -134,10 +130,11 @@ func (p *InMemoryGitHubPublisher) ForRepository(_ context.Context, installationI
 		}
 		return scoped, nil
 	}
-	_, err := os.Stat(p.snapshotPath("repositories", key))
-	if legacy := legacyRepositoryKey(owner, repo, "main"); errors.Is(err, fs.ErrNotExist) && legacy != key {
-		_, err = os.Stat(p.snapshotPath("repositories", legacy))
+	path, err := p.repositorySnapshotPath(owner, repo, "main")
+	if err != nil {
+		return nil, fmt.Errorf("find legacy local fixture repository: %w", err)
 	}
+	_, err = os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ghclient.ErrRepoNotFound
 	}
@@ -162,7 +159,7 @@ func (s *localGitHubRepository) PushFiles(ctx context.Context, installationID in
 	if !s.matches(installationID, owner, repo) {
 		return "", ghclient.ErrRepositoryConflict
 	}
-	return s.publisher.PushFiles(ctx, installationID, owner, repo, branch, message, files)
+	return s.publisher.PushFiles(ctx, installationID, s.owner, s.repo, branch, message, files)
 }
 
 func (s *localGitHubRepository) AddCollaborator(ctx context.Context, installationID int64, owner, repo, username, permission string) error {
@@ -208,7 +205,11 @@ func (p *InMemoryGitHubPublisher) PushFiles(_ context.Context, _ int64, owner, r
 		p.files[key] = cloneFiles(files, nil)
 		return "local-fixture", nil
 	}
-	if err := p.writeJSON(p.snapshotPath("repositories", key), cloneFiles(files, nil)); err != nil {
+	path, err := p.repositorySnapshotPath(owner, repo, branch)
+	if err != nil {
+		return "", fmt.Errorf("find legacy local fixture repository: %w", err)
+	}
+	if err := p.writeJSON(path, cloneFiles(files, nil)); err != nil {
 		return "", fmt.Errorf("write local fixture repository: %w", err)
 	}
 	return "local-fixture", nil
@@ -271,11 +272,12 @@ func (p *InMemoryGitHubPublisher) GetRepoFiles(_ context.Context, _ int64, owner
 		return cloneFiles(files, include), nil
 	}
 
-	files := make(map[string][]byte)
-	err := p.readJSON(p.snapshotPath("repositories", key), &files)
-	if legacy := legacyRepositoryKey(owner, repo, branch); errors.Is(err, fs.ErrNotExist) && legacy != key {
-		err = p.readJSON(p.snapshotPath("repositories", legacy), &files)
+	path, err := p.repositorySnapshotPath(owner, repo, branch)
+	if err != nil {
+		return nil, fmt.Errorf("find legacy local fixture repository: %w", err)
 	}
+	files := make(map[string][]byte)
+	err = p.readJSON(path, &files)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ghclient.ErrRepoNotFound
 	}
@@ -312,13 +314,29 @@ func (p *InMemoryGitHubPublisher) key(owner, repo, branch string) string {
 }
 
 // Old persisted filenames hash the original spelling, which must be supplied
-// by the caller. New writes and repository IDs always use the canonical key.
+// by the caller. Repository IDs use the canonical key.
 func legacyRepositoryKey(owner, repo, branch string) string {
 	return owner + "/" + repo + "/" + branch
 }
 
 func (p *InMemoryGitHubPublisher) collaboratorKey(owner, repo, username string) string {
 	return p.key(owner, repo, username)
+}
+
+// Honor an exact legacy spelling before the canonical path, so a newly
+// created canonical snapshot cannot shadow an existing mixed-case snapshot.
+// Legacy files have no name metadata; their hashes cannot reveal other spellings.
+func (p *InMemoryGitHubPublisher) repositorySnapshotPath(owner, repo, branch string) (string, error) {
+	key := p.key(owner, repo, branch)
+	if legacy := legacyRepositoryKey(owner, repo, branch); legacy != key {
+		path := p.snapshotPath("repositories", legacy)
+		if _, err := os.Stat(path); err == nil {
+			return path, nil
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("stat repository snapshot: %w", err)
+		}
+	}
+	return p.snapshotPath("repositories", key), nil
 }
 
 func (p *InMemoryGitHubPublisher) snapshotPath(kind, key string) string {
