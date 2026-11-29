@@ -178,16 +178,16 @@ func TestOperatorClientRedirectHostPolicy(t *testing.T) {
 	const denied = "https://other.example/return"
 	_, err = ti.service.CreateUserSessionClient(ctx, createClientPayload(id.String(), allowed, denied))
 	requireOopsCode(t, err, oops.CodeBadRequest)
-	var storedCount int
-	require.NoError(t, ti.conn.QueryRow(ctx, `SELECT count(*) FROM user_session_clients WHERE user_session_issuer_id = $1`, id).Scan(&storedCount))
+	auth, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	storedCount, err := repo.New(ti.conn).CountUserSessionIssuerClientsForMigration(ctx, repo.CountUserSessionIssuerClientsForMigrationParams{UserSessionIssuerID: id, OrganizationID: auth.ActiveOrganizationID})
+	require.NoError(t, err)
 	require.Zero(t, storedCount, "rejected creates must not persist any client row")
 
 	created, err := ti.service.CreateUserSessionClient(ctx, createClientPayload(id.String(), allowed))
 	require.NoError(t, err)
 	_, err = ti.service.UpdateUserSessionClientRedirectURIs(ctx, updateRedirectURIsPayload(created.Client.ID, denied))
 	requireOopsCode(t, err, oops.CodeBadRequest)
-	auth, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
 	stored, err := repo.New(ti.conn).GetUserSessionClientByID(ctx, repo.GetUserSessionClientByIDParams{
 		ID: uuid.MustParse(created.Client.ID), ProjectID: *auth.ProjectID, OrganizationID: auth.ActiveOrganizationID,
 	})
