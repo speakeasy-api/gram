@@ -39,7 +39,7 @@ export type UpdateUserSessionIssuerFormClientIdMetadataAdmissionMode =
  */
 export type UpdateUserSessionIssuerForm = {
   /**
-   * Restrict OAuth client redirects to these exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.
+   * Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.
    */
   allowedRedirectHosts?: Array<string> | undefined;
   /**

@@ -1831,7 +1831,7 @@ func (s *Service) validateConsentChallenge(ctx context.Context, endpoint *Resolv
 	}
 	// A challenge can outlive the issuer policy that allowed its callback.
 	if !challengeState.FirstParty && !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, challengeState.RedirectURI) {
-		return oops.E(oops.CodeBadRequest, nil, redirectHostDeniedDescription)
+		return oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription)
 	}
 	if challengeState.FirstParty && !challengeState.CodeReconnect.reviewReady() {
 		return oops.E(oops.CodeBadRequest, nil, "first-party connect challenges have no approval step")

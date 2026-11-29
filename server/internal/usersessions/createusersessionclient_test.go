@@ -182,4 +182,11 @@ func TestOperatorClientRedirectHostPolicy(t *testing.T) {
 	require.NoError(t, err)
 	_, err = ti.service.UpdateUserSessionClientRedirectURIs(ctx, updateRedirectURIsPayload(created.Client.ID, denied))
 	requireOopsCode(t, err, oops.CodeBadRequest)
+	auth, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	stored, err := repo.New(ti.conn).GetUserSessionClientByID(ctx, repo.GetUserSessionClientByIDParams{
+		ID: uuid.MustParse(created.Client.ID), ProjectID: *auth.ProjectID, OrganizationID: auth.ActiveOrganizationID,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{allowed}, stored.RedirectUris)
 }

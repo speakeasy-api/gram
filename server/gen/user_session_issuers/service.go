@@ -78,9 +78,9 @@ type CreateUserSessionIssuerPayload struct {
 	AuthnChallengeMode string
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours int
-	// Restrict OAuth client redirects to these exact hostnames or IP addresses. Do
-	// not include a scheme, port, path, or wildcard. An empty list adds no
-	// restriction.
+	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
+	// addresses. Do not include a scheme, port, path, or wildcard. An empty list
+	// adds no restriction.
 	AllowedRedirectHosts []string
 }
 
@@ -160,8 +160,9 @@ type UpdateUserSessionIssuerPayload struct {
 	AuthnChallengeMode *string
 	// Maximum issued user session lifetime, in hours.
 	SessionDurationHours *int
-	// Restrict OAuth client redirects to these exact hostnames or IP addresses.
-	// Omit to leave unchanged; pass an empty array to remove the restriction.
+	// Restrict OAuth client redirects to at most 100 exact hostnames or IP
+	// addresses. Omit to leave unchanged; pass an empty array to remove the
+	// restriction.
 	AllowedRedirectHosts []string `json:"allowed_redirect_hosts,omitzero"`
 	// Which CIMD (OAuth Client ID Metadata Document) clients this issuer admits.
 	// 'presets' admits Speakeasy's curated catalog plus this issuer's custom URLs;

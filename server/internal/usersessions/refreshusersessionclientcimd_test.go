@@ -552,4 +552,9 @@ func TestRefreshUserSessionClientCIMD_RedirectHostPolicy(t *testing.T) {
 	ds.set(t, func(ds *cimdDocServer) { ds.doc["redirect_uris"] = []any{"https://other.example/return"} })
 	_, err = ti.service.RefreshUserSessionClientCIMD(ctx, refreshPayload(seeded.ID.String()))
 	requireOopsCode(t, err, oops.CodeInvalid)
+	require.ErrorContains(t, err, "redirect_uri host is not allowed by this issuer")
+
+	ds.set(t, func(ds *cimdDocServer) { ds.doc["redirect_uris"] = []any{"https://client.example/return"} })
+	_, err = ti.service.RefreshUserSessionClientCIMD(ctx, refreshPayload(seeded.ID.String()))
+	require.NoError(t, err)
 }

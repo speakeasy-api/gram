@@ -18,7 +18,8 @@ func TestNormalizeRedirectHosts(t *testing.T) {
 	got, err := oauthwire.NormalizeRedirectHosts([]string{" EXAMPLE.com. ", "example.com", "[::1]", "127.0.0.1", "localhost"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"127.0.0.1", "::1", "example.com", "localhost"}, got)
-	for _, host := range []string{"", ".", "https://example.com", "example.com/cb", "example.com:443", "a@b.test", "*.example.com", "example..com", "[example.com]", "-bad.test", "::1%eth0", "K.test"} {
+	// The Kelvin sign must not pass validation through non-ASCII case folding.
+	for _, host := range []string{"", ".", "https://example.com", "example.com/cb", "example.com:443", "a@b.test", "*.example.com", "example..com", "[example.com]", "-bad.test", "::1%eth0", "\u212a.test"} {
 		_, err := oauthwire.NormalizeRedirectHosts([]string{host})
 		require.Errorf(t, err, "host %q", host)
 	}

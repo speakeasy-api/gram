@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+const RedirectHostDeniedDescription = "redirect_uri host is not allowed by this issuer"
+
 var redirectDNSLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // NormalizeRedirectHosts validates an issuer policy at write time. A nil slice
@@ -89,7 +91,7 @@ func RedirectHost(rawURI string) (string, bool) {
 func ValidateRegistrationRedirectHosts(allowed, uris []string) *Error {
 	for _, uri := range uris {
 		if !RedirectHostAllowed(allowed, uri) {
-			return &Error{Code: "invalid_redirect_uri", Description: "redirect_uri host is not allowed by this issuer"}
+			return &Error{Code: "invalid_redirect_uri", Description: RedirectHostDeniedDescription}
 		}
 	}
 	return nil

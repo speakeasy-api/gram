@@ -103,7 +103,9 @@ func TestOrganizationIssuerRedirectInventory(t *testing.T) {
 	}, view.RegisteredRedirectClients)
 	mux := goahttp.NewMuxer()
 	getIssuer := func(ctx context.Context, request any) (any, error) {
-		return ti.service.GetIssuer(ctx, request.(*orggen.GetIssuerPayload))
+		payload, ok := request.(*orggen.GetIssuerPayload)
+		require.True(t, ok)
+		return ti.service.GetIssuer(ctx, payload)
 	}
 	issuerhttp.MountGetIssuerHandler(mux, issuerhttp.NewGetIssuerHandler(
 		getIssuer, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil,

@@ -28,14 +28,18 @@ func TestSetClientAdmissionRequiresConfirmationAndAValidMode(t *testing.T) {
 		{args: `{"project_slug":"default","mcp_id":"target","mode":"reporting","confirmed":true}`, code: "invalid_request"},
 		{args: `{"project_slug":"default","mcp_id":"target","confirmed":true}`, code: "invalid_request"},
 	} {
-		_, err := tool.Invoke(ctx, json.RawMessage(tc.args))
-		var refusal *ToolRefusalError
-		require.ErrorAs(t, err, &refusal)
-		var decoded clientAdmissionErrorResult
-		require.NoError(t, json.Unmarshal([]byte(refusal.Payload), &decoded))
-		require.Equal(t, tc.code, decoded.Code)
+		t.Run(tc.args, func(t *testing.T) {
+			_, err := tool.Invoke(ctx, json.RawMessage(tc.args))
+			var refusal *ToolRefusalError
+			require.ErrorAs(t, err, &refusal)
+			var decoded clientAdmissionErrorResult
+			require.NoError(t, json.Unmarshal([]byte(refusal.Payload), &decoded))
+			require.Equal(t, tc.code, decoded.Code)
+			if tc.code == "confirmation_required" {
+				require.Contains(t, decoded.Message, "confirmed: true")
+			}
+		})
 	}
-
 }
 
 // Each mode carries a different consequence for end users; the result explains

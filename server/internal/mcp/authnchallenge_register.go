@@ -240,8 +240,6 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 	return nil
 }
 
-const redirectHostDeniedDescription = "redirect_uri host is not allowed by this issuer"
-
 // writeDCRError emits an RFC 7591 §3.2.2 client registration error response.
 // Status is 400 with a JSON body { "error": "<code>", "error_description": "..." }.
 func writeDCRError(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, code, description string) error {

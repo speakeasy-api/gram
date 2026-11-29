@@ -143,7 +143,9 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	s.recordPrivateOAuthAuthority(ctx, challengeState.Endpoint.Authority, authorityStarted, nil)
 
 	if !challengeState.FirstParty && !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, challengeState.RedirectURI) {
-		return oops.E(oops.CodeBadRequest, nil, redirectHostDeniedDescription).LogWarn(ctx, logger)
+		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		s.endAttemptOnce(ctx, logger, challengeState.connectionAttempt(s.aiCatalog.SnapshotFor(ctx), endpoint), mcpconnectionattempts.StepInboundSignIn, mcpconnectionattempts.CodeRedirectURIMismatch, mcpconnectionattempts.FromRequest(r))
+		return oops.WithBrowserReason(oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription).LogWarn(ctx, logger), oauthui.ReasonInvalidClient)
 	}
 
 	// Ready bootstrap URLs carry no browser proof themselves. Check the

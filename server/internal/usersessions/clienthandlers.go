@@ -332,7 +332,7 @@ func (s *Service) RefreshUserSessionClientCIMD(ctx context.Context, payload *gen
 	}
 
 	if denial := oauthwire.ValidateRegistrationRedirectHosts(issuer.AllowedRedirectHosts, result.Document.RedirectURIs); denial != nil {
-		return nil, oops.E(oops.CodeInvalid, denial, "%s", denial.Description).LogError(ctx, logger)
+		return nil, oops.E(oops.CodeInvalid, denial, "metadata document failed validation: %s; the cached copy was discarded and the document will be re-read on the client's next authorization", denial.Description).LogError(ctx, logger)
 	}
 
 	// A document that drops private_key_jwt after committing to it is

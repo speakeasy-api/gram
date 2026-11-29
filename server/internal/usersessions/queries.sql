@@ -60,6 +60,16 @@ WHERE id = @id
   AND (project_id = @project_id::uuid OR (project_id IS NULL AND organization_id = @organization_id::text))
   AND deleted IS FALSE;
 
+-- name: LockUserSessionIssuerRedirectPolicy :one
+-- Hold the policy stable through a client write and reject a change of owner.
+SELECT allowed_redirect_hosts
+FROM user_session_issuers
+WHERE id = @id
+  AND project_id IS NOT DISTINCT FROM sqlc.narg('owner_project_id')::uuid
+  AND (project_id IS NOT NULL OR organization_id = @organization_id::text)
+  AND deleted IS FALSE
+FOR SHARE;
+
 -- name: GetSharedUserSessionIssuerByID :one
 -- Loads an issuer by id alone for its shared authorization server, served at
 -- <origin>/oauth/usi/{id}. That URL carries no project or organization, so
@@ -299,7 +309,7 @@ WHERE issuer.id = @id
   );
 
 -- name: SetUserSessionClientProjectFixture :exec
--- Builds legacy registration placements that normal registration cannot create.
+-- Test fixture: build legacy placements that normal registration cannot create.
 UPDATE user_session_clients
 SET project_id = @project_id::uuid
 WHERE id = @id::uuid;

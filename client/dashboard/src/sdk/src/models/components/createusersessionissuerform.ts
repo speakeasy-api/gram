@@ -39,7 +39,7 @@ export type CreateUserSessionIssuerFormAuthorizationServerMode = ClosedEnum<
  */
 export type CreateUserSessionIssuerForm = {
   /**
-   * Restrict OAuth client redirects to these exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.
+   * Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.
    */
   allowedRedirectHosts?: Array<string> | undefined;
   /**

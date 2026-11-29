@@ -517,6 +517,7 @@ func UserSessionIssuerView(row repo.UserSessionIssuer) *types.UserSessionIssuer 
 		AuthnChallengeMode:                   row.AuthnChallengeMode,
 		SessionDurationHours:                 int(dur / time.Hour),
 		AllowedRedirectHosts:                 allowedRedirectHosts,
+		RegisteredRedirectClients:            nil,
 		ClientIDMetadataAdmissionMode:        string(mode),
 		TrustedRemoteSessionIssuerID:         conv.FromNullableUUID(row.TrustedRemoteSessionIssuerID),
 		TrustedRemoteSessionClientID:         conv.FromNullableUUID(row.TrustedRemoteSessionClientID),

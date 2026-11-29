@@ -74,6 +74,24 @@ func validateRedirectFragments(uris []string) error {
 	return nil
 }
 
+// validateLockedRedirectPolicy uses the current issuer policy and prevents it
+// from changing before the client mutation commits.
+func validateLockedRedirectPolicy(ctx context.Context, queries *repo.Queries, issuer repo.UserSessionIssuer, orgID string, redirects []string) *oops.ShareableError {
+	hosts, err := queries.LockUserSessionIssuerRedirectPolicy(ctx, repo.LockUserSessionIssuerRedirectPolicyParams{
+		ID: issuer.ID, OwnerProjectID: issuer.ProjectID, OrganizationID: orgID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return oops.E(oops.CodeNotFound, err, "user session issuer not found")
+	}
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "lock issuer redirect policy")
+	}
+	if denial := oauthwire.ValidateRegistrationRedirectHosts(hosts, redirects); denial != nil {
+		return oops.E(oops.CodeBadRequest, denial, "%s", denial.Description)
+	}
+	return nil
+}
+
 // CreateUserSessionClient registers a confidential client on an operator's
 // behalf. Speakeasy mints the client_id and secret; the secret is returned
 // once and only its bcrypt hash is stored, exactly as /register does.
@@ -132,10 +150,6 @@ func (s *Service) CreateUserSessionClient(ctx context.Context, payload *gen.Crea
 		return nil, oops.E(oops.CodeUnexpected, err, "validate client registration").LogError(ctx, logger)
 	}
 
-	if denial := oauthwire.ValidateRegistrationRedirectHosts(issuer.AllowedRedirectHosts, req.RedirectURIs); denial != nil {
-		return nil, oops.E(oops.CodeBadRequest, denial, "%s", denial.Description).LogError(ctx, logger)
-	}
-
 	secret, secretHash, err := MintClientSecret()
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "mint client secret").LogError(ctx, logger)
@@ -147,7 +161,11 @@ func (s *Service) CreateUserSessionClient(ctx context.Context, payload *gen.Crea
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
-	row, err := repo.New(dbtx).CreateUserSessionClient(ctx, repo.CreateUserSessionClientParams{
+	txQueries := repo.New(dbtx)
+	if err := validateLockedRedirectPolicy(ctx, txQueries, issuer, authCtx.ActiveOrganizationID, req.RedirectURIs); err != nil {
+		return nil, err.LogError(ctx, logger)
+	}
+	row, err := txQueries.CreateUserSessionClient(ctx, repo.CreateUserSessionClientParams{
 		UserSessionIssuerID: issuer.ID,
 		ClientID:            "client_" + uuid.NewString(),
 		ClientSecretHash:    pgtype.Text{String: secretHash, Valid: true},
@@ -252,10 +270,6 @@ func (s *Service) UpdateUserSessionClientRedirectURIs(ctx context.Context, paylo
 		return nil, oops.E(oops.CodeBadRequest, nil, "redirect URIs of a CIMD client come from its metadata document and cannot be edited").LogError(ctx, logger)
 	}
 
-	if denial := oauthwire.ValidateRegistrationRedirectHosts(issuer.AllowedRedirectHosts, payload.RedirectUris); denial != nil {
-		return nil, oops.E(oops.CodeBadRequest, denial, "%s", denial.Description).LogError(ctx, logger)
-	}
-
 	for _, u := range payload.RedirectUris {
 		err := oauthwire.ValidateRedirectURI(u)
 		if err == nil {
@@ -280,7 +294,11 @@ func (s *Service) UpdateUserSessionClientRedirectURIs(ctx context.Context, paylo
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
-	after, err := repo.New(dbtx).UpdateUserSessionClientRedirectURIs(ctx, repo.UpdateUserSessionClientRedirectURIsParams{
+	txQueries := repo.New(dbtx)
+	if err := validateLockedRedirectPolicy(ctx, txQueries, issuer, authCtx.ActiveOrganizationID, payload.RedirectUris); err != nil {
+		return nil, err.LogError(ctx, logger)
+	}
+	after, err := txQueries.UpdateUserSessionClientRedirectURIs(ctx, repo.UpdateUserSessionClientRedirectURIsParams{
 		RedirectUris:   payload.RedirectUris,
 		ID:             before.ID,
 		ProjectID:      *authCtx.ProjectID,

@@ -193,7 +193,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 	if !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, req.RedirectURI) {
 		t.Refuse(ctx, mcpconnectionattempts.CodeRedirectURIMismatch)
 		page.Reason = oauthui.ReasonInvalidClient
-		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidRequest, redirectHostDeniedDescription)
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidRequest, oauthwire.RedirectHostDeniedDescription)
 	}
 
 	// Shadow AI blocking, refused inline for the same reason an admission

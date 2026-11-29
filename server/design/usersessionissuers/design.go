@@ -546,7 +546,7 @@ func userSessionIssuerCreationAttributes() {
 		Maximum(2562047)
 	})
 
-	Attribute("allowed_redirect_hosts", ArrayOf(String), "Restrict OAuth client redirects to these exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.")
+	Attribute("allowed_redirect_hosts", ArrayOf(String), "Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.")
 
 	Required("slug", "authn_challenge_mode", "session_duration_hours")
 }
@@ -565,7 +565,7 @@ var UpdateUserSessionIssuerForm = Type("UpdateUserSessionIssuerForm", func() {
 		Minimum(1)
 		Maximum(2562047)
 	})
-	Attribute("allowed_redirect_hosts", ArrayOf(String), "Restrict OAuth client redirects to these exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.", func() {
+	Attribute("allowed_redirect_hosts", ArrayOf(String), "Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.", func() {
 		// The generated Go client must omit nil but still send an explicit empty array.
 		Meta("struct:tag:json", "allowed_redirect_hosts,omitzero")
 	})

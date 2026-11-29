@@ -5571,6 +5571,30 @@ func (q *Queries) LockUserSessionIssuerForOwnerBinding(ctx context.Context, user
 	return err
 }
 
+const lockUserSessionIssuerRedirectPolicy = `-- name: LockUserSessionIssuerRedirectPolicy :one
+SELECT allowed_redirect_hosts
+FROM user_session_issuers
+WHERE id = $1
+  AND project_id IS NOT DISTINCT FROM $2::uuid
+  AND (project_id IS NOT NULL OR organization_id = $3::text)
+  AND deleted IS FALSE
+FOR SHARE
+`
+
+type LockUserSessionIssuerRedirectPolicyParams struct {
+	ID             uuid.UUID
+	OwnerProjectID uuid.NullUUID
+	OrganizationID string
+}
+
+// Hold the policy stable through a client write and reject a change of owner.
+func (q *Queries) LockUserSessionIssuerRedirectPolicy(ctx context.Context, arg LockUserSessionIssuerRedirectPolicyParams) ([]string, error) {
+	row := q.db.QueryRow(ctx, lockUserSessionIssuerRedirectPolicy, arg.ID, arg.OwnerProjectID, arg.OrganizationID)
+	var allowed_redirect_hosts []string
+	err := row.Scan(&allowed_redirect_hosts)
+	return allowed_redirect_hosts, err
+}
+
 const mergeDuplicateUserSessionIssuerCimdClients = `-- name: MergeDuplicateUserSessionIssuerCimdClients :execrows
 UPDATE user_session_issuer_cimd_clients AS source
 SET deleted_at = clock_timestamp(),
@@ -7599,7 +7623,7 @@ type SetUserSessionClientProjectFixtureParams struct {
 	ID        uuid.UUID
 }
 
-// Builds legacy registration placements that normal registration cannot create.
+// Test fixture: build legacy placements that normal registration cannot create.
 func (q *Queries) SetUserSessionClientProjectFixture(ctx context.Context, arg SetUserSessionClientProjectFixtureParams) error {
 	_, err := q.db.Exec(ctx, setUserSessionClientProjectFixture, arg.ProjectID, arg.ID)
 	return err
