@@ -11,7 +11,10 @@ import (
 
 const RedirectHostDeniedDescription = "redirect_uri host is not allowed by this issuer"
 
-var redirectDNSLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+var (
+	redirectDNSLabel        = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	numericRedirectDNSLabel = regexp.MustCompile(`^(?:[0-9]+|0x[0-9a-f]*)$`)
+)
 
 // NormalizeRedirectHosts validates an issuer policy at write time. A nil slice
 // means no change on update; an explicitly empty slice clears the restriction.
@@ -42,7 +45,11 @@ func NormalizeRedirectHosts(hosts []string) ([]string, error) {
 }
 
 func canonicalRedirectHost(s string) (string, bool) {
-	if addr, err := netip.ParseAddr(s); err == nil {
+	ip := s
+	if !strings.Contains(ip, ":") {
+		ip = strings.TrimSuffix(ip, ".")
+	}
+	if addr, err := netip.ParseAddr(ip); err == nil {
 		return addr.String(), addr.Zone() == ""
 	}
 	// Require ASCII (internationalized names can be supplied as Punycode).
@@ -53,7 +60,10 @@ func canonicalRedirectHost(s string) (string, bool) {
 		}
 	}
 	host := strings.ToLower(strings.TrimSuffix(s, "."))
-	if len(host) > 253 {
+	// Browsers treat these suffixes as IPv4, not DNS. Only accept the
+	// canonical IP literals handled above.
+	lastLabel := host[strings.LastIndexByte(host, '.')+1:]
+	if len(host) > 253 || numericRedirectDNSLabel.MatchString(lastLabel) {
 		return "", false
 	}
 	for label := range strings.SplitSeq(host, ".") {

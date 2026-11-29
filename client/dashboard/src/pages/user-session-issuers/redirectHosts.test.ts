@@ -14,6 +14,9 @@ it.each([
 
 it.each([
   "*.example.com",
+  "127.1",
+  "0x7f000001",
+  "example.123",
   "example.com:8443",
   "example.com/callback",
   "com.example.app://oauth/return",

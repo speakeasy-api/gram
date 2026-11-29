@@ -117,6 +117,17 @@ export function parseRedirectHost(
       error: "Enter a hostname like auth.example.com, or an IP address.",
     };
   }
+  if (/^(?:[0-9]+|0x[0-9a-f]*)$/.test(host.split(".").at(-1) ?? "")) {
+    // The browser rewrites non-canonical IPv4 spellings. Reject rather than
+    // store a hostname that a browser interprets as a different destination.
+    try {
+      if (new URL(`http://${host}/`).hostname === host)
+        return { host, fromUrl };
+    } catch {
+      // A numeric DNS suffix is not a valid browser destination.
+    }
+    return { error: "Enter a canonical IPv4 address like 127.0.0.1." };
+  }
   return { host, fromUrl };
 }
 
