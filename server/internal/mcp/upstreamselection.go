@@ -1285,6 +1285,7 @@ func (s *Service) agentKeyMemberChoices(ctx context.Context, organizationID stri
 				CustomDomainID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 				IsPublic:                  false,
 				idJAGConfigured:           false,
+				issuerAttachmentScope:     "",
 				issuerStamped:             false,
 				McpServerID:               uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 				MetaMcpServerID:           uuid.NullUUID{UUID: uuid.Nil, Valid: false},

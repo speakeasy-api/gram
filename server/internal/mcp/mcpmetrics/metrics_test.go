@@ -84,6 +84,54 @@ func TestMetrics_RecordMCPRequestDuration(t *testing.T) {
 	})
 }
 
+// testFlow is the flow the OAuth flow recording tests record against.
+var testFlow = OAuthFlow{IssuerID: "issuer-1", MCPSlug: "mcp-slug-1", RegistrationKind: RegistrationKindDCR}
+
+// The registration kind is the dimension that tells which issuers still have
+// dynamically registered clients signing in, so every oauth.flow.* counter
+// carries it next to the issuer and endpoint.
+func TestMetrics_OAuthFlowCountersCarryRegistrationKind(t *testing.T) {
+	t.Parallel()
+
+	reader := sdkmetric.NewManualReader()
+	m := NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), testenv.NewLogger(t))
+	flow := OAuthFlow{IssuerID: "issuer-1", MCPSlug: "mcp-slug-1", RegistrationKind: RegistrationKindCIMD}
+
+	m.RecordOAuthFlowStarted(t.Context(), flow)
+	m.RecordOAuthFlowCompleted(t.Context(), flow)
+	m.RecordOAuthFlowFailed(t.Context(), flow, OAuthFlowStageToken)
+	m.RecordOAuthFlowDeclined(t.Context(), flow, OAuthFlowStageConsent)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &rm))
+	seen := map[string]bool{}
+	for _, scope := range rm.ScopeMetrics {
+		for _, metric := range scope.Metrics {
+			sum, ok := metric.Data.(metricdata.Sum[int64])
+			if !ok {
+				continue
+			}
+			for _, dp := range sum.DataPoints {
+				kind, ok := dp.Attributes.Value(attr.UserSessionClientRegistrationKindKey)
+				if !ok {
+					continue
+				}
+				require.Equal(t, "cimd", kind.AsString(), metric.Name)
+				issuer, ok := dp.Attributes.Value(attr.UserSessionIssuerIDKey)
+				require.True(t, ok, metric.Name)
+				require.Equal(t, "issuer-1", issuer.AsString(), metric.Name)
+				seen[metric.Name] = true
+			}
+		}
+	}
+	require.Equal(t, map[string]bool{
+		"oauth.flow.started":   true,
+		"oauth.flow.completed": true,
+		"oauth.flow.failed":    true,
+		"oauth.flow.declined":  true,
+	}, seen)
+}
+
 func TestNewMetrics_CreatesOAuthFlowCounters(t *testing.T) {
 	t.Parallel()
 
@@ -104,7 +152,7 @@ func TestMetrics_RecordOAuthFlowStarted(t *testing.T) {
 	m := NewMetrics(meter, testenv.NewLogger(t))
 
 	// Should not panic with a valid counter.
-	m.RecordOAuthFlowStarted(t.Context(), "issuer-1", "mcp-slug-1")
+	m.RecordOAuthFlowStarted(t.Context(), testFlow)
 }
 
 func TestMetrics_RecordOAuthFlowCompleted(t *testing.T) {
@@ -113,7 +161,7 @@ func TestMetrics_RecordOAuthFlowCompleted(t *testing.T) {
 	meter := testenv.NewMeterProvider(t).Meter("test")
 	m := NewMetrics(meter, testenv.NewLogger(t))
 
-	m.RecordOAuthFlowCompleted(t.Context(), "issuer-1", "mcp-slug-1")
+	m.RecordOAuthFlowCompleted(t.Context(), testFlow)
 }
 
 func TestMetrics_RecordOAuthFlowFailed(t *testing.T) {
@@ -122,7 +170,7 @@ func TestMetrics_RecordOAuthFlowFailed(t *testing.T) {
 	meter := testenv.NewMeterProvider(t).Meter("test")
 	m := NewMetrics(meter, testenv.NewLogger(t))
 
-	m.RecordOAuthFlowFailed(t.Context(), "issuer-1", "mcp-slug-1", OAuthFlowStageToken)
+	m.RecordOAuthFlowFailed(t.Context(), testFlow, OAuthFlowStageToken)
 }
 
 func TestMetrics_RecordOAuthFlowDeclined(t *testing.T) {
@@ -131,7 +179,7 @@ func TestMetrics_RecordOAuthFlowDeclined(t *testing.T) {
 	meter := testenv.NewMeterProvider(t).Meter("test")
 	m := NewMetrics(meter, testenv.NewLogger(t))
 
-	m.RecordOAuthFlowDeclined(t.Context(), "issuer-1", "mcp-slug-1", OAuthFlowStageConsent)
+	m.RecordOAuthFlowDeclined(t.Context(), testFlow, OAuthFlowStageConsent)
 }
 
 func TestMetrics_RecordOAuthAuthorityUnavailable(t *testing.T) {
@@ -158,10 +206,10 @@ func TestMetrics_RecordOAuthFlow_NilCountersDoNotPanic(t *testing.T) {
 	m := &Metrics{}
 
 	// All four must be nil-safe (counter construction can fail at startup).
-	m.RecordOAuthFlowStarted(t.Context(), "issuer-1", "mcp-slug-1")
-	m.RecordOAuthFlowCompleted(t.Context(), "issuer-1", "mcp-slug-1")
-	m.RecordOAuthFlowFailed(t.Context(), "issuer-1", "mcp-slug-1", OAuthFlowStageConsent)
-	m.RecordOAuthFlowDeclined(t.Context(), "issuer-1", "mcp-slug-1", OAuthFlowStageIDPCallback)
+	m.RecordOAuthFlowStarted(t.Context(), testFlow)
+	m.RecordOAuthFlowCompleted(t.Context(), testFlow)
+	m.RecordOAuthFlowFailed(t.Context(), testFlow, OAuthFlowStageConsent)
+	m.RecordOAuthFlowDeclined(t.Context(), testFlow, OAuthFlowStageIDPCallback)
 	m.RecordOAuthAuthorityUnavailable(t.Context(), "issuer-1", "mcp-slug-1", OAuthFlowStageToken)
 	m.RecordOAuthRefreshTokenReplayServed(t.Context(), "issuer-1", "mcp-slug-1")
 }

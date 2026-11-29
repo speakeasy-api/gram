@@ -408,9 +408,9 @@ func (s *Service) finishFederatedFailure(w http.ResponseWriter, r *http.Request,
 		}
 	}
 	if declined {
-		s.metrics.RecordOAuthFlowDeclined(ctx, state.UserSessionIssuerID.String(), endpoint.Slug, stage)
+		s.metrics.RecordOAuthFlowDeclined(ctx, state.oauthFlow(endpoint.Slug), stage)
 	} else {
-		s.metrics.RecordOAuthFlowFailed(ctx, state.UserSessionIssuerID.String(), endpoint.Slug, stage)
+		s.metrics.RecordOAuthFlowFailed(ctx, state.oauthFlow(endpoint.Slug), stage)
 	}
 	// Keep the OAuth redirect classification above while rendering browser
 	// request failures inline as 400 rather than an HTTP authentication challenge.

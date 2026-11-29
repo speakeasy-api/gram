@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -26,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
@@ -73,6 +75,28 @@ func (s *Service) HandleRegister(w http.ResponseWriter, r *http.Request) error {
 	return s.ServeRegister(w, r, endpoint)
 }
 
+// registrationTarget is where a registration request landed, as serveRegister
+// needs it. Per-endpoint and shared authorization servers each build one from
+// the issuer they resolved.
+type registrationTarget struct {
+	// issuerID is the user session issuer the client is registered with.
+	issuerID uuid.UUID
+
+	// attachmentScope is the owner kind of that issuer.
+	attachmentScope dcr.IssuerAttachmentScope
+
+	// logger attributes the request. It must carry the issuer id, and the
+	// organization id when the issuer has one, so every registration log line
+	// can be grouped by them.
+	logger *slog.Logger
+
+	// refused records registration metadata that parsed but was rejected, or
+	// a registration that failed on Speakeasy's side, wherever the
+	// authorization server can attribute it. code is the RFC 7591 error code,
+	// or "internal_error".
+	refused func(ctx context.Context, code string)
+}
+
 // ServeRegister implements RFC 7591 Dynamic Client Registration for
 // issuer-gated MCP servers. Post-resolution entry point shared by
 // HandleRegister after slug resolution. Public endpoint (no caller auth); the issuer's
@@ -81,33 +105,76 @@ func (s *Service) HandleRegister(w http.ResponseWriter, r *http.Request) error {
 // Generated client_secret is returned plaintext exactly once; only its
 // bcrypt hash is persisted in user_session_clients.client_secret_hash.
 func (s *Service) ServeRegister(w http.ResponseWriter, r *http.Request, endpoint *ResolvedMcpEndpoint) error {
-	refused := func(ctx context.Context, code string) {
-		what := mcpconnectionattempts.CodeRegistrationInvalid
-		if code == "internal_error" {
-			what = mcpconnectionattempts.CodeInternalError
-		}
-		s.connections.Once(ctx, connectionScope(endpoint, mcpconnectionattempts.AppDCR), mcpconnectionattempts.StepInboundAuthorize, what, mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Detail(code))
+	logger := endpoint.LogWith(s.logger).With(
+		attr.SlogToolsetMCPSlug(endpoint.Slug),
+		attr.SlogUserSessionIssuerID(endpoint.UserSessionIssuerID.String()),
+	)
+	if endpoint.OrganizationID != "" {
+		logger = logger.With(attr.SlogOrganizationID(endpoint.OrganizationID))
 	}
-	return s.serveRegister(w, r, endpoint.LogWith(s.logger).With(attr.SlogToolsetMCPSlug(endpoint.Slug)), endpoint.UserSessionIssuerID, refused)
+	return s.serveRegister(w, r, registrationTarget{
+		issuerID:        endpoint.UserSessionIssuerID,
+		attachmentScope: endpoint.issuerAttachmentScope,
+		logger:          logger,
+		refused: func(ctx context.Context, code string) {
+			what := mcpconnectionattempts.CodeRegistrationInvalid
+			if code == "internal_error" {
+				what = mcpconnectionattempts.CodeInternalError
+			}
+			s.connections.Once(ctx, connectionScope(endpoint, mcpconnectionattempts.AppDCR), mcpconnectionattempts.StepInboundAuthorize, what, mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Detail(code))
+		},
+	})
 }
 
 // serveRegister registers a client with the issuer. Clients belong to the
 // issuer, not to an MCP server, so per-endpoint and shared authorization
 // servers share it.
-// refused records registration metadata that parsed but was rejected, where a server is known.
-func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *slog.Logger, issuerID uuid.UUID, refused func(ctx context.Context, code string)) (retErr error) {
+//
+// Every request records exactly one outcome on dcr.registrations, through
+// recordOutcome; a request that ends without one is counted as an error.
+func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, target registrationTarget) (retErr error) {
 	ctx := r.Context()
-	refusalRecorded := false
-	refuse := func(code, description string) error {
-		refused(ctx, code)
-		refusalRecorded = true
-		return writeDCRError(ctx, w, logger, code, description)
+	logger := target.logger.With(attr.SlogUserSessionIssuerAttachmentScope(target.attachmentScope))
+
+	outcomeRecorded := false
+	// recordOutcome counts the request's outcome and returns the logger its
+	// log line is written with. A refusal's line also names the user agent,
+	// which the success line already carries.
+	recordOutcome := func(outcome dcr.Outcome, reason dcr.Reason, authMethod string) *slog.Logger {
+		outcomeRecorded = true
+		s.dcrMetrics.Record(ctx, dcr.Registration{Outcome: outcome, Reason: reason, AuthMethod: authMethod, AttachmentScope: target.attachmentScope})
+		if outcome == dcr.OutcomeRegistered {
+			return logger.With(attr.SlogDCRRegistrationOutcome(outcome))
+		}
+		return logger.With(
+			attr.SlogDCRRegistrationOutcome(outcome),
+			attr.SlogDCRRegistrationReason(reason),
+			attr.SlogHTTPRequestHeaderUserAgent(r.UserAgent()),
+		)
+	}
+	// Runs last, after any panic has been recorded as a refusal below.
+	defer func() {
+		if outcomeRecorded {
+			return
+		}
+		reason := dcr.ReasonInternal
+		if errors.Is(ctx.Err(), context.Canceled) {
+			reason = dcr.ReasonCanceled
+		}
+		recordOutcome(dcr.OutcomeError, reason, "")
+	}()
+
+	// A request that does not parse proves no client behind it, so it is
+	// counted without writing a connection attempt row.
+	malformed := func(reason dcr.Reason, description string) error {
+		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_malformed")
+		return writeDCRError(ctx, w, recordOutcome(dcr.OutcomeMalformed, reason, ""), "invalid_client_metadata", description)
 	}
 
 	if ct := r.Header.Get("Content-Type"); ct != "" {
 		mediaType, _, err := mime.ParseMediaType(ct)
 		if err != nil || mediaType != "application/json" {
-			return writeDCRError(ctx, w, logger, "invalid_client_metadata", "Content-Type must be application/json")
+			return malformed(dcr.ReasonContentType, "Content-Type must be application/json")
 		}
 	}
 
@@ -116,15 +183,30 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 	var req usersessions.RegistrationRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			return writeDCRError(ctx, w, logger, "invalid_client_metadata", fmt.Sprintf("request body exceeds %d bytes", dcrMaxBodyBytes))
+			return malformed(dcr.ReasonBodyTooLarge, fmt.Sprintf("request body exceeds %d bytes", dcrMaxBodyBytes))
 		}
-		return writeDCRError(ctx, w, logger, "invalid_client_metadata", "request body is not valid JSON")
+		if ctx.Err() == nil && isJSONMalformation(err) {
+			return malformed(dcr.ReasonInvalidJSON, "request body is not valid JSON")
+		}
+		// The body could not be read at all, which says nothing about the
+		// client's metadata; the deferred fallback counts it as an error.
+		return oops.E(oops.CodeBadRequest, err, "read registration request body").LogWarn(ctx, logger)
 	}
 
+	refusalRecorded := false
+	refuse := func(code, description string) error {
+		target.refused(ctx, code)
+		refusalRecorded = true
+		refusalLogger := recordOutcome(dcr.OutcomeInvalid, dcr.InvalidReason(code), "")
+		if req.ClientName != "" {
+			refusalLogger = refusalLogger.With(attr.SlogOAuthClientName(req.ClientName))
+		}
+		return writeDCRError(ctx, w, refusalLogger, code, description)
+	}
 	defer func() {
 		panicked := recover()
 		if (retErr != nil || panicked != nil) && !refusalRecorded && !errors.Is(ctx.Err(), context.Canceled) {
-			refused(ctx, "internal_error")
+			target.refused(ctx, "internal_error")
 		}
 		if panicked != nil {
 			panic(panicked)
@@ -165,7 +247,7 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 	}
 
 	row, err := usersessions_repo.New(s.db).CreateUserSessionClient(ctx, usersessions_repo.CreateUserSessionClientParams{
-		UserSessionIssuerID: issuerID,
+		UserSessionIssuerID: target.issuerID,
 		ClientID:            clientID,
 		ClientSecretHash:    clientSecretHash,
 		ClientName:          req.ClientName,
@@ -186,7 +268,9 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 		return oops.E(oops.CodeUnexpected, err, "failed to create user session client").LogError(ctx, logger)
 	}
 
-	logger.InfoContext(ctx, "user session client registered",
+	// A usable client exists from here on, so the request counts as
+	// registered even if writing the response below fails.
+	recordOutcome(dcr.OutcomeRegistered, dcr.ReasonNone, req.TokenEndpointAuthMethod).InfoContext(ctx, "user session client registered",
 		attr.SlogOAuthClientID(clientID),
 		attr.SlogOAuthClientName(req.ClientName),
 		attr.SlogOAuthRegisteredAuthMethod(req.TokenEndpointAuthMethod),
@@ -234,6 +318,19 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 		return oops.E(oops.CodeUnexpected, err, "failed to write response body").LogError(ctx, logger)
 	}
 	return nil
+}
+
+// isJSONMalformation reports whether a decode error means the body is not a
+// JSON client metadata document: a syntax or type error, or a body that is
+// empty or ends mid-value.
+func isJSONMalformation(err error) bool {
+	if _, ok := errors.AsType[*json.SyntaxError](err); ok {
+		return true
+	}
+	if _, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // writeDCRError emits an RFC 7591 §3.2.2 client registration error response.

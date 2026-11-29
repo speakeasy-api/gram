@@ -416,6 +416,19 @@ const (
 	// Alert on it alongside "denied_not_listed".
 	CIMDAdmissionOutcomeKey = attribute.Key("gram.cimd.admission_outcome")
 
+	// DCRRegistrationOutcomeKey is the outcome of one RFC 7591 Dynamic Client
+	// Registration request on a user session issuer — the per-outcome
+	// dimension on dcr.registrations: "registered", "invalid", "malformed",
+	// "error", and "denied_disabled".
+	DCRRegistrationOutcomeKey = attribute.Key("gram.dcr.registration_outcome")
+
+	// DCRRegistrationReasonKey is the bounded reason behind a
+	// dcr.registrations outcome other than "registered": the malformation
+	// ("content_type", "body_too_large", "invalid_json"), the RFC 7591 error
+	// code of an invalid request, "disabled" for a refusal by issuer policy,
+	// or "internal" and "canceled" for an error.
+	DCRRegistrationReasonKey = attribute.Key("gram.dcr.registration_reason")
+
 	// JWKSOriginKey is the host of a remote JWK Set URL — the per-key-host
 	// dimension on jwks.fetch.* metrics. Omitted for inline key sets, which
 	// have no fetch and no origin.
@@ -944,6 +957,16 @@ const (
 	UserSessionClientMigratedCountKey = attribute.Key("gram.user_session_client.migrated_count")
 	UserSessionIDKey                  = attribute.Key("gram.user_session.id")
 	UserSessionSubjectKindKey         = attribute.Key("gram.user_session.subject_kind")
+
+	// UserSessionIssuerAttachmentScopeKey is the kind of owner a user session
+	// issuer is attached to: "project", "organization", or "global". Never the
+	// owner's id, so it is safe as a metric dimension.
+	UserSessionIssuerAttachmentScopeKey = attribute.Key("gram.user_session_issuer.attachment_scope")
+
+	// UserSessionClientRegistrationKindKey is how a user session client came
+	// to exist, as told by its client_id: "dcr", "cimd", "first_party", and
+	// the reserved "operator".
+	UserSessionClientRegistrationKindKey = attribute.Key("gram.user_session_client.registration_kind")
 
 	// WorkloadIssuerIDKey is the workload_issuers row that vouches for a
 	// workload, never its issuer URL.
@@ -2369,6 +2392,22 @@ func SlogCIMDAdmissionOutcome[V ~string](v V) slog.Attr {
 	return slog.String(string(CIMDAdmissionOutcomeKey), string(v))
 }
 
+func DCRRegistrationOutcome[V ~string](v V) attribute.KeyValue {
+	return DCRRegistrationOutcomeKey.String(string(v))
+}
+
+func SlogDCRRegistrationOutcome[V ~string](v V) slog.Attr {
+	return slog.String(string(DCRRegistrationOutcomeKey), string(v))
+}
+
+func DCRRegistrationReason[V ~string](v V) attribute.KeyValue {
+	return DCRRegistrationReasonKey.String(string(v))
+}
+
+func SlogDCRRegistrationReason[V ~string](v V) slog.Attr {
+	return slog.String(string(DCRRegistrationReasonKey), string(v))
+}
+
 func JWKSOrigin(v string) attribute.KeyValue { return JWKSOriginKey.String(v) }
 func SlogJWKSOrigin(v string) slog.Attr      { return slog.String(string(JWKSOriginKey), v) }
 
@@ -3696,6 +3735,22 @@ func SlogWorkloadSubject(v string) slog.Attr      { return slog.String(string(Wo
 func UserSessionIssuerID(v string) attribute.KeyValue { return UserSessionIssuerIDKey.String(v) }
 func SlogUserSessionIssuerID(v string) slog.Attr {
 	return slog.String(string(UserSessionIssuerIDKey), v)
+}
+
+func UserSessionIssuerAttachmentScope[V ~string](v V) attribute.KeyValue {
+	return UserSessionIssuerAttachmentScopeKey.String(string(v))
+}
+
+func SlogUserSessionIssuerAttachmentScope[V ~string](v V) slog.Attr {
+	return slog.String(string(UserSessionIssuerAttachmentScopeKey), string(v))
+}
+
+func UserSessionClientRegistrationKind[V ~string](v V) attribute.KeyValue {
+	return UserSessionClientRegistrationKindKey.String(string(v))
+}
+
+func SlogUserSessionClientRegistrationKind[V ~string](v V) slog.Attr {
+	return slog.String(string(UserSessionClientRegistrationKindKey), string(v))
 }
 
 func UserSessionSubjectKind(v string) attribute.KeyValue { return UserSessionSubjectKindKey.String(v) }
