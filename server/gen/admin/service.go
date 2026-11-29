@@ -551,8 +551,8 @@ type Service interface {
 	// spent the minimum time in dual_write, the confirmation matches, and the
 	// acknowledged unreadable count matches the count when finalize runs.
 	FinalizeOrganizationEncryption(context.Context, *FinalizeOrganizationEncryptionPayload) (res *AdminOrganizationEncryptionFinalizeResult, err error)
-	// Lists plugin repositories and reports whether each is bound to a trusted
-	// GitHub repository ID.
+	// Lists plugin repositories across organizations for verified staff and
+	// reports whether each is bound to a trusted GitHub repository ID.
 	ListPluginRepositoryMigrations(context.Context, *ListPluginRepositoryMigrationsPayload) (res *AdminPluginRepositoryMigrationList, err error)
 	// Verifies historical repository bindings and, unless dry_run is true, records
 	// them for the specified projects.
@@ -4330,6 +4330,11 @@ type ListPluginRepositoryMigrationsPayload struct {
 	AdminSessionToken *string
 	// Continue after this project ID.
 	After *string
+	// Case-insensitive substring of the repository, project ID, name, or slug.
+	// Returns up to eight matches per page.
+	Search *string
+	// Look up the inventory row for exactly this project ID.
+	ProjectID *string
 }
 
 // ListProjectMcpServersPayload is the payload type of the admin service

@@ -59,6 +59,8 @@ func (r *DBResolver) Resolve(ctx context.Context, token string) (Upstream, error
 
 	binding, err := r.queries.GetPluginRepositoryBinding(ctx, conn.ProjectID)
 	if errors.Is(err, pgx.ErrNoRows) {
+		r.logger.InfoContext(ctx, "refuse marketplace repository binding",
+			attr.SlogProjectID(conn.ProjectID.String()), attr.SlogReason("missing_repository_binding"))
 		return Upstream{}, ErrNotFound
 	}
 	if err != nil {
@@ -67,12 +69,19 @@ func (r *DBResolver) Resolve(ctx context.Context, token string) (Upstream, error
 	if binding.InstallationID != conn.InstallationID ||
 		!strings.EqualFold(binding.RepoOwner, conn.RepoOwner) ||
 		!strings.EqualFold(binding.RepoName, conn.RepoName) {
+		r.logger.InfoContext(ctx, "refuse marketplace repository binding",
+			attr.SlogProjectID(conn.ProjectID.String()), attr.SlogReason("mismatched_repository_binding"))
 		return Upstream{}, ErrNotFound
 	}
 
 	// Cache only the credential. A repository can change visibility without
 	// moving or redirecting, so check its live identity on each Git request.
 	client, err := r.github.ForRepository(ctx, binding.InstallationID, binding.RepositoryID, binding.RepoOwner, binding.RepoName)
+	if errors.Is(err, ghclient.ErrRepositoryConflict) || errors.Is(err, ghclient.ErrRepoNotFound) {
+		r.logger.InfoContext(ctx, "refuse marketplace repository binding",
+			attr.SlogProjectID(conn.ProjectID.String()), attr.SlogReason("unverified_repository_identity"))
+		return Upstream{}, ErrNotFound
+	}
 	if err != nil {
 		return Upstream{}, fmt.Errorf("verify marketplace repository binding: %w", err)
 	}

@@ -5248,6 +5248,8 @@ func ParseEndpoint(
 
 		adminListPluginRepositoryMigrationsFlags                 = flag.NewFlagSet("list-plugin-repository-migrations", flag.ExitOnError)
 		adminListPluginRepositoryMigrationsAfterFlag             = adminListPluginRepositoryMigrationsFlags.String("after", "", "")
+		adminListPluginRepositoryMigrationsSearchFlag            = adminListPluginRepositoryMigrationsFlags.String("search", "", "")
+		adminListPluginRepositoryMigrationsProjectIDFlag         = adminListPluginRepositoryMigrationsFlags.String("project-id", "", "")
 		adminListPluginRepositoryMigrationsAdminSessionTokenFlag = adminListPluginRepositoryMigrationsFlags.String("admin-session-token", "", "")
 
 		adminApplyPluginRepositoryMigrationsFlags                 = flag.NewFlagSet("apply-plugin-repository-migrations", flag.ExitOnError)
@@ -14138,7 +14140,7 @@ func ParseEndpoint(
 				data, err = adminc.BuildFinalizeOrganizationEncryptionPayload(*adminFinalizeOrganizationEncryptionBodyFlag, *adminFinalizeOrganizationEncryptionAdminSessionTokenFlag)
 			case "list-plugin-repository-migrations":
 				endpoint = c.ListPluginRepositoryMigrations()
-				data, err = adminc.BuildListPluginRepositoryMigrationsPayload(*adminListPluginRepositoryMigrationsAfterFlag, *adminListPluginRepositoryMigrationsAdminSessionTokenFlag)
+				data, err = adminc.BuildListPluginRepositoryMigrationsPayload(*adminListPluginRepositoryMigrationsAfterFlag, *adminListPluginRepositoryMigrationsSearchFlag, *adminListPluginRepositoryMigrationsProjectIDFlag, *adminListPluginRepositoryMigrationsAdminSessionTokenFlag)
 			case "apply-plugin-repository-migrations":
 				endpoint = c.ApplyPluginRepositoryMigrations()
 				data, err = adminc.BuildApplyPluginRepositoryMigrationsPayload(*adminApplyPluginRepositoryMigrationsBodyFlag, *adminApplyPluginRepositoryMigrationsAdminSessionTokenFlag)
@@ -34211,7 +34213,7 @@ func adminUsage() {
 	fmt.Fprintln(os.Stderr, `    rollback-organization-encryption: Moves one organization's use case from dual_write back to platform_key. Both copies still exist in dual_write, so nothing is lost. Not available once the use case is in org_kms.`)
 	fmt.Fprintln(os.Stderr, `    run-organization-encryption: Starts a background run for one organization's use case: in dual_write it converts waiting values and verifies both copies, and in org_kms it finishes destroying the platform-key copies after finalize. Joins a run already in progress. Returns at once with the current state.`)
 	fmt.Fprintln(os.Stderr, `    finalize-organization-encryption: Moves one organization's use case from dual_write to org_kms, then starts a run that destroys its platform-key copies, including every unreadable value. Irreversible: rollback is no longer possible afterwards. Refused unless no value waits for an organization-key copy, every value is attributed to the organization, a clean verification ran since the last backfill, the use case spent the minimum time in dual_write, the confirmation matches, and the acknowledged unreadable count matches the count when finalize runs.`)
-	fmt.Fprintln(os.Stderr, `    list-plugin-repository-migrations: Lists plugin repositories and reports whether each is bound to a trusted GitHub repository ID.`)
+	fmt.Fprintln(os.Stderr, `    list-plugin-repository-migrations: Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.`)
 	fmt.Fprintln(os.Stderr, `    apply-plugin-repository-migrations: Verifies historical repository bindings and, unless dry_run is true, records them for the specified projects.`)
 	fmt.Fprintln(os.Stderr, `    reprovision-plugin-repository: Reprovisions the plugin repository for one project as a separate recovery operation.`)
 	fmt.Fprintln(os.Stderr)
@@ -37224,20 +37226,24 @@ func adminListPluginRepositoryMigrationsUsage() {
 	// Header with flags
 	fmt.Fprintf(os.Stderr, "%s [flags] admin list-plugin-repository-migrations", os.Args[0])
 	fmt.Fprint(os.Stderr, " -after STRING")
+	fmt.Fprint(os.Stderr, " -search STRING")
+	fmt.Fprint(os.Stderr, " -project-id STRING")
 	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
 	fmt.Fprintln(os.Stderr)
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Lists plugin repositories and reports whether each is bound to a trusted GitHub repository ID.`)
+	fmt.Fprintln(os.Stderr, `Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -after STRING: `)
+	fmt.Fprintln(os.Stderr, `    -search STRING: `)
+	fmt.Fprintln(os.Stderr, `    -project-id STRING: `)
 	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin list-plugin-repository-migrations --after \"550e8400-e29b-41d4-a716-446655440000\" --admin-session-token \"abc123\"")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin list-plugin-repository-migrations --after \"550e8400-e29b-41d4-a716-446655440000\" --search \"aaa\" --project-id \"550e8400-e29b-41d4-a716-446655440000\" --admin-session-token \"abc123\"")
 }
 
 func adminApplyPluginRepositoryMigrationsUsage() {

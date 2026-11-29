@@ -41,6 +41,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useOnUnmount } from "@/hooks/useOnUnmount";
+import { statusCode } from "@/lib/adminAuth";
 import {
   adminListCustomDomainsQuery,
   organizationQuery,
@@ -210,6 +211,13 @@ export function CommandPalette(): JSX.Element {
 
   const trimmed = term.trim();
   const searching = trimmed.length > 0;
+  const repositorySearchLength = [...query].length;
+  const searchRepositories =
+    open &&
+    trimmed === query &&
+    repositorySearchLength >= 2 &&
+    repositorySearchLength <= 128 &&
+    !query.includes("\0");
 
   const {
     data,
@@ -349,7 +357,8 @@ export function CommandPalette(): JSX.Element {
           <DialogHeader className="sr-only">
             <DialogTitle>Command palette</DialogTitle>
             <DialogDescription>
-              Search organizations or custom domains, or jump to a page
+              Search organizations, custom domains, or plugin repositories, or
+              jump to a page
             </DialogDescription>
           </DialogHeader>
 
@@ -362,7 +371,7 @@ export function CommandPalette(): JSX.Element {
             <CommandInput
               value={term}
               onValueChange={changeTerm}
-              placeholder="Search organizations or custom domains, or jump to a page..."
+              placeholder="Search organizations, custom domains, or plugin repositories, or jump to a page..."
             />
             <CommandList>
               {searchState !== "idle" && (
@@ -482,9 +491,9 @@ export function CommandPalette(): JSX.Element {
                 </CommandGroup>
               )}
 
-              {open && searching && query !== "" && (
+              {searchRepositories && (
                 <PluginRepositoryMigrationResults
-                  term={trimmed}
+                  term={query}
                   onSelect={() => changeOpen(false)}
                 />
               )}
@@ -540,15 +549,11 @@ function PluginRepositoryMigrationResults({
   onSelect: () => void;
 }): JSX.Element | null {
   const navigate = useNavigate();
-  const inventory = useQuery(pluginRepositoryMigrationsSearchQuery());
-  const results = (inventory.data ?? [])
-    .filter(({ item }) =>
-      matches(
-        term,
-        `${item.repoOwner}/${item.repoName} ${item.projectId} ${item.projectName} ${item.projectSlug}`,
-      ),
-    )
-    .slice(0, RESULT_LIMIT);
+  // Reads are available to verified staff; platform-admin access is only
+  // required for mutations. If staff access changes, don't surface results.
+  const inventory = useQuery(pluginRepositoryMigrationsSearchQuery(term));
+  if ([401, 403].includes(statusCode(inventory.error) ?? 0)) return null;
+  const results = inventory.data?.items ?? [];
   if (inventory.isSuccess && results.length === 0) return null;
   return (
     <CommandGroup heading="Plugin repositories">
@@ -561,7 +566,7 @@ function PluginRepositoryMigrationResults({
           Could not search plugin repositories.
         </p>
       ) : (
-        results.map(({ after, item }) => (
+        results.map((item) => (
           <CommandItem
             key={item.projectId}
             value={`plugin-repository:${item.projectId}`}
@@ -569,7 +574,7 @@ function PluginRepositoryMigrationResults({
               onSelect();
               void navigate({
                 to: "/plugin-repository-migrations",
-                search: { after, project: item.projectId },
+                search: { project: item.projectId },
               });
             }}
           >

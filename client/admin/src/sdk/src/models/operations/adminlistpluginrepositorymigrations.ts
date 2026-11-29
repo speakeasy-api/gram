@@ -3,17 +3,28 @@
  */
 
 import * as z from "zod/v4-mini";
+import { remap as remap$ } from "../../lib/primitives.js";
 
 export type AdminListPluginRepositoryMigrationsRequest = {
   /**
    * Continue after this project ID.
    */
   after?: string | undefined;
+  /**
+   * Case-insensitive substring of the repository, project ID, name, or slug. Returns up to eight matches per page.
+   */
+  search?: string | undefined;
+  /**
+   * Look up the inventory row for exactly this project ID.
+   */
+  projectId?: string | undefined;
 };
 
 /** @internal */
 export type AdminListPluginRepositoryMigrationsRequest$Outbound = {
   after?: string | undefined;
+  search?: string | undefined;
+  project_id?: string | undefined;
 };
 
 /** @internal */
@@ -21,9 +32,18 @@ export const AdminListPluginRepositoryMigrationsRequest$outboundSchema:
   z.ZodMiniType<
     AdminListPluginRepositoryMigrationsRequest$Outbound,
     AdminListPluginRepositoryMigrationsRequest
-  > = z.object({
-    after: z.optional(z.string()),
-  });
+  > = z.pipe(
+    z.object({
+      after: z.optional(z.string()),
+      search: z.optional(z.string()),
+      projectId: z.optional(z.string()),
+    }),
+    z.transform((v) => {
+      return remap$(v, {
+        projectId: "project_id",
+      });
+    }),
+  );
 
 export function adminListPluginRepositoryMigrationsRequestToJSON(
   adminListPluginRepositoryMigrationsRequest:

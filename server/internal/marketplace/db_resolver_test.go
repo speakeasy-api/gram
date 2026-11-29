@@ -1,6 +1,7 @@
 package marketplace_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -171,13 +173,16 @@ func TestMarketplaceProxyRequiresVerifiedRepositoryBinding(t *testing.T) {
 		name               string
 		installBinding     int64
 		githubRepositoryID int64
+		githubStatus       int
 		wantStatus         int
 		wantRequests       []string
+		wantRefusal        string
 	}{
-		{"missing binding", 0, 0, http.StatusNotFound, nil},
-		{"mismatched installation", 2, 0, http.StatusNotFound, nil},
-		{"replacement repository", 1, 99, http.StatusInternalServerError, []string{"mint", "verify"}},
-		{"verified binding", 1, 42, http.StatusOK, []string{"mint", "verify", "download"}},
+		{"missing binding", 0, 0, 0, http.StatusNotFound, nil, "missing_repository_binding"},
+		{"mismatched installation", 2, 0, 0, http.StatusNotFound, nil, "mismatched_repository_binding"},
+		{"replacement repository", 1, 99, http.StatusOK, http.StatusNotFound, []string{"mint", "verify"}, "unverified_repository_identity"},
+		{"verification unavailable", 1, 0, http.StatusServiceUnavailable, http.StatusInternalServerError, []string{"mint", "verify"}, ""},
+		{"verified binding", 1, 42, http.StatusOK, http.StatusOK, []string{"mint", "verify", "download"}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -211,7 +216,7 @@ func TestMarketplaceProxyRequiresVerifiedRepositoryBinding(t *testing.T) {
 				case "api.github.com/repos/" + conn.RepoOwner + "/" + conn.RepoName:
 					requests = append(requests, "verify")
 					require.Equal(t, "token scoped-token", req.Header.Get("Authorization"))
-					status = http.StatusOK
+					status = tt.githubStatus
 					payload, err := json.Marshal(map[string]any{"id": tt.githubRepositoryID, "full_name": conn.RepoOwner + "/" + conn.RepoName, "private": true, "visibility": "private"})
 					require.NoError(t, err)
 					body = string(payload)
@@ -231,13 +236,22 @@ func TestMarketplaceProxyRequiresVerifiedRepositoryBinding(t *testing.T) {
 			})}
 			github, err := ghclient.NewClient(1, privateKey, httpClient, testenv.NewTracerProvider(t))
 			require.NoError(t, err)
-			logger := testenv.NewLogger(t)
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
 			server := marketplace.NewServer(marketplace.NewDBResolver(logger, db, github), httpClient, logger)
 			rec := httptest.NewRecorder()
 			server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
 				marketplace.RoutePrefix+token+".git/info/refs?service=git-upload-pack", nil))
 			require.Equal(t, tt.wantStatus, rec.Code)
 			require.Equal(t, tt.wantRequests, requests)
+			require.NotContains(t, logs.String(), token)
+			require.NotContains(t, logs.String(), "scoped-token")
+			if tt.wantRefusal != "" {
+				require.Contains(t, logs.String(), `"reason":"`+tt.wantRefusal+`"`)
+				require.Contains(t, logs.String(), projectID.String())
+			} else {
+				require.NotContains(t, logs.String(), "refuse marketplace repository binding")
+			}
 			if tt.wantStatus == http.StatusOK {
 				rec = httptest.NewRecorder()
 				server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost,

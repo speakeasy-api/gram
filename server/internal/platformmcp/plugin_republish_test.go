@@ -95,6 +95,7 @@ func TestRepublishPluginRequiresConfirmation(t *testing.T) {
 	_, err = service.RepublishPlugin(ctx, principal, RepublishPluginInput{ProjectID: project.ID.String(), Plugin: "support-tools", IdempotencyKey: "unconfirmed"})
 	refusal := requireRepublishRefusal(t, err, "confirmation_required")
 	require.Contains(t, refusal.Message, "every plugin in the project")
+	require.Contains(t, refusal.Message, "same inputs and idempotency_key")
 	require.Empty(t, signaler.recorded())
 	requireNoOperationReceipt(t, ctx, conn, principal, project, operationRepublishPlugin, "unconfirmed")
 }
@@ -194,7 +195,10 @@ func TestRepublishPluginSignalsTheProjectWhenEmissionIsDisabled(t *testing.T) {
 	signaler := &recordingPluginPublishSignaler{}
 	service := testPluginTargets(conn).WithPublicationEvidence(staleEvidence("support-tools", new(false))).
 		WithRepublish(plugindelivery.PublicationRequests{Enabled: false}, signaler, testOperationBudget())
-	input := RepublishPluginInput{ProjectID: project.ID.String(), Plugin: "Support Tools", Confirmed: true, IdempotencyKey: "signal"}
+	input := RepublishPluginInput{ProjectID: project.ID.String(), Plugin: "Support Tools", IdempotencyKey: "signal"}
+	_, err = service.RepublishPlugin(ctx, principal, input)
+	requireRepublishRefusal(t, err, "confirmation_required")
+	input.Confirmed = true
 
 	got, err := service.RepublishPlugin(ctx, principal, input)
 	require.NoError(t, err)
@@ -331,7 +335,13 @@ func TestComposedRepublishPluginToolDeclaresAnExternalAdminIdempotentWrite(t *te
 
 	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, plugins, nil, CatalogDescriptor{})
 	requireRepublishPluginDeclaration(t, registrar)
-	require.Equal(t, republishPluginDescription, descriptorByName(t, registrar, operationRepublishPlugin).Description)
+	descriptor := descriptorByName(t, registrar, operationRepublishPlugin)
+	require.Equal(t, republishPluginDescription, descriptor.Description)
+	var schema struct {
+		Required []string `json:"required"`
+	}
+	require.NoError(t, json.Unmarshal(descriptor.InputSchema, &schema))
+	require.Contains(t, schema.Required, "idempotency_key")
 }
 
 // Plugin reads composed without a publish path keep republish_plugin listed

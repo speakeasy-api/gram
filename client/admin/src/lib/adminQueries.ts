@@ -48,7 +48,7 @@ import { queryKeyAdminListOrganizationActivityInfinite } from "@gram/admin-clien
 import { buildAdminListCustomDomainsQuery } from "@gram/admin-client/react-query/adminListCustomDomains.core";
 import type { AdminListCustomDomainsRequest } from "@gram/admin-client/models/operations/adminlistcustomdomains";
 import { adminListPluginRepositoryMigrations } from "@gram/admin-client/funcs/adminListPluginRepositoryMigrations";
-import type { AdminPluginRepositoryMigration } from "@gram/admin-client/models/components/adminpluginrepositorymigration";
+import type { AdminListPluginRepositoryMigrationsRequest } from "@gram/admin-client/models/operations/adminlistpluginrepositorymigrations";
 import type { AdminPluginRepositoryMigrationList } from "@gram/admin-client/models/components/adminpluginrepositorymigrationlist";
 import { unwrapAsync } from "@gram/admin-client/types/fp";
 import { redirecting, redirectingClient } from "@/lib/adminSdkClient";
@@ -496,69 +496,31 @@ export const pluginRepositoryMigrationInventoryKey = [
 ] as const;
 
 export function pluginRepositoryMigrationsListQuery(
-  after?: string,
+  request: AdminListPluginRepositoryMigrationsRequest = {},
 ): AdminQuery<
   AdminPluginRepositoryMigrationList,
   readonly [
     ...typeof pluginRepositoryMigrationInventoryKey,
-    "page",
-    string | null,
+    AdminListPluginRepositoryMigrationsRequest,
   ]
 > {
   return queryOptions({
-    queryKey: [
-      ...pluginRepositoryMigrationInventoryKey,
-      "page",
-      after ?? null,
-    ] as const,
+    queryKey: [...pluginRepositoryMigrationInventoryKey, request] as const,
     queryFn: ({ signal }) =>
       redirecting(
         unwrapAsync(
-          adminListPluginRepositoryMigrations(
-            redirectingClient(),
-            { after },
-            { signal },
-          ),
+          adminListPluginRepositoryMigrations(redirectingClient(), request, {
+            signal,
+          }),
         ),
       ),
   });
 }
 
-type PluginRepositoryMigrationCandidate = {
-  after: string | undefined;
-  item: AdminPluginRepositoryMigration;
-};
-
-const INVENTORY_SEARCH_STALE_TIME = 30_000;
-
-export function pluginRepositoryMigrationsSearchQuery(): AdminQuery<
-  PluginRepositoryMigrationCandidate[],
-  readonly [...typeof pluginRepositoryMigrationInventoryKey, "search"]
-> {
-  return queryOptions({
-    queryKey: [...pluginRepositoryMigrationInventoryKey, "search"] as const,
-    staleTime: INVENTORY_SEARCH_STALE_TIME,
+export function pluginRepositoryMigrationsSearchQuery(search: string) {
+  return {
+    ...pluginRepositoryMigrationsListQuery({ search }),
+    staleTime: 30_000,
     retry: false,
-    queryFn: async ({ client, signal }) => {
-      const rows: PluginRepositoryMigrationCandidate[] = [];
-      const seen = new Set<string>();
-      let after: string | undefined;
-      do {
-        signal.throwIfAborted();
-        const page = await client.fetchQuery({
-          ...pluginRepositoryMigrationsListQuery(after),
-          staleTime: INVENTORY_SEARCH_STALE_TIME,
-          retry: false,
-        });
-        for (const item of page.items) rows.push({ after, item });
-        after = page.nextCursor;
-        if (after && seen.has(after))
-          throw new Error("Repeated inventory cursor");
-        if (after) seen.add(after);
-      } while (after);
-
-      signal.throwIfAborted();
-      return rows;
-    },
-  });
+  };
 }

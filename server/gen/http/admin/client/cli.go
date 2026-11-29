@@ -4819,13 +4819,38 @@ func BuildFinalizeOrganizationEncryptionPayload(adminFinalizeOrganizationEncrypt
 
 // BuildListPluginRepositoryMigrationsPayload builds the payload for the admin
 // listPluginRepositoryMigrations endpoint from CLI flags.
-func BuildListPluginRepositoryMigrationsPayload(adminListPluginRepositoryMigrationsAfter string, adminListPluginRepositoryMigrationsAdminSessionToken string) (*admin.ListPluginRepositoryMigrationsPayload, error) {
+func BuildListPluginRepositoryMigrationsPayload(adminListPluginRepositoryMigrationsAfter string, adminListPluginRepositoryMigrationsSearch string, adminListPluginRepositoryMigrationsProjectID string, adminListPluginRepositoryMigrationsAdminSessionToken string) (*admin.ListPluginRepositoryMigrationsPayload, error) {
 	var err error
 	var after *string
 	{
 		if adminListPluginRepositoryMigrationsAfter != "" {
 			after = &adminListPluginRepositoryMigrationsAfter
 			err = goa.MergeErrors(err, goa.ValidateFormat("after", *after, goa.FormatUUID))
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var search *string
+	{
+		if adminListPluginRepositoryMigrationsSearch != "" {
+			search = &adminListPluginRepositoryMigrationsSearch
+			if utf8.RuneCountInString(*search) < 2 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("search", *search, utf8.RuneCountInString(*search), 2, true))
+			}
+			if utf8.RuneCountInString(*search) > 128 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("search", *search, utf8.RuneCountInString(*search), 128, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var projectID *string
+	{
+		if adminListPluginRepositoryMigrationsProjectID != "" {
+			projectID = &adminListPluginRepositoryMigrationsProjectID
+			err = goa.MergeErrors(err, goa.ValidateFormat("project_id", *projectID, goa.FormatUUID))
 			if err != nil {
 				return nil, err
 			}
@@ -4839,6 +4864,8 @@ func BuildListPluginRepositoryMigrationsPayload(adminListPluginRepositoryMigrati
 	}
 	v := &admin.ListPluginRepositoryMigrationsPayload{}
 	v.After = after
+	v.Search = search
+	v.ProjectID = projectID
 	v.AdminSessionToken = adminSessionToken
 
 	return v, nil

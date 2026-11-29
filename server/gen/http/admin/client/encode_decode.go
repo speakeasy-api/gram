@@ -35093,6 +35093,12 @@ func EncodeListPluginRepositoryMigrationsRequest(encoder func(*http.Request) goa
 		if p.After != nil {
 			values.Add("after", *p.After)
 		}
+		if p.Search != nil {
+			values.Add("search", *p.Search)
+		}
+		if p.ProjectID != nil {
+			values.Add("project_id", *p.ProjectID)
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}

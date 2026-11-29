@@ -31416,15 +31416,39 @@ func DecodeListPluginRepositoryMigrationsRequest(mux goahttp.Muxer, decoder func
 		var payload *admin.ListPluginRepositoryMigrationsPayload
 		var (
 			after             *string
+			search            *string
+			projectID         *string
 			adminSessionToken *string
 			err               error
 		)
-		afterRaw := r.URL.Query().Get("after")
+		qp := r.URL.Query()
+		afterRaw := qp.Get("after")
 		if afterRaw != "" {
 			after = &afterRaw
 		}
 		if after != nil {
 			err = goa.MergeErrors(err, goa.ValidateFormat("after", *after, goa.FormatUUID))
+		}
+		searchRaw := qp.Get("search")
+		if searchRaw != "" {
+			search = &searchRaw
+		}
+		if search != nil {
+			if utf8.RuneCountInString(*search) < 2 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("search", *search, utf8.RuneCountInString(*search), 2, true))
+			}
+		}
+		if search != nil {
+			if utf8.RuneCountInString(*search) > 128 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("search", *search, utf8.RuneCountInString(*search), 128, false))
+			}
+		}
+		projectIDRaw := qp.Get("project_id")
+		if projectIDRaw != "" {
+			projectID = &projectIDRaw
+		}
+		if projectID != nil {
+			err = goa.MergeErrors(err, goa.ValidateFormat("project_id", *projectID, goa.FormatUUID))
 		}
 		adminSessionTokenRaw := r.Header.Get("Authorization")
 		if adminSessionTokenRaw != "" {
@@ -31433,7 +31457,7 @@ func DecodeListPluginRepositoryMigrationsRequest(mux goahttp.Muxer, decoder func
 		if err != nil {
 			return payload, err
 		}
-		payload = NewListPluginRepositoryMigrationsPayload(after, adminSessionToken)
+		payload = NewListPluginRepositoryMigrationsPayload(after, search, projectID, adminSessionToken)
 		if payload.AdminSessionToken != nil {
 			if strings.Contains(*payload.AdminSessionToken, " ") {
 				// Remove authorization scheme prefix (e.g. "Bearer")

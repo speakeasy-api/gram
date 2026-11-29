@@ -56,7 +56,7 @@ export type AdminListPluginRepositoryMigrationsQueryError =
  * listPluginRepositoryMigrations admin
  *
  * @remarks
- * Lists plugin repositories and reports whether each is bound to a trusted GitHub repository ID.
+ * Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.
  */
 export function useAdminListPluginRepositoryMigrations(
   request?: AdminListPluginRepositoryMigrationsRequest | undefined,
@@ -83,7 +83,7 @@ export function useAdminListPluginRepositoryMigrations(
  * listPluginRepositoryMigrations admin
  *
  * @remarks
- * Lists plugin repositories and reports whether each is bound to a trusted GitHub repository ID.
+ * Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.
  */
 export function useAdminListPluginRepositoryMigrationsSuspense(
   request?: AdminListPluginRepositoryMigrationsRequest | undefined,
@@ -108,7 +108,13 @@ export function useAdminListPluginRepositoryMigrationsSuspense(
 
 export function setAdminListPluginRepositoryMigrationsData(
   client: QueryClient,
-  queryKeyBase: [parameters: { after?: string | undefined }],
+  queryKeyBase: [
+    parameters: {
+      after?: string | undefined;
+      search?: string | undefined;
+      projectId?: string | undefined;
+    },
+  ],
   data: AdminListPluginRepositoryMigrationsQueryData,
 ): AdminListPluginRepositoryMigrationsQueryData | undefined {
   const key = queryKeyAdminListPluginRepositoryMigrations(...queryKeyBase);
@@ -121,7 +127,13 @@ export function setAdminListPluginRepositoryMigrationsData(
 
 export function invalidateAdminListPluginRepositoryMigrations(
   client: QueryClient,
-  queryKeyBase: TupleToPrefixes<[parameters: { after?: string | undefined }]>,
+  queryKeyBase: TupleToPrefixes<
+    [parameters: {
+      after?: string | undefined;
+      search?: string | undefined;
+      projectId?: string | undefined;
+    }]
+  >,
   filters?: Omit<InvalidateQueryFilters, "queryKey" | "predicate" | "exact">,
 ): Promise<void> {
   return client.invalidateQueries({

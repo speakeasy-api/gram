@@ -199,6 +199,33 @@ func TestPluginRepositoryMigrationPagination(t *testing.T) {
 		ProjectName: "project-101", ProjectSlug: "project-101",
 		RepoOwner: "publisher", RepoName: "binding-only", Bound: true}}, second.Items)
 	require.Nil(t, second.NextCursor)
+
+	t.Run("bounded search applies before pagination", func(t *testing.T) {
+		matches, err := svc.ListPluginRepositoryMigrations(staff, &gen.ListPluginRepositoryMigrationsPayload{Search: new("  PUBLISHER/PROJECT-  ")})
+		require.NoError(t, err)
+		require.Len(t, matches.Items, 8)
+		require.Equal(t, "project-1", matches.Items[0].RepoName)
+		require.NotNil(t, matches.NextCursor)
+		require.Equal(t, matches.Items[7].ProjectID, *matches.NextCursor)
+
+		for _, query := range []string{"PUBLISHER/BINDING-ONLY", "PROJECT-101", lastProjectID} {
+			result, err := svc.ListPluginRepositoryMigrations(staff, &gen.ListPluginRepositoryMigrationsPayload{Search: &query})
+			require.NoError(t, err)
+			require.Equal(t, second.Items, result.Items)
+			require.Nil(t, result.NextCursor)
+		}
+		result, err := svc.ListPluginRepositoryMigrations(staff, &gen.ListPluginRepositoryMigrationsPayload{ProjectID: new(lastProjectID)})
+		require.NoError(t, err)
+		require.Equal(t, second.Items, result.Items)
+		result, err = svc.ListPluginRepositoryMigrations(staff, &gen.ListPluginRepositoryMigrationsPayload{Search: new("project_101")})
+		require.NoError(t, err)
+		require.Empty(t, result.Items)
+	})
+
+	for _, search := range []string{"  ", "a", "a\x00", "a\xff", strings.Repeat("a", 129)} {
+		_, err := svc.ListPluginRepositoryMigrations(staff, &gen.ListPluginRepositoryMigrationsPayload{Search: &search})
+		requirePluginRepositoryError(t, err, oops.CodeBadRequest)
+	}
 }
 
 func TestPluginRepositoryMigrationAuthorization(t *testing.T) {
@@ -212,6 +239,10 @@ func TestPluginRepositoryMigrationAuthorization(t *testing.T) {
 	requirePluginRepositoryError(t, err, oops.CodeUnauthorized)
 	_, err = svc.ListPluginRepositoryMigrations(staff, &gen.ListPluginRepositoryMigrationsPayload{})
 	require.NoError(t, err)
+	searched, err := svc.ListPluginRepositoryMigrations(staff, &gen.ListPluginRepositoryMigrationsPayload{Search: new("plugin-denied")})
+	require.NoError(t, err)
+	require.Len(t, searched.Items, 1)
+	require.Equal(t, org.projectID.String(), searched.Items[0].ProjectID)
 	entries := []*gen.AdminPluginRepositoryMigrationEntry{{ProjectID: org.projectID.String(), RepositoryID: "123", Evidence: "evidence"}}
 	preview, err := svc.ApplyPluginRepositoryMigrations(staff, &gen.ApplyPluginRepositoryMigrationsPayload{Entries: entries, DryRun: true})
 	require.NoError(t, err)

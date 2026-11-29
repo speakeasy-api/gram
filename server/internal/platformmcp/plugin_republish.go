@@ -155,7 +155,7 @@ func (s *PluginsService) RepublishPlugin(ctx context.Context, principal Principa
 	if !input.Confirmed {
 		return RepublishPluginOutput{}, &PluginRepublishError{
 			Code:         "confirmation_required",
-			Message:      "Tell the user that this republishes every plugin in the project, not only the one named, including any changes waiting on plugins whose auto sync is off, ask them to explicitly confirm it, then call this tool again with confirmed: true.",
+			Message:      "Tell the user that this republishes every plugin in the project, not only the one named, including any changes waiting on plugins whose auto sync is off, ask them to explicitly confirm it, then call this tool again with the same inputs and idempotency_key, changing only confirmed to true.",
 			DashboardURL: "",
 			Cause:        ErrPluginRepublishInvalid,
 		}

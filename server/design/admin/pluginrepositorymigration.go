@@ -52,16 +52,23 @@ var AdminPluginRepositoryReprovisionResult = Type("AdminPluginRepositoryReprovis
 
 func pluginRepositoryMigrationMethods() {
 	Method("listPluginRepositoryMigrations", func() {
-		Description("Lists plugin repositories and reports whether each is bound to a trusted GitHub repository ID.")
+		Description("Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.")
 		Payload(func() {
 			security.AdminAuthPayload()
 			Attribute("after", String, "Continue after this project ID.", func() { Format(FormatUUID) })
+			Attribute("search", String, "Case-insensitive substring of the repository, project ID, name, or slug. Returns up to eight matches per page.", func() {
+				MinLength(2)
+				MaxLength(128)
+			})
+			Attribute("project_id", String, "Look up the inventory row for exactly this project ID.", func() { Format(FormatUUID) })
 		})
 		Result(AdminPluginRepositoryMigrationList)
 		declareUnavailable()
 		HTTP(func() {
 			GET("/admin/plugin-repository-migrations")
 			Param("after")
+			Param("search")
+			Param("project_id")
 			Response(StatusOK)
 			declareUnavailableResponse()
 		})

@@ -1,3 +1,4 @@
+import type { AdminListPluginRepositoryMigrationsRequest } from "@gram/admin-client/models/operations/adminlistpluginrepositorymigrations";
 import { queryOptions } from "@tanstack/react-query";
 import { detectPlatform } from "@tanstack/react-hotkeys";
 import {
@@ -56,8 +57,12 @@ vi.mock("@/pages/organization/Onboarding", () => ({
 vi.mock("@gram/admin-client/funcs/adminListPluginRepositoryMigrations", () => ({
   adminListPluginRepositoryMigrations: async (
     _client: unknown,
-    { after }: { after?: string },
-  ) => ({ ok: true, value: await mocks.listPluginRepositoryMigrations(after) }),
+    request: AdminListPluginRepositoryMigrationsRequest,
+    { signal }: { signal: AbortSignal },
+  ) => ({
+    ok: true,
+    value: await mocks.listPluginRepositoryMigrations(request, signal),
+  }),
 }));
 
 vi.mock("@/lib/adminQueries", async (importOriginal) => {
@@ -818,25 +823,35 @@ describe("plugin repository migration search", () => {
     bound: false,
   };
 
-  it("finds a later page by repository or project name, slug, or ID and focuses its inventory row", async () => {
+  it("fetches one bounded search page and opens the matching project directly", async () => {
     mocks.listPluginRepositoryMigrations.mockImplementation(
-      async (after?: string) =>
-        after === first
+      async ({
+        search,
+        projectId,
+      }: AdminListPluginRepositoryMigrationsRequest) =>
+        projectId === second
           ? { items: [repository] }
-          : { items: [], nextCursor: first },
+          : search
+            ? { items: [repository], nextCursor: first }
+            : { items: [] },
     );
     await renderWithSubmitCaptured();
     expect(mocks.listPluginRepositoryMigrations).not.toHaveBeenCalled();
     pressTheShortcut();
     await screen.findByRole("dialog");
     expect(mocks.listPluginRepositoryMigrations).not.toHaveBeenCalled();
+    typeAndDebounce("a");
+    typeAndDebounce("a".repeat(129));
+    expect(mocks.listPluginRepositoryMigrations).not.toHaveBeenCalled();
     typeAndDebounce("LEGACY-CONNECTOR");
     await within(palette()).findByRole("option", {
       name: /fixture\/legacy-connector/,
     });
     expect(
-      mocks.listPluginRepositoryMigrations.mock.calls.map(([after]) => after),
-    ).toEqual([undefined, first]);
+      mocks.listPluginRepositoryMigrations.mock.calls.map(
+        ([request]) => request,
+      ),
+    ).toEqual([{ search: "LEGACY-CONNECTOR" }]);
     expect(mocks.listOrganizationProjects).not.toHaveBeenCalled();
     for (const term of [second, "p-invoices"]) {
       typeAndDebounce(term);
@@ -856,15 +871,28 @@ describe("plugin repository migration search", () => {
       ),
     );
     expect(router?.state.location.search).toEqual({
-      after: first,
       project: second,
     });
     const row = await screen.findByRole("row", { name: /legacy-connector/ });
+    expect(
+      mocks.listPluginRepositoryMigrations.mock.calls.map(
+        ([request]) => request,
+      ),
+    ).toEqual([
+      { search: "LEGACY-CONNECTOR" },
+      { search: second },
+      { search: "p-invoices" },
+      { search: "INVOICE AUTOMATION" },
+      { projectId: second },
+    ]);
     expect(row).toHaveProperty("tabIndex", -1);
     expect(document.activeElement).toBe(row);
     expect(
       within(row).getByRole("button", { name: `Resolve project ${second}` }),
     ).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Browse inventory" }));
+    await waitFor(() => expect(router?.state.location.search).toEqual({}));
+    await screen.findByText("No repositories on this page.");
   });
 
   it("shows that the inventory is being searched while a page is pending", async () => {
@@ -885,19 +913,49 @@ describe("plugin repository migration search", () => {
     ).toBeNull();
   });
 
-  it("hides inaccessible repository results without breaking other search results", async () => {
+  it("aborts an in-flight request when superseded or dismissed", async () => {
+    const firstPage = Promise.withResolvers<{ items: (typeof repository)[] }>();
+    const secondPage = Promise.withResolvers<{
+      items: (typeof repository)[];
+    }>();
     mocks.listPluginRepositoryMigrations
-      .mockResolvedValueOnce({
-        items: [{ ...repository, repoName: ORG.name }],
-        nextCursor: first,
-      })
-      .mockRejectedValueOnce(
-        Object.assign(new Error("Forbidden"), { statusCode: 403 }),
-      );
+      .mockReturnValueOnce(firstPage.promise)
+      .mockReturnValueOnce(secondPage.promise);
+    await renderWithSubmitCaptured();
+    pressTheShortcut();
+    typeAndDebounce("legacy");
+    const firstSignal: AbortSignal =
+      mocks.listPluginRepositoryMigrations.mock.calls[0]![1];
+    expect(firstSignal.aborted).toBe(false);
+    withSearchClock(() => {
+      type("new search");
+      expect(firstSignal.aborted).toBe(true);
+      advanceSearchClock(200);
+    });
+    const secondSignal: AbortSignal =
+      mocks.listPluginRepositoryMigrations.mock.calls[1]![1];
+    expect(secondSignal.aborted).toBe(false);
+    pressTheShortcut();
+    expect(secondSignal.aborted).toBe(true);
+    firstPage.resolve({ items: [] });
+    secondPage.resolve({ items: [] });
+  });
+
+  it("hides inaccessible repository results without breaking other search results", async () => {
+    mocks.listPluginRepositoryMigrations.mockRejectedValueOnce(
+      Object.assign(new Error("Forbidden"), { statusCode: 403 }),
+    );
     await renderWithSubmitCaptured();
     pressTheShortcut();
     typeAndDebounce(ORG.name);
-    await within(palette()).findByText("Could not search plugin repositories.");
+    await waitFor(() =>
+      expect(
+        within(palette()).queryByText("Searching plugin repositories..."),
+      ).toBeNull(),
+    );
+    expect(
+      within(palette()).queryByText("Could not search plugin repositories."),
+    ).toBeNull();
     expect(
       await within(palette()).findByRole("option", {
         name: new RegExp(`^${ORG.name}`),
@@ -908,6 +966,6 @@ describe("plugin repository migration search", () => {
         name: new RegExp(`fixture/${ORG.name}`),
       }),
     ).toBeNull();
-    expect(mocks.listPluginRepositoryMigrations).toHaveBeenCalledTimes(2);
+    expect(mocks.listPluginRepositoryMigrations).toHaveBeenCalledTimes(1);
   });
 });

@@ -45,6 +45,8 @@ export function buildAdminListPluginRepositoryMigrationsQuery(
   return {
     queryKey: queryKeyAdminListPluginRepositoryMigrations({
       after: request?.after,
+      search: request?.search,
+      projectId: request?.projectId,
     }),
     queryFn: async function adminListPluginRepositoryMigrationsQueryFn(
       ctx,
@@ -70,7 +72,11 @@ export function buildAdminListPluginRepositoryMigrationsQuery(
 }
 
 export function queryKeyAdminListPluginRepositoryMigrations(
-  parameters: { after?: string | undefined },
+  parameters: {
+    after?: string | undefined;
+    search?: string | undefined;
+    projectId?: string | undefined;
+  },
 ): QueryKey {
   return [
     "@gram/admin-client",

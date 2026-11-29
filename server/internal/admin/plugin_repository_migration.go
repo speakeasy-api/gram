@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-redis/redis_rate/v10"
 	"github.com/google/uuid"
@@ -27,9 +28,10 @@ import (
 )
 
 const (
-	pluginRepositoryMigrationPageSize  = 100
-	pluginRepositoryMigrationBatchSize = 50
-	pluginRepositoryEvidenceMax        = 1024
+	pluginRepositoryMigrationPageSize   = 100
+	pluginRepositoryMigrationSearchSize = 8
+	pluginRepositoryMigrationBatchSize  = 50
+	pluginRepositoryEvidenceMax         = 1024
 )
 
 // Permit one full preview batch immediately, then replenish slowly to leave
@@ -80,16 +82,34 @@ func (s *Service) ListPluginRepositoryMigrations(ctx context.Context, payload *g
 			return nil, oops.E(oops.CodeBadRequest, err, "invalid project cursor")
 		}
 	}
+	search, pageSize := "", int32(pluginRepositoryMigrationPageSize)
+	if payload.Search != nil {
+		search = strings.TrimSpace(*payload.Search)
+		if n := utf8.RuneCountInString(search); n < 2 || n > 128 || !utf8.ValidString(search) || strings.ContainsRune(search, 0) {
+			return nil, oops.E(oops.CodeBadRequest, nil, "search must contain 2 to 128 valid UTF-8 characters without NUL")
+		}
+		pageSize = pluginRepositoryMigrationSearchSize
+	}
+	var projectID uuid.NullUUID
+	if payload.ProjectID != nil {
+		id, err := parsePluginRepositoryProjectID(*payload.ProjectID)
+		if err != nil {
+			return nil, oops.E(oops.CodeBadRequest, err, "invalid project ID")
+		}
+		projectID = uuid.NullUUID{UUID: id, Valid: true}
+	}
 	rows, err := repo.New(s.db).AdminListPluginRepositoryMigrations(ctx, repo.AdminListPluginRepositoryMigrationsParams{
-		AfterProjectID: after,
-		PageSize:       pluginRepositoryMigrationPageSize + 1,
+		AfterProjectID:  after,
+		SearchProjectID: projectID,
+		SearchTerm:      search,
+		PageSize:        pageSize + 1,
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list plugin repository migrations").LogError(ctx, s.logger)
 	}
-	result := &gen.AdminPluginRepositoryMigrationList{NextCursor: nil, Items: make([]*gen.AdminPluginRepositoryMigration, 0, min(len(rows), pluginRepositoryMigrationPageSize))}
-	if len(rows) > pluginRepositoryMigrationPageSize {
-		rows = rows[:pluginRepositoryMigrationPageSize]
+	result := &gen.AdminPluginRepositoryMigrationList{NextCursor: nil, Items: make([]*gen.AdminPluginRepositoryMigration, 0, min(len(rows), int(pageSize)))}
+	if len(rows) > int(pageSize) {
+		rows = rows[:pageSize]
 		cursor := rows[len(rows)-1].ProjectID.String()
 		result.NextCursor = &cursor
 	}

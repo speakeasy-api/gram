@@ -63481,9 +63481,11 @@ func NewFinalizeOrganizationEncryptionPayload(body *FinalizeOrganizationEncrypti
 
 // NewListPluginRepositoryMigrationsPayload builds a admin service
 // listPluginRepositoryMigrations endpoint payload.
-func NewListPluginRepositoryMigrationsPayload(after *string, adminSessionToken *string) *admin.ListPluginRepositoryMigrationsPayload {
+func NewListPluginRepositoryMigrationsPayload(after *string, search *string, projectID *string, adminSessionToken *string) *admin.ListPluginRepositoryMigrationsPayload {
 	v := &admin.ListPluginRepositoryMigrationsPayload{}
 	v.After = after
+	v.Search = search
+	v.ProjectID = projectID
 	v.AdminSessionToken = adminSessionToken
 
 	return v

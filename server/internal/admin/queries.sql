@@ -1858,16 +1858,22 @@ WITH candidates AS (
   FROM plugin_github_connections c
   LEFT JOIN plugin_repository_bindings b USING (project_id)
   WHERE c.project_id > @after_project_id::uuid
+    AND (sqlc.narg('search_project_id')::uuid IS NULL OR c.project_id = sqlc.narg('search_project_id')::uuid)
   UNION ALL
   SELECT b.project_id, b.repo_owner, b.repo_name, true AS bound
   FROM plugin_repository_bindings b
   WHERE b.project_id > @after_project_id::uuid
+    AND (sqlc.narg('search_project_id')::uuid IS NULL OR b.project_id = sqlc.narg('search_project_id')::uuid)
     AND NOT EXISTS (SELECT 1 FROM plugin_github_connections c WHERE c.project_id = b.project_id)
 )
 SELECT p.id AS project_id, p.organization_id, p.name AS project_name, p.slug AS project_slug,
   c.repo_owner, c.repo_name, c.bound::boolean AS bound
 FROM candidates c
 JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE @search_term::text = '' OR strpos(
+  lower(c.repo_owner || '/' || c.repo_name || ' ' || p.id::text || ' ' || p.name || ' ' || p.slug),
+  lower(@search_term::text)
+) > 0
 ORDER BY c.project_id
 LIMIT @page_size;
 

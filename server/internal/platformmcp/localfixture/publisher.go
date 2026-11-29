@@ -95,6 +95,13 @@ func (p *InMemoryGitHubPublisher) CreatePrivateRepository(_ context.Context, ins
 		return id, nil
 	}
 
+	if legacy := legacyRepositoryKey(owner, repo, "main"); legacy != key {
+		if _, err := os.Stat(p.snapshotPath("repositories", legacy)); err == nil {
+			return 0, fmt.Errorf("create local fixture repository: %w", ghclient.ErrRepositoryNameTaken)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return 0, fmt.Errorf("check legacy local fixture repository: %w", err)
+		}
+	}
 	path := p.snapshotPath("repositories", key)
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // Path is a SHA-256 filename beneath the configured local-only root.
 	if errors.Is(err, fs.ErrExist) {
@@ -127,10 +134,14 @@ func (p *InMemoryGitHubPublisher) ForRepository(_ context.Context, installationI
 		}
 		return scoped, nil
 	}
-	if _, err := os.Stat(p.snapshotPath("repositories", key)); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, ghclient.ErrRepoNotFound
-		}
+	_, err := os.Stat(p.snapshotPath("repositories", key))
+	if legacy := legacyRepositoryKey(owner, repo, "main"); errors.Is(err, fs.ErrNotExist) && legacy != key {
+		_, err = os.Stat(p.snapshotPath("repositories", legacy))
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ghclient.ErrRepoNotFound
+	}
+	if err != nil {
 		return nil, fmt.Errorf("find local fixture repository: %w", err)
 	}
 	return scoped, nil
@@ -165,21 +176,21 @@ func (s *localGitHubRepository) HasDirectCollaborator(ctx context.Context, insta
 	if !s.matches(installationID, owner, repo) {
 		return false, ghclient.ErrRepositoryConflict
 	}
-	return s.publisher.HasDirectCollaborator(ctx, installationID, owner, repo)
+	return s.publisher.HasDirectCollaborator(ctx, installationID, s.owner, s.repo)
 }
 
 func (s *localGitHubRepository) GetRepoFiles(ctx context.Context, installationID int64, owner, repo, branch string, include func(string) bool) (map[string][]byte, error) {
 	if !s.matches(installationID, owner, repo) {
 		return nil, ghclient.ErrRepositoryConflict
 	}
-	return s.publisher.GetRepoFiles(ctx, installationID, owner, repo, branch, include)
+	return s.publisher.GetRepoFiles(ctx, installationID, s.owner, s.repo, branch, include)
 }
 
 func (s *localGitHubRepository) GetFileContent(ctx context.Context, installationID int64, owner, repo, branch, path string) ([]byte, error) {
 	if !s.matches(installationID, owner, repo) {
 		return nil, ghclient.ErrRepositoryConflict
 	}
-	return s.publisher.GetFileContent(ctx, installationID, owner, repo, branch, path)
+	return s.publisher.GetFileContent(ctx, installationID, s.owner, s.repo, branch, path)
 }
 
 // A deterministic ID lets local server and worker processes share a fixture
@@ -237,7 +248,11 @@ func (p *InMemoryGitHubPublisher) HasDirectCollaborator(_ context.Context, _ int
 		return false, nil
 	}
 
-	matches, err := filepath.Glob(filepath.Join(p.root, "collaborator-"+hashKey(p.key(owner, repo, ""))+"-*.marker"))
+	key := p.key(owner, repo, "")
+	matches, err := filepath.Glob(p.collaboratorPrefix(key) + "*.marker")
+	if legacy := legacyRepositoryKey(owner, repo, ""); err == nil && len(matches) == 0 && legacy != key {
+		matches, err = filepath.Glob(p.collaboratorPrefix(legacy) + "*.marker")
+	}
 	if err != nil {
 		return false, fmt.Errorf("match local fixture collaborator markers: %w", err)
 	}
@@ -257,10 +272,14 @@ func (p *InMemoryGitHubPublisher) GetRepoFiles(_ context.Context, _ int64, owner
 	}
 
 	files := make(map[string][]byte)
-	if err := p.readJSON(p.snapshotPath("repositories", key), &files); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, ghclient.ErrRepoNotFound
-		}
+	err := p.readJSON(p.snapshotPath("repositories", key), &files)
+	if legacy := legacyRepositoryKey(owner, repo, branch); errors.Is(err, fs.ErrNotExist) && legacy != key {
+		err = p.readJSON(p.snapshotPath("repositories", legacy), &files)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ghclient.ErrRepoNotFound
+	}
+	if err != nil {
 		return nil, fmt.Errorf("read local fixture repository: %w", err)
 	}
 	return cloneFiles(files, include), nil
@@ -292,6 +311,12 @@ func (p *InMemoryGitHubPublisher) key(owner, repo, branch string) string {
 	return strings.ToLower(owner+"/"+repo) + "/" + branch
 }
 
+// Old persisted filenames hash the original spelling, which must be supplied
+// by the caller. New writes and repository IDs always use the canonical key.
+func legacyRepositoryKey(owner, repo, branch string) string {
+	return owner + "/" + repo + "/" + branch
+}
+
 func (p *InMemoryGitHubPublisher) collaboratorKey(owner, repo, username string) string {
 	return p.key(owner, repo, username)
 }
@@ -301,7 +326,11 @@ func (p *InMemoryGitHubPublisher) snapshotPath(kind, key string) string {
 }
 
 func (p *InMemoryGitHubPublisher) collaboratorPath(owner, repo, username string) string {
-	return filepath.Join(p.root, "collaborator-"+hashKey(p.key(owner, repo, ""))+"-"+hashKey(username)+".marker")
+	return p.collaboratorPrefix(p.key(owner, repo, "")) + hashKey(username) + ".marker"
+}
+
+func (p *InMemoryGitHubPublisher) collaboratorPrefix(key string) string {
+	return filepath.Join(p.root, "collaborator-"+hashKey(key)+"-")
 }
 
 func hashKey(key string) string {

@@ -7376,7 +7376,7 @@ paths:
       x-speakeasy-name-override: listPlatformMcpFeedback
   /admin/plugin-repository-migrations:
     get:
-      description: Lists plugin repositories and reports whether each is bound to a trusted GitHub repository ID.
+      description: Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.
       operationId: adminListPluginRepositoryMigrations
       parameters:
         - allowEmptyValue: true
@@ -7385,6 +7385,23 @@ paths:
           name: after
           schema:
             description: Continue after this project ID.
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: Case-insensitive substring of the repository, project ID, name, or slug. Returns up to eight matches per page.
+          in: query
+          name: search
+          schema:
+            description: Case-insensitive substring of the repository, project ID, name, or slug. Returns up to eight matches per page.
+            maxLength: 128
+            minLength: 2
+            type: string
+        - allowEmptyValue: true
+          description: Look up the inventory row for exactly this project ID.
+          in: query
+          name: project_id
+          schema:
+            description: Look up the inventory row for exactly this project ID.
             format: uuid
             type: string
       responses:

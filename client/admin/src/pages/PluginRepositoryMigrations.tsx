@@ -1,5 +1,5 @@
 import { useState, type JSX } from "react";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import {
   keepPreviousData,
   useMutation,
@@ -71,7 +71,9 @@ export function PluginRepositoryMigrationsPage({
     useState<AdminPluginRepositoryMigration>();
   const after = pages.at(-1);
   const inventory = useQuery({
-    ...pluginRepositoryMigrationsListQuery(after),
+    ...pluginRepositoryMigrationsListQuery(
+      focusedProjectId ? { projectId: focusedProjectId } : { after },
+    ),
     placeholderData: keepPreviousData,
   });
 
@@ -108,10 +110,14 @@ export function PluginRepositoryMigrationsPage({
       )}
       {!inventory.data && inventory.isError && !denied && (
         <div className="flex gap-2">
-          {after && (
-            <Button variant="outline" onClick={() => setPages([undefined])}>
-              First page
-            </Button>
+          {focusedProjectId ? (
+            <BrowseRepositoryInventory />
+          ) : (
+            after && (
+              <Button variant="outline" onClick={() => setPages([undefined])}>
+                First page
+              </Button>
+            )
           )}
           {pages.length > 1 && (
             <Button
@@ -217,7 +223,9 @@ export function PluginRepositoryMigrationsPage({
                   {inventory.data.items.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={5} className="text-muted-foreground">
-                        No repositories on this page.
+                        {focusedProjectId
+                          ? "No repository found for this project."
+                          : "No repositories on this page."}
                       </TableCell>
                     </TableRow>
                   )}
@@ -225,42 +233,50 @@ export function PluginRepositoryMigrationsPage({
               </Table>
             </div>
             <div className="flex items-center justify-end gap-2">
-              {after && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={inventory.isPlaceholderData}
-                  onClick={() => setPages([undefined])}
-                >
-                  First page
-                </Button>
+              {focusedProjectId ? (
+                <BrowseRepositoryInventory />
+              ) : (
+                <>
+                  {after && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={inventory.isPlaceholderData}
+                      onClick={() => setPages([undefined])}
+                    >
+                      First page
+                    </Button>
+                  )}
+                  {pages[0] === undefined && (
+                    <span className="text-muted-foreground mr-2 text-sm">
+                      Page {pages.length}
+                    </span>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pages.length === 1 || inventory.isPlaceholderData}
+                    onClick={() =>
+                      setPages((previous) => previous.slice(0, -1))
+                    }
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      !inventory.data.nextCursor || inventory.isPlaceholderData
+                    }
+                    onClick={() => {
+                      const cursor = inventory.data.nextCursor;
+                      if (cursor) setPages((previous) => [...previous, cursor]);
+                    }}
+                  >
+                    Next
+                  </Button>
+                </>
               )}
-              {pages[0] === undefined && (
-                <span className="text-muted-foreground mr-2 text-sm">
-                  Page {pages.length}
-                </span>
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pages.length === 1 || inventory.isPlaceholderData}
-                onClick={() => setPages((previous) => previous.slice(0, -1))}
-              >
-                Previous
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={
-                  !inventory.data.nextCursor || inventory.isPlaceholderData
-                }
-                onClick={() => {
-                  const cursor = inventory.data.nextCursor;
-                  if (cursor) setPages((previous) => [...previous, cursor]);
-                }}
-              >
-                Next
-              </Button>
             </div>
           </section>
         </>
@@ -327,6 +343,16 @@ function useEvidencePreview(onWriteError: (error: unknown) => void) {
   };
 }
 
+function BrowseRepositoryInventory() {
+  return (
+    <Button asChild variant="outline" size="sm">
+      <Link to="/plugin-repository-migrations" search={{}}>
+        Browse inventory
+      </Link>
+    </Button>
+  );
+}
+
 function EvidenceOutcome({
   review,
 }: {
@@ -335,7 +361,7 @@ function EvidenceOutcome({
   if (review.busy)
     return (
       <p role="status" className="text-muted-foreground text-sm">
-        Checking repository evidence…
+        Processing repository evidence…
       </p>
     );
   if (review.error)

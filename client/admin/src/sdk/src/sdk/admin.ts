@@ -1840,7 +1840,7 @@ export class Admin extends ClientSDK {
    * listPluginRepositoryMigrations admin
    *
    * @remarks
-   * Lists plugin repositories and reports whether each is bound to a trusted GitHub repository ID.
+   * Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.
    */
   async listPluginRepositoryMigrations(
     request?: AdminListPluginRepositoryMigrationsRequest | undefined,

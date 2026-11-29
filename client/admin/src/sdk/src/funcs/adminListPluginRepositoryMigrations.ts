@@ -40,7 +40,7 @@ import { Result } from "../types/fp.js";
  * listPluginRepositoryMigrations admin
  *
  * @remarks
- * Lists plugin repositories and reports whether each is bound to a trusted GitHub repository ID.
+ * Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.
  */
 export function adminListPluginRepositoryMigrations(
   client: GramCore,
@@ -107,6 +107,8 @@ async function $do(
 
   const query = encodeFormQuery({
     "after": payload?.after,
+    "project_id": payload?.project_id,
+    "search": payload?.search,
   });
 
   const headers = new Headers(compactMap({
