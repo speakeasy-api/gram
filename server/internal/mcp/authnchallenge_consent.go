@@ -1279,11 +1279,14 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			if errors.Is(err, networkingress.ErrAuthorityUnavailable) {
 				s.metrics.RecordOAuthAuthorityUnavailable(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
 			}
-			return oauthAuthorityError(err).LogWarn(ctx, logger)
+			return oauthAuthorityError(err).LogError(ctx, logger)
 		}
 		if _, err := s.consumeChallenge(ctx, stateID, attempt); err != nil {
 			if errors.Is(err, redisCache.ErrCacheMiss) {
 				t.Continue()
+				if switched := s.switchedConsentError(ctx, logger, endpoint, stateID); switched != nil {
+					return switched
+				}
 				return consentChallengeCacheError(ctx, logger, redisCache.ErrCacheMiss)
 			}
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
@@ -1291,7 +1294,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			return oops.E(oops.CodeUnavailable, nil, "authn challenge state is temporarily unavailable").LogError(ctx, logger)
 		}
 		t.Consumed()
-		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t)
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t, stateID)
 	}
 
 	catalogReview := challengeState.CodeReconnect.reviewReady()
@@ -1715,7 +1718,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		return err.LogError(ctx, logger)
 	}
 	if consentRedirectHostDenied(endpoint, challengeState) {
-		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t)
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t, stateID)
 	}
 	if reuse && !consentBrowserMatches(r, challengeState, time.Now()) {
 		t.Refuse(ctx, mcpconnectionattempts.CodeSessionChanged)
@@ -1869,7 +1872,8 @@ func consentRedirectHostDenied(endpoint *ResolvedMcpEndpoint, challengeState Aut
 	return !challengeState.FirstParty && !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, challengeState.RedirectURI)
 }
 
-func (s *Service) refuseConsentRedirectHost(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, t *mcpconnectionattempts.Tracker) error {
+func (s *Service) refuseConsentRedirectHost(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, t *mcpconnectionattempts.Tracker, stateID string) error {
+	s.evictConsentToolInventory(ctx, stateID)
 	s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageConsent)
 	t.Refuse(ctx, mcpconnectionattempts.CodeRedirectURIMismatch)
 	return oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription).LogWarn(ctx, logger)
