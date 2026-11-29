@@ -151,10 +151,7 @@ func (c *Client) ForRepository(ctx context.Context, installationID, repositoryID
 	if installationID <= 0 || repositoryID <= 0 || !validRepository(owner, name) {
 		return nil, fmt.Errorf("scope repository: invalid installation, repository ID, or repository name")
 	}
-	token, err := c.cachedInstallationToken(ctx, installationTokenKey{installationID: installationID, repositoryID: repositoryID})
-	if err != nil {
-		return nil, fmt.Errorf("scope repository: %w", err)
-	}
+	key := installationTokenKey{installationID: installationID, repositoryID: repositoryID}
 
 	repoPath := "/repos/" + owner + "/" + name
 	scoped := &Client{appID: 0, privateKey: nil, mu: sync.Mutex{}, tokens: nil, tokenFlight: singleflight.Group{},
@@ -163,7 +160,9 @@ func (c *Client) ForRepository(ctx context.Context, installationID, repositoryID
 		repository: &repositoryScope{
 			installationID: installationID,
 			path:           strings.ToLower(repoPath),
-			token:          token,
+			token: func(ctx context.Context) (string, error) {
+				return c.cachedInstallationToken(ctx, key)
+			},
 		},
 	}
 	resp, err := scoped.doAPI(ctx, installationID, http.MethodGet, apiBase+repoPath, nil)

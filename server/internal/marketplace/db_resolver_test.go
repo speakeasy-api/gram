@@ -215,7 +215,8 @@ func TestMarketplaceProxyRequiresVerifiedRepositoryBinding(t *testing.T) {
 					payload, err := json.Marshal(map[string]any{"id": tt.githubRepositoryID, "full_name": conn.RepoOwner + "/" + conn.RepoName, "private": true, "visibility": "private"})
 					require.NoError(t, err)
 					body = string(payload)
-				case "github.com/" + conn.RepoOwner + "/" + conn.RepoName + ".git/info/refs":
+				case "github.com/" + conn.RepoOwner + "/" + conn.RepoName + ".git/info/refs",
+					"github.com/" + conn.RepoOwner + "/" + conn.RepoName + ".git/git-upload-pack":
 					requests = append(requests, "download")
 					user, password, ok := req.BasicAuth()
 					require.True(t, ok)
@@ -237,6 +238,15 @@ func TestMarketplaceProxyRequiresVerifiedRepositoryBinding(t *testing.T) {
 				marketplace.RoutePrefix+token+".git/info/refs?service=git-upload-pack", nil))
 			require.Equal(t, tt.wantStatus, rec.Code)
 			require.Equal(t, tt.wantRequests, requests)
+			if tt.wantStatus == http.StatusOK {
+				rec = httptest.NewRecorder()
+				server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost,
+					marketplace.RoutePrefix+token+".git/git-upload-pack", strings.NewReader("want")))
+				require.Equal(t, http.StatusOK, rec.Code)
+				// Reuse the repository-scoped token across both Git requests,
+				// but check the repository's identity and visibility again.
+				require.Equal(t, []string{"mint", "verify", "download", "verify", "download"}, requests)
+			}
 		})
 	}
 }

@@ -70,6 +70,8 @@ func (r *DBResolver) Resolve(ctx context.Context, token string) (Upstream, error
 		return Upstream{}, ErrNotFound
 	}
 
+	// Cache only the credential. A repository can change visibility without
+	// moving or redirecting, so check its live identity on each Git request.
 	client, err := r.github.ForRepository(ctx, binding.InstallationID, binding.RepositoryID, binding.RepoOwner, binding.RepoName)
 	if err != nil {
 		return Upstream{}, fmt.Errorf("verify marketplace repository binding: %w", err)

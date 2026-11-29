@@ -6,10 +6,12 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -38,7 +40,7 @@ type Client struct {
 type repositoryScope struct {
 	installationID int64
 	path           string
-	token          string
+	token          func(context.Context) (string, error)
 }
 
 // An installation-wide credential has a zero repository ID. Keep it separate
@@ -119,7 +121,7 @@ func (c *Client) installationToken(ctx context.Context, installationID int64) (s
 		if installationID != scope.installationID {
 			return "", fmt.Errorf("installation token: client is scoped to a different installation")
 		}
-		return scope.token, nil
+		return scope.token(ctx)
 	}
 
 	return c.cachedInstallationToken(ctx, installationTokenKey{installationID: installationID, repositoryID: 0})
@@ -134,7 +136,7 @@ func (c *Client) cachedInstallationToken(ctx context.Context, key installationTo
 	}
 	c.mu.Unlock()
 
-	// Deduplicate concurrent token refreshes for the same installation.
+	// Deduplicate concurrent token refreshes for the same scope.
 	flightKey := fmt.Sprintf("%d/%d", key.installationID, key.repositoryID)
 	val, err, _ := c.tokenFlight.Do(flightKey, func() (any, error) {
 		// Re-check cache inside singleflight — another goroutine may have just refreshed.
@@ -209,7 +211,7 @@ func (c *Client) requestInstallationToken(ctx context.Context, installationID, r
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
 
 	if resp.StatusCode != http.StatusCreated {
-		return cachedToken{}, fmt.Errorf("request installation token: status %d (GitHub request ID %q)", resp.StatusCode, resp.Header.Get("X-GitHub-Request-Id"))
+		return cachedToken{}, installationTokenResponseError(resp)
 	}
 
 	var result struct {
@@ -217,15 +219,42 @@ func (c *Client) requestInstallationToken(ctx context.Context, installationID, r
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return cachedToken{}, fmt.Errorf("decode installation token: %w", err)
+		// A decode error may contain a malformed field value. Do not log it.
+		return cachedToken{}, fmt.Errorf("decode installation token: invalid response")
 	}
 	if result.Token == "" {
 		return cachedToken{}, fmt.Errorf("request installation token: empty token")
+	}
+	if !result.ExpiresAt.After(time.Now()) {
+		return cachedToken{}, fmt.Errorf("request installation token: missing or expired token lifetime")
 	}
 	return cachedToken{
 		token:     result.Token,
 		expiresAt: result.ExpiresAt.Add(-5 * time.Minute),
 	}, nil
+}
+
+var githubRequestID = regexp.MustCompile(`^[0-9A-F]{1,16}(:[0-9A-F]{1,16}){3,5}$`)
+
+func installationTokenResponseError(resp *http.Response) error {
+	detail := fmt.Sprintf("request installation token: status %d", resp.StatusCode)
+	if id := resp.Header.Get("X-GitHub-Request-Id"); githubRequestID.MatchString(id) {
+		detail += " (GitHub request ID " + id + ")"
+	}
+
+	// Parse a bounded response for known GitHub messages. Never log arbitrary
+	// body text from a credential endpoint, even on failure.
+	var failure struct {
+		Message string `json:"message"`
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err == nil && json.Unmarshal(body, &failure) == nil {
+		switch failure.Message {
+		case "Bad credentials", "Not Found", "Resource not accessible by integration", "Validation Failed":
+			detail += ": " + failure.Message
+		}
+	}
+	return errors.New(detail)
 }
 
 func withoutRedirects(httpClient *guardian.HTTPClient) *guardian.HTTPClient {

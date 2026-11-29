@@ -4,7 +4,10 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -148,6 +151,16 @@ func TestForRepository(t *testing.T) {
 				require.Error(t, err)
 				_, err = scoped.GetFileContent(t.Context(), 1, "org", "repo-other", "", "item")
 				require.ErrorContains(t, err, "scoped to a different repository")
+				for _, endpoint := range []string{
+					apiBase + "/repos/org/repo/../repo-other/contents/item",
+					apiBase + "/repos/org/repo/%2e%2e/repo-other/contents/item",
+					"http://api.github.com/repos/org/repo/contents/item",
+					"https://example.com/repos/org/repo/contents/item",
+					"https://user@api.github.com/repos/org/repo/contents/item",
+				} {
+					_, err = scoped.doAPI(t.Context(), 1, http.MethodGet, endpoint, nil)
+					require.ErrorContains(t, err, "scoped to a different repository", endpoint)
+				}
 				_, err = scoped.GetFileContent(t.Context(), 1, "org", "repo", "", "item")
 				require.ErrorIs(t, err, ErrRepositoryConflict)
 				wantRequests = append(wantRequests, "GET /repos/org/repo/contents/item")
@@ -169,6 +182,93 @@ func TestForRepository(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "test-token", token)
 			require.Equal(t, wantRequests, requests)
+		})
+	}
+}
+
+func TestScopedRepositoryRefreshesExpiredToken(t *testing.T) {
+	t.Parallel()
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	var mints int
+	client := uploadTestClient(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/app/installations/1/access_tokens":
+			mints++
+			var payload map[string][]int64
+			require.NoError(t, json.NewDecoder(req.Body).Decode(&payload))
+			require.Equal(t, map[string][]int64{"repository_ids": {42}}, payload)
+			return jsonResponse(t, http.StatusCreated, map[string]any{
+				"token": fmt.Sprintf("scoped-%d", mints), "expires_at": time.Now().Add(time.Hour),
+			}), nil
+		case "/repos/org/repo":
+			require.Equal(t, "token scoped-1", req.Header.Get("Authorization"))
+			return jsonResponse(t, http.StatusOK, map[string]any{
+				"id": 42, "full_name": "org/repo", "private": true, "visibility": "private",
+			}), nil
+		case "/repos/org/repo/contents/item":
+			require.Equal(t, "token scoped-2", req.Header.Get("Authorization"))
+			return jsonResponse(t, http.StatusOK, nil), nil
+		default:
+			t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
+			return nil, nil
+		}
+	})
+	client.privateKey = privateKey
+
+	scoped, err := client.ForRepository(t.Context(), 1, 42, "org", "repo")
+	require.NoError(t, err)
+	require.Equal(t, 1, mints)
+
+	// Simulate time passing without sleeping or altering the installation-wide token.
+	key := installationTokenKey{installationID: 1, repositoryID: 42}
+	client.tokens[key] = cachedToken{token: "scoped-1", expiresAt: time.Now().Add(-time.Minute)}
+	_, err = scoped.InstallationToken(t.Context(), 2)
+	require.Error(t, err)
+	require.Equal(t, 1, mints)
+
+	resp, err := scoped.doAPI(t.Context(), 1, http.MethodGet, apiBase+"/repos/org/repo/contents/item", nil)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	token, err := scoped.InstallationToken(t.Context(), 1)
+	require.NoError(t, err)
+	require.Equal(t, "scoped-2", token)
+	require.Equal(t, 2, mints)
+
+	token, err = client.InstallationToken(t.Context(), 1)
+	require.NoError(t, err)
+	require.Equal(t, "test-token", token)
+}
+
+func TestInstallationTokenResponseDiagnostics(t *testing.T) {
+	t.Parallel()
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	const requestID = "B0FA:1AC09:2DB1A79:9A0640F:6929B1AE"
+	for _, tt := range []struct {
+		name   string
+		status int
+		id     string
+		body   string
+		want   string
+	}{
+		{"known message", http.StatusUnprocessableEntity, requestID, `{"message":"Validation Failed","errors":["secret"]}`, "request installation token: status 422 (GitHub request ID " + requestID + "): Validation Failed"},
+		{"untrusted diagnostics", http.StatusForbidden, "secret", `{"message":"secret","token":"secret"}`, "request installation token: status 403"},
+		{"oversized response", http.StatusNotFound, requestID, `{"padding":"` + strings.Repeat("x", 4096) + `","message":"Not Found"}`, "request installation token: status 404 (GitHub request ID " + requestID + ")"},
+		{"malformed token expiry", http.StatusCreated, requestID, `{"token":"secret","expires_at":"secret"}`, "decode installation token: invalid response"},
+		{"expired token", http.StatusCreated, requestID, `{"token":"secret","expires_at":"2000-01-01T00:00:00Z"}`, "request installation token: missing or expired token lifetime"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			client := uploadTestClient(func(req *http.Request) (*http.Response, error) {
+				require.Equal(t, "/app/installations/1/access_tokens", req.URL.Path)
+				header := make(http.Header)
+				header.Set("X-GitHub-Request-Id", tt.id)
+				return &http.Response{StatusCode: tt.status, Header: header, Body: io.NopCloser(strings.NewReader(tt.body))}, nil
+			})
+			client.privateKey = privateKey
+			_, err := client.requestInstallationToken(t.Context(), 1, 42)
+			require.EqualError(t, err, tt.want)
 		})
 	}
 }
