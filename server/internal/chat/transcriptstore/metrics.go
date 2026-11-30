@@ -15,14 +15,16 @@ import (
 const (
 	instrumentationName = "github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 
-	// meterCaptureDuration is the time one Capture call spends inside the
-	// caller's message transaction, including the KMS unwrap of the
-	// organization's data key that every batch performs.
-	meterCaptureDuration = "chat.transcript_shadow.capture.duration"
+	// meterSealDuration is the time one insert or reseal (InsertChatMessages,
+	// InsertExternalChatMessage, UpsertCorrelatedChatMessage,
+	// ResealChatMessages) spends inside the caller's message transaction. The
+	// key is already cached by Begin, so it includes no KMS call. The name
+	// keeps "capture" so existing dashboards still chart it.
+	meterSealDuration = "chat.transcript_shadow.capture.duration"
 
-	// meterCaptureMessages counts the messages each Capture call was asked to
-	// seal, by outcome.
-	meterCaptureMessages = "chat.transcript_shadow.capture.messages"
+	// meterSealMessages counts the messages each insert or reseal was asked to
+	// write, by outcome.
+	meterSealMessages = "chat.transcript_shadow.capture.messages"
 
 	// meterReadDuration is the time one LoadMany call spends loading, opening
 	// and verifying the transcripts for a page of messages.
@@ -104,10 +106,10 @@ func classify(err error) outcome {
 }
 
 type storeMetrics struct {
-	capture operationMetrics
-	read    operationMetrics
-	update  operationMetrics
-	checks  metric.Int64Counter
+	seal   operationMetrics
+	read   operationMetrics
+	update operationMetrics
+	checks metric.Int64Counter
 }
 
 type operationMetrics struct {
@@ -118,9 +120,9 @@ type operationMetrics struct {
 func newStoreMetrics(meterProvider metric.MeterProvider) (*storeMetrics, error) {
 	meter := meterProvider.Meter(instrumentationName)
 
-	capture, err := newOperationMetrics(meter, meterCaptureDuration, meterCaptureMessages,
+	seal, err := newOperationMetrics(meter, meterSealDuration, meterSealMessages,
 		"Time to seal and store encrypted transcripts for one message write",
-		"Chat messages submitted for encrypted transcript capture")
+		"Chat messages submitted for an encrypted transcript seal")
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +150,7 @@ func newStoreMetrics(meterProvider metric.MeterProvider) (*storeMetrics, error) 
 		return nil, fmt.Errorf("create %s: %w", meterUpdateChecks, err)
 	}
 
-	return &storeMetrics{capture: capture, read: read, update: update, checks: checks}, nil
+	return &storeMetrics{seal: seal, read: read, update: update, checks: checks}, nil
 }
 
 func newOperationMetrics(meter metric.Meter, durationName, messagesName, durationDescription, messagesDescription string) (operationMetrics, error) {
