@@ -1,3 +1,4 @@
+import { scrollWithinPage } from "@/lib/scroll-within-page";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 
@@ -15,6 +16,7 @@ import { identityProvidersHref } from "@/pages/org/identity-provider/tabs";
 import { useOrgRoutes } from "@/routes";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import { useGetRemoteMcpServer } from "@gram/client/react-query/getRemoteMcpServer.js";
+import { useMcpServerAuthentication } from "@gram/client/react-query/mcpServerAuthentication.js";
 import { useUserSessionIssuer } from "@gram/client/react-query/userSessionIssuer.js";
 
 import { MCP_SESSIONS_SECTION_ID } from "../RemoteMcpSessionsSection";
@@ -28,6 +30,9 @@ import { useSpeakeasyIssuerStatus } from "./useSpeakeasyIssuerStatus";
 
 export const IDENTITY_CHAINING_SECTION_ID = "identity-chaining";
 
+// Chaining signs each person in, so a shared service account never applies.
+const PER_PERSON_CREDENTIALS = new Set<string>(["remote_session", "ema"]);
+
 // Speakeasy could vouch once an admin sets its issuer up.
 const SPEAKEASY_SETUP = new Set(["setup_required", "verified_domain_required"]);
 
@@ -40,9 +45,8 @@ function useScrollWhenReady(ready: boolean) {
     if (location.hash !== `#${IDENTITY_CHAINING_SECTION_ID}`) return;
     done.current = true;
     const frame = window.requestAnimationFrame(() => {
-      document
-        .getElementById(IDENTITY_CHAINING_SECTION_ID)
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const target = document.getElementById(IDENTITY_CHAINING_SECTION_ID);
+      if (target) scrollWithinPage(target);
     });
     return () => window.cancelAnimationFrame(frame);
   }, [ready, location.hash]);
@@ -106,17 +110,44 @@ export function IdentityChainingSection({
     { enabled: !!userSessionIssuerId, throwOnError: false },
   );
   const userSessionIssuer = issuerQuery.data;
-  const clientsQuery = useAllRemoteSessionClients(
-    { userSessionIssuerId },
-    { enabled: !!userSessionIssuerId },
+  // A shared sign-in can belong to several servers. Only this server's
+  // enabled typed offers can nominate registrations for chaining.
+  const credentialsQuery = useMcpServerAuthentication(
+    { mcpServerId: mcpServer.id },
+    undefined,
+    {
+      enabled: !!userSessionIssuerId && remoteMcpServerId !== "",
+      throwOnError: false,
+    },
   );
-  const clients = clientsQuery.items;
+  const credentials = credentialsQuery.data;
+  const personalOffers = (credentials?.clients ?? []).filter(
+    (client) => client.enabled && PER_PERSON_CREDENTIALS.has(client.clientType),
+  );
+  const credentialRegistrationIds = new Set(
+    personalOffers.flatMap((client) =>
+      client.remoteSessionClientId ? [client.remoteSessionClientId] : [],
+    ),
+  );
+  const registrationsQuery = useAllRemoteSessionClients(
+    {},
+    { enabled: credentialRegistrationIds.size > 0 },
+  );
+  const clients = registrationsQuery.items.filter((client) =>
+    credentialRegistrationIds.has(client.id),
+  );
+  const incomplete =
+    credentials?.status === "setup_incomplete" ||
+    personalOffers.some((client) => !client.remoteSessionClientId) ||
+    (!registrationsQuery.isLoading &&
+      credentialRegistrationIds.size > 0 &&
+      new Set(clients.map((client) => client.id)).size !==
+        credentialRegistrationIds.size);
   const sourceQuery = useGetRemoteMcpServer(
     { id: remoteMcpServerId },
     undefined,
     { enabled: remoteMcpServerId !== "", throwOnError: false },
   );
-  const externalFlag = useFeatureFlag(FEATURE_FLAGS.oktaConnections);
   const emaProvidersFlag = useFeatureFlag(FEATURE_FLAGS.emaProviders);
   const speakeasyIssuer = useSpeakeasyIssuerStatus();
   const orgRoutes = useOrgRoutes();
@@ -134,7 +165,6 @@ export function IdentityChainingSection({
   const speakeasyUnreadable =
     speakeasyIssuer.isPending && speakeasyIssuer.fetchStatus === "idle";
   const rollouts = {
-    externalRollout: externalFlag.status === "enabled",
     speakeasyRollout,
     speakeasyIssuer: speakeasyIssuer.data,
   };
@@ -163,40 +193,41 @@ export function IdentityChainingSection({
     userSessionIssuer.projectId !== "" &&
     !!chainingVouchers(userSessionIssuer, rollouts);
 
-  // With neither rollout on nothing can vouch, so stay off the page entirely.
-  const rolloutsOff =
-    externalFlag.status !== "loading" &&
-    emaProvidersFlag.status !== "loading" &&
-    !speakeasyIssuer.isLoading &&
-    !rollouts.externalRollout &&
-    !speakeasyRollout;
-  const applies =
-    !!userSessionIssuerId && remoteMcpServerId !== "" && !rolloutsOff;
+  const applies = !!userSessionIssuerId && remoteMcpServerId !== "";
   const failed =
     issuerQuery.isError ||
     sourceQuery.isError ||
-    clientsQuery.isError ||
+    registrationsQuery.isError ||
+    credentialsQuery.isError ||
     // Only when Speakeasy's issuer decides whether anyone can vouch.
     (speakeasyRollout && speakeasyIssuer.isError && !known);
   const loading =
     !failed &&
     (issuerQuery.isLoading ||
       sourceQuery.isLoading ||
-      clientsQuery.isLoading ||
-      externalFlag.status === "loading" ||
+      registrationsQuery.isLoading ||
+      credentialsQuery.isLoading ||
       emaProvidersFlag.status === "loading" ||
       speakeasyIssuer.isLoading);
   const shown =
     applies &&
     (loading ||
       failed ||
+      incomplete ||
       (!!userSessionIssuer &&
         !!resource &&
         (!!providers || speakeasySetup || projectSignIn)));
   useScrollWhenReady(shown && !loading);
 
   if (!shown) return null;
-  if (onlyWhenOn && !loading && !failed && userSessionIssuer && resource) {
+  if (
+    onlyWhenOn &&
+    !loading &&
+    !failed &&
+    !incomplete &&
+    userSessionIssuer &&
+    resource
+  ) {
     return (
       <IdentityChainingField
         userSessionIssuer={userSessionIssuer}
@@ -216,6 +247,31 @@ export function IdentityChainingSection({
       </Shell>
     );
   }
+  if (incomplete && !failed) {
+    return (
+      <Shell>
+        <SettingsSection.Body>
+          <Alert variant="warning">
+            <Text small>
+              Finish configuring the upstream credentials in Identity before
+              setting up Enterprise Managed Authorization.
+            </Text>
+          </Alert>
+        </SettingsSection.Body>
+        {userSessionIssuer && resource && clients.length > 0 && (
+          <IdentityChainingField
+            userSessionIssuer={userSessionIssuer}
+            providers={providers ?? { external: false }}
+            linkedClients={clients}
+            resource={resource}
+            remoteMcpServerId={remoteMcpServerId}
+            onlyWhenOn
+            frame={(content) => <>{content}</>}
+          />
+        )}
+      </Shell>
+    );
+  }
   if (failed || !userSessionIssuer || !resource) {
     return (
       <Shell>
@@ -230,7 +286,8 @@ export function IdentityChainingSection({
               onClick={() => {
                 void issuerQuery.refetch();
                 void sourceQuery.refetch();
-                clientsQuery.refetch();
+                registrationsQuery.refetch();
+                if (credentialsQuery.isError) void credentialsQuery.refetch();
                 if (speakeasyIssuer.isError) void speakeasyIssuer.refetch();
               }}
             >
@@ -262,7 +319,7 @@ export function IdentityChainingSection({
               className="underline underline-offset-4"
               to={`#${MCP_SESSIONS_SECTION_ID}`}
             >
-              Change in Sessions
+              Change in MCP sign-in
             </Link>
           </Text>
         </SettingsSection.Body>

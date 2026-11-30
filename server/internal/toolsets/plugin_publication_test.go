@@ -46,7 +46,6 @@ func newPublishingToolsetsService(t *testing.T, connected bool) (context.Context
 			InstallationID:           1,
 			RepoOwner:                "marketplace-owner",
 			RepoName:                 "marketplace-repo",
-			MarketplaceToken:         pgtype.Text{},
 			PublishedMcpFingerprints: nil,
 			PublishedHooksVersion:    pgtype.Text{},
 			PublishedHooksConfig:     nil,
@@ -114,18 +113,20 @@ func TestDeleteToolsetSkipsToolsetOutsidePackages(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti, _ := newPublishingToolsetsService(t, true)
-	disabled, err := ti.service.CreateToolset(ctx, &gen.CreateToolsetPayload{
+	created, err := ti.service.CreateToolset(ctx, &gen.CreateToolsetPayload{
 		Name:         "Disabled toolset",
 		ToolUrns:     []string{},
 		ResourceUrns: []string{},
 	})
 	require.NoError(t, err)
+	disabled := setHostedVisibility(t, ctx, ti, created, "disabled")
 	require.NotNil(t, disabled.McpEnabled)
 	require.False(t, *disabled.McpEnabled)
+	before := publicationRequests(t, ctx, ti)
 
 	require.NoError(t, ti.service.DeleteToolset(ctx, &gen.DeleteToolsetPayload{Slug: disabled.Slug}))
 
-	require.Zero(t, publicationRequests(t, ctx, ti), "a toolset that is not an MCP server is in no package")
+	require.Equal(t, before, publicationRequests(t, ctx, ti), "a toolset that is not an MCP server is in no package")
 }
 
 func TestDeleteToolsetSkipsProjectWithoutMarketplace(t *testing.T) {

@@ -103,7 +103,11 @@ func TestDuplicateClient_CopiesConfigurationAndSecret(t *testing.T) {
 		OrganizationID:        activeOrganizationID(t, ctx),
 	})
 	require.NoError(t, err)
+	forward := true
+	_, err = ti.service.UpdateClient(ctx, &orgclientsgen.UpdateClientPayload{ID: sourceID, ForwardClientName: &forward})
+	require.NoError(t, err)
 	source := storedOrganizationClient(t, ctx, ti, sourceID)
+	require.True(t, source.ForwardClientName)
 
 	before, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionRemoteSessionClientDuplicate)
 	require.NoError(t, err)
@@ -125,10 +129,11 @@ func TestDuplicateClient_CopiesConfigurationAndSecret(t *testing.T) {
 
 	stored := storedOrganizationClient(t, ctx, ti, duplicate.ID)
 	require.True(t, stored.ClientSecretEncrypted.Valid)
-	require.Equal(t, source.ClientSecretEncrypted, stored.ClientSecretEncrypted, "the copy reuses the stored secret")
+	require.Equal(t, decryptTestSecret(t, source.ClientSecretEncrypted.String), decryptTestSecret(t, stored.ClientSecretEncrypted.String), "the copy reuses the stored secret, sealed again for its own row")
 	require.Equal(t, source.ClientIDIssuedAt, stored.ClientIDIssuedAt)
 	require.Equal(t, source.CallbackBaseUrl, stored.CallbackBaseUrl)
 	require.Equal(t, source.LegacyCallbackUrl, stored.LegacyCallbackUrl)
+	require.Equal(t, source.ForwardClientName, stored.ForwardClientName)
 	require.Equal(t, source.ResourceIdentifier, stored.ResourceIdentifier)
 	require.Equal(t, source.ResourceName, stored.ResourceName)
 	require.Equal(t, source.ResourceDocumentation, stored.ResourceDocumentation)
@@ -164,6 +169,7 @@ func TestDuplicateClient_ProjectClientStaysInProject(t *testing.T) {
 	issuerID := createRemoteIssuer(t, ctx, ti, "dup-project-issuer", "")
 	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "dup-project-usi")
 	sourceID := createRemoteClient(t, ctx, ti, issuerID, userIssuerID.String(), "dup-project-client")
+	placeClientForSignIn(t, ctx, ti.conn, uuid.MustParse(sourceID), userIssuerID)
 
 	source, err := ti.service.GetClient(ctx, &orgclientsgen.GetClientPayload{ID: sourceID, SessionToken: nil, ApikeyToken: nil})
 	require.NoError(t, err)
@@ -352,7 +358,7 @@ func TestDuplicateClient_SelfClient(t *testing.T) {
 	require.NotNil(t, duplicate.TokenEndpointAuthMethod)
 	require.Equal(t, oauthwire.AuthMethodClientSecretPost, *duplicate.TokenEndpointAuthMethod)
 	require.Nil(t, duplicate.CallbackURL)
-	require.Equal(t, storedOrganizationClient(t, ctx, ti, source.ID).ClientSecretEncrypted, storedOrganizationClient(t, ctx, ti, duplicate.ID).ClientSecretEncrypted)
+	require.Equal(t, "tenant-secret", decryptTestSecret(t, storedOrganizationClient(t, ctx, ti, duplicate.ID).ClientSecretEncrypted.String))
 
 	payload := newDuplicateClientPayload(source.ID)
 	payload.ClientID = new("registered-self-client")

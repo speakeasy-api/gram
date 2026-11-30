@@ -63,6 +63,10 @@ type AuthorizationURLParams struct {
 	// Prompt "login" forces the user to authenticate again rather than
 	// reuse an existing session. Omitted when empty.
 	Prompt string
+
+	// OrganizationID is a WorkOS organization AuthKit selects for the user,
+	// skipping its organization picker. Omitted when empty.
+	OrganizationID string
 }
 
 // AuthenticateResult holds the fields Speakeasy uses from the IDP code exchange.
@@ -103,7 +107,7 @@ type WorkOSClient interface {
 	EnsureOrgExternalID(ctx context.Context, workosOrgID, gramOrgID string) error
 	UpdateOrganizationExternalID(ctx context.Context, workosOrgID, externalID string) error
 	CreateOrganization(ctx context.Context, name, gramOrgID string) (string, error)
-	CreateOrganizationMembership(ctx context.Context, workosUserID, workosOrgID, roleSlug string) (string, error)
+	CreateOrganizationMembership(ctx context.Context, workosUserID, workosOrgID, roleSlug string) (*workos.Member, error)
 	GetOrgMembership(ctx context.Context, workosUserID, workosOrgID string) (*workos.Member, error)
 	UpdateMemberRoles(ctx context.Context, membershipID string, roleSlugs []string) (*workos.Member, error)
 	GetUserByEmail(ctx context.Context, email string) (*workos.User, error)
@@ -152,6 +156,8 @@ type Resolver struct {
 	// newOrganizationDefaultHost is recorded as the default host of
 	// organizations membership sync creates.
 	newOrganizationDefaultHost pgtype.Text
+
+	orgCreations *orgprovision.CreationRecorder
 }
 
 func NewResolver(
@@ -185,7 +191,14 @@ func NewResolver(
 		growth:        growth,
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
+		orgCreations:               nil,
 	}
+}
+
+// SetOrganizationCreationRecorder wires the counter for organizations
+// membership sync creates. Unset records none.
+func (r *Resolver) SetOrganizationCreationRecorder(recorder *orgprovision.CreationRecorder) {
+	r.orgCreations = recorder
 }
 
 // SetNewOrganizationDefaultHost sets the default host recorded on
@@ -303,7 +316,14 @@ func (r *Resolver) UpsertUserFromIDP(ctx context.Context, idpUser *IDPUserInfo) 
 
 // UpsertUserFromIDPWithResult also reports whether login reactivated a user
 // previously deleted by WorkOS.
-func (r *Resolver) UpsertUserFromIDPWithResult(ctx context.Context, idpUser *IDPUserInfo) (_ UpsertUserResult, err error) {
+func (r *Resolver) UpsertUserFromIDPWithResult(ctx context.Context, idpUser *IDPUserInfo) (UpsertUserResult, error) {
+	return r.upsertUserFromIDP(ctx, idpUser, nil)
+}
+
+// upsertUserFromIDP is UpsertUserFromIDPWithResult with optional sign-up
+// attribution, which is attached to the first-time sign-up event when this
+// call creates the user.
+func (r *Resolver) upsertUserFromIDP(ctx context.Context, idpUser *IDPUserInfo, attribution *SignupAttribution) (_ UpsertUserResult, err error) {
 	ctx, span := r.tracer.Start(ctx, "identity.upsertUserFromIDP")
 	defer func() {
 		if err != nil {
@@ -351,10 +371,10 @@ func (r *Resolver) UpsertUserFromIDPWithResult(ctx context.Context, idpUser *IDP
 	}
 
 	if user.WasCreated {
-		if err := r.posthog.CaptureEvent(ctx, "is_first_time_user_signup", user.Email, map[string]any{
-			"email":        user.Email,
-			"display_name": user.DisplayName,
-		}); err != nil {
+		properties := attribution.Properties()
+		properties["email"] = user.Email
+		properties["display_name"] = user.DisplayName
+		if err := r.posthog.CaptureEvent(ctx, "is_first_time_user_signup", user.Email, properties); err != nil {
 			r.logger.ErrorContext(ctx, "failed to capture is_first_time_user_signup event", attr.SlogError(err))
 		}
 
@@ -480,6 +500,11 @@ type IDPLoginOptions struct {
 	// Support logins set it so a platform admin's session never reconciles
 	// memberships against WorkOS.
 	SkipMembershipSync bool
+
+	// Attribution is where a dashboard sign-up came from. Attached to the
+	// first-time sign-up event when this login creates the user; nil for
+	// ordinary logins and for flows that don't start on the sign-up page.
+	Attribution *SignupAttribution
 }
 
 // IDPLoginResult is the Speakeasy identity established by CompleteIDPLogin.
@@ -523,9 +548,28 @@ type IDPMembershipRole struct {
 // an organization access check made right after cannot disagree with WorkOS
 // or with a cached organization list.
 func (r *Resolver) CompleteIDPLogin(ctx context.Context, idpUser *IDPUserInfo, opts IDPLoginOptions) (IDPLoginResult, error) {
-	upserted, err := r.UpsertUserFromIDPWithResult(ctx, idpUser)
+	// A user staff blocked from the platform gets no session on any login
+	// surface, and nothing is written for them: not the user upsert, not the
+	// membership sync. Checked by email before the upsert, then by user ID in
+	// case the identity provider changed the email. Read uncached so a fresh
+	// block applies at once.
+	blockedEmail, err := r.userRepo.IsEmailBlacklisted(ctx, idpUser.Email)
+	if err != nil {
+		return IDPLoginResult{}, fmt.Errorf("check user email block: %w", err)
+	}
+	if blockedEmail {
+		return IDPLoginResult{}, ErrUserBlocked
+	}
+	upserted, err := r.upsertUserFromIDP(ctx, idpUser, opts.Attribution)
 	if err != nil {
 		return IDPLoginResult{}, err
+	}
+	blocked, err := r.userRepo.IsUserBlacklisted(ctx, upserted.UserID)
+	if err != nil {
+		return IDPLoginResult{}, fmt.Errorf("check user block: %w", err)
+	}
+	if blocked {
+		return IDPLoginResult{}, ErrUserBlocked
 	}
 
 	var membershipRoles []IDPMembershipRole
@@ -723,7 +767,7 @@ func (r *Resolver) upsertOrgFromMembership(ctx context.Context, m workos.Member)
 		if err != nil {
 			return fmt.Errorf("find unique slug for workos organization %q: %w", m.OrganizationID, err)
 		}
-		if _, err := r.orgRepo.UpsertOrganizationMetadata(ctx, orgRepo.UpsertOrganizationMetadataParams{
+		synced, created, err := r.orgRepo.UpsertOrganizationMetadataWithCreation(ctx, orgRepo.UpsertOrganizationMetadataParams{
 			ID:          gramOrgID,
 			Name:        org.Name,
 			Slug:        uniqueSlug,
@@ -734,8 +778,12 @@ func (r *Resolver) upsertOrgFromMembership(ctx context.Context, m workos.Member)
 			// inserts first is filled in by the flow that did know.
 			CreationSource: pgtype.Text{String: "", Valid: false},
 			DefaultHost:    r.newOrganizationDefaultHost,
-		}); err != nil {
+		})
+		if err != nil {
 			return fmt.Errorf("upsert org metadata from workos %q: %w", m.OrganizationID, err)
+		}
+		if created {
+			r.orgCreations.RecordCreated(ctx, synced, "")
 		}
 	default:
 		return fmt.Errorf("get org metadata for workos organization %q: %w", m.OrganizationID, err)
@@ -865,6 +913,9 @@ func (r *Resolver) BuildAuthorizationURL(ctx context.Context, params Authorizati
 	if params.Prompt != "" {
 		q.Set("prompt", params.Prompt)
 	}
+	if params.OrganizationID != "" {
+		q.Set("organization_id", params.OrganizationID)
+	}
 
 	authorizeBase := workosAuthorizeEndpoint
 	if !strings.HasPrefix(r.idpClientID, "client_") {
@@ -916,7 +967,7 @@ func (r *Resolver) ProvisionOrgInWorkOS(ctx context.Context, orgName, gramUserID
 		return ProvisionedOrganization{}, fmt.Errorf("provision organization in WorkOS: %w", err)
 	}
 
-	membershipID, err := r.workosClient.CreateOrganizationMembership(ctx, user.WorkosID.String, created.WorkOSOrganizationID, "admin")
+	membership, err := r.workosClient.CreateOrganizationMembership(ctx, user.WorkosID.String, created.WorkOSOrganizationID, "admin")
 	if err != nil {
 		return ProvisionedOrganization{}, fmt.Errorf("create WorkOS organization membership: %w", err)
 	}
@@ -925,7 +976,7 @@ func (r *Resolver) ProvisionOrgInWorkOS(ctx context.Context, orgName, gramUserID
 		WorkOSOrganizationID: created.WorkOSOrganizationID,
 		GramOrganizationID:   created.GramOrganizationID,
 		WorkOSUserID:         user.WorkosID.String,
-		WorkOSMembershipID:   membershipID,
+		WorkOSMembershipID:   membership.ID,
 	}, nil
 }
 

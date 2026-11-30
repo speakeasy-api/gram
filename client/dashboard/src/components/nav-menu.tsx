@@ -5,13 +5,14 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/Collapsible";
 import { cn } from "@/lib/utils";
-import { AppRoute } from "@/routes";
+import type { AppRoute } from "@/routes";
 import { ChevronRightIcon } from "lucide-react";
 import { motion } from "motion/react";
 import React from "react";
 import { Link } from "react-router";
 import { ProductTierBadge } from "./product-tier-badge";
-import { ReleaseStage, ReleaseStageBadge } from "./release-stage-badge";
+import type { ReleaseStage } from "./release-stage-badge";
+import { ReleaseStageMarker } from "./release-stage-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/Tooltip";
 import { Text } from "@/components/ui/Text";
 
@@ -502,10 +503,10 @@ export function NavButton({
       </Text>
       {title === "Billing" && <ProductTierBadge />}
       {stage && (
-        <ReleaseStageBadge
+        <ReleaseStageMarker
           stage={stage}
-          noTooltip
-          className="group-data-[collapsible=icon]:hidden"
+          expanded={!!active}
+          className="ml-auto group-data-[collapsible=icon]:hidden"
         />
       )}
     </Link>
@@ -600,10 +601,10 @@ export function CollapsibleNavGroup({
               {label}
             </span>
             {stage && (
-              <ReleaseStageBadge
+              <ReleaseStageMarker
                 stage={stage}
-                noTooltip
-                className="transition-opacity duration-150 ease-out group-data-[collapsible=icon]:hidden group-data-[collapsible=icon]:opacity-0"
+                expanded={isActiveGroup}
+                className="group-data-[collapsible=icon]:hidden"
               />
             )}
           </Link>
@@ -717,6 +718,13 @@ export function CollapsibleNavItem({
             item.active
               ? ACTIVE_ITEM
               : "text-muted-foreground hover:text-foreground",
+            // The active rule is centred on the group's 1px track: a 2px rule
+            // starts half a pixel left of the track. Rows sit 9px right of it
+            // (the track's 1px plus 8px padding). Active rows only: any
+            // `before:` utility gives the pseudo-element content, which on an
+            // inactive row lands in the flex flow and pushes the label right
+            // by the gap.
+            item.active && "before:-left-[9.5px]",
           )}
         >
           <span className={cn("truncate", isLoading && "nav-shimmer")}>
@@ -724,7 +732,11 @@ export function CollapsibleNavItem({
           </span>
           {item.title === "Billing" && <ProductTierBadge />}
           {(stage ?? item.stage) && (
-            <ReleaseStageBadge stage={(stage ?? item.stage)!} noTooltip />
+            <ReleaseStageMarker
+              stage={(stage ?? item.stage)!}
+              expanded={!!item.active}
+              className="ml-auto"
+            />
           )}
         </Link>
       </div>

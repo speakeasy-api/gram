@@ -6,15 +6,14 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
-	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
-	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
-	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/orggateway"
+	"github.com/speakeasy-api/gram/server/internal/orghost"
 )
 
 // KitGKECompositionConfig opts new version-3 conversations into the production
@@ -22,6 +21,7 @@ import (
 // same issuer-bound workload registration as local Kit, never a user's token.
 type KitGKECompositionConfig struct {
 	KitLocalCompositionConfig
+	KitGKEIdentityConfig
 	GKE       GKERuntimeConfig
 	Provision KitGKEProvisionInput
 	// Snapshots optionally overrides the managed GKE driver for tests. Nil uses
@@ -29,7 +29,50 @@ type KitGKECompositionConfig struct {
 	Snapshots KitGKECheckpointDriver
 }
 
+// KitGKEIdentityConfig independently identifies the cluster's native Agent Identity.
+// OrganizationID is required: standalone project pools are not inferred.
+type KitGKEIdentityConfig struct {
+	ProjectNumber, OrganizationID, ClusterLocation, ClusterName string
+}
+
+func (c KitGKEIdentityConfig) Validate() error {
+	for _, id := range []string{c.ProjectNumber, c.OrganizationID} {
+		if !regexp.MustCompile(`^[1-9][0-9]*$`).MatchString(id) {
+			return errors.New("native Agent Identity requires numeric project number and organization ID")
+		}
+	}
+	for _, part := range []string{c.ClusterLocation, c.ClusterName} {
+		if len(part) > 63 || !regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`).MatchString(part) {
+			return errors.New("native Agent Identity requires valid cluster location and name")
+		}
+	}
+	return nil
+}
+func (c KitGKEIdentityConfig) validate() error { return c.Validate() }
+func (c KitGKEIdentityConfig) trustDomain() string {
+	return "agents.global.org-" + c.OrganizationID + ".system.id.goog"
+}
+func (c KitGKEIdentityConfig) issuer() string {
+	return "https://sts.googleapis.com/v1/organizations/" + c.OrganizationID + "/locations/global/workloadIdentityPools/" + c.trustDomain()
+}
+func (c KitGKEIdentityConfig) subject(namespace, sa string) string {
+	return "spiffe://" + c.trustDomain() + "/resources/container/projects/" + c.ProjectNumber + "/locations/" + c.ClusterLocation + "/clusters/" + c.ClusterName + "/ns/" + namespace + "/sa/" + sa
+}
+
+func kitGKENativeIssuerConfig(c KitGKECompositionConfig) KitGKECompositionConfig {
+	c.WorkloadIssuerURL = c.issuer()
+	c.WorkloadJWKSURL = c.issuer() + "/openid/jwks"
+	c.nativeIdentity = &c.KitGKEIdentityConfig
+	return c
+}
+
 func validateKitGKEComposition(c KitGKECompositionConfig) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if c.WorkloadIssuerURL != c.issuer() || c.WorkloadJWKSURL != c.issuer()+"/openid/jwks" {
+		return errors.New("kit GKE requires derived native Agent Identity issuer and JWKS")
+	}
 	if c.Environment == "" || c.Environment == "local" {
 		return errors.New("kit GKE composition requires an explicit non-local environment")
 	}
@@ -57,6 +100,7 @@ func validateKitGKEComposition(c KitGKECompositionConfig) error {
 // Platform MCP parity: provisioning/checkpoint operations are internal lifecycle
 // machinery, not member operations. Existing assistant tools remain unchanged.
 func (s *ServiceCore) InstallKitGKERuntime(c KitGKECompositionConfig) error {
+	c = kitGKENativeIssuerConfig(c)
 	c.WorkloadNamespace = c.GKE.Namespace
 	if err := validateKitGKEComposition(c); err != nil {
 		return err
@@ -73,7 +117,7 @@ func (s *ServiceCore) InstallKitGKERuntime(c KitGKECompositionConfig) error {
 	c.Provision.Image = c.Image
 	c.Provision.GuestPort = int32(c.GKE.GuestPort)
 	backend, err := NewKitGKERuntimeBackend(KitGKERuntimeConfig{
-		GKE: c.GKE, Provision: c.Provision, Snapshots: c.Snapshots,
+		KitGKEIdentityConfig: c.KitGKEIdentityConfig, GKE: c.GKE, Provision: c.Provision, Snapshots: c.Snapshots,
 		AuthorityStore: NewKitGKEPostgresAuthorityStore(s.db),
 		Fence:          s.fenceKitRuntimeAlreadyLocked,
 		Lifecycle:      s.kitGKELifecycle,
@@ -88,10 +132,9 @@ func (s *ServiceCore) InstallKitGKERuntime(c KitGKECompositionConfig) error {
 	if err := s.installKitRuntime(backend); err != nil {
 		return err
 	}
-	// The deployment opts in only assistants whose persisted attachment can use
-	// this machine-auth composition. Other assistants keep the legacy default.
+	// Projects without a served Project Gateway use the Default runtime.
 	s.newAssistantRuntimeEligible = func(ctx context.Context, tx pgx.Tx, assistant assistantRecord) (bool, error) {
-		return s.kitGKEAssistantEligible(ctx, tx, assistant, c.KitLocalCompositionConfig)
+		return s.kitAssistantEligible(ctx, tx, assistant, c.OrgHosts)
 	}
 	return nil
 }
@@ -154,6 +197,7 @@ func (s *ServiceCore) kitGKELifecycle(ctx context.Context, r assistantRuntimeRec
 	}
 	r.Retired = row.Ended || row.Deleted || assistant.DeletedAt.Valid
 	ctx = context.WithValue(ctx, runtimeSwitchQueriesKey{}, q)
+	ctx = context.WithValue(ctx, kitLifecycleTxKey{}, r.LifecycleTx)
 	ctx = context.WithValue(ctx, kitAdmissionProgressKey{}, kitAdmissionProgressWriter(func(progressCtx context.Context, raw []byte) error {
 		if err := q.UpdateAssistantRuntimeMetadata(progressCtx, assistantrepo.UpdateAssistantRuntimeMetadataParams{ProjectID: r.ProjectID, RuntimeID: r.ID, BackendMetadataJson: raw}); err != nil {
 			return fmt.Errorf("update Kit GKE admission progress: %w", err)
@@ -171,57 +215,37 @@ func (s *ServiceCore) kitGKELifecycle(ctx context.Context, r assistantRuntimeRec
 	return operationErr
 }
 
-// kitGKEAssistantEligible reads the attachment written by creation, rather than
-// trusting request flags or selecting Kit globally before attachments exist.
-func (s *ServiceCore) kitGKEAssistantEligible(ctx context.Context, tx pgx.Tx, assistant assistantRecord, c KitLocalCompositionConfig) (bool, error) {
-	resource, issuerID, err := s.kitPersistedMCP(ctx, tx, assistant)
+// kitAssistantEligible reports whether the project's Project Gateway is served
+// for machine access, keeping the Default runtime otherwise. This predicate
+// itself does not read tool assignments or backing-agent grants (CreateAssistant
+// keeps creates with explicit MCP attachments on Default before calling it).
+func (s *ServiceCore) kitAssistantEligible(ctx context.Context, tx pgx.Tx, assistant assistantRecord, hosts *orghost.Resolver) (bool, error) {
+	_, _, err := s.kitProjectGateway(ctx, tx, assistant, hosts)
 	if errors.Is(err, errKitMCPIneligible) {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	if !c.PersistedMCP && (c.MCPResource == nil || c.MCPResource.String() != resource.String() || c.MCPUserSessionIssuerID != issuerID) {
-		return false, nil
-	}
-	return true, nil
+	return err == nil, err
 }
 
-var errKitMCPIneligible = errors.New("assistant has no supported persisted machine MCP attachment")
+var errKitMCPIneligible = errors.New("assistant project gateway is unavailable")
 
-func (s *ServiceCore) kitPersistedMCP(ctx context.Context, db assistantrepo.DBTX, assistant assistantRecord) (*url.URL, uuid.UUID, error) {
-	rows, err := loadAssistantMcpServers(ctx, db, assistantrepo.LoadAssistantMcpServersParams{ProjectID: assistant.ProjectID, AssistantIds: []uuid.UUID{assistant.ID}})
+// kitProjectGateway resolves the Project Gateway URL and shared organization
+// user-session issuer for a Kit assistant through the shared orggateway
+// availability predicate.
+func (s *ServiceCore) kitProjectGateway(ctx context.Context, db assistantrepo.DBTX, assistant assistantRecord, hosts *orghost.Resolver) (*url.URL, uuid.UUID, error) {
+	availability, err := orggateway.ResolveProjectGateway(ctx, db, orggateway.ResolveProjectGatewayParams{
+		OrganizationID:          assistant.OrganizationID,
+		ProjectID:               assistant.ProjectID,
+		ServerURL:               s.serverURL,
+		OrgHosts:                hosts,
+		Features:                s.featureFlags,
+		RequireSharedIssuerMode: true,
+	})
 	if err != nil {
-		return nil, uuid.Nil, fmt.Errorf("load persisted assistant MCP servers: %w", err)
+		return nil, uuid.Nil, fmt.Errorf("resolve Kit project gateway: %w", err)
 	}
-	seen := map[uuid.UUID]bool{}
-	var selected assistantMCPServerRow
-	for _, row := range rows {
-		if row.Visibility == "disabled" || seen[row.McpServerID] {
-			continue
-		}
-		seen[row.McpServerID] = true
-		selected = assistantMCPServerRow{ServerSlug: pgtype.Text{String: "", Valid: false}, ToolsetSlug: pgtype.Text{String: "", Valid: false}, DefaultEnvironmentSlug: pgtype.Text{String: "", Valid: false}, EnvironmentID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, EnvironmentSlug: pgtype.Text{String: "", Valid: false}, MCPServerID: row.McpServerID, EndpointSlug: row.EndpointSlug, EndpointDomain: row.EndpointDomain, Visibility: row.Visibility}
+	if !availability.Available {
+		return nil, uuid.Nil, fmt.Errorf("%w: %s", errKitMCPIneligible, availability.Reason)
 	}
-	if len(seen) != 1 || selected.EndpointSlug == "" || s.serverURL == nil || s.serverURL.Scheme != "https" {
-		return nil, uuid.Nil, errKitMCPIneligible
-	}
-	server, err := mcpserversrepo.New(db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: selected.MCPServerID, ProjectID: assistant.ProjectID})
-	if err != nil {
-		return nil, uuid.Nil, fmt.Errorf("get persisted assistant MCP server: %w", err)
-	}
-	if !server.UserSessionIssuerID.Valid {
-		return nil, uuid.Nil, errKitMCPIneligible
-	}
-	issuer, err := usersessionsrepo.New(db).GetSharedUserSessionIssuerByID(ctx, server.UserSessionIssuerID.UUID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, uuid.Nil, errKitMCPIneligible
-	}
-	if err != nil {
-		return nil, uuid.Nil, fmt.Errorf("get persisted assistant session issuer: %w", err)
-	}
-	if !authserver.IssuerInSharedMode(issuer.UserSessionIssuer) || issuer.ResolvedOrganizationID != assistant.OrganizationID || (issuer.UserSessionIssuer.ProjectID.Valid && issuer.UserSessionIssuer.ProjectID.UUID != assistant.ProjectID) {
-		return nil, uuid.Nil, errKitMCPIneligible
-	}
-	return selected.endpointURL(s.serverURL), server.UserSessionIssuerID.UUID, nil
+	return availability.GatewayURL, availability.IssuerID, nil
 }

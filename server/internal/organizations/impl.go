@@ -60,6 +60,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/trialemails"
 	trialsrepo "github.com/speakeasy-api/gram/server/internal/trials/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/userblock"
 	userrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 	svix "github.com/svix/svix-webhooks/go"
 	"github.com/svix/svix-webhooks/go/models"
@@ -73,7 +74,7 @@ const (
 // *workos.Client implements it.
 type OrganizationProvider interface {
 	DeleteOrganizationMembership(ctx context.Context, workosMembershipID string) error
-	CreateOrganizationMembership(ctx context.Context, workosUserID, workosOrgID, roleSlug string) (string, error)
+	CreateOrganizationMembership(ctx context.Context, workosUserID, workosOrgID, roleSlug string) (*workos.Member, error)
 	GetOrgMembership(ctx context.Context, workosUserID, workosOrgID string) (*workos.Member, error)
 	UpdateMemberRoles(ctx context.Context, membershipID string, roleSlugs []string) (*workos.Member, error)
 	GetOrganizationDomainPolicy(ctx context.Context, workosOrgID string) (*workos.OrganizationDomainPolicy, error)
@@ -205,7 +206,7 @@ func (s *Service) Get(ctx context.Context, _ *gen.GetPayload) (res *gen.Organiza
 		return nil, err
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgRead, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Read()); err != nil {
 		return nil, err
 	}
 
@@ -236,7 +237,7 @@ func (s *Service) SendInvite(ctx context.Context, payload *gen.SendInvitePayload
 		attr.SlogOrganizationID(ac.ActiveOrganizationID),
 		attr.SlogUserID(ac.UserID),
 	)
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -462,7 +463,7 @@ func (s *Service) RevokeInvite(ctx context.Context, payload *gen.RevokeInvitePay
 		attr.SlogUserID(ac.UserID),
 		attr.SlogOrganizationInviteID(payload.InvitationID),
 	)
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return err
 	}
 
@@ -547,7 +548,7 @@ func (s *Service) UpdateInviteRole(ctx context.Context, payload *gen.UpdateInvit
 		attr.SlogOrganizationInviteID(payload.InvitationID),
 		attr.SlogAccessRoleID(payload.RoleID),
 	)
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -640,7 +641,7 @@ func (s *Service) ListInvites(ctx context.Context, _ *gen.ListInvitesPayload) (*
 		attr.SlogUserID(ac.UserID),
 	)
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgRead, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Read()); err != nil {
 		return nil, err
 	}
 
@@ -671,7 +672,7 @@ func (s *Service) ListUsers(ctx context.Context, _ *gen.ListUsersPayload) (*gen.
 		return nil, err
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgRead, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Read()); err != nil {
 		return nil, err
 	}
 
@@ -702,7 +703,7 @@ func (s *Service) RemoveUser(ctx context.Context, payload *gen.RemoveUserPayload
 		attr.SlogOrganizationID(ac.ActiveOrganizationID),
 		attr.SlogUserID(ac.UserID),
 	)
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return err
 	}
 
@@ -792,7 +793,7 @@ func (s *Service) EnableWebhooks(ctx context.Context, payload *gen.EnableWebhook
 		return oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return err
 	}
 
@@ -881,7 +882,7 @@ func (s *Service) DisableWebhooks(ctx context.Context, payload *gen.DisableWebho
 		return oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return err
 	}
 
@@ -945,8 +946,8 @@ func (s *Service) CreatePortalSession(ctx context.Context, payload *gen.CreatePo
 	// The empty/zero-value of this slice is harmful because it grants all
 	// capabilities in svix.
 	var caps *[]models.AppPortalCapability
-	readCheckErr := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgRead, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil})
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err == nil {
+	readCheckErr := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Read())
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err == nil {
 		caps = new(fullSvixAppPortalCapabilities())
 	} else if readCheckErr == nil {
 		caps = new(minimumSvixAppPortalCapabilities())
@@ -995,7 +996,7 @@ func (s *Service) GetOnboardingStatus(ctx context.Context, payload *gen.GetOnboa
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -1066,7 +1067,7 @@ func (s *Service) VerifyOnboardingHooksSetup(ctx context.Context, payload *gen.V
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -1196,7 +1197,7 @@ func (s *Service) handleSetupCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		span.SetStatus(codes.Error, "forbidden")
 		s.writeSetupCallbackError(w, r, "forbidden", http.StatusForbidden)
 		return
@@ -1247,9 +1248,11 @@ func (s *Service) handleSetupCallback(w http.ResponseWriter, r *http.Request) {
 func (s *Service) writeSetupCallbackError(w http.ResponseWriter, r *http.Request, description string, status int) {
 	page := oauthui.AuthorizationError{
 		Recovery: &oauthui.RecoveryLink{URL: strings.TrimRight(s.siteURL, "/") + "/@self/setup", Label: "Open organization setup"},
-		Setup:    true, Status: status, Reason: oauthui.ReasonDefault, Approval: false,
+		Setup:    true, Status: status, Reason: oauthui.ReasonDefault,
 		ErrorID: "", Code: oautherr.CodeInvalidRequest, Description: description,
-		CallbackURL: "", ClientName: "", ClientID: "", ClientIDOrigin: "", ServerName: "",
+		ProviderName: "",
+		AdminDetail:  "",
+		CallbackURL:  "", ClientName: "", ClientID: "", ClientIDOrigin: "", ServerName: "",
 	}
 	switch {
 	case status >= http.StatusInternalServerError:
@@ -1268,7 +1271,7 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -1309,7 +1312,7 @@ func (s *Service) GenerateWorkOSAdminPortalLink(ctx context.Context, payload *ge
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -1601,33 +1604,42 @@ var (
 	errInvitationOrganizationDisabled = errors.New("invitation organization is disabled")
 )
 
-func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, organizationID, gramUserID, workosUserID string, requireSSO func(orgrepo.OrganizationMetadatum) bool) (orgrepo.OrganizationMetadatum, orgrepo.OrganizationInvitation, bool, error) {
+// invitationTrial reports what an accepted invitation did for the
+// organization's trial. offered is a first acceptance of a staff invitation
+// into an organization with no trial; armed is whether the trial started then,
+// rather than waiting for a card.
+type invitationTrial struct {
+	offered bool
+	armed   bool
+}
+
+func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, organizationID, gramUserID, workosUserID string, requireSSO func(orgrepo.OrganizationMetadatum) bool) (orgrepo.OrganizationMetadatum, orgrepo.OrganizationInvitation, invitationTrial, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, fmt.Errorf("begin invite acceptance transaction: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("begin invite acceptance transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
 	repo := orgrepo.New(tx)
 	org, err := repo.LockOrganizationForInviteAcceptance(ctx, organizationID)
 	if err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, fmt.Errorf("lock invite organization: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("lock invite organization: %w", err)
 	}
 	// Checked under the lock, so an organization disabled after the
 	// invitation was listed gains no member.
 	if org.DisabledAt.Valid {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, errInvitationOrganizationDisabled
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, errInvitationOrganizationDisabled
 	}
 	if requireSSO != nil && requireSSO(org) {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, ErrInvitationRequiresSSO
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, ErrInvitationRequiresSSO
 	}
 
 	acceptedInvite, err := repo.AcceptInvitation(ctx, inviteID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, errInvitationAcceptanceRace
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, errInvitationAcceptanceRace
 	}
 	if err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, fmt.Errorf("accept invitation: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("accept invitation: %w", err)
 	}
 
 	hasOtherActiveUsers, err := repo.HasOtherActiveOrganizationUsers(ctx, orgrepo.HasOtherActiveOrganizationUsersParams{
@@ -1635,7 +1647,7 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 		UserID:         gramUserID,
 	})
 	if err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, fmt.Errorf("check for other active organization users: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("check for other active organization users: %w", err)
 	}
 
 	eligibleInviter := false
@@ -1646,7 +1658,7 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 			eligibleInviter = inviter.Admin && !inviter.DeletedAt.Valid
 			inviterEmail = inviter.Email
 		} else if !errors.Is(inviterErr, pgx.ErrNoRows) {
-			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, fmt.Errorf("get invitation creator: %w", inviterErr)
+			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("get invitation creator: %w", inviterErr)
 		}
 	}
 
@@ -1654,14 +1666,14 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 	if _, err := trialsrepo.New(tx).GetTrial(ctx, acceptedInvite.OrganizationID); errors.Is(err, pgx.ErrNoRows) {
 		hasLifecycle = false
 	} else if err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, fmt.Errorf("get trial lifecycle: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("get trial lifecycle: %w", err)
 	}
 
 	if _, err := repo.UpsertOrganizationUserRelationship(ctx, orgrepo.UpsertOrganizationUserRelationshipParams{
 		OrganizationID: acceptedInvite.OrganizationID,
 		UserID:         conv.ToPGText(gramUserID),
 	}); err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, fmt.Errorf("create organization user relationship: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("create organization user relationship: %w", err)
 	}
 
 	if acceptedInvite.RoleSlug.Valid {
@@ -1674,25 +1686,30 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 			WorkosUpdatedAt:    pgtype.Timestamptz{Time: time.Now(), InfinityModifier: pgtype.Finite, Valid: true},
 			WorkosLastEventID:  pgtype.Text{String: "", Valid: false},
 		}); err != nil {
-			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, fmt.Errorf("sync invitation role assignments: %w", err)
+			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("sync invitation role assignments: %w", err)
 		}
 	}
 
-	trialArmed := !hasOtherActiveUsers && eligibleInviter && !hasLifecycle
+	// When trials wait for a validated card, the staff invitation only offers
+	// the trial: the invitee starts it by adding one. An organization staff
+	// already let into the product has no card gate to show, so it is armed.
+	trialOffered := !hasOtherActiveUsers && eligibleInviter && !hasLifecycle
+	trialArmed := trialOffered &&
+		(org.Whitelisted || !s.sessions.SelfServeTrialRequiresPaymentMethod(ctx, acceptedInvite.OrganizationID))
 	if trialArmed {
 		if s.trialBundleSeeder == nil {
-			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, errors.New("enterprise trial bundle seeder is not configured")
+			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, errors.New("enterprise trial bundle seeder is not configured")
 		}
 		if err := auth.ArmEnterpriseTrialTx(ctx, tx, org, acceptedInvite.InviterUserID.String, inviterEmail, s.trialBundleSeeder, s.audit); err != nil {
-			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, fmt.Errorf("arm invitation enterprise trial: %w", err)
+			return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("arm invitation enterprise trial: %w", err)
 		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, false, fmt.Errorf("commit invite acceptance transaction: %w", err)
+		return orgrepo.OrganizationMetadatum{}, orgrepo.OrganizationInvitation{}, invitationTrial{offered: false, armed: false}, fmt.Errorf("commit invite acceptance transaction: %w", err)
 	}
 
-	return org, acceptedInvite, trialArmed, nil
+	return org, acceptedInvite, invitationTrial{offered: trialOffered, armed: trialArmed}, nil
 }
 
 // acceptInvitation makes the user a member of the invitation's organization
@@ -1701,10 +1718,11 @@ func (s *Service) acceptInvitationTx(ctx context.Context, inviteID uuid.UUID, or
 // acceptance itself can fail. A non-nil requireSSO is checked under the
 // organization lock and refuses the acceptance with ErrInvitationRequiresSSO.
 func (s *Service) acceptInvitation(ctx context.Context, inviteID uuid.UUID, organizationID, gramUserID, workosUserID, inviteeEmail string, requireSSO func(orgrepo.OrganizationMetadatum) bool) error {
-	org, acceptedInvite, trialArmed, err := s.acceptInvitationTx(ctx, inviteID, organizationID, gramUserID, workosUserID, requireSSO)
+	org, acceptedInvite, trial, err := s.acceptInvitationTx(ctx, inviteID, organizationID, gramUserID, workosUserID, requireSSO)
 	if err != nil {
 		return err
 	}
+	trialArmed := trial.armed
 
 	if trialArmed {
 		for _, feature := range productfeatures.EnterpriseAccessBundle {
@@ -1718,11 +1736,15 @@ func (s *Service) acceptInvitation(ctx context.Context, inviteID uuid.UUID, orga
 		if err := s.trial.TrialStarted(ctx, acceptedInvite.OrganizationID); err != nil {
 			s.logger.ErrorContext(ctx, "invitation acceptance: failed to notify trial started", attr.SlogError(err), attr.SlogOrganizationID(acceptedInvite.OrganizationID))
 		}
-		s.capturePlatformAdminInviteTelemetry(ctx, inviteeEmail, org)
 	} else if acceptedInvite.RoleSlug.Valid && acceptedInvite.RoleSlug.String == authz.SystemRoleAdmin {
 		if err := s.trial.AdminAdded(ctx, acceptedInvite.OrganizationID, gramUserID); err != nil {
 			s.logger.ErrorContext(ctx, "invitation acceptance: failed to notify trial admin added", attr.SlogError(err), attr.SlogOrganizationID(acceptedInvite.OrganizationID), attr.SlogUserID(gramUserID), attr.SlogOrganizationInviteID(acceptedInvite.ID.String()))
 		}
+	}
+	// The first staff-invite acceptance creates the organization for growth
+	// reporting whether its trial started now or waits for a card.
+	if trial.offered {
+		s.capturePlatformAdminInviteTelemetry(ctx, inviteeEmail, org)
 	}
 
 	return nil
@@ -1759,12 +1781,12 @@ func (s *Service) reconcileInvitationWorkOSMembership(ctx context.Context, invit
 		return
 	}
 
-	workosRoleSlugs := []string{invite.RoleSlug.String}
-	membershipID, err := s.orgs.CreateOrganizationMembership(ctx, workosUserID, org.WorkosID.String, invite.RoleSlug.String)
+	member, err := s.orgs.CreateOrganizationMembership(ctx, workosUserID, org.WorkosID.String, invite.RoleSlug.String)
 	if err != nil {
 		s.logger.WarnContext(ctx, "invite callback: failed to create WorkOS membership; checking for an existing membership", attr.SlogError(err))
 
-		member, lookupErr := s.orgs.GetOrgMembership(ctx, workosUserID, org.WorkosID.String)
+		var lookupErr error
+		member, lookupErr = s.orgs.GetOrgMembership(ctx, workosUserID, org.WorkosID.String)
 		if lookupErr != nil {
 			s.logger.WarnContext(ctx, "invite callback: failed to look up WorkOS membership", attr.SlogError(lookupErr))
 			return
@@ -1773,7 +1795,7 @@ func (s *Service) reconcileInvitationWorkOSMembership(ctx context.Context, invit
 			return
 		}
 
-		workosRoleSlugs = append([]string(nil), member.RoleSlugs...)
+		workosRoleSlugs := append([]string(nil), member.RoleSlugs...)
 		if !slices.Contains(workosRoleSlugs, invite.RoleSlug.String) {
 			workosRoleSlugs = append(workosRoleSlugs, invite.RoleSlug.String)
 		}
@@ -1782,18 +1804,15 @@ func (s *Service) reconcileInvitationWorkOSMembership(ctx context.Context, invit
 			s.logger.WarnContext(ctx, "invite callback: failed to update WorkOS membership role", attr.SlogError(updateErr))
 			return
 		}
-		membershipID = member.ID
-		if updated != nil && updated.ID != "" {
-			membershipID = updated.ID
-		}
+		member = updated
 	}
 
 	if err := orgrepo.New(s.db).SyncUserOrganizationRoleAssignments(ctx, orgrepo.SyncUserOrganizationRoleAssignmentsParams{
 		OrganizationID:     invite.OrganizationID,
 		WorkosUserID:       workosUserID,
-		WorkosRoleSlugs:    workosRoleSlugs,
+		WorkosRoleSlugs:    member.RoleSlugs,
 		UserID:             conv.ToPGText(gramUserID),
-		WorkosMembershipID: conv.ToPGText(membershipID),
+		WorkosMembershipID: conv.ToPGText(member.ID),
 		WorkosUpdatedAt:    pgtype.Timestamptz{Time: time.Now(), InfinityModifier: pgtype.Finite, Valid: true},
 		WorkosLastEventID:  pgtype.Text{String: "", Valid: false},
 	}); err != nil {
@@ -1910,6 +1929,21 @@ func (s *Service) handleInviteCallback(w http.ResponseWriter, r *http.Request) {
 		redirectError("failed to create user account")
 		return
 	}
+	// A user staff blocked from the platform cannot join an organization or
+	// get a session through an invite link.
+	blocked, err := userrepo.New(s.db).IsUserBlacklisted(ctx, gramUserID)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite callback: failed to check user block state", attr.SlogError(err))
+		span.RecordError(err)
+		redirectError("failed to accept invite")
+		return
+	}
+	if blocked {
+		// The generic expired-invite refusal, so the page does not reveal the block.
+		userblock.LogRefusal(ctx, s.logger, "org_invite", gramUserID)
+		redirectError("invite already used, revoked, or expired")
+		return
+	}
 	span.SetAttributes(
 		attr.UserID(gramUserID),
 		attr.OrganizationID(invite.OrganizationID),
@@ -1954,10 +1988,11 @@ func (s *Service) handleInviteCallback(w http.ResponseWriter, r *http.Request) {
 		WorkOSSessionID:        idpUser.WorkOSSessionID,
 		AuthenticationMethod:   idpUser.AuthenticationMethod,
 		Evidence: signins.Evidence{
-			HostedDomain:       idpUser.Evidence.HostedDomain,
-			TenantID:           idpUser.Evidence.TenantID,
-			VerifiedEmail:      idpUser.Evidence.VerifiedEmail,
-			IDPAuthenticatedAt: idpUser.Evidence.AuthenticatedAt,
+			HostedDomain:        idpUser.Evidence.HostedDomain,
+			HostedDomainChecked: idpUser.Evidence.HostedDomainChecked,
+			TenantID:            idpUser.Evidence.TenantID,
+			VerifiedEmail:       idpUser.Evidence.VerifiedEmail,
+			IDPAuthenticatedAt:  idpUser.Evidence.AuthenticatedAt,
 		},
 		Impersonated:    idpUser.ImpersonatorEmail() != "",
 		AuthenticatedAt: authenticatedAt,
@@ -1996,7 +2031,7 @@ func (s *Service) handleInviteCallback(w http.ResponseWriter, r *http.Request) {
 		s.logger.WarnContext(ctx, "invite callback: failed to invalidate user info cache", attr.SlogError(err))
 	}
 
-	//nolint:exhaustruct // only desired fields — avoid unexpected zero-value behavior
+	//nolint:exhaustruct_v5 // only desired fields — avoid unexpected zero-value behavior
 	http.SetCookie(w, &http.Cookie{
 		Name:     constants.SessionCookie,
 		Value:    sessionID,

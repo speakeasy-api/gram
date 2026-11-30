@@ -12,7 +12,9 @@ const {
   revokeSessionMutate,
   batchBadgesMutate,
   listAgents,
+  healthFlag,
 } = vi.hoisted(() => ({
+  healthFlag: { value: "off" as "pending" | "on" | "off" },
   useUserSessionClientsInfinite: vi.fn(),
   useUserSessionsInfinite: vi.fn(),
   invalidateAllUserSessionClients: vi.fn(),
@@ -20,6 +22,24 @@ const {
   batchBadgesMutate: vi.fn(),
   listAgents: vi.fn(),
 }));
+
+vi.mock("@/pages/mcp-sessions/connection-health/flag", () => ({
+  useConnectionHealthFlag: () => healthFlag.value,
+}));
+
+vi.mock(
+  "@/pages/mcp-sessions/connection-health/ServerConnectionHealth",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    ServerConnectionHealth: ({
+      providerId,
+      serverId,
+    }: {
+      providerId: string;
+      serverId: string;
+    }) => <div data-testid="server-health">{`${providerId}:${serverId}`}</div>,
+  }),
+);
 
 vi.mock("@gram/client/react-query/userSessionClients.js", () => ({
   useUserSessionClientsInfinite: (...args: unknown[]) =>
@@ -68,18 +88,6 @@ vi.mock("@/components/ui/MoreActions", () => ({
       ))}
     </>
   ),
-}));
-
-vi.mock("@/routes", () => ({
-  useRoutes: () => ({
-    identities: {
-      href: () => "/identities",
-      detail: {
-        overview: { href: (urn: string) => `/identities/${urn}` },
-        access: { href: (urn: string) => `/identities/${urn}/access` },
-      },
-    },
-  }),
 }));
 
 vi.mock("@/hooks/useKillswitchAccess", () => ({
@@ -134,6 +142,7 @@ vi.mock("./RevokeClientDialog", () => ({
 vi.mock("@/contexts/Sdk", () => ({
   useSdkClient: () => ({ agents: { list: listAgents } }),
   useProjectSlugForRequests: () => "project-1",
+  useSlugs: () => ({ orgSlug: "org", projectSlug: "project-1" }),
 }));
 
 vi.mock("@/contexts/Auth", () => ({
@@ -235,12 +244,44 @@ describe("ClientsAndSessionsTab", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    healthFlag.value = "off";
   });
+
+  it("shows connection health for the server when the flag is on", () => {
+    healthFlag.value = "on";
+    renderTab(
+      <ClientsAndSessionsTab
+        issuerId="issuer-1"
+        originatingMcpServerId="srv-1"
+      />,
+    );
+
+    expect(screen.getByTestId("server-health").textContent).toBe(
+      "issuer-1:srv-1",
+    );
+    expect(useUserSessionsInfinite).not.toHaveBeenCalled();
+  });
+
+  it.each(["off", "pending"] as const)(
+    "lists sessions without connection health when the flag is %s",
+    (value) => {
+      healthFlag.value = value;
+      renderTab(
+        <ClientsAndSessionsTab
+          issuerId="issuer-1"
+          originatingMcpServerId="srv-1"
+        />,
+      );
+
+      expect(screen.queryByTestId("server-health")).toBeNull();
+      expect(useUserSessionsInfinite).toHaveBeenCalled();
+    },
+  );
 
   it("explains why there is nothing to show when no issuer is attached", () => {
     renderTab(<ClientsAndSessionsTab issuerId={undefined} />);
 
-    expect(screen.getByText(/has no session issuer/i)).toBeDefined();
+    expect(screen.getByText(/Turn on sign-in/i)).toBeDefined();
     // Without an issuer to scope to, the listing endpoints would fall back to
     // the whole project, so both queries have to be disabled rather than
     // merely unrendered.
@@ -377,7 +418,7 @@ describe("ClientsAndSessionsTab", () => {
       (
         await screen.findByRole("link", { name: /Killswitch active/ })
       ).getAttribute("href"),
-    ).toBe("/identities/user%3Au1/access");
+    ).toBe("/org/projects/project-1/identities/user%3Au1/access");
     expect(screen.getByText("View killswitches")).toBeDefined();
     fireEvent.click(screen.getByText("New killswitch…"));
     expect(revokeSessionMutate).not.toHaveBeenCalled();
@@ -387,7 +428,7 @@ describe("ClientsAndSessionsTab", () => {
         .getByRole("link", { name: "New killswitch…" })
         .getAttribute("href"),
     ).toBe(
-      "/identities/user%3Au1/access?create=1&createCapability=mcp_tool_calls&originServer=mcp-server-1",
+      "/org/projects/project-1/identities/user%3Au1/access?create=1&createCapability=mcp_tool_calls&originServer=mcp-server-1",
     );
   });
 
@@ -430,7 +471,9 @@ describe("ClientsAndSessionsTab", () => {
     renderTab(<ClientsAndSessionsTab issuerId="issuer-1" />);
 
     const link = await screen.findByRole("link", { name: "Release assistant" });
-    expect(link.getAttribute("href")).toBe("/identities/agent%3Aagent-1");
+    expect(link.getAttribute("href")).toBe(
+      "/org/projects/project-1/identities/agent%3Aagent-1/overview",
+    );
     expect(listAgents).toHaveBeenCalledTimes(1);
     fireEvent.click(
       screen.getByRole("button", { name: "Expand Release assistant" }),

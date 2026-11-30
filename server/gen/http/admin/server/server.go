@@ -20,111 +20,153 @@ import (
 
 // Server lists the admin service endpoint HTTP handlers.
 type Server struct {
-	Mounts                                  []*MountPoint
-	Login                                   http.Handler
-	Callback                                http.Handler
-	Logout                                  http.Handler
-	GetSession                              http.Handler
-	GetOrganizationFeatures                 http.Handler
-	SetOrganizationFeature                  http.Handler
-	GetOrganizationChatAnalysisSettings     http.Handler
-	SetOrganizationChatAnalysisSettings     http.Handler
-	TriggerOrganizationChatAnalysis         http.Handler
-	OpenOrganizationInDashboard             http.Handler
-	GetProject                              http.Handler
-	UpdateOrganization                      http.Handler
-	BulkUpdateAccountType                   http.Handler
-	DisableOrganization                     http.Handler
-	EnableOrganization                      http.Handler
-	GetOrganization                         http.Handler
-	ListOrganizationMembers                 http.Handler
-	ListOrganizationProjects                http.Handler
-	ListProjectMcpServers                   http.Handler
-	ListOrganizationActivity                http.Handler
-	ListUsers                               http.Handler
-	ListUserOrganizations                   http.Handler
-	ListOrganizations                       http.Handler
-	ExtendTrial                             http.Handler
-	CreateOrganization                      http.Handler
-	RearmTrial                              http.Handler
-	GetOrganizationStats                    http.Handler
-	RepairInferenceKey                      http.Handler
-	GetInferenceKeys                        http.Handler
-	SetInferenceKeyMonthlyLimit             http.Handler
-	GetInferenceSpendHistory                http.Handler
-	GetPaygBillingSummary                   http.Handler
-	GetStripeCustomer                       http.Handler
-	SetStripeCustomer                       http.Handler
-	SetAdoptionDashboardURL                 http.Handler
-	GetStripeSubscription                   http.Handler
-	CancelStripeSubscription                http.Handler
-	ResumeStripeSubscription                http.Handler
-	MarkEnterpriseTrialConverted            http.Handler
-	CreateGlobalIssuer                      http.Handler
-	GetGlobalIssuerDuplicatePreflight       http.Handler
-	ListGlobalIssuers                       http.Handler
-	GetGlobalIssuer                         http.Handler
-	UpdateGlobalIssuer                      http.Handler
-	DeleteGlobalIssuer                      http.Handler
-	FetchGlobalIssuerMetadata               http.Handler
-	RefreshGlobalIssuerMetadata             http.Handler
-	ListGlobalIssuerConvergenceCandidates   http.Handler
-	GetGlobalIssuerMigratePreflight         http.Handler
-	MigrateToGlobalIssuer                   http.Handler
-	UploadPlatformImage                     http.Handler
-	ServeImage                              http.Handler
-	StartTrial                              http.Handler
-	ChangeTrialEndDate                      http.Handler
-	GetMeterUsage                           http.Handler
-	GetSpendBreakdown                       http.Handler
-	GetSupportMatrix                        http.Handler
-	UpdateSupportMatrix                     http.Handler
-	GetSupportCoverage                      http.Handler
-	DescribeMcpServerHealth                 http.Handler
-	GetMcpServerToolCalls                   http.Handler
-	GetHookClients                          http.Handler
-	ListExternalMcpMigrationCandidates      http.Handler
-	PreviewExternalMcpMigration             http.Handler
-	MigrateExternalMcpServers               http.Handler
-	ListRegistryPromotionCandidates         http.Handler
-	GetRegistryPromotionCandidate           http.Handler
-	PromoteRegistryCandidate                http.Handler
-	CurateRegistryPromotionCandidate        http.Handler
-	RetryRegistryPromotionDocs              http.Handler
-	GetRegistryOktaCandidates               http.Handler
-	ListRegistryOktaUnmapped                http.Handler
-	ListRegistryEntries                     http.Handler
-	GetRegistryEntry                        http.Handler
-	CreateRegistryEntry                     http.Handler
-	SaveRegistryEntry                       http.Handler
-	SetRegistryEntryPublished               http.Handler
-	ListOnboardingSteps                     http.Handler
-	GetOnboardingStackOptions               http.Handler
-	GetOrganizationOnboardingStack          http.Handler
-	SetOrganizationOnboardingStack          http.Handler
-	ListOnboardingUseCases                  http.Handler
-	CreateOnboardingUseCase                 http.Handler
-	UpdateOnboardingUseCase                 http.Handler
-	DeleteOnboardingUseCase                 http.Handler
-	ListOnboardingPlaybooks                 http.Handler
-	CreateOnboardingPlaybook                http.Handler
-	UpdateOnboardingPlaybook                http.Handler
-	DeleteOnboardingPlaybook                http.Handler
-	CloneOnboardingPlaybook                 http.Handler
-	GetOrganizationOnboardingPlaybook       http.Handler
-	AssignOrganizationOnboardingPlaybook    http.Handler
-	ListSignupOffers                        http.Handler
-	CreateSignupOffer                       http.Handler
-	UpdateSignupOffer                       http.Handler
-	GetStripeSubscriptionCandidate          http.Handler
-	SetStripeSubscription                   http.Handler
-	ListCustomerUsage                       http.Handler
-	ListUpstreamOAuthMigrationOrganizations http.Handler
-	GetUpstreamOAuthMigrationStatus         http.Handler
-	RunUpstreamOAuthMigration               http.Handler
-	EnableUpstreamAuthEnforcement           http.Handler
-	DisableUpstreamAuthEnforcement          http.Handler
-	BackfillMcpAuthGrants                   http.Handler
+	Mounts                                     []*MountPoint
+	Login                                      http.Handler
+	Callback                                   http.Handler
+	Logout                                     http.Handler
+	GetSession                                 http.Handler
+	GetOrganizationFeatures                    http.Handler
+	SetOrganizationFeature                     http.Handler
+	GetOrganizationChatAnalysisSettings        http.Handler
+	SetOrganizationChatAnalysisSettings        http.Handler
+	TriggerOrganizationChatAnalysis            http.Handler
+	OpenOrganizationInDashboard                http.Handler
+	GetProject                                 http.Handler
+	UpdateOrganization                         http.Handler
+	BulkUpdateAccountType                      http.Handler
+	DisableOrganization                        http.Handler
+	EnableOrganization                         http.Handler
+	ResolveOrganizations                       http.Handler
+	BulkDisableOrganizations                   http.Handler
+	GetOrganization                            http.Handler
+	ListOrganizationMembers                    http.Handler
+	ListOrganizationProjects                   http.Handler
+	ListProjectMcpServers                      http.Handler
+	ListOrganizationActivity                   http.Handler
+	ListUsers                                  http.Handler
+	ListUserOrganizations                      http.Handler
+	ListOrganizations                          http.Handler
+	ExtendTrial                                http.Handler
+	CreateOrganization                         http.Handler
+	RearmTrial                                 http.Handler
+	GetOrganizationStats                       http.Handler
+	RepairInferenceKey                         http.Handler
+	GetInferenceKeys                           http.Handler
+	SetInferenceKeyMonthlyLimit                http.Handler
+	GetInferenceSpendHistory                   http.Handler
+	GetPaygBillingSummary                      http.Handler
+	GetStripeCustomer                          http.Handler
+	SetStripeCustomer                          http.Handler
+	SetAdoptionDashboardURL                    http.Handler
+	GetStripeSubscription                      http.Handler
+	CancelStripeSubscription                   http.Handler
+	ResumeStripeSubscription                   http.Handler
+	MarkEnterpriseTrialConverted               http.Handler
+	CreateGlobalIssuer                         http.Handler
+	GetGlobalIssuerDuplicatePreflight          http.Handler
+	ListGlobalIssuers                          http.Handler
+	GetGlobalIssuer                            http.Handler
+	UpdateGlobalIssuer                         http.Handler
+	DeleteGlobalIssuer                         http.Handler
+	FetchGlobalIssuerMetadata                  http.Handler
+	RefreshGlobalIssuerMetadata                http.Handler
+	ListGlobalIssuerConvergenceCandidates      http.Handler
+	GetGlobalIssuerMigratePreflight            http.Handler
+	MigrateToGlobalIssuer                      http.Handler
+	UploadPlatformImage                        http.Handler
+	ServeImage                                 http.Handler
+	StartTrial                                 http.Handler
+	ChangeTrialEndDate                         http.Handler
+	GetMeterUsage                              http.Handler
+	GetSpendBreakdown                          http.Handler
+	GetSupportMatrix                           http.Handler
+	UpdateSupportMatrix                        http.Handler
+	GetSupportCoverage                         http.Handler
+	DescribeMcpServerHealth                    http.Handler
+	SetMcpServerScopePin                       http.Handler
+	GetMcpServerToolCalls                      http.Handler
+	GetHookClients                             http.Handler
+	GetOrganizationHookFleet                   http.Handler
+	ListRegistryPromotionCandidates            http.Handler
+	GetRegistryPromotionCandidate              http.Handler
+	PromoteRegistryCandidate                   http.Handler
+	CurateRegistryPromotionCandidate           http.Handler
+	RetryRegistryPromotionDocs                 http.Handler
+	GetRegistryOktaCandidates                  http.Handler
+	ListRegistryOktaUnmapped                   http.Handler
+	ListRegistryEntries                        http.Handler
+	GetRegistryEntry                           http.Handler
+	CreateRegistryEntry                        http.Handler
+	SaveRegistryEntry                          http.Handler
+	SetRegistryEntryPublished                  http.Handler
+	ListOnboardingSteps                        http.Handler
+	GetOnboardingStackOptions                  http.Handler
+	GetOrganizationOnboardingStack             http.Handler
+	SetOrganizationOnboardingStack             http.Handler
+	ListOnboardingUseCases                     http.Handler
+	CreateOnboardingUseCase                    http.Handler
+	UpdateOnboardingUseCase                    http.Handler
+	DeleteOnboardingUseCase                    http.Handler
+	ListOnboardingPlaybooks                    http.Handler
+	CreateOnboardingPlaybook                   http.Handler
+	UpdateOnboardingPlaybook                   http.Handler
+	DeleteOnboardingPlaybook                   http.Handler
+	CloneOnboardingPlaybook                    http.Handler
+	GetOrganizationOnboardingPlaybook          http.Handler
+	AssignOrganizationOnboardingPlaybook       http.Handler
+	ListSignupOffers                           http.Handler
+	CreateSignupOffer                          http.Handler
+	UpdateSignupOffer                          http.Handler
+	GetSelfServeStatus                         http.Handler
+	SetSelfServeDisabled                       http.Handler
+	ListPlatformMcpFeedback                    http.Handler
+	GetStripeSubscriptionCandidate             http.Handler
+	SetStripeSubscription                      http.Handler
+	ListCustomerUsage                          http.Handler
+	ListUpstreamOAuthMigrationOrganizations    http.Handler
+	GetUpstreamOAuthMigrationStatus            http.Handler
+	RunUpstreamOAuthMigration                  http.Handler
+	EnableUpstreamAuthEnforcement              http.Handler
+	DisableUpstreamAuthEnforcement             http.Handler
+	BackfillMcpAuthGrants                      http.Handler
+	BackfillMcpConnectGrants                   http.Handler
+	GetSecretBackfills                         http.Handler
+	RunMarketplaceTokenBackfill                http.Handler
+	RunRunnerKeyOrganizationBackfill           http.Handler
+	GetProjectRedeployPreview                  http.Handler
+	RedeployProject                            http.Handler
+	ListCustomDomains                          http.Handler
+	ListPlatformExternalCredentials            http.Handler
+	GetGcpIamPlatformCredential                http.Handler
+	CreateGcpIamPlatformCredential             http.Handler
+	UpdateGcpIamPlatformCredential             http.Handler
+	VerifyGcpIamPlatformCredential             http.Handler
+	DeleteGcpIamPlatformCredential             http.Handler
+	GetMemoryEvalOptions                       http.Handler
+	ListMemoryEvalRuns                         http.Handler
+	GetMemoryEvalRun                           http.Handler
+	StartMemoryEvalRun                         http.Handler
+	ListAssistantOrganizations                 http.Handler
+	RepairOrganizationAssistantAgentNames      http.Handler
+	BackfillOrganizationAssistantBuiltinGrants http.Handler
+	MigrateOrganizationAssistantSlack          http.Handler
+	ListOrganizationAssistants                 http.Handler
+	MigrateOrganizationAssistantIdentities     http.Handler
+	MigrateOrganizationAssistantsToKit         http.Handler
+	GetHooksRollout                            http.Handler
+	GetHooksReleaseProgress                    http.Handler
+	SetHooksRolloutDefault                     http.Handler
+	GetOrganizationHooksRollout                http.Handler
+	SetOrganizationHooksRollout                http.Handler
+	ClearOrganizationHooksRollout              http.Handler
+	ListTailscaleOAuthMigration                http.Handler
+	RunTailscaleOAuthMigrationStep             http.Handler
+	GetOrganizationEncryption                  http.Handler
+	ListOrganizationEncryptionTransitions      http.Handler
+	EnrollOrganizationEncryption               http.Handler
+	RollbackOrganizationEncryption             http.Handler
+	RunOrganizationEncryption                  http.Handler
+	FinalizeOrganizationEncryption             http.Handler
 }
 
 // MountPoint holds information about the mounted endpoints.
@@ -169,6 +211,8 @@ func New(
 			{"BulkUpdateAccountType", "POST", "/admin/organizations.bulkUpdateAccountType"},
 			{"DisableOrganization", "POST", "/admin/organization.disable"},
 			{"EnableOrganization", "POST", "/admin/organization.enable"},
+			{"ResolveOrganizations", "POST", "/admin/organizations.resolve"},
+			{"BulkDisableOrganizations", "POST", "/admin/organizations.bulkDisable"},
 			{"GetOrganization", "GET", "/admin/organization.get"},
 			{"ListOrganizationMembers", "GET", "/admin/organization.members"},
 			{"ListOrganizationProjects", "GET", "/admin/organization.projects"},
@@ -214,11 +258,10 @@ func New(
 			{"UpdateSupportMatrix", "POST", "/admin/supportMatrix.update"},
 			{"GetSupportCoverage", "GET", "/admin/supportCoverage.get"},
 			{"DescribeMcpServerHealth", "GET", "/admin/project.mcpServerHealth"},
+			{"SetMcpServerScopePin", "POST", "/admin/project.setMcpServerScopePin"},
 			{"GetMcpServerToolCalls", "GET", "/admin/project.mcpServerToolCalls"},
 			{"GetHookClients", "GET", "/admin/hookClients.get"},
-			{"ListExternalMcpMigrationCandidates", "GET", "/admin/externalMcpMigration.listCandidates"},
-			{"PreviewExternalMcpMigration", "POST", "/admin/externalMcpMigration.preview"},
-			{"MigrateExternalMcpServers", "POST", "/admin/externalMcpMigration.migrate"},
+			{"GetOrganizationHookFleet", "GET", "/admin/organizationHookFleet.get"},
 			{"ListRegistryPromotionCandidates", "GET", "/admin/registry.promotionCandidates"},
 			{"GetRegistryPromotionCandidate", "POST", "/admin/registry.promotionCandidate"},
 			{"PromoteRegistryCandidate", "POST", "/admin/registry.promoteCandidate"},
@@ -249,6 +292,9 @@ func New(
 			{"ListSignupOffers", "GET", "/admin/signupOffers"},
 			{"CreateSignupOffer", "POST", "/admin/signupOffers.create"},
 			{"UpdateSignupOffer", "POST", "/admin/signupOffers.update"},
+			{"GetSelfServeStatus", "GET", "/admin/selfServe"},
+			{"SetSelfServeDisabled", "POST", "/admin/selfServe.set"},
+			{"ListPlatformMcpFeedback", "GET", "/admin/platformMcpFeedback.list"},
 			{"GetStripeSubscriptionCandidate", "GET", "/admin/organization.stripeSubscriptionCandidate"},
 			{"SetStripeSubscription", "POST", "/admin/organization.setStripeSubscription"},
 			{"ListCustomerUsage", "GET", "/admin/organizations.customerUsage"},
@@ -258,111 +304,191 @@ func New(
 			{"EnableUpstreamAuthEnforcement", "POST", "/admin/upstreamOAuthMigration.enableEnforcement"},
 			{"DisableUpstreamAuthEnforcement", "POST", "/admin/upstreamOAuthMigration.disableEnforcement"},
 			{"BackfillMcpAuthGrants", "POST", "/admin/mcpAuthGrants.backfill"},
+			{"BackfillMcpConnectGrants", "POST", "/admin/mcpConnectGrants.backfill"},
+			{"GetSecretBackfills", "GET", "/admin/secretBackfills.get"},
+			{"RunMarketplaceTokenBackfill", "POST", "/admin/secretBackfills.runMarketplaceTokens"},
+			{"RunRunnerKeyOrganizationBackfill", "POST", "/admin/secretBackfills.runRunnerKeyOrganizations"},
+			{"GetProjectRedeployPreview", "GET", "/admin/project.redeployPreview"},
+			{"RedeployProject", "POST", "/admin/project.redeploy"},
+			{"ListCustomDomains", "GET", "/admin/customDomains.list"},
+			{"ListPlatformExternalCredentials", "GET", "/admin/externalCredentials.list"},
+			{"GetGcpIamPlatformCredential", "GET", "/admin/externalCredentials.getGcpIam"},
+			{"CreateGcpIamPlatformCredential", "POST", "/admin/externalCredentials.createGcpIam"},
+			{"UpdateGcpIamPlatformCredential", "POST", "/admin/externalCredentials.updateGcpIam"},
+			{"VerifyGcpIamPlatformCredential", "POST", "/admin/externalCredentials.verifyGcpIam"},
+			{"DeleteGcpIamPlatformCredential", "POST", "/admin/externalCredentials.deleteGcpIam"},
+			{"GetMemoryEvalOptions", "GET", "/admin/memoryEval.options"},
+			{"ListMemoryEvalRuns", "GET", "/admin/memoryEval.runs"},
+			{"GetMemoryEvalRun", "GET", "/admin/memoryEval.run"},
+			{"StartMemoryEvalRun", "POST", "/admin/memoryEval.start"},
+			{"ListAssistantOrganizations", "GET", "/admin/assistants.organizations"},
+			{"RepairOrganizationAssistantAgentNames", "POST", "/admin/organization.repairAssistantAgentNames"},
+			{"BackfillOrganizationAssistantBuiltinGrants", "POST", "/admin/organization.backfillAssistantBuiltinGrants"},
+			{"MigrateOrganizationAssistantSlack", "POST", "/admin/organization.migrateAssistantSlack"},
+			{"ListOrganizationAssistants", "GET", "/admin/organization.assistants"},
+			{"MigrateOrganizationAssistantIdentities", "POST", "/admin/organization.migrateAssistantIdentities"},
+			{"MigrateOrganizationAssistantsToKit", "POST", "/admin/organization.migrateAssistantsToKit"},
+			{"GetHooksRollout", "GET", "/admin/hooksRollout.get"},
+			{"GetHooksReleaseProgress", "GET", "/admin/hooksRollout.progress"},
+			{"SetHooksRolloutDefault", "POST", "/admin/hooksRollout.setDefault"},
+			{"GetOrganizationHooksRollout", "GET", "/admin/organization.hooksRollout"},
+			{"SetOrganizationHooksRollout", "POST", "/admin/organization.setHooksRollout"},
+			{"ClearOrganizationHooksRollout", "POST", "/admin/organization.clearHooksRollout"},
+			{"ListTailscaleOAuthMigration", "GET", "/admin/tailscaleOAuthMigration.organizations"},
+			{"RunTailscaleOAuthMigrationStep", "POST", "/admin/tailscaleOAuthMigration.run"},
+			{"GetOrganizationEncryption", "GET", "/admin/organizationEncryption.get"},
+			{"ListOrganizationEncryptionTransitions", "GET", "/admin/organizationEncryption.listTransitions"},
+			{"EnrollOrganizationEncryption", "POST", "/admin/organizationEncryption.enroll"},
+			{"RollbackOrganizationEncryption", "POST", "/admin/organizationEncryption.rollback"},
+			{"RunOrganizationEncryption", "POST", "/admin/organizationEncryption.run"},
+			{"FinalizeOrganizationEncryption", "POST", "/admin/organizationEncryption.finalize"},
 		},
-		Login:                                   NewLoginHandler(e.Login, mux, decoder, encoder, errhandler, formatter),
-		Callback:                                NewCallbackHandler(e.Callback, mux, decoder, encoder, errhandler, formatter),
-		Logout:                                  NewLogoutHandler(e.Logout, mux, decoder, encoder, errhandler, formatter),
-		GetSession:                              NewGetSessionHandler(e.GetSession, mux, decoder, encoder, errhandler, formatter),
-		GetOrganizationFeatures:                 NewGetOrganizationFeaturesHandler(e.GetOrganizationFeatures, mux, decoder, encoder, errhandler, formatter),
-		SetOrganizationFeature:                  NewSetOrganizationFeatureHandler(e.SetOrganizationFeature, mux, decoder, encoder, errhandler, formatter),
-		GetOrganizationChatAnalysisSettings:     NewGetOrganizationChatAnalysisSettingsHandler(e.GetOrganizationChatAnalysisSettings, mux, decoder, encoder, errhandler, formatter),
-		SetOrganizationChatAnalysisSettings:     NewSetOrganizationChatAnalysisSettingsHandler(e.SetOrganizationChatAnalysisSettings, mux, decoder, encoder, errhandler, formatter),
-		TriggerOrganizationChatAnalysis:         NewTriggerOrganizationChatAnalysisHandler(e.TriggerOrganizationChatAnalysis, mux, decoder, encoder, errhandler, formatter),
-		OpenOrganizationInDashboard:             NewOpenOrganizationInDashboardHandler(e.OpenOrganizationInDashboard, mux, decoder, encoder, errhandler, formatter),
-		GetProject:                              NewGetProjectHandler(e.GetProject, mux, decoder, encoder, errhandler, formatter),
-		UpdateOrganization:                      NewUpdateOrganizationHandler(e.UpdateOrganization, mux, decoder, encoder, errhandler, formatter),
-		BulkUpdateAccountType:                   NewBulkUpdateAccountTypeHandler(e.BulkUpdateAccountType, mux, decoder, encoder, errhandler, formatter),
-		DisableOrganization:                     NewDisableOrganizationHandler(e.DisableOrganization, mux, decoder, encoder, errhandler, formatter),
-		EnableOrganization:                      NewEnableOrganizationHandler(e.EnableOrganization, mux, decoder, encoder, errhandler, formatter),
-		GetOrganization:                         NewGetOrganizationHandler(e.GetOrganization, mux, decoder, encoder, errhandler, formatter),
-		ListOrganizationMembers:                 NewListOrganizationMembersHandler(e.ListOrganizationMembers, mux, decoder, encoder, errhandler, formatter),
-		ListOrganizationProjects:                NewListOrganizationProjectsHandler(e.ListOrganizationProjects, mux, decoder, encoder, errhandler, formatter),
-		ListProjectMcpServers:                   NewListProjectMcpServersHandler(e.ListProjectMcpServers, mux, decoder, encoder, errhandler, formatter),
-		ListOrganizationActivity:                NewListOrganizationActivityHandler(e.ListOrganizationActivity, mux, decoder, encoder, errhandler, formatter),
-		ListUsers:                               NewListUsersHandler(e.ListUsers, mux, decoder, encoder, errhandler, formatter),
-		ListUserOrganizations:                   NewListUserOrganizationsHandler(e.ListUserOrganizations, mux, decoder, encoder, errhandler, formatter),
-		ListOrganizations:                       NewListOrganizationsHandler(e.ListOrganizations, mux, decoder, encoder, errhandler, formatter),
-		ExtendTrial:                             NewExtendTrialHandler(e.ExtendTrial, mux, decoder, encoder, errhandler, formatter),
-		CreateOrganization:                      NewCreateOrganizationHandler(e.CreateOrganization, mux, decoder, encoder, errhandler, formatter),
-		RearmTrial:                              NewRearmTrialHandler(e.RearmTrial, mux, decoder, encoder, errhandler, formatter),
-		GetOrganizationStats:                    NewGetOrganizationStatsHandler(e.GetOrganizationStats, mux, decoder, encoder, errhandler, formatter),
-		RepairInferenceKey:                      NewRepairInferenceKeyHandler(e.RepairInferenceKey, mux, decoder, encoder, errhandler, formatter),
-		GetInferenceKeys:                        NewGetInferenceKeysHandler(e.GetInferenceKeys, mux, decoder, encoder, errhandler, formatter),
-		SetInferenceKeyMonthlyLimit:             NewSetInferenceKeyMonthlyLimitHandler(e.SetInferenceKeyMonthlyLimit, mux, decoder, encoder, errhandler, formatter),
-		GetInferenceSpendHistory:                NewGetInferenceSpendHistoryHandler(e.GetInferenceSpendHistory, mux, decoder, encoder, errhandler, formatter),
-		GetPaygBillingSummary:                   NewGetPaygBillingSummaryHandler(e.GetPaygBillingSummary, mux, decoder, encoder, errhandler, formatter),
-		GetStripeCustomer:                       NewGetStripeCustomerHandler(e.GetStripeCustomer, mux, decoder, encoder, errhandler, formatter),
-		SetStripeCustomer:                       NewSetStripeCustomerHandler(e.SetStripeCustomer, mux, decoder, encoder, errhandler, formatter),
-		SetAdoptionDashboardURL:                 NewSetAdoptionDashboardURLHandler(e.SetAdoptionDashboardURL, mux, decoder, encoder, errhandler, formatter),
-		GetStripeSubscription:                   NewGetStripeSubscriptionHandler(e.GetStripeSubscription, mux, decoder, encoder, errhandler, formatter),
-		CancelStripeSubscription:                NewCancelStripeSubscriptionHandler(e.CancelStripeSubscription, mux, decoder, encoder, errhandler, formatter),
-		ResumeStripeSubscription:                NewResumeStripeSubscriptionHandler(e.ResumeStripeSubscription, mux, decoder, encoder, errhandler, formatter),
-		MarkEnterpriseTrialConverted:            NewMarkEnterpriseTrialConvertedHandler(e.MarkEnterpriseTrialConverted, mux, decoder, encoder, errhandler, formatter),
-		CreateGlobalIssuer:                      NewCreateGlobalIssuerHandler(e.CreateGlobalIssuer, mux, decoder, encoder, errhandler, formatter),
-		GetGlobalIssuerDuplicatePreflight:       NewGetGlobalIssuerDuplicatePreflightHandler(e.GetGlobalIssuerDuplicatePreflight, mux, decoder, encoder, errhandler, formatter),
-		ListGlobalIssuers:                       NewListGlobalIssuersHandler(e.ListGlobalIssuers, mux, decoder, encoder, errhandler, formatter),
-		GetGlobalIssuer:                         NewGetGlobalIssuerHandler(e.GetGlobalIssuer, mux, decoder, encoder, errhandler, formatter),
-		UpdateGlobalIssuer:                      NewUpdateGlobalIssuerHandler(e.UpdateGlobalIssuer, mux, decoder, encoder, errhandler, formatter),
-		DeleteGlobalIssuer:                      NewDeleteGlobalIssuerHandler(e.DeleteGlobalIssuer, mux, decoder, encoder, errhandler, formatter),
-		FetchGlobalIssuerMetadata:               NewFetchGlobalIssuerMetadataHandler(e.FetchGlobalIssuerMetadata, mux, decoder, encoder, errhandler, formatter),
-		RefreshGlobalIssuerMetadata:             NewRefreshGlobalIssuerMetadataHandler(e.RefreshGlobalIssuerMetadata, mux, decoder, encoder, errhandler, formatter),
-		ListGlobalIssuerConvergenceCandidates:   NewListGlobalIssuerConvergenceCandidatesHandler(e.ListGlobalIssuerConvergenceCandidates, mux, decoder, encoder, errhandler, formatter),
-		GetGlobalIssuerMigratePreflight:         NewGetGlobalIssuerMigratePreflightHandler(e.GetGlobalIssuerMigratePreflight, mux, decoder, encoder, errhandler, formatter),
-		MigrateToGlobalIssuer:                   NewMigrateToGlobalIssuerHandler(e.MigrateToGlobalIssuer, mux, decoder, encoder, errhandler, formatter),
-		UploadPlatformImage:                     NewUploadPlatformImageHandler(e.UploadPlatformImage, mux, decoder, encoder, errhandler, formatter),
-		ServeImage:                              NewServeImageHandler(e.ServeImage, mux, decoder, encoder, errhandler, formatter),
-		StartTrial:                              NewStartTrialHandler(e.StartTrial, mux, decoder, encoder, errhandler, formatter),
-		ChangeTrialEndDate:                      NewChangeTrialEndDateHandler(e.ChangeTrialEndDate, mux, decoder, encoder, errhandler, formatter),
-		GetMeterUsage:                           NewGetMeterUsageHandler(e.GetMeterUsage, mux, decoder, encoder, errhandler, formatter),
-		GetSpendBreakdown:                       NewGetSpendBreakdownHandler(e.GetSpendBreakdown, mux, decoder, encoder, errhandler, formatter),
-		GetSupportMatrix:                        NewGetSupportMatrixHandler(e.GetSupportMatrix, mux, decoder, encoder, errhandler, formatter),
-		UpdateSupportMatrix:                     NewUpdateSupportMatrixHandler(e.UpdateSupportMatrix, mux, decoder, encoder, errhandler, formatter),
-		GetSupportCoverage:                      NewGetSupportCoverageHandler(e.GetSupportCoverage, mux, decoder, encoder, errhandler, formatter),
-		DescribeMcpServerHealth:                 NewDescribeMcpServerHealthHandler(e.DescribeMcpServerHealth, mux, decoder, encoder, errhandler, formatter),
-		GetMcpServerToolCalls:                   NewGetMcpServerToolCallsHandler(e.GetMcpServerToolCalls, mux, decoder, encoder, errhandler, formatter),
-		GetHookClients:                          NewGetHookClientsHandler(e.GetHookClients, mux, decoder, encoder, errhandler, formatter),
-		ListExternalMcpMigrationCandidates:      NewListExternalMcpMigrationCandidatesHandler(e.ListExternalMcpMigrationCandidates, mux, decoder, encoder, errhandler, formatter),
-		PreviewExternalMcpMigration:             NewPreviewExternalMcpMigrationHandler(e.PreviewExternalMcpMigration, mux, decoder, encoder, errhandler, formatter),
-		MigrateExternalMcpServers:               NewMigrateExternalMcpServersHandler(e.MigrateExternalMcpServers, mux, decoder, encoder, errhandler, formatter),
-		ListRegistryPromotionCandidates:         NewListRegistryPromotionCandidatesHandler(e.ListRegistryPromotionCandidates, mux, decoder, encoder, errhandler, formatter),
-		GetRegistryPromotionCandidate:           NewGetRegistryPromotionCandidateHandler(e.GetRegistryPromotionCandidate, mux, decoder, encoder, errhandler, formatter),
-		PromoteRegistryCandidate:                NewPromoteRegistryCandidateHandler(e.PromoteRegistryCandidate, mux, decoder, encoder, errhandler, formatter),
-		CurateRegistryPromotionCandidate:        NewCurateRegistryPromotionCandidateHandler(e.CurateRegistryPromotionCandidate, mux, decoder, encoder, errhandler, formatter),
-		RetryRegistryPromotionDocs:              NewRetryRegistryPromotionDocsHandler(e.RetryRegistryPromotionDocs, mux, decoder, encoder, errhandler, formatter),
-		GetRegistryOktaCandidates:               NewGetRegistryOktaCandidatesHandler(e.GetRegistryOktaCandidates, mux, decoder, encoder, errhandler, formatter),
-		ListRegistryOktaUnmapped:                NewListRegistryOktaUnmappedHandler(e.ListRegistryOktaUnmapped, mux, decoder, encoder, errhandler, formatter),
-		ListRegistryEntries:                     NewListRegistryEntriesHandler(e.ListRegistryEntries, mux, decoder, encoder, errhandler, formatter),
-		GetRegistryEntry:                        NewGetRegistryEntryHandler(e.GetRegistryEntry, mux, decoder, encoder, errhandler, formatter),
-		CreateRegistryEntry:                     NewCreateRegistryEntryHandler(e.CreateRegistryEntry, mux, decoder, encoder, errhandler, formatter),
-		SaveRegistryEntry:                       NewSaveRegistryEntryHandler(e.SaveRegistryEntry, mux, decoder, encoder, errhandler, formatter),
-		SetRegistryEntryPublished:               NewSetRegistryEntryPublishedHandler(e.SetRegistryEntryPublished, mux, decoder, encoder, errhandler, formatter),
-		ListOnboardingSteps:                     NewListOnboardingStepsHandler(e.ListOnboardingSteps, mux, decoder, encoder, errhandler, formatter),
-		GetOnboardingStackOptions:               NewGetOnboardingStackOptionsHandler(e.GetOnboardingStackOptions, mux, decoder, encoder, errhandler, formatter),
-		GetOrganizationOnboardingStack:          NewGetOrganizationOnboardingStackHandler(e.GetOrganizationOnboardingStack, mux, decoder, encoder, errhandler, formatter),
-		SetOrganizationOnboardingStack:          NewSetOrganizationOnboardingStackHandler(e.SetOrganizationOnboardingStack, mux, decoder, encoder, errhandler, formatter),
-		ListOnboardingUseCases:                  NewListOnboardingUseCasesHandler(e.ListOnboardingUseCases, mux, decoder, encoder, errhandler, formatter),
-		CreateOnboardingUseCase:                 NewCreateOnboardingUseCaseHandler(e.CreateOnboardingUseCase, mux, decoder, encoder, errhandler, formatter),
-		UpdateOnboardingUseCase:                 NewUpdateOnboardingUseCaseHandler(e.UpdateOnboardingUseCase, mux, decoder, encoder, errhandler, formatter),
-		DeleteOnboardingUseCase:                 NewDeleteOnboardingUseCaseHandler(e.DeleteOnboardingUseCase, mux, decoder, encoder, errhandler, formatter),
-		ListOnboardingPlaybooks:                 NewListOnboardingPlaybooksHandler(e.ListOnboardingPlaybooks, mux, decoder, encoder, errhandler, formatter),
-		CreateOnboardingPlaybook:                NewCreateOnboardingPlaybookHandler(e.CreateOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
-		UpdateOnboardingPlaybook:                NewUpdateOnboardingPlaybookHandler(e.UpdateOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
-		DeleteOnboardingPlaybook:                NewDeleteOnboardingPlaybookHandler(e.DeleteOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
-		CloneOnboardingPlaybook:                 NewCloneOnboardingPlaybookHandler(e.CloneOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
-		GetOrganizationOnboardingPlaybook:       NewGetOrganizationOnboardingPlaybookHandler(e.GetOrganizationOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
-		AssignOrganizationOnboardingPlaybook:    NewAssignOrganizationOnboardingPlaybookHandler(e.AssignOrganizationOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
-		ListSignupOffers:                        NewListSignupOffersHandler(e.ListSignupOffers, mux, decoder, encoder, errhandler, formatter),
-		CreateSignupOffer:                       NewCreateSignupOfferHandler(e.CreateSignupOffer, mux, decoder, encoder, errhandler, formatter),
-		UpdateSignupOffer:                       NewUpdateSignupOfferHandler(e.UpdateSignupOffer, mux, decoder, encoder, errhandler, formatter),
-		GetStripeSubscriptionCandidate:          NewGetStripeSubscriptionCandidateHandler(e.GetStripeSubscriptionCandidate, mux, decoder, encoder, errhandler, formatter),
-		SetStripeSubscription:                   NewSetStripeSubscriptionHandler(e.SetStripeSubscription, mux, decoder, encoder, errhandler, formatter),
-		ListCustomerUsage:                       NewListCustomerUsageHandler(e.ListCustomerUsage, mux, decoder, encoder, errhandler, formatter),
-		ListUpstreamOAuthMigrationOrganizations: NewListUpstreamOAuthMigrationOrganizationsHandler(e.ListUpstreamOAuthMigrationOrganizations, mux, decoder, encoder, errhandler, formatter),
-		GetUpstreamOAuthMigrationStatus:         NewGetUpstreamOAuthMigrationStatusHandler(e.GetUpstreamOAuthMigrationStatus, mux, decoder, encoder, errhandler, formatter),
-		RunUpstreamOAuthMigration:               NewRunUpstreamOAuthMigrationHandler(e.RunUpstreamOAuthMigration, mux, decoder, encoder, errhandler, formatter),
-		EnableUpstreamAuthEnforcement:           NewEnableUpstreamAuthEnforcementHandler(e.EnableUpstreamAuthEnforcement, mux, decoder, encoder, errhandler, formatter),
-		DisableUpstreamAuthEnforcement:          NewDisableUpstreamAuthEnforcementHandler(e.DisableUpstreamAuthEnforcement, mux, decoder, encoder, errhandler, formatter),
-		BackfillMcpAuthGrants:                   NewBackfillMcpAuthGrantsHandler(e.BackfillMcpAuthGrants, mux, decoder, encoder, errhandler, formatter),
+		Login:                                      NewLoginHandler(e.Login, mux, decoder, encoder, errhandler, formatter),
+		Callback:                                   NewCallbackHandler(e.Callback, mux, decoder, encoder, errhandler, formatter),
+		Logout:                                     NewLogoutHandler(e.Logout, mux, decoder, encoder, errhandler, formatter),
+		GetSession:                                 NewGetSessionHandler(e.GetSession, mux, decoder, encoder, errhandler, formatter),
+		GetOrganizationFeatures:                    NewGetOrganizationFeaturesHandler(e.GetOrganizationFeatures, mux, decoder, encoder, errhandler, formatter),
+		SetOrganizationFeature:                     NewSetOrganizationFeatureHandler(e.SetOrganizationFeature, mux, decoder, encoder, errhandler, formatter),
+		GetOrganizationChatAnalysisSettings:        NewGetOrganizationChatAnalysisSettingsHandler(e.GetOrganizationChatAnalysisSettings, mux, decoder, encoder, errhandler, formatter),
+		SetOrganizationChatAnalysisSettings:        NewSetOrganizationChatAnalysisSettingsHandler(e.SetOrganizationChatAnalysisSettings, mux, decoder, encoder, errhandler, formatter),
+		TriggerOrganizationChatAnalysis:            NewTriggerOrganizationChatAnalysisHandler(e.TriggerOrganizationChatAnalysis, mux, decoder, encoder, errhandler, formatter),
+		OpenOrganizationInDashboard:                NewOpenOrganizationInDashboardHandler(e.OpenOrganizationInDashboard, mux, decoder, encoder, errhandler, formatter),
+		GetProject:                                 NewGetProjectHandler(e.GetProject, mux, decoder, encoder, errhandler, formatter),
+		UpdateOrganization:                         NewUpdateOrganizationHandler(e.UpdateOrganization, mux, decoder, encoder, errhandler, formatter),
+		BulkUpdateAccountType:                      NewBulkUpdateAccountTypeHandler(e.BulkUpdateAccountType, mux, decoder, encoder, errhandler, formatter),
+		DisableOrganization:                        NewDisableOrganizationHandler(e.DisableOrganization, mux, decoder, encoder, errhandler, formatter),
+		EnableOrganization:                         NewEnableOrganizationHandler(e.EnableOrganization, mux, decoder, encoder, errhandler, formatter),
+		ResolveOrganizations:                       NewResolveOrganizationsHandler(e.ResolveOrganizations, mux, decoder, encoder, errhandler, formatter),
+		BulkDisableOrganizations:                   NewBulkDisableOrganizationsHandler(e.BulkDisableOrganizations, mux, decoder, encoder, errhandler, formatter),
+		GetOrganization:                            NewGetOrganizationHandler(e.GetOrganization, mux, decoder, encoder, errhandler, formatter),
+		ListOrganizationMembers:                    NewListOrganizationMembersHandler(e.ListOrganizationMembers, mux, decoder, encoder, errhandler, formatter),
+		ListOrganizationProjects:                   NewListOrganizationProjectsHandler(e.ListOrganizationProjects, mux, decoder, encoder, errhandler, formatter),
+		ListProjectMcpServers:                      NewListProjectMcpServersHandler(e.ListProjectMcpServers, mux, decoder, encoder, errhandler, formatter),
+		ListOrganizationActivity:                   NewListOrganizationActivityHandler(e.ListOrganizationActivity, mux, decoder, encoder, errhandler, formatter),
+		ListUsers:                                  NewListUsersHandler(e.ListUsers, mux, decoder, encoder, errhandler, formatter),
+		ListUserOrganizations:                      NewListUserOrganizationsHandler(e.ListUserOrganizations, mux, decoder, encoder, errhandler, formatter),
+		ListOrganizations:                          NewListOrganizationsHandler(e.ListOrganizations, mux, decoder, encoder, errhandler, formatter),
+		ExtendTrial:                                NewExtendTrialHandler(e.ExtendTrial, mux, decoder, encoder, errhandler, formatter),
+		CreateOrganization:                         NewCreateOrganizationHandler(e.CreateOrganization, mux, decoder, encoder, errhandler, formatter),
+		RearmTrial:                                 NewRearmTrialHandler(e.RearmTrial, mux, decoder, encoder, errhandler, formatter),
+		GetOrganizationStats:                       NewGetOrganizationStatsHandler(e.GetOrganizationStats, mux, decoder, encoder, errhandler, formatter),
+		RepairInferenceKey:                         NewRepairInferenceKeyHandler(e.RepairInferenceKey, mux, decoder, encoder, errhandler, formatter),
+		GetInferenceKeys:                           NewGetInferenceKeysHandler(e.GetInferenceKeys, mux, decoder, encoder, errhandler, formatter),
+		SetInferenceKeyMonthlyLimit:                NewSetInferenceKeyMonthlyLimitHandler(e.SetInferenceKeyMonthlyLimit, mux, decoder, encoder, errhandler, formatter),
+		GetInferenceSpendHistory:                   NewGetInferenceSpendHistoryHandler(e.GetInferenceSpendHistory, mux, decoder, encoder, errhandler, formatter),
+		GetPaygBillingSummary:                      NewGetPaygBillingSummaryHandler(e.GetPaygBillingSummary, mux, decoder, encoder, errhandler, formatter),
+		GetStripeCustomer:                          NewGetStripeCustomerHandler(e.GetStripeCustomer, mux, decoder, encoder, errhandler, formatter),
+		SetStripeCustomer:                          NewSetStripeCustomerHandler(e.SetStripeCustomer, mux, decoder, encoder, errhandler, formatter),
+		SetAdoptionDashboardURL:                    NewSetAdoptionDashboardURLHandler(e.SetAdoptionDashboardURL, mux, decoder, encoder, errhandler, formatter),
+		GetStripeSubscription:                      NewGetStripeSubscriptionHandler(e.GetStripeSubscription, mux, decoder, encoder, errhandler, formatter),
+		CancelStripeSubscription:                   NewCancelStripeSubscriptionHandler(e.CancelStripeSubscription, mux, decoder, encoder, errhandler, formatter),
+		ResumeStripeSubscription:                   NewResumeStripeSubscriptionHandler(e.ResumeStripeSubscription, mux, decoder, encoder, errhandler, formatter),
+		MarkEnterpriseTrialConverted:               NewMarkEnterpriseTrialConvertedHandler(e.MarkEnterpriseTrialConverted, mux, decoder, encoder, errhandler, formatter),
+		CreateGlobalIssuer:                         NewCreateGlobalIssuerHandler(e.CreateGlobalIssuer, mux, decoder, encoder, errhandler, formatter),
+		GetGlobalIssuerDuplicatePreflight:          NewGetGlobalIssuerDuplicatePreflightHandler(e.GetGlobalIssuerDuplicatePreflight, mux, decoder, encoder, errhandler, formatter),
+		ListGlobalIssuers:                          NewListGlobalIssuersHandler(e.ListGlobalIssuers, mux, decoder, encoder, errhandler, formatter),
+		GetGlobalIssuer:                            NewGetGlobalIssuerHandler(e.GetGlobalIssuer, mux, decoder, encoder, errhandler, formatter),
+		UpdateGlobalIssuer:                         NewUpdateGlobalIssuerHandler(e.UpdateGlobalIssuer, mux, decoder, encoder, errhandler, formatter),
+		DeleteGlobalIssuer:                         NewDeleteGlobalIssuerHandler(e.DeleteGlobalIssuer, mux, decoder, encoder, errhandler, formatter),
+		FetchGlobalIssuerMetadata:                  NewFetchGlobalIssuerMetadataHandler(e.FetchGlobalIssuerMetadata, mux, decoder, encoder, errhandler, formatter),
+		RefreshGlobalIssuerMetadata:                NewRefreshGlobalIssuerMetadataHandler(e.RefreshGlobalIssuerMetadata, mux, decoder, encoder, errhandler, formatter),
+		ListGlobalIssuerConvergenceCandidates:      NewListGlobalIssuerConvergenceCandidatesHandler(e.ListGlobalIssuerConvergenceCandidates, mux, decoder, encoder, errhandler, formatter),
+		GetGlobalIssuerMigratePreflight:            NewGetGlobalIssuerMigratePreflightHandler(e.GetGlobalIssuerMigratePreflight, mux, decoder, encoder, errhandler, formatter),
+		MigrateToGlobalIssuer:                      NewMigrateToGlobalIssuerHandler(e.MigrateToGlobalIssuer, mux, decoder, encoder, errhandler, formatter),
+		UploadPlatformImage:                        NewUploadPlatformImageHandler(e.UploadPlatformImage, mux, decoder, encoder, errhandler, formatter),
+		ServeImage:                                 NewServeImageHandler(e.ServeImage, mux, decoder, encoder, errhandler, formatter),
+		StartTrial:                                 NewStartTrialHandler(e.StartTrial, mux, decoder, encoder, errhandler, formatter),
+		ChangeTrialEndDate:                         NewChangeTrialEndDateHandler(e.ChangeTrialEndDate, mux, decoder, encoder, errhandler, formatter),
+		GetMeterUsage:                              NewGetMeterUsageHandler(e.GetMeterUsage, mux, decoder, encoder, errhandler, formatter),
+		GetSpendBreakdown:                          NewGetSpendBreakdownHandler(e.GetSpendBreakdown, mux, decoder, encoder, errhandler, formatter),
+		GetSupportMatrix:                           NewGetSupportMatrixHandler(e.GetSupportMatrix, mux, decoder, encoder, errhandler, formatter),
+		UpdateSupportMatrix:                        NewUpdateSupportMatrixHandler(e.UpdateSupportMatrix, mux, decoder, encoder, errhandler, formatter),
+		GetSupportCoverage:                         NewGetSupportCoverageHandler(e.GetSupportCoverage, mux, decoder, encoder, errhandler, formatter),
+		DescribeMcpServerHealth:                    NewDescribeMcpServerHealthHandler(e.DescribeMcpServerHealth, mux, decoder, encoder, errhandler, formatter),
+		SetMcpServerScopePin:                       NewSetMcpServerScopePinHandler(e.SetMcpServerScopePin, mux, decoder, encoder, errhandler, formatter),
+		GetMcpServerToolCalls:                      NewGetMcpServerToolCallsHandler(e.GetMcpServerToolCalls, mux, decoder, encoder, errhandler, formatter),
+		GetHookClients:                             NewGetHookClientsHandler(e.GetHookClients, mux, decoder, encoder, errhandler, formatter),
+		GetOrganizationHookFleet:                   NewGetOrganizationHookFleetHandler(e.GetOrganizationHookFleet, mux, decoder, encoder, errhandler, formatter),
+		ListRegistryPromotionCandidates:            NewListRegistryPromotionCandidatesHandler(e.ListRegistryPromotionCandidates, mux, decoder, encoder, errhandler, formatter),
+		GetRegistryPromotionCandidate:              NewGetRegistryPromotionCandidateHandler(e.GetRegistryPromotionCandidate, mux, decoder, encoder, errhandler, formatter),
+		PromoteRegistryCandidate:                   NewPromoteRegistryCandidateHandler(e.PromoteRegistryCandidate, mux, decoder, encoder, errhandler, formatter),
+		CurateRegistryPromotionCandidate:           NewCurateRegistryPromotionCandidateHandler(e.CurateRegistryPromotionCandidate, mux, decoder, encoder, errhandler, formatter),
+		RetryRegistryPromotionDocs:                 NewRetryRegistryPromotionDocsHandler(e.RetryRegistryPromotionDocs, mux, decoder, encoder, errhandler, formatter),
+		GetRegistryOktaCandidates:                  NewGetRegistryOktaCandidatesHandler(e.GetRegistryOktaCandidates, mux, decoder, encoder, errhandler, formatter),
+		ListRegistryOktaUnmapped:                   NewListRegistryOktaUnmappedHandler(e.ListRegistryOktaUnmapped, mux, decoder, encoder, errhandler, formatter),
+		ListRegistryEntries:                        NewListRegistryEntriesHandler(e.ListRegistryEntries, mux, decoder, encoder, errhandler, formatter),
+		GetRegistryEntry:                           NewGetRegistryEntryHandler(e.GetRegistryEntry, mux, decoder, encoder, errhandler, formatter),
+		CreateRegistryEntry:                        NewCreateRegistryEntryHandler(e.CreateRegistryEntry, mux, decoder, encoder, errhandler, formatter),
+		SaveRegistryEntry:                          NewSaveRegistryEntryHandler(e.SaveRegistryEntry, mux, decoder, encoder, errhandler, formatter),
+		SetRegistryEntryPublished:                  NewSetRegistryEntryPublishedHandler(e.SetRegistryEntryPublished, mux, decoder, encoder, errhandler, formatter),
+		ListOnboardingSteps:                        NewListOnboardingStepsHandler(e.ListOnboardingSteps, mux, decoder, encoder, errhandler, formatter),
+		GetOnboardingStackOptions:                  NewGetOnboardingStackOptionsHandler(e.GetOnboardingStackOptions, mux, decoder, encoder, errhandler, formatter),
+		GetOrganizationOnboardingStack:             NewGetOrganizationOnboardingStackHandler(e.GetOrganizationOnboardingStack, mux, decoder, encoder, errhandler, formatter),
+		SetOrganizationOnboardingStack:             NewSetOrganizationOnboardingStackHandler(e.SetOrganizationOnboardingStack, mux, decoder, encoder, errhandler, formatter),
+		ListOnboardingUseCases:                     NewListOnboardingUseCasesHandler(e.ListOnboardingUseCases, mux, decoder, encoder, errhandler, formatter),
+		CreateOnboardingUseCase:                    NewCreateOnboardingUseCaseHandler(e.CreateOnboardingUseCase, mux, decoder, encoder, errhandler, formatter),
+		UpdateOnboardingUseCase:                    NewUpdateOnboardingUseCaseHandler(e.UpdateOnboardingUseCase, mux, decoder, encoder, errhandler, formatter),
+		DeleteOnboardingUseCase:                    NewDeleteOnboardingUseCaseHandler(e.DeleteOnboardingUseCase, mux, decoder, encoder, errhandler, formatter),
+		ListOnboardingPlaybooks:                    NewListOnboardingPlaybooksHandler(e.ListOnboardingPlaybooks, mux, decoder, encoder, errhandler, formatter),
+		CreateOnboardingPlaybook:                   NewCreateOnboardingPlaybookHandler(e.CreateOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
+		UpdateOnboardingPlaybook:                   NewUpdateOnboardingPlaybookHandler(e.UpdateOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
+		DeleteOnboardingPlaybook:                   NewDeleteOnboardingPlaybookHandler(e.DeleteOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
+		CloneOnboardingPlaybook:                    NewCloneOnboardingPlaybookHandler(e.CloneOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
+		GetOrganizationOnboardingPlaybook:          NewGetOrganizationOnboardingPlaybookHandler(e.GetOrganizationOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
+		AssignOrganizationOnboardingPlaybook:       NewAssignOrganizationOnboardingPlaybookHandler(e.AssignOrganizationOnboardingPlaybook, mux, decoder, encoder, errhandler, formatter),
+		ListSignupOffers:                           NewListSignupOffersHandler(e.ListSignupOffers, mux, decoder, encoder, errhandler, formatter),
+		CreateSignupOffer:                          NewCreateSignupOfferHandler(e.CreateSignupOffer, mux, decoder, encoder, errhandler, formatter),
+		UpdateSignupOffer:                          NewUpdateSignupOfferHandler(e.UpdateSignupOffer, mux, decoder, encoder, errhandler, formatter),
+		GetSelfServeStatus:                         NewGetSelfServeStatusHandler(e.GetSelfServeStatus, mux, decoder, encoder, errhandler, formatter),
+		SetSelfServeDisabled:                       NewSetSelfServeDisabledHandler(e.SetSelfServeDisabled, mux, decoder, encoder, errhandler, formatter),
+		ListPlatformMcpFeedback:                    NewListPlatformMcpFeedbackHandler(e.ListPlatformMcpFeedback, mux, decoder, encoder, errhandler, formatter),
+		GetStripeSubscriptionCandidate:             NewGetStripeSubscriptionCandidateHandler(e.GetStripeSubscriptionCandidate, mux, decoder, encoder, errhandler, formatter),
+		SetStripeSubscription:                      NewSetStripeSubscriptionHandler(e.SetStripeSubscription, mux, decoder, encoder, errhandler, formatter),
+		ListCustomerUsage:                          NewListCustomerUsageHandler(e.ListCustomerUsage, mux, decoder, encoder, errhandler, formatter),
+		ListUpstreamOAuthMigrationOrganizations:    NewListUpstreamOAuthMigrationOrganizationsHandler(e.ListUpstreamOAuthMigrationOrganizations, mux, decoder, encoder, errhandler, formatter),
+		GetUpstreamOAuthMigrationStatus:            NewGetUpstreamOAuthMigrationStatusHandler(e.GetUpstreamOAuthMigrationStatus, mux, decoder, encoder, errhandler, formatter),
+		RunUpstreamOAuthMigration:                  NewRunUpstreamOAuthMigrationHandler(e.RunUpstreamOAuthMigration, mux, decoder, encoder, errhandler, formatter),
+		EnableUpstreamAuthEnforcement:              NewEnableUpstreamAuthEnforcementHandler(e.EnableUpstreamAuthEnforcement, mux, decoder, encoder, errhandler, formatter),
+		DisableUpstreamAuthEnforcement:             NewDisableUpstreamAuthEnforcementHandler(e.DisableUpstreamAuthEnforcement, mux, decoder, encoder, errhandler, formatter),
+		BackfillMcpAuthGrants:                      NewBackfillMcpAuthGrantsHandler(e.BackfillMcpAuthGrants, mux, decoder, encoder, errhandler, formatter),
+		BackfillMcpConnectGrants:                   NewBackfillMcpConnectGrantsHandler(e.BackfillMcpConnectGrants, mux, decoder, encoder, errhandler, formatter),
+		GetSecretBackfills:                         NewGetSecretBackfillsHandler(e.GetSecretBackfills, mux, decoder, encoder, errhandler, formatter),
+		RunMarketplaceTokenBackfill:                NewRunMarketplaceTokenBackfillHandler(e.RunMarketplaceTokenBackfill, mux, decoder, encoder, errhandler, formatter),
+		RunRunnerKeyOrganizationBackfill:           NewRunRunnerKeyOrganizationBackfillHandler(e.RunRunnerKeyOrganizationBackfill, mux, decoder, encoder, errhandler, formatter),
+		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewHandler(e.GetProjectRedeployPreview, mux, decoder, encoder, errhandler, formatter),
+		RedeployProject:                            NewRedeployProjectHandler(e.RedeployProject, mux, decoder, encoder, errhandler, formatter),
+		ListCustomDomains:                          NewListCustomDomainsHandler(e.ListCustomDomains, mux, decoder, encoder, errhandler, formatter),
+		ListPlatformExternalCredentials:            NewListPlatformExternalCredentialsHandler(e.ListPlatformExternalCredentials, mux, decoder, encoder, errhandler, formatter),
+		GetGcpIamPlatformCredential:                NewGetGcpIamPlatformCredentialHandler(e.GetGcpIamPlatformCredential, mux, decoder, encoder, errhandler, formatter),
+		CreateGcpIamPlatformCredential:             NewCreateGcpIamPlatformCredentialHandler(e.CreateGcpIamPlatformCredential, mux, decoder, encoder, errhandler, formatter),
+		UpdateGcpIamPlatformCredential:             NewUpdateGcpIamPlatformCredentialHandler(e.UpdateGcpIamPlatformCredential, mux, decoder, encoder, errhandler, formatter),
+		VerifyGcpIamPlatformCredential:             NewVerifyGcpIamPlatformCredentialHandler(e.VerifyGcpIamPlatformCredential, mux, decoder, encoder, errhandler, formatter),
+		DeleteGcpIamPlatformCredential:             NewDeleteGcpIamPlatformCredentialHandler(e.DeleteGcpIamPlatformCredential, mux, decoder, encoder, errhandler, formatter),
+		GetMemoryEvalOptions:                       NewGetMemoryEvalOptionsHandler(e.GetMemoryEvalOptions, mux, decoder, encoder, errhandler, formatter),
+		ListMemoryEvalRuns:                         NewListMemoryEvalRunsHandler(e.ListMemoryEvalRuns, mux, decoder, encoder, errhandler, formatter),
+		GetMemoryEvalRun:                           NewGetMemoryEvalRunHandler(e.GetMemoryEvalRun, mux, decoder, encoder, errhandler, formatter),
+		StartMemoryEvalRun:                         NewStartMemoryEvalRunHandler(e.StartMemoryEvalRun, mux, decoder, encoder, errhandler, formatter),
+		ListAssistantOrganizations:                 NewListAssistantOrganizationsHandler(e.ListAssistantOrganizations, mux, decoder, encoder, errhandler, formatter),
+		RepairOrganizationAssistantAgentNames:      NewRepairOrganizationAssistantAgentNamesHandler(e.RepairOrganizationAssistantAgentNames, mux, decoder, encoder, errhandler, formatter),
+		BackfillOrganizationAssistantBuiltinGrants: NewBackfillOrganizationAssistantBuiltinGrantsHandler(e.BackfillOrganizationAssistantBuiltinGrants, mux, decoder, encoder, errhandler, formatter),
+		MigrateOrganizationAssistantSlack:          NewMigrateOrganizationAssistantSlackHandler(e.MigrateOrganizationAssistantSlack, mux, decoder, encoder, errhandler, formatter),
+		ListOrganizationAssistants:                 NewListOrganizationAssistantsHandler(e.ListOrganizationAssistants, mux, decoder, encoder, errhandler, formatter),
+		MigrateOrganizationAssistantIdentities:     NewMigrateOrganizationAssistantIdentitiesHandler(e.MigrateOrganizationAssistantIdentities, mux, decoder, encoder, errhandler, formatter),
+		MigrateOrganizationAssistantsToKit:         NewMigrateOrganizationAssistantsToKitHandler(e.MigrateOrganizationAssistantsToKit, mux, decoder, encoder, errhandler, formatter),
+		GetHooksRollout:                            NewGetHooksRolloutHandler(e.GetHooksRollout, mux, decoder, encoder, errhandler, formatter),
+		GetHooksReleaseProgress:                    NewGetHooksReleaseProgressHandler(e.GetHooksReleaseProgress, mux, decoder, encoder, errhandler, formatter),
+		SetHooksRolloutDefault:                     NewSetHooksRolloutDefaultHandler(e.SetHooksRolloutDefault, mux, decoder, encoder, errhandler, formatter),
+		GetOrganizationHooksRollout:                NewGetOrganizationHooksRolloutHandler(e.GetOrganizationHooksRollout, mux, decoder, encoder, errhandler, formatter),
+		SetOrganizationHooksRollout:                NewSetOrganizationHooksRolloutHandler(e.SetOrganizationHooksRollout, mux, decoder, encoder, errhandler, formatter),
+		ClearOrganizationHooksRollout:              NewClearOrganizationHooksRolloutHandler(e.ClearOrganizationHooksRollout, mux, decoder, encoder, errhandler, formatter),
+		ListTailscaleOAuthMigration:                NewListTailscaleOAuthMigrationHandler(e.ListTailscaleOAuthMigration, mux, decoder, encoder, errhandler, formatter),
+		RunTailscaleOAuthMigrationStep:             NewRunTailscaleOAuthMigrationStepHandler(e.RunTailscaleOAuthMigrationStep, mux, decoder, encoder, errhandler, formatter),
+		GetOrganizationEncryption:                  NewGetOrganizationEncryptionHandler(e.GetOrganizationEncryption, mux, decoder, encoder, errhandler, formatter),
+		ListOrganizationEncryptionTransitions:      NewListOrganizationEncryptionTransitionsHandler(e.ListOrganizationEncryptionTransitions, mux, decoder, encoder, errhandler, formatter),
+		EnrollOrganizationEncryption:               NewEnrollOrganizationEncryptionHandler(e.EnrollOrganizationEncryption, mux, decoder, encoder, errhandler, formatter),
+		RollbackOrganizationEncryption:             NewRollbackOrganizationEncryptionHandler(e.RollbackOrganizationEncryption, mux, decoder, encoder, errhandler, formatter),
+		RunOrganizationEncryption:                  NewRunOrganizationEncryptionHandler(e.RunOrganizationEncryption, mux, decoder, encoder, errhandler, formatter),
+		FinalizeOrganizationEncryption:             NewFinalizeOrganizationEncryptionHandler(e.FinalizeOrganizationEncryption, mux, decoder, encoder, errhandler, formatter),
 	}
 }
 
@@ -386,6 +512,8 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.BulkUpdateAccountType = m(s.BulkUpdateAccountType)
 	s.DisableOrganization = m(s.DisableOrganization)
 	s.EnableOrganization = m(s.EnableOrganization)
+	s.ResolveOrganizations = m(s.ResolveOrganizations)
+	s.BulkDisableOrganizations = m(s.BulkDisableOrganizations)
 	s.GetOrganization = m(s.GetOrganization)
 	s.ListOrganizationMembers = m(s.ListOrganizationMembers)
 	s.ListOrganizationProjects = m(s.ListOrganizationProjects)
@@ -431,11 +559,10 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.UpdateSupportMatrix = m(s.UpdateSupportMatrix)
 	s.GetSupportCoverage = m(s.GetSupportCoverage)
 	s.DescribeMcpServerHealth = m(s.DescribeMcpServerHealth)
+	s.SetMcpServerScopePin = m(s.SetMcpServerScopePin)
 	s.GetMcpServerToolCalls = m(s.GetMcpServerToolCalls)
 	s.GetHookClients = m(s.GetHookClients)
-	s.ListExternalMcpMigrationCandidates = m(s.ListExternalMcpMigrationCandidates)
-	s.PreviewExternalMcpMigration = m(s.PreviewExternalMcpMigration)
-	s.MigrateExternalMcpServers = m(s.MigrateExternalMcpServers)
+	s.GetOrganizationHookFleet = m(s.GetOrganizationHookFleet)
 	s.ListRegistryPromotionCandidates = m(s.ListRegistryPromotionCandidates)
 	s.GetRegistryPromotionCandidate = m(s.GetRegistryPromotionCandidate)
 	s.PromoteRegistryCandidate = m(s.PromoteRegistryCandidate)
@@ -466,6 +593,9 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.ListSignupOffers = m(s.ListSignupOffers)
 	s.CreateSignupOffer = m(s.CreateSignupOffer)
 	s.UpdateSignupOffer = m(s.UpdateSignupOffer)
+	s.GetSelfServeStatus = m(s.GetSelfServeStatus)
+	s.SetSelfServeDisabled = m(s.SetSelfServeDisabled)
+	s.ListPlatformMcpFeedback = m(s.ListPlatformMcpFeedback)
 	s.GetStripeSubscriptionCandidate = m(s.GetStripeSubscriptionCandidate)
 	s.SetStripeSubscription = m(s.SetStripeSubscription)
 	s.ListCustomerUsage = m(s.ListCustomerUsage)
@@ -475,6 +605,44 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.EnableUpstreamAuthEnforcement = m(s.EnableUpstreamAuthEnforcement)
 	s.DisableUpstreamAuthEnforcement = m(s.DisableUpstreamAuthEnforcement)
 	s.BackfillMcpAuthGrants = m(s.BackfillMcpAuthGrants)
+	s.BackfillMcpConnectGrants = m(s.BackfillMcpConnectGrants)
+	s.GetSecretBackfills = m(s.GetSecretBackfills)
+	s.RunMarketplaceTokenBackfill = m(s.RunMarketplaceTokenBackfill)
+	s.RunRunnerKeyOrganizationBackfill = m(s.RunRunnerKeyOrganizationBackfill)
+	s.GetProjectRedeployPreview = m(s.GetProjectRedeployPreview)
+	s.RedeployProject = m(s.RedeployProject)
+	s.ListCustomDomains = m(s.ListCustomDomains)
+	s.ListPlatformExternalCredentials = m(s.ListPlatformExternalCredentials)
+	s.GetGcpIamPlatformCredential = m(s.GetGcpIamPlatformCredential)
+	s.CreateGcpIamPlatformCredential = m(s.CreateGcpIamPlatformCredential)
+	s.UpdateGcpIamPlatformCredential = m(s.UpdateGcpIamPlatformCredential)
+	s.VerifyGcpIamPlatformCredential = m(s.VerifyGcpIamPlatformCredential)
+	s.DeleteGcpIamPlatformCredential = m(s.DeleteGcpIamPlatformCredential)
+	s.GetMemoryEvalOptions = m(s.GetMemoryEvalOptions)
+	s.ListMemoryEvalRuns = m(s.ListMemoryEvalRuns)
+	s.GetMemoryEvalRun = m(s.GetMemoryEvalRun)
+	s.StartMemoryEvalRun = m(s.StartMemoryEvalRun)
+	s.ListAssistantOrganizations = m(s.ListAssistantOrganizations)
+	s.RepairOrganizationAssistantAgentNames = m(s.RepairOrganizationAssistantAgentNames)
+	s.BackfillOrganizationAssistantBuiltinGrants = m(s.BackfillOrganizationAssistantBuiltinGrants)
+	s.MigrateOrganizationAssistantSlack = m(s.MigrateOrganizationAssistantSlack)
+	s.ListOrganizationAssistants = m(s.ListOrganizationAssistants)
+	s.MigrateOrganizationAssistantIdentities = m(s.MigrateOrganizationAssistantIdentities)
+	s.MigrateOrganizationAssistantsToKit = m(s.MigrateOrganizationAssistantsToKit)
+	s.GetHooksRollout = m(s.GetHooksRollout)
+	s.GetHooksReleaseProgress = m(s.GetHooksReleaseProgress)
+	s.SetHooksRolloutDefault = m(s.SetHooksRolloutDefault)
+	s.GetOrganizationHooksRollout = m(s.GetOrganizationHooksRollout)
+	s.SetOrganizationHooksRollout = m(s.SetOrganizationHooksRollout)
+	s.ClearOrganizationHooksRollout = m(s.ClearOrganizationHooksRollout)
+	s.ListTailscaleOAuthMigration = m(s.ListTailscaleOAuthMigration)
+	s.RunTailscaleOAuthMigrationStep = m(s.RunTailscaleOAuthMigrationStep)
+	s.GetOrganizationEncryption = m(s.GetOrganizationEncryption)
+	s.ListOrganizationEncryptionTransitions = m(s.ListOrganizationEncryptionTransitions)
+	s.EnrollOrganizationEncryption = m(s.EnrollOrganizationEncryption)
+	s.RollbackOrganizationEncryption = m(s.RollbackOrganizationEncryption)
+	s.RunOrganizationEncryption = m(s.RunOrganizationEncryption)
+	s.FinalizeOrganizationEncryption = m(s.FinalizeOrganizationEncryption)
 }
 
 // MethodNames returns the methods served.
@@ -497,6 +665,8 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountBulkUpdateAccountTypeHandler(mux, h.BulkUpdateAccountType)
 	MountDisableOrganizationHandler(mux, h.DisableOrganization)
 	MountEnableOrganizationHandler(mux, h.EnableOrganization)
+	MountResolveOrganizationsHandler(mux, h.ResolveOrganizations)
+	MountBulkDisableOrganizationsHandler(mux, h.BulkDisableOrganizations)
 	MountGetOrganizationHandler(mux, h.GetOrganization)
 	MountListOrganizationMembersHandler(mux, h.ListOrganizationMembers)
 	MountListOrganizationProjectsHandler(mux, h.ListOrganizationProjects)
@@ -542,11 +712,10 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountUpdateSupportMatrixHandler(mux, h.UpdateSupportMatrix)
 	MountGetSupportCoverageHandler(mux, h.GetSupportCoverage)
 	MountDescribeMcpServerHealthHandler(mux, h.DescribeMcpServerHealth)
+	MountSetMcpServerScopePinHandler(mux, h.SetMcpServerScopePin)
 	MountGetMcpServerToolCallsHandler(mux, h.GetMcpServerToolCalls)
 	MountGetHookClientsHandler(mux, h.GetHookClients)
-	MountListExternalMcpMigrationCandidatesHandler(mux, h.ListExternalMcpMigrationCandidates)
-	MountPreviewExternalMcpMigrationHandler(mux, h.PreviewExternalMcpMigration)
-	MountMigrateExternalMcpServersHandler(mux, h.MigrateExternalMcpServers)
+	MountGetOrganizationHookFleetHandler(mux, h.GetOrganizationHookFleet)
 	MountListRegistryPromotionCandidatesHandler(mux, h.ListRegistryPromotionCandidates)
 	MountGetRegistryPromotionCandidateHandler(mux, h.GetRegistryPromotionCandidate)
 	MountPromoteRegistryCandidateHandler(mux, h.PromoteRegistryCandidate)
@@ -577,6 +746,9 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountListSignupOffersHandler(mux, h.ListSignupOffers)
 	MountCreateSignupOfferHandler(mux, h.CreateSignupOffer)
 	MountUpdateSignupOfferHandler(mux, h.UpdateSignupOffer)
+	MountGetSelfServeStatusHandler(mux, h.GetSelfServeStatus)
+	MountSetSelfServeDisabledHandler(mux, h.SetSelfServeDisabled)
+	MountListPlatformMcpFeedbackHandler(mux, h.ListPlatformMcpFeedback)
 	MountGetStripeSubscriptionCandidateHandler(mux, h.GetStripeSubscriptionCandidate)
 	MountSetStripeSubscriptionHandler(mux, h.SetStripeSubscription)
 	MountListCustomerUsageHandler(mux, h.ListCustomerUsage)
@@ -586,6 +758,44 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountEnableUpstreamAuthEnforcementHandler(mux, h.EnableUpstreamAuthEnforcement)
 	MountDisableUpstreamAuthEnforcementHandler(mux, h.DisableUpstreamAuthEnforcement)
 	MountBackfillMcpAuthGrantsHandler(mux, h.BackfillMcpAuthGrants)
+	MountBackfillMcpConnectGrantsHandler(mux, h.BackfillMcpConnectGrants)
+	MountGetSecretBackfillsHandler(mux, h.GetSecretBackfills)
+	MountRunMarketplaceTokenBackfillHandler(mux, h.RunMarketplaceTokenBackfill)
+	MountRunRunnerKeyOrganizationBackfillHandler(mux, h.RunRunnerKeyOrganizationBackfill)
+	MountGetProjectRedeployPreviewHandler(mux, h.GetProjectRedeployPreview)
+	MountRedeployProjectHandler(mux, h.RedeployProject)
+	MountListCustomDomainsHandler(mux, h.ListCustomDomains)
+	MountListPlatformExternalCredentialsHandler(mux, h.ListPlatformExternalCredentials)
+	MountGetGcpIamPlatformCredentialHandler(mux, h.GetGcpIamPlatformCredential)
+	MountCreateGcpIamPlatformCredentialHandler(mux, h.CreateGcpIamPlatformCredential)
+	MountUpdateGcpIamPlatformCredentialHandler(mux, h.UpdateGcpIamPlatformCredential)
+	MountVerifyGcpIamPlatformCredentialHandler(mux, h.VerifyGcpIamPlatformCredential)
+	MountDeleteGcpIamPlatformCredentialHandler(mux, h.DeleteGcpIamPlatformCredential)
+	MountGetMemoryEvalOptionsHandler(mux, h.GetMemoryEvalOptions)
+	MountListMemoryEvalRunsHandler(mux, h.ListMemoryEvalRuns)
+	MountGetMemoryEvalRunHandler(mux, h.GetMemoryEvalRun)
+	MountStartMemoryEvalRunHandler(mux, h.StartMemoryEvalRun)
+	MountListAssistantOrganizationsHandler(mux, h.ListAssistantOrganizations)
+	MountRepairOrganizationAssistantAgentNamesHandler(mux, h.RepairOrganizationAssistantAgentNames)
+	MountBackfillOrganizationAssistantBuiltinGrantsHandler(mux, h.BackfillOrganizationAssistantBuiltinGrants)
+	MountMigrateOrganizationAssistantSlackHandler(mux, h.MigrateOrganizationAssistantSlack)
+	MountListOrganizationAssistantsHandler(mux, h.ListOrganizationAssistants)
+	MountMigrateOrganizationAssistantIdentitiesHandler(mux, h.MigrateOrganizationAssistantIdentities)
+	MountMigrateOrganizationAssistantsToKitHandler(mux, h.MigrateOrganizationAssistantsToKit)
+	MountGetHooksRolloutHandler(mux, h.GetHooksRollout)
+	MountGetHooksReleaseProgressHandler(mux, h.GetHooksReleaseProgress)
+	MountSetHooksRolloutDefaultHandler(mux, h.SetHooksRolloutDefault)
+	MountGetOrganizationHooksRolloutHandler(mux, h.GetOrganizationHooksRollout)
+	MountSetOrganizationHooksRolloutHandler(mux, h.SetOrganizationHooksRollout)
+	MountClearOrganizationHooksRolloutHandler(mux, h.ClearOrganizationHooksRollout)
+	MountListTailscaleOAuthMigrationHandler(mux, h.ListTailscaleOAuthMigration)
+	MountRunTailscaleOAuthMigrationStepHandler(mux, h.RunTailscaleOAuthMigrationStep)
+	MountGetOrganizationEncryptionHandler(mux, h.GetOrganizationEncryption)
+	MountListOrganizationEncryptionTransitionsHandler(mux, h.ListOrganizationEncryptionTransitions)
+	MountEnrollOrganizationEncryptionHandler(mux, h.EnrollOrganizationEncryption)
+	MountRollbackOrganizationEncryptionHandler(mux, h.RollbackOrganizationEncryption)
+	MountRunOrganizationEncryptionHandler(mux, h.RunOrganizationEncryption)
+	MountFinalizeOrganizationEncryptionHandler(mux, h.FinalizeOrganizationEncryption)
 }
 
 // Mount configures the mux to serve the admin endpoints.
@@ -1370,6 +1580,113 @@ func NewEnableOrganizationHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "enableOrganization")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountResolveOrganizationsHandler configures the mux to serve the "admin"
+// service "resolveOrganizations" endpoint.
+func MountResolveOrganizationsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organizations.resolve", f)
+}
+
+// NewResolveOrganizationsHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "resolveOrganizations" endpoint.
+func NewResolveOrganizationsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeResolveOrganizationsRequest(mux, decoder)
+		encodeResponse = EncodeResolveOrganizationsResponse(encoder)
+		encodeError    = EncodeResolveOrganizationsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "resolveOrganizations")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountBulkDisableOrganizationsHandler configures the mux to serve the "admin"
+// service "bulkDisableOrganizations" endpoint.
+func MountBulkDisableOrganizationsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organizations.bulkDisable", f)
+}
+
+// NewBulkDisableOrganizationsHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "bulkDisableOrganizations"
+// endpoint.
+func NewBulkDisableOrganizationsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeBulkDisableOrganizationsRequest(mux, decoder)
+		encodeResponse = EncodeBulkDisableOrganizationsResponse(encoder)
+		encodeError    = EncodeBulkDisableOrganizationsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "bulkDisableOrganizations")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {
@@ -3829,6 +4146,59 @@ func NewDescribeMcpServerHealthHandler(
 	})
 }
 
+// MountSetMcpServerScopePinHandler configures the mux to serve the "admin"
+// service "setMcpServerScopePin" endpoint.
+func MountSetMcpServerScopePinHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/project.setMcpServerScopePin", f)
+}
+
+// NewSetMcpServerScopePinHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "setMcpServerScopePin" endpoint.
+func NewSetMcpServerScopePinHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeSetMcpServerScopePinRequest(mux, decoder)
+		encodeResponse = EncodeSetMcpServerScopePinResponse(encoder)
+		encodeError    = EncodeSetMcpServerScopePinError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "setMcpServerScopePin")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
 // MountGetMcpServerToolCallsHandler configures the mux to serve the "admin"
 // service "getMcpServerToolCalls" endpoint.
 func MountGetMcpServerToolCallsHandler(mux goahttp.Muxer, h http.Handler) {
@@ -3935,76 +4305,22 @@ func NewGetHookClientsHandler(
 	})
 }
 
-// MountListExternalMcpMigrationCandidatesHandler configures the mux to serve
-// the "admin" service "listExternalMcpMigrationCandidates" endpoint.
-func MountListExternalMcpMigrationCandidatesHandler(mux goahttp.Muxer, h http.Handler) {
+// MountGetOrganizationHookFleetHandler configures the mux to serve the "admin"
+// service "getOrganizationHookFleet" endpoint.
+func MountGetOrganizationHookFleetHandler(mux goahttp.Muxer, h http.Handler) {
 	f, ok := h.(http.HandlerFunc)
 	if !ok {
 		f = func(w http.ResponseWriter, r *http.Request) {
 			h.ServeHTTP(w, r)
 		}
 	}
-	mux.Handle("GET", "/admin/externalMcpMigration.listCandidates", f)
+	mux.Handle("GET", "/admin/organizationHookFleet.get", f)
 }
 
-// NewListExternalMcpMigrationCandidatesHandler creates a HTTP handler which
-// loads the HTTP request and calls the "admin" service
-// "listExternalMcpMigrationCandidates" endpoint.
-func NewListExternalMcpMigrationCandidatesHandler(
-	endpoint goa.Endpoint,
-	mux goahttp.Muxer,
-	decoder func(*http.Request) goahttp.Decoder,
-	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
-	errhandler func(context.Context, http.ResponseWriter, error),
-	formatter func(ctx context.Context, err error) goahttp.Statuser,
-) http.Handler {
-	var (
-		decodeRequest  = DecodeListExternalMcpMigrationCandidatesRequest(mux, decoder)
-		encodeResponse = EncodeListExternalMcpMigrationCandidatesResponse(encoder)
-		encodeError    = EncodeListExternalMcpMigrationCandidatesError(encoder, formatter)
-	)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "listExternalMcpMigrationCandidates")
-		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
-		payload, err := decodeRequest(r)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		res, err := endpoint(ctx, payload)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		if err := encodeResponse(ctx, w, res); err != nil {
-			if errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-		}
-	})
-}
-
-// MountPreviewExternalMcpMigrationHandler configures the mux to serve the
-// "admin" service "previewExternalMcpMigration" endpoint.
-func MountPreviewExternalMcpMigrationHandler(mux goahttp.Muxer, h http.Handler) {
-	f, ok := h.(http.HandlerFunc)
-	if !ok {
-		f = func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-		}
-	}
-	mux.Handle("POST", "/admin/externalMcpMigration.preview", f)
-}
-
-// NewPreviewExternalMcpMigrationHandler creates a HTTP handler which loads the
-// HTTP request and calls the "admin" service "previewExternalMcpMigration"
+// NewGetOrganizationHookFleetHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "getOrganizationHookFleet"
 // endpoint.
-func NewPreviewExternalMcpMigrationHandler(
+func NewGetOrganizationHookFleetHandler(
 	endpoint goa.Endpoint,
 	mux goahttp.Muxer,
 	decoder func(*http.Request) goahttp.Decoder,
@@ -4013,67 +4329,13 @@ func NewPreviewExternalMcpMigrationHandler(
 	formatter func(ctx context.Context, err error) goahttp.Statuser,
 ) http.Handler {
 	var (
-		decodeRequest  = DecodePreviewExternalMcpMigrationRequest(mux, decoder)
-		encodeResponse = EncodePreviewExternalMcpMigrationResponse(encoder)
-		encodeError    = EncodePreviewExternalMcpMigrationError(encoder, formatter)
+		decodeRequest  = DecodeGetOrganizationHookFleetRequest(mux, decoder)
+		encodeResponse = EncodeGetOrganizationHookFleetResponse(encoder)
+		encodeError    = EncodeGetOrganizationHookFleetError(encoder, formatter)
 	)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "previewExternalMcpMigration")
-		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
-		payload, err := decodeRequest(r)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		res, err := endpoint(ctx, payload)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		if err := encodeResponse(ctx, w, res); err != nil {
-			if errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-		}
-	})
-}
-
-// MountMigrateExternalMcpServersHandler configures the mux to serve the
-// "admin" service "migrateExternalMcpServers" endpoint.
-func MountMigrateExternalMcpServersHandler(mux goahttp.Muxer, h http.Handler) {
-	f, ok := h.(http.HandlerFunc)
-	if !ok {
-		f = func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-		}
-	}
-	mux.Handle("POST", "/admin/externalMcpMigration.migrate", f)
-}
-
-// NewMigrateExternalMcpServersHandler creates a HTTP handler which loads the
-// HTTP request and calls the "admin" service "migrateExternalMcpServers"
-// endpoint.
-func NewMigrateExternalMcpServersHandler(
-	endpoint goa.Endpoint,
-	mux goahttp.Muxer,
-	decoder func(*http.Request) goahttp.Decoder,
-	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
-	errhandler func(context.Context, http.ResponseWriter, error),
-	formatter func(ctx context.Context, err error) goahttp.Statuser,
-) http.Handler {
-	var (
-		decodeRequest  = DecodeMigrateExternalMcpServersRequest(mux, decoder)
-		encodeResponse = EncodeMigrateExternalMcpServersResponse(encoder)
-		encodeError    = EncodeMigrateExternalMcpServersError(encoder, formatter)
-	)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "migrateExternalMcpServers")
+		ctx = context.WithValue(ctx, goa.MethodKey, "getOrganizationHookFleet")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {
@@ -5708,6 +5970,166 @@ func NewUpdateSignupOfferHandler(
 	})
 }
 
+// MountGetSelfServeStatusHandler configures the mux to serve the "admin"
+// service "getSelfServeStatus" endpoint.
+func MountGetSelfServeStatusHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/selfServe", f)
+}
+
+// NewGetSelfServeStatusHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "getSelfServeStatus" endpoint.
+func NewGetSelfServeStatusHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetSelfServeStatusRequest(mux, decoder)
+		encodeResponse = EncodeGetSelfServeStatusResponse(encoder)
+		encodeError    = EncodeGetSelfServeStatusError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getSelfServeStatus")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountSetSelfServeDisabledHandler configures the mux to serve the "admin"
+// service "setSelfServeDisabled" endpoint.
+func MountSetSelfServeDisabledHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/selfServe.set", f)
+}
+
+// NewSetSelfServeDisabledHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "setSelfServeDisabled" endpoint.
+func NewSetSelfServeDisabledHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeSetSelfServeDisabledRequest(mux, decoder)
+		encodeResponse = EncodeSetSelfServeDisabledResponse(encoder)
+		encodeError    = EncodeSetSelfServeDisabledError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "setSelfServeDisabled")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListPlatformMcpFeedbackHandler configures the mux to serve the "admin"
+// service "listPlatformMcpFeedback" endpoint.
+func MountListPlatformMcpFeedbackHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/platformMcpFeedback.list", f)
+}
+
+// NewListPlatformMcpFeedbackHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "listPlatformMcpFeedback"
+// endpoint.
+func NewListPlatformMcpFeedbackHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListPlatformMcpFeedbackRequest(mux, decoder)
+		encodeResponse = EncodeListPlatformMcpFeedbackResponse(encoder)
+		encodeError    = EncodeListPlatformMcpFeedbackError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listPlatformMcpFeedback")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
 // MountGetStripeSubscriptionCandidateHandler configures the mux to serve the
 // "admin" service "getStripeSubscriptionCandidate" endpoint.
 func MountGetStripeSubscriptionCandidateHandler(mux goahttp.Muxer, h http.Handler) {
@@ -6168,6 +6590,2050 @@ func NewBackfillMcpAuthGrantsHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "backfillMcpAuthGrants")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountBackfillMcpConnectGrantsHandler configures the mux to serve the "admin"
+// service "backfillMcpConnectGrants" endpoint.
+func MountBackfillMcpConnectGrantsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/mcpConnectGrants.backfill", f)
+}
+
+// NewBackfillMcpConnectGrantsHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "backfillMcpConnectGrants"
+// endpoint.
+func NewBackfillMcpConnectGrantsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeBackfillMcpConnectGrantsRequest(mux, decoder)
+		encodeResponse = EncodeBackfillMcpConnectGrantsResponse(encoder)
+		encodeError    = EncodeBackfillMcpConnectGrantsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "backfillMcpConnectGrants")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetSecretBackfillsHandler configures the mux to serve the "admin"
+// service "getSecretBackfills" endpoint.
+func MountGetSecretBackfillsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/secretBackfills.get", f)
+}
+
+// NewGetSecretBackfillsHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "getSecretBackfills" endpoint.
+func NewGetSecretBackfillsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetSecretBackfillsRequest(mux, decoder)
+		encodeResponse = EncodeGetSecretBackfillsResponse(encoder)
+		encodeError    = EncodeGetSecretBackfillsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getSecretBackfills")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRunMarketplaceTokenBackfillHandler configures the mux to serve the
+// "admin" service "runMarketplaceTokenBackfill" endpoint.
+func MountRunMarketplaceTokenBackfillHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/secretBackfills.runMarketplaceTokens", f)
+}
+
+// NewRunMarketplaceTokenBackfillHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "runMarketplaceTokenBackfill"
+// endpoint.
+func NewRunMarketplaceTokenBackfillHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRunMarketplaceTokenBackfillRequest(mux, decoder)
+		encodeResponse = EncodeRunMarketplaceTokenBackfillResponse(encoder)
+		encodeError    = EncodeRunMarketplaceTokenBackfillError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "runMarketplaceTokenBackfill")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRunRunnerKeyOrganizationBackfillHandler configures the mux to serve the
+// "admin" service "runRunnerKeyOrganizationBackfill" endpoint.
+func MountRunRunnerKeyOrganizationBackfillHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/secretBackfills.runRunnerKeyOrganizations", f)
+}
+
+// NewRunRunnerKeyOrganizationBackfillHandler creates a HTTP handler which
+// loads the HTTP request and calls the "admin" service
+// "runRunnerKeyOrganizationBackfill" endpoint.
+func NewRunRunnerKeyOrganizationBackfillHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRunRunnerKeyOrganizationBackfillRequest(mux, decoder)
+		encodeResponse = EncodeRunRunnerKeyOrganizationBackfillResponse(encoder)
+		encodeError    = EncodeRunRunnerKeyOrganizationBackfillError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "runRunnerKeyOrganizationBackfill")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetProjectRedeployPreviewHandler configures the mux to serve the
+// "admin" service "getProjectRedeployPreview" endpoint.
+func MountGetProjectRedeployPreviewHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/project.redeployPreview", f)
+}
+
+// NewGetProjectRedeployPreviewHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "getProjectRedeployPreview"
+// endpoint.
+func NewGetProjectRedeployPreviewHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetProjectRedeployPreviewRequest(mux, decoder)
+		encodeResponse = EncodeGetProjectRedeployPreviewResponse(encoder)
+		encodeError    = EncodeGetProjectRedeployPreviewError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getProjectRedeployPreview")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRedeployProjectHandler configures the mux to serve the "admin" service
+// "redeployProject" endpoint.
+func MountRedeployProjectHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/project.redeploy", f)
+}
+
+// NewRedeployProjectHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "redeployProject" endpoint.
+func NewRedeployProjectHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRedeployProjectRequest(mux, decoder)
+		encodeResponse = EncodeRedeployProjectResponse(encoder)
+		encodeError    = EncodeRedeployProjectError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "redeployProject")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListCustomDomainsHandler configures the mux to serve the "admin"
+// service "listCustomDomains" endpoint.
+func MountListCustomDomainsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/customDomains.list", f)
+}
+
+// NewListCustomDomainsHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "listCustomDomains" endpoint.
+func NewListCustomDomainsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListCustomDomainsRequest(mux, decoder)
+		encodeResponse = EncodeListCustomDomainsResponse(encoder)
+		encodeError    = EncodeListCustomDomainsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listCustomDomains")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListPlatformExternalCredentialsHandler configures the mux to serve the
+// "admin" service "listPlatformExternalCredentials" endpoint.
+func MountListPlatformExternalCredentialsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/externalCredentials.list", f)
+}
+
+// NewListPlatformExternalCredentialsHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "listPlatformExternalCredentials" endpoint.
+func NewListPlatformExternalCredentialsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListPlatformExternalCredentialsRequest(mux, decoder)
+		encodeResponse = EncodeListPlatformExternalCredentialsResponse(encoder)
+		encodeError    = EncodeListPlatformExternalCredentialsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listPlatformExternalCredentials")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetGcpIamPlatformCredentialHandler configures the mux to serve the
+// "admin" service "getGcpIamPlatformCredential" endpoint.
+func MountGetGcpIamPlatformCredentialHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/externalCredentials.getGcpIam", f)
+}
+
+// NewGetGcpIamPlatformCredentialHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "getGcpIamPlatformCredential"
+// endpoint.
+func NewGetGcpIamPlatformCredentialHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetGcpIamPlatformCredentialRequest(mux, decoder)
+		encodeResponse = EncodeGetGcpIamPlatformCredentialResponse(encoder)
+		encodeError    = EncodeGetGcpIamPlatformCredentialError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getGcpIamPlatformCredential")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountCreateGcpIamPlatformCredentialHandler configures the mux to serve the
+// "admin" service "createGcpIamPlatformCredential" endpoint.
+func MountCreateGcpIamPlatformCredentialHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/externalCredentials.createGcpIam", f)
+}
+
+// NewCreateGcpIamPlatformCredentialHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "createGcpIamPlatformCredential" endpoint.
+func NewCreateGcpIamPlatformCredentialHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeCreateGcpIamPlatformCredentialRequest(mux, decoder)
+		encodeResponse = EncodeCreateGcpIamPlatformCredentialResponse(encoder)
+		encodeError    = EncodeCreateGcpIamPlatformCredentialError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "createGcpIamPlatformCredential")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountUpdateGcpIamPlatformCredentialHandler configures the mux to serve the
+// "admin" service "updateGcpIamPlatformCredential" endpoint.
+func MountUpdateGcpIamPlatformCredentialHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/externalCredentials.updateGcpIam", f)
+}
+
+// NewUpdateGcpIamPlatformCredentialHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "updateGcpIamPlatformCredential" endpoint.
+func NewUpdateGcpIamPlatformCredentialHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeUpdateGcpIamPlatformCredentialRequest(mux, decoder)
+		encodeResponse = EncodeUpdateGcpIamPlatformCredentialResponse(encoder)
+		encodeError    = EncodeUpdateGcpIamPlatformCredentialError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "updateGcpIamPlatformCredential")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountVerifyGcpIamPlatformCredentialHandler configures the mux to serve the
+// "admin" service "verifyGcpIamPlatformCredential" endpoint.
+func MountVerifyGcpIamPlatformCredentialHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/externalCredentials.verifyGcpIam", f)
+}
+
+// NewVerifyGcpIamPlatformCredentialHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "verifyGcpIamPlatformCredential" endpoint.
+func NewVerifyGcpIamPlatformCredentialHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeVerifyGcpIamPlatformCredentialRequest(mux, decoder)
+		encodeResponse = EncodeVerifyGcpIamPlatformCredentialResponse(encoder)
+		encodeError    = EncodeVerifyGcpIamPlatformCredentialError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "verifyGcpIamPlatformCredential")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountDeleteGcpIamPlatformCredentialHandler configures the mux to serve the
+// "admin" service "deleteGcpIamPlatformCredential" endpoint.
+func MountDeleteGcpIamPlatformCredentialHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/externalCredentials.deleteGcpIam", f)
+}
+
+// NewDeleteGcpIamPlatformCredentialHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "deleteGcpIamPlatformCredential" endpoint.
+func NewDeleteGcpIamPlatformCredentialHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeDeleteGcpIamPlatformCredentialRequest(mux, decoder)
+		encodeResponse = EncodeDeleteGcpIamPlatformCredentialResponse(encoder)
+		encodeError    = EncodeDeleteGcpIamPlatformCredentialError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "deleteGcpIamPlatformCredential")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetMemoryEvalOptionsHandler configures the mux to serve the "admin"
+// service "getMemoryEvalOptions" endpoint.
+func MountGetMemoryEvalOptionsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/memoryEval.options", f)
+}
+
+// NewGetMemoryEvalOptionsHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "getMemoryEvalOptions" endpoint.
+func NewGetMemoryEvalOptionsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetMemoryEvalOptionsRequest(mux, decoder)
+		encodeResponse = EncodeGetMemoryEvalOptionsResponse(encoder)
+		encodeError    = EncodeGetMemoryEvalOptionsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getMemoryEvalOptions")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListMemoryEvalRunsHandler configures the mux to serve the "admin"
+// service "listMemoryEvalRuns" endpoint.
+func MountListMemoryEvalRunsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/memoryEval.runs", f)
+}
+
+// NewListMemoryEvalRunsHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "listMemoryEvalRuns" endpoint.
+func NewListMemoryEvalRunsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListMemoryEvalRunsRequest(mux, decoder)
+		encodeResponse = EncodeListMemoryEvalRunsResponse(encoder)
+		encodeError    = EncodeListMemoryEvalRunsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listMemoryEvalRuns")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetMemoryEvalRunHandler configures the mux to serve the "admin" service
+// "getMemoryEvalRun" endpoint.
+func MountGetMemoryEvalRunHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/memoryEval.run", f)
+}
+
+// NewGetMemoryEvalRunHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "getMemoryEvalRun" endpoint.
+func NewGetMemoryEvalRunHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetMemoryEvalRunRequest(mux, decoder)
+		encodeResponse = EncodeGetMemoryEvalRunResponse(encoder)
+		encodeError    = EncodeGetMemoryEvalRunError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getMemoryEvalRun")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountStartMemoryEvalRunHandler configures the mux to serve the "admin"
+// service "startMemoryEvalRun" endpoint.
+func MountStartMemoryEvalRunHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/memoryEval.start", f)
+}
+
+// NewStartMemoryEvalRunHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "startMemoryEvalRun" endpoint.
+func NewStartMemoryEvalRunHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeStartMemoryEvalRunRequest(mux, decoder)
+		encodeResponse = EncodeStartMemoryEvalRunResponse(encoder)
+		encodeError    = EncodeStartMemoryEvalRunError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "startMemoryEvalRun")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListAssistantOrganizationsHandler configures the mux to serve the
+// "admin" service "listAssistantOrganizations" endpoint.
+func MountListAssistantOrganizationsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/assistants.organizations", f)
+}
+
+// NewListAssistantOrganizationsHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "listAssistantOrganizations"
+// endpoint.
+func NewListAssistantOrganizationsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListAssistantOrganizationsRequest(mux, decoder)
+		encodeResponse = EncodeListAssistantOrganizationsResponse(encoder)
+		encodeError    = EncodeListAssistantOrganizationsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listAssistantOrganizations")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRepairOrganizationAssistantAgentNamesHandler configures the mux to
+// serve the "admin" service "repairOrganizationAssistantAgentNames" endpoint.
+func MountRepairOrganizationAssistantAgentNamesHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organization.repairAssistantAgentNames", f)
+}
+
+// NewRepairOrganizationAssistantAgentNamesHandler creates a HTTP handler which
+// loads the HTTP request and calls the "admin" service
+// "repairOrganizationAssistantAgentNames" endpoint.
+func NewRepairOrganizationAssistantAgentNamesHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRepairOrganizationAssistantAgentNamesRequest(mux, decoder)
+		encodeResponse = EncodeRepairOrganizationAssistantAgentNamesResponse(encoder)
+		encodeError    = EncodeRepairOrganizationAssistantAgentNamesError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "repairOrganizationAssistantAgentNames")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountBackfillOrganizationAssistantBuiltinGrantsHandler configures the mux to
+// serve the "admin" service "backfillOrganizationAssistantBuiltinGrants"
+// endpoint.
+func MountBackfillOrganizationAssistantBuiltinGrantsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organization.backfillAssistantBuiltinGrants", f)
+}
+
+// NewBackfillOrganizationAssistantBuiltinGrantsHandler creates a HTTP handler
+// which loads the HTTP request and calls the "admin" service
+// "backfillOrganizationAssistantBuiltinGrants" endpoint.
+func NewBackfillOrganizationAssistantBuiltinGrantsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeBackfillOrganizationAssistantBuiltinGrantsRequest(mux, decoder)
+		encodeResponse = EncodeBackfillOrganizationAssistantBuiltinGrantsResponse(encoder)
+		encodeError    = EncodeBackfillOrganizationAssistantBuiltinGrantsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "backfillOrganizationAssistantBuiltinGrants")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountMigrateOrganizationAssistantSlackHandler configures the mux to serve
+// the "admin" service "migrateOrganizationAssistantSlack" endpoint.
+func MountMigrateOrganizationAssistantSlackHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organization.migrateAssistantSlack", f)
+}
+
+// NewMigrateOrganizationAssistantSlackHandler creates a HTTP handler which
+// loads the HTTP request and calls the "admin" service
+// "migrateOrganizationAssistantSlack" endpoint.
+func NewMigrateOrganizationAssistantSlackHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeMigrateOrganizationAssistantSlackRequest(mux, decoder)
+		encodeResponse = EncodeMigrateOrganizationAssistantSlackResponse(encoder)
+		encodeError    = EncodeMigrateOrganizationAssistantSlackError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "migrateOrganizationAssistantSlack")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListOrganizationAssistantsHandler configures the mux to serve the
+// "admin" service "listOrganizationAssistants" endpoint.
+func MountListOrganizationAssistantsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/organization.assistants", f)
+}
+
+// NewListOrganizationAssistantsHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "listOrganizationAssistants"
+// endpoint.
+func NewListOrganizationAssistantsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListOrganizationAssistantsRequest(mux, decoder)
+		encodeResponse = EncodeListOrganizationAssistantsResponse(encoder)
+		encodeError    = EncodeListOrganizationAssistantsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listOrganizationAssistants")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountMigrateOrganizationAssistantIdentitiesHandler configures the mux to
+// serve the "admin" service "migrateOrganizationAssistantIdentities" endpoint.
+func MountMigrateOrganizationAssistantIdentitiesHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organization.migrateAssistantIdentities", f)
+}
+
+// NewMigrateOrganizationAssistantIdentitiesHandler creates a HTTP handler
+// which loads the HTTP request and calls the "admin" service
+// "migrateOrganizationAssistantIdentities" endpoint.
+func NewMigrateOrganizationAssistantIdentitiesHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeMigrateOrganizationAssistantIdentitiesRequest(mux, decoder)
+		encodeResponse = EncodeMigrateOrganizationAssistantIdentitiesResponse(encoder)
+		encodeError    = EncodeMigrateOrganizationAssistantIdentitiesError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "migrateOrganizationAssistantIdentities")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountMigrateOrganizationAssistantsToKitHandler configures the mux to serve
+// the "admin" service "migrateOrganizationAssistantsToKit" endpoint.
+func MountMigrateOrganizationAssistantsToKitHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organization.migrateAssistantsToKit", f)
+}
+
+// NewMigrateOrganizationAssistantsToKitHandler creates a HTTP handler which
+// loads the HTTP request and calls the "admin" service
+// "migrateOrganizationAssistantsToKit" endpoint.
+func NewMigrateOrganizationAssistantsToKitHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeMigrateOrganizationAssistantsToKitRequest(mux, decoder)
+		encodeResponse = EncodeMigrateOrganizationAssistantsToKitResponse(encoder)
+		encodeError    = EncodeMigrateOrganizationAssistantsToKitError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "migrateOrganizationAssistantsToKit")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetHooksRolloutHandler configures the mux to serve the "admin" service
+// "getHooksRollout" endpoint.
+func MountGetHooksRolloutHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/hooksRollout.get", f)
+}
+
+// NewGetHooksRolloutHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "getHooksRollout" endpoint.
+func NewGetHooksRolloutHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetHooksRolloutRequest(mux, decoder)
+		encodeResponse = EncodeGetHooksRolloutResponse(encoder)
+		encodeError    = EncodeGetHooksRolloutError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getHooksRollout")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetHooksReleaseProgressHandler configures the mux to serve the "admin"
+// service "getHooksReleaseProgress" endpoint.
+func MountGetHooksReleaseProgressHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/hooksRollout.progress", f)
+}
+
+// NewGetHooksReleaseProgressHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "getHooksReleaseProgress"
+// endpoint.
+func NewGetHooksReleaseProgressHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetHooksReleaseProgressRequest(mux, decoder)
+		encodeResponse = EncodeGetHooksReleaseProgressResponse(encoder)
+		encodeError    = EncodeGetHooksReleaseProgressError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getHooksReleaseProgress")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountSetHooksRolloutDefaultHandler configures the mux to serve the "admin"
+// service "setHooksRolloutDefault" endpoint.
+func MountSetHooksRolloutDefaultHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/hooksRollout.setDefault", f)
+}
+
+// NewSetHooksRolloutDefaultHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "setHooksRolloutDefault" endpoint.
+func NewSetHooksRolloutDefaultHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeSetHooksRolloutDefaultRequest(mux, decoder)
+		encodeResponse = EncodeSetHooksRolloutDefaultResponse(encoder)
+		encodeError    = EncodeSetHooksRolloutDefaultError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "setHooksRolloutDefault")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetOrganizationHooksRolloutHandler configures the mux to serve the
+// "admin" service "getOrganizationHooksRollout" endpoint.
+func MountGetOrganizationHooksRolloutHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/organization.hooksRollout", f)
+}
+
+// NewGetOrganizationHooksRolloutHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "getOrganizationHooksRollout"
+// endpoint.
+func NewGetOrganizationHooksRolloutHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetOrganizationHooksRolloutRequest(mux, decoder)
+		encodeResponse = EncodeGetOrganizationHooksRolloutResponse(encoder)
+		encodeError    = EncodeGetOrganizationHooksRolloutError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getOrganizationHooksRollout")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountSetOrganizationHooksRolloutHandler configures the mux to serve the
+// "admin" service "setOrganizationHooksRollout" endpoint.
+func MountSetOrganizationHooksRolloutHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organization.setHooksRollout", f)
+}
+
+// NewSetOrganizationHooksRolloutHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "setOrganizationHooksRollout"
+// endpoint.
+func NewSetOrganizationHooksRolloutHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeSetOrganizationHooksRolloutRequest(mux, decoder)
+		encodeResponse = EncodeSetOrganizationHooksRolloutResponse(encoder)
+		encodeError    = EncodeSetOrganizationHooksRolloutError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "setOrganizationHooksRollout")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountClearOrganizationHooksRolloutHandler configures the mux to serve the
+// "admin" service "clearOrganizationHooksRollout" endpoint.
+func MountClearOrganizationHooksRolloutHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organization.clearHooksRollout", f)
+}
+
+// NewClearOrganizationHooksRolloutHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "clearOrganizationHooksRollout" endpoint.
+func NewClearOrganizationHooksRolloutHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeClearOrganizationHooksRolloutRequest(mux, decoder)
+		encodeResponse = EncodeClearOrganizationHooksRolloutResponse(encoder)
+		encodeError    = EncodeClearOrganizationHooksRolloutError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "clearOrganizationHooksRollout")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListTailscaleOAuthMigrationHandler configures the mux to serve the
+// "admin" service "listTailscaleOAuthMigration" endpoint.
+func MountListTailscaleOAuthMigrationHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/tailscaleOAuthMigration.organizations", f)
+}
+
+// NewListTailscaleOAuthMigrationHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "listTailscaleOAuthMigration"
+// endpoint.
+func NewListTailscaleOAuthMigrationHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListTailscaleOAuthMigrationRequest(mux, decoder)
+		encodeResponse = EncodeListTailscaleOAuthMigrationResponse(encoder)
+		encodeError    = EncodeListTailscaleOAuthMigrationError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listTailscaleOAuthMigration")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRunTailscaleOAuthMigrationStepHandler configures the mux to serve the
+// "admin" service "runTailscaleOAuthMigrationStep" endpoint.
+func MountRunTailscaleOAuthMigrationStepHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/tailscaleOAuthMigration.run", f)
+}
+
+// NewRunTailscaleOAuthMigrationStepHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "runTailscaleOAuthMigrationStep" endpoint.
+func NewRunTailscaleOAuthMigrationStepHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRunTailscaleOAuthMigrationStepRequest(mux, decoder)
+		encodeResponse = EncodeRunTailscaleOAuthMigrationStepResponse(encoder)
+		encodeError    = EncodeRunTailscaleOAuthMigrationStepError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "runTailscaleOAuthMigrationStep")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetOrganizationEncryptionHandler configures the mux to serve the
+// "admin" service "getOrganizationEncryption" endpoint.
+func MountGetOrganizationEncryptionHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/organizationEncryption.get", f)
+}
+
+// NewGetOrganizationEncryptionHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "getOrganizationEncryption"
+// endpoint.
+func NewGetOrganizationEncryptionHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetOrganizationEncryptionRequest(mux, decoder)
+		encodeResponse = EncodeGetOrganizationEncryptionResponse(encoder)
+		encodeError    = EncodeGetOrganizationEncryptionError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getOrganizationEncryption")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListOrganizationEncryptionTransitionsHandler configures the mux to
+// serve the "admin" service "listOrganizationEncryptionTransitions" endpoint.
+func MountListOrganizationEncryptionTransitionsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/organizationEncryption.listTransitions", f)
+}
+
+// NewListOrganizationEncryptionTransitionsHandler creates a HTTP handler which
+// loads the HTTP request and calls the "admin" service
+// "listOrganizationEncryptionTransitions" endpoint.
+func NewListOrganizationEncryptionTransitionsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListOrganizationEncryptionTransitionsRequest(mux, decoder)
+		encodeResponse = EncodeListOrganizationEncryptionTransitionsResponse(encoder)
+		encodeError    = EncodeListOrganizationEncryptionTransitionsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listOrganizationEncryptionTransitions")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountEnrollOrganizationEncryptionHandler configures the mux to serve the
+// "admin" service "enrollOrganizationEncryption" endpoint.
+func MountEnrollOrganizationEncryptionHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organizationEncryption.enroll", f)
+}
+
+// NewEnrollOrganizationEncryptionHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "enrollOrganizationEncryption" endpoint.
+func NewEnrollOrganizationEncryptionHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeEnrollOrganizationEncryptionRequest(mux, decoder)
+		encodeResponse = EncodeEnrollOrganizationEncryptionResponse(encoder)
+		encodeError    = EncodeEnrollOrganizationEncryptionError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "enrollOrganizationEncryption")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRollbackOrganizationEncryptionHandler configures the mux to serve the
+// "admin" service "rollbackOrganizationEncryption" endpoint.
+func MountRollbackOrganizationEncryptionHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organizationEncryption.rollback", f)
+}
+
+// NewRollbackOrganizationEncryptionHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "rollbackOrganizationEncryption" endpoint.
+func NewRollbackOrganizationEncryptionHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRollbackOrganizationEncryptionRequest(mux, decoder)
+		encodeResponse = EncodeRollbackOrganizationEncryptionResponse(encoder)
+		encodeError    = EncodeRollbackOrganizationEncryptionError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "rollbackOrganizationEncryption")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRunOrganizationEncryptionHandler configures the mux to serve the
+// "admin" service "runOrganizationEncryption" endpoint.
+func MountRunOrganizationEncryptionHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organizationEncryption.run", f)
+}
+
+// NewRunOrganizationEncryptionHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "runOrganizationEncryption"
+// endpoint.
+func NewRunOrganizationEncryptionHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRunOrganizationEncryptionRequest(mux, decoder)
+		encodeResponse = EncodeRunOrganizationEncryptionResponse(encoder)
+		encodeError    = EncodeRunOrganizationEncryptionError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "runOrganizationEncryption")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountFinalizeOrganizationEncryptionHandler configures the mux to serve the
+// "admin" service "finalizeOrganizationEncryption" endpoint.
+func MountFinalizeOrganizationEncryptionHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organizationEncryption.finalize", f)
+}
+
+// NewFinalizeOrganizationEncryptionHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "finalizeOrganizationEncryption" endpoint.
+func NewFinalizeOrganizationEncryptionHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeFinalizeOrganizationEncryptionRequest(mux, decoder)
+		encodeResponse = EncodeFinalizeOrganizationEncryptionResponse(encoder)
+		encodeError    = EncodeFinalizeOrganizationEncryptionError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "finalizeOrganizationEncryption")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

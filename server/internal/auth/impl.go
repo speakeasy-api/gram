@@ -41,6 +41,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/emaildomain"
 	envRepo "github.com/speakeasy-api/gram/server/internal/environments/repo"
 	"github.com/speakeasy-api/gram/server/internal/signins"
 
@@ -49,6 +50,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/organizations/orgcap"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
@@ -58,8 +60,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/supporthandoff"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/posthog"
 	"github.com/speakeasy-api/gram/server/internal/trialemails"
+	"github.com/speakeasy-api/gram/server/internal/trials"
 	trialsRepo "github.com/speakeasy-api/gram/server/internal/trials/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/userblock"
 )
 
 const dispositionAssistants = "assistants"
@@ -112,6 +116,9 @@ const (
 	// authErrSignInRevoked asks the user to sign in again: the identity
 	// provider handed back a session whose sign-in was revoked.
 	authErrSignInRevoked authErr = "sign_in_revoked"
+	// authErrSelfServeDisabled tells a new user that staff turned self-serve
+	// signup off, so no organization was created for them.
+	authErrSelfServeDisabled authErr = "self_serve_disabled"
 )
 
 type AuthConfigurations struct {
@@ -159,12 +166,14 @@ type Service struct {
 	orgRepo              *orgRepo.Queries
 	authzProvisioner     *authz.Provisioner
 	organizationSeeder   OrganizationFeatureSeeder
+	newOrgSeeder         OrganizationFeatureSeeder
 	trialBundleSeeder    EnterpriseTrialBundleSeeder
 	auditLogger          *audit.Logger
 	trialNotifier        trialemails.Notifier
 	transferManager      *authsessions.TransferManager
 	tokens               signins.TokenRevoker
 	deliverer            *signins.Deliverer
+	orgCreations         *orgprovision.CreationRecorder
 
 	// siteOrigin is the dashboard's "scheme://host", derived from
 	// cfg.SignInRedirectURL. It is the one absolute origin a post-login redirect
@@ -189,6 +198,7 @@ func NewService(
 	nonceStore cache.Cache,
 	authzProvisioner *authz.Provisioner,
 	organizationSeeder OrganizationFeatureSeeder,
+	newOrgSeeder OrganizationFeatureSeeder,
 	trialBundleSeeder EnterpriseTrialBundleSeeder,
 	auditLogger *audit.Logger,
 	trialNotifier trialemails.Notifier,
@@ -222,14 +232,22 @@ func NewService(
 		orgRepo:              orgRepo.New(db),
 		authzProvisioner:     authzProvisioner,
 		organizationSeeder:   organizationSeeder,
+		newOrgSeeder:         newOrgSeeder,
 		trialBundleSeeder:    trialBundleSeeder,
 		auditLogger:          auditLogger,
 		trialNotifier:        trialNotifier,
 		transferManager:      authsessions.NewTransferManager(nonceStore),
 		tokens:               nil,
 		deliverer:            signins.NewDeliverer(logger, noop.NewMeterProvider(), db, nil, sessions, sessions),
+		orgCreations:         nil,
 		siteOrigin:           parseSiteOrigin(cfg.SignInRedirectURL),
 	}
+}
+
+// SetOrganizationCreationRecorder wires the counter for organizations this
+// service creates. Unset records none.
+func (s *Service) SetOrganizationCreationRecorder(recorder *orgprovision.CreationRecorder) {
+	s.orgCreations = recorder
 }
 
 func FormSignInRedirectURL(siteURL string) string {
@@ -275,7 +293,7 @@ func loginNonceBindingMiddleware(env string) func(http.Handler) http.Handler {
 				return
 			}
 
-			//nolint:exhaustruct // we only desire these fields and dont want to accidentally change behavior with some unexpected zero value
+			//nolint:exhaustruct_v5 // we only desire these fields and dont want to accidentally change behavior with some unexpected zero value
 			http.SetCookie(w, &http.Cookie{
 				Name:     nonceBindingCookie,
 				Value:    binding,
@@ -302,7 +320,7 @@ func callbackNonceBindingMiddleware(next http.Handler) http.Handler {
 		}
 
 		// Clear the cookie regardless of outcome — it's single-use.
-		//nolint:exhaustruct // we only desire these fields and dont want to accidentally change behavior with some unexpected zero value
+		//nolint:exhaustruct_v5 // we only desire these fields and dont want to accidentally change behavior with some unexpected zero value
 		http.SetCookie(w, &http.Cookie{
 			Name:     nonceBindingCookie,
 			Value:    "",
@@ -337,7 +355,11 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 		if intent != nil && intent.PartnerCode != "" {
 			return s.redirectPartnerSignupError(ctx, payload, code, err, intent)
 		}
-		logger.ErrorContext(ctx, "signin error", attr.SlogError(err), attr.SlogReason(string(code)))
+		if code == authErrSelfServeDisabled {
+			logger.WarnContext(ctx, "signin refused", attr.SlogError(err), attr.SlogReason(string(code)))
+		} else {
+			logger.ErrorContext(ctx, "signin error", attr.SlogError(err), attr.SlogReason(string(code)))
+		}
 		return &gen.CallbackResult{
 			Location:      s.platformHostURL(ctx, s.cfg.SignInRedirectURL) + "?" + url.Values{"signin_error": {string(code)}}.Encode(),
 			SessionToken:  "",
@@ -384,6 +406,21 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 			return redirectWithError(authErrInit, fmt.Errorf("consume support login intent: %w", err))
 		}
 	}
+	// Best effort, unlike the signup intent: missing attribution only costs a
+	// campaign breakdown, so it never fails the login.
+	var attribution *identity.SignupAttribution
+	if state := decodeStateParam(payload); state != nil && state.Nonce != "" {
+		var stored identity.SignupAttribution
+		err := s.nonceStore.GetAndDelete(ctx, signupAttributionKey(state.Nonce), &stored)
+		switch {
+		case err == nil:
+			attribution = &stored
+		case errors.Is(err, redisCache.ErrCacheMiss):
+		default:
+			logger.WarnContext(ctx, "signup attribution is unavailable", attr.SlogError(err))
+		}
+	}
+
 	if supportExpected != (supportLogin != nil) {
 		return redirectWithError(authErrInit, errors.New("support login intent does not match login nonce"))
 	}
@@ -426,7 +463,13 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 
 	login, err := s.identity.CompleteIDPLogin(ctx, idpUser, identity.IDPLoginOptions{
 		SkipMembershipSync: supportOrgID != "",
+		Attribution:        attribution,
 	})
+	if errors.Is(err, identity.ErrUserBlocked) {
+		// The generic login failure, so the page does not reveal the block.
+		userblock.LogRefusal(ctx, s.logger, "dashboard_login", idpUser.Sub)
+		return redirectWithError(authErrInit, err)
+	}
 	if err != nil {
 		return redirectWithError(authErrInit, err)
 	}
@@ -454,10 +497,11 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 		WorkOSSessionID:        idpUser.WorkOSSessionID,
 		AuthenticationMethod:   idpUser.AuthenticationMethod,
 		Evidence: signins.Evidence{
-			HostedDomain:       idpUser.Evidence.HostedDomain,
-			TenantID:           idpUser.Evidence.TenantID,
-			VerifiedEmail:      idpUser.Evidence.VerifiedEmail,
-			IDPAuthenticatedAt: idpUser.Evidence.AuthenticatedAt,
+			HostedDomain:        idpUser.Evidence.HostedDomain,
+			HostedDomainChecked: idpUser.Evidence.HostedDomainChecked,
+			TenantID:            idpUser.Evidence.TenantID,
+			VerifiedEmail:       idpUser.Evidence.VerifiedEmail,
+			IDPAuthenticatedAt:  idpUser.Evidence.AuthenticatedAt,
 		},
 		Impersonated:    idpUser.ImpersonatorEmail() != "",
 		AuthenticatedAt: authenticatedAt,
@@ -519,6 +563,9 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 				ActorEmail:            userInfo.Email,
 				CreationSource:        orgprovision.SourceSignup,
 			})
+			if errors.Is(err, ErrSelfServeDisabled) {
+				return s.redirectPartnerSignupError(ctx, payload, authErrSelfServeDisabled, err, intent)
+			}
 			if err != nil {
 				return s.redirectPartnerSignupError(ctx, payload, authErrInit, err, intent)
 			}
@@ -537,7 +584,7 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 				logger.ErrorContext(ctx, "failed to notify trial started", attr.SlogError(err), attr.SlogOrganizationID(org.ID), attr.SlogUserID(userID))
 			}
 
-			s.captureSignupTelemetry(ctx, userInfo.Email, intent.OrgName, org, createdViaSignup, nil)
+			s.captureSignupTelemetry(ctx, userInfo.Email, intent.OrgName, org, createdViaSignup, nil, attribution)
 
 			return &gen.CallbackResult{
 				Location:      s.signupDestination(ctx, payload, org, partnerSignup),
@@ -548,6 +595,9 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 
 		if s.dispositionFromState(payload) == dispositionAssistants && (intent == nil || intent.PartnerCode == "") {
 			location, err := s.autoProvisionForAssistants(ctx, userInfo, &session, authenticatedAt)
+			if errors.Is(err, ErrSelfServeDisabled) {
+				return redirectWithError(authErrSelfServeDisabled, err)
+			}
 			if err != nil {
 				return redirectWithError(authErrInit, err)
 			}
@@ -621,7 +671,7 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 	// identity. Starting a trial from it would bill the customer and record
 	// the customer as the actor.
 	var trialArmed bool
-	if idpUser.ImpersonatorEmail() == "" {
+	if idpUser.ImpersonatorEmail() == "" && !s.selfServeDisabled(ctx) {
 		var armErr error
 		orgMetadata, trialArmed, armErr = s.armSelfServeTrialForExistingOrganization(ctx, orgMetadata, userID, userInfo.Email, membershipRoleForOrg(login.MembershipRoles, workosOrgID))
 		if armErr != nil {
@@ -895,6 +945,23 @@ func (s *Service) Login(ctx context.Context, payload *gen.LoginPayload) (res *ge
 			return nil, oops.E(oops.CodeUnexpected, err, "error storing signup intent").LogError(ctx, s.logger)
 		}
 	}
+	// Sign-up attribution rides the same nonce, under its own key so an
+	// ordinary login carrying stray UTMs never looks like a sign-up intent.
+	// The host is the one the sign-up page was served from.
+	if attribution := identity.NewSignupAttribution(
+		conv.PtrValOr(payload.UtmSource, ""),
+		conv.PtrValOr(payload.UtmMedium, ""),
+		conv.PtrValOr(payload.UtmCampaign, ""),
+		conv.PtrValOr(payload.UtmTerm, ""),
+		conv.PtrValOr(payload.UtmContent, ""),
+		conv.PtrValOr(payload.AnalyticsSessionID, ""),
+		s.platformHostURL(ctx, s.cfg.GramServerURL),
+	); attribution != nil && supportGrant == nil {
+		if err := s.nonceStore.Set(ctx, signupAttributionKey(nonce), *attribution, nonceTTL); err != nil {
+			// Attribution is never worth failing a login over.
+			s.logger.WarnContext(ctx, "failed to store signup attribution", attr.SlogError(err))
+		}
+	}
 	if supportGrant != nil {
 		if err := s.nonceStore.Set(ctx, supportIntentKey(nonce), supportIntent{OrganizationID: supportGrant.OrganizationID}, nonceTTL); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "error storing support login intent").LogError(ctx, s.logger)
@@ -939,6 +1006,7 @@ func (s *Service) Login(ctx context.Context, payload *gen.LoginPayload) (res *ge
 		LoginHint:       email,
 		ScreenHint:      screenHint,
 		Prompt:          "",
+		OrganizationID:  "",
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error building authorization URL").LogError(ctx, s.logger)
@@ -1041,7 +1109,7 @@ func (s *Service) SwitchScopes(ctx context.Context, payload *gen.SwitchScopesPay
 	}
 	authCtx.ActiveOrganizationID = selectedOrg
 
-	if _, err := s.orgRepo.UpsertOrganizationMetadata(ctx, orgRepo.UpsertOrganizationMetadataParams{
+	switched, created, err := s.orgRepo.UpsertOrganizationMetadataWithCreation(ctx, orgRepo.UpsertOrganizationMetadataParams{
 		ID:          selected.ID,
 		Name:        selected.Name,
 		Slug:        selected.Slug,
@@ -1051,8 +1119,12 @@ func (s *Service) SwitchScopes(ctx context.Context, payload *gen.SwitchScopesPay
 		// and null leaves whatever was recorded alone.
 		CreationSource: pgtype.Text{String: "", Valid: false},
 		DefaultHost:    s.cfg.NewOrganizationDefaultHost,
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error upserting organization metadata").LogError(ctx, s.logger)
+	}
+	if created {
+		s.orgCreations.RecordCreated(ctx, switched, "")
 	}
 
 	existingSession, err := s.sessions.GetSession(ctx, *authCtx.SessionID)
@@ -1165,6 +1237,7 @@ func (s *Service) Info(ctx context.Context, payload *gen.InfoPayload) (res *gen.
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
+	trialPendingPaymentMethod, trialCardRejection := s.trialPendingPaymentMethod(ctx, authCtx)
 	trial := loadTrial(
 		ctx,
 		authCtx.ActiveOrganizationID,
@@ -1228,33 +1301,24 @@ func (s *Service) Info(ctx context.Context, payload *gen.InfoPayload) (res *gen.
 		if err != nil {
 			return nil, err
 		}
-		// Build the full list of project IDs, then filter to only those the
-		// user is allowed to see (mirrors the projects.List endpoint).
-		projectIDs := make([]string, 0, len(projectRows))
-		for _, p := range projectRows {
-			projectIDs = append(projectIDs, p.ID.String())
-		}
-
-		allowedIDs := projectIDs
-		if len(projectIDs) > 0 && org.ID == authCtx.ActiveOrganizationID {
-			checks := make([]authz.Check, len(projectIDs))
-			for i, id := range projectIDs {
-				checks[i] = authz.Check{Scope: authz.ScopeProjectRead, ResourceID: id, ResourceKind: "", Dimensions: nil}
+		// Keep only the projects the user is allowed to see (mirrors the
+		// projects.List endpoint).
+		filtered := len(projectRows) > 0 && org.ID == authCtx.ActiveOrganizationID
+		var decisions authz.Decisions
+		if filtered {
+			checks := make([]authz.Check, len(projectRows))
+			for i, project := range projectRows {
+				checks[i] = authz.Project(authz.ProjectIDOf(project.ID)).Read()
 			}
-			allowedIDs, err = s.authz.Filter(ctx, checks)
+			decisions, err = s.authz.Decide(ctx, checks...)
 			if err != nil {
 				return nil, err
 			}
 		}
 
-		allowed := make(map[string]struct{}, len(allowedIDs))
-		for _, id := range allowedIDs {
-			allowed[id] = struct{}{}
-		}
-
-		orgProjects := make([]*gen.ProjectEntry, 0, len(allowedIDs))
-		for _, project := range projectRows {
-			if _, ok := allowed[project.ID.String()]; !ok {
+		orgProjects := make([]*gen.ProjectEntry, 0, len(projectRows))
+		for i, project := range projectRows {
+			if filtered && !decisions.Each[i].Allowed {
 				continue
 			}
 			orgProjects = append(orgProjects, &gen.ProjectEntry{
@@ -1310,6 +1374,8 @@ func (s *Service) Info(ctx context.Context, payload *gen.InfoPayload) (res *gen.
 		AcceptedSignupOfferFlow:        acceptedSignupOfferFlow,
 		Whitelisted:                    authCtx.Whitelisted,
 		Trial:                          trial,
+		TrialPendingPaymentMethod:      trialPendingPaymentMethod,
+		TrialCardRejection:             trialCardRejection,
 		UserID:                         userInfo.UserID,
 		UserEmail:                      userInfo.Email,
 		UserSignature:                  userInfo.UserPylonSignature,
@@ -1339,6 +1405,44 @@ func (s *Service) activeOrganizationDashboardURL(ctx context.Context, organizati
 		return nil, nil
 	}
 	return new(strings.TrimRight(move.siteURL.String(), "/")), nil
+}
+
+// trialPendingPaymentMethod reports whether the active organization's trial
+// starts once an admin adds a card, and why the last card added could not
+// start it. A lookup failure is logged and reported as not pending, which
+// shows the dashboard's ordinary gate instead of failing the session.
+func (s *Service) trialPendingPaymentMethod(ctx context.Context, authCtx *contextvalues.AuthContext) (bool, *gen.TrialCardRejection) {
+	organizationID := authCtx.ActiveOrganizationID
+	if organizationID == "" || authCtx.Whitelisted || !s.sessions.SelfServeTrialRequiresPaymentMethod(ctx, organizationID) {
+		return false, nil
+	}
+	org, err := s.orgRepo.GetOrganizationMetadata(ctx, organizationID)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "error loading organization for trial payment method gate", attr.SlogError(err), attr.SlogOrganizationID(organizationID))
+		return false, nil
+	}
+	awaiting, err := trials.AwaitingPaymentMethod(ctx, s.db, org)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "error checking trial payment method gate", attr.SlogError(err), attr.SlogOrganizationID(organizationID))
+		return false, nil
+	}
+	if !awaiting {
+		return false, nil
+	}
+	card, err := trialsRepo.New(s.db).GetTrialPaymentMethod(ctx, organizationID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return true, nil
+	case err != nil:
+		s.logger.ErrorContext(ctx, "error loading trial card", attr.SlogError(err), attr.SlogOrganizationID(organizationID))
+		return true, nil
+	case !card.RejectionReason.Valid:
+		return true, nil
+	}
+	return true, &gen.TrialCardRejection{
+		Reason:     card.RejectionReason.String,
+		RejectedAt: conv.FromPGTimestamptz(card.UpdatedAt),
+	}
 }
 
 // loadTrial returns the organization's trial unless it converted, including
@@ -1389,7 +1493,19 @@ func (s *Service) applySignupWhitelist(ctx context.Context, organizations []auth
 		}
 	}
 
-	whitelisted, err := s.orgRepo.UpsertOrganizationMetadata(ctx, orgRepo.UpsertOrganizationMetadataParams{
+	// Whitelisting would let an organization that can start a trial with a
+	// card into the product without one; the card gate shows instead.
+	if s.sessions.SelfServeTrialRequiresPaymentMethod(ctx, orgMetadata.ID) {
+		awaiting, err := trials.AwaitingPaymentMethod(ctx, s.db, orgMetadata)
+		if err != nil {
+			return "", orgRepo.OrganizationMetadatum{}, fmt.Errorf("check trial payment method gate: %w", err)
+		}
+		if awaiting {
+			return activeOrgID, orgMetadata, nil
+		}
+	}
+
+	whitelisted, created, err := s.orgRepo.UpsertOrganizationMetadataWithCreation(ctx, orgRepo.UpsertOrganizationMetadataParams{
 		ID:          orgMetadata.ID,
 		Name:        orgMetadata.Name,
 		Slug:        orgMetadata.Slug,
@@ -1402,6 +1518,9 @@ func (s *Service) applySignupWhitelist(ctx context.Context, organizations []auth
 	})
 	if err != nil {
 		return "", orgRepo.OrganizationMetadatum{}, fmt.Errorf("whitelist organization for signup: %w", err)
+	}
+	if created {
+		s.orgCreations.RecordCreated(ctx, whitelisted, "")
 	}
 	return whitelisted.ID, whitelisted, nil
 }
@@ -1417,7 +1536,8 @@ type orgProvisionOptions struct {
 	Whitelisted bool
 
 	// ProvisionTrial arms a 14-day enterprise trial in the same transaction
-	// that creates the organization.
+	// that creates the organization. When trials wait for a validated card,
+	// the organization is created without the trial and without the whitelist.
 	ProvisionTrial bool
 
 	// ActorEmail names the human this provisioning is attributed to in the
@@ -1442,6 +1562,12 @@ type orgProvisionOptions struct {
 // ActiveOrganizationID on an in-memory session before storing it once.
 func (s *Service) provisionOrgForUser(ctx context.Context, userID, orgName string, opts orgProvisionOptions) (orgRepo.OrganizationMetadatum, error) {
 	var empty orgRepo.OrganizationMetadatum
+	if s.selfServeDisabled(ctx) {
+		return empty, ErrSelfServeDisabled
+	}
+	if err := orgcap.RequireRoomForOrganization(ctx, s.db, userID, ""); err != nil {
+		return empty, fmt.Errorf("check organization cap: %w", err)
+	}
 	promotionCodeID, err := s.resolvePartnerSignup(ctx, opts.PartnerCode)
 	if err != nil {
 		return empty, err
@@ -1464,6 +1590,13 @@ func (s *Service) provisionOrgForUser(ctx context.Context, userID, orgName strin
 	provisionedOrg, err := s.identity.ProvisionOrgInWorkOS(ctx, orgName, userID)
 	if err != nil {
 		return empty, fmt.Errorf("provision org in WorkOS: %w", err)
+	}
+
+	// A trial that waits for a validated card leaves the organization behind
+	// the dashboard gate until Stripe confirms one, so it is not whitelisted.
+	if opts.ProvisionTrial && s.sessions.SelfServeTrialRequiresPaymentMethod(ctx, provisionedOrg.GramOrganizationID) {
+		opts.ProvisionTrial = false
+		opts.Whitelisted = false
 	}
 
 	// Metadata, the user relationship, the admin grant, and any trial all land
@@ -1505,6 +1638,12 @@ func (s *Service) Register(ctx context.Context, payload *gen.RegisterPayload) (e
 		CreationSource:        orgprovision.SourceSignup,
 	})
 	if err != nil {
+		if errors.Is(err, ErrSelfServeDisabled) {
+			return oops.E(oops.CodeForbidden, err, selfServeDisabledMessage)
+		}
+		if errors.Is(err, orgcap.ErrUserHasOrganization) {
+			return oops.E(oops.CodeConflict, err, "user already has an organization").LogWarn(ctx, s.logger)
+		}
 		if oops.IsClientFault(err) {
 			return err
 		}
@@ -1585,9 +1724,7 @@ func (s *Service) autoProvisionForAssistants(ctx context.Context, userInfo *auth
 // persistProvisionedOrganization writes the Speakeasy-side records for an
 // organization that already exists in WorkOS, and returns the row as it stood
 // before any trial arming. A trial armed under opts.ProvisionTrial joins the
-// same transaction, so a failure leaves neither behind. A newly inserted
-// organization also gets its user-session issuer and creation audit atomically;
-// adopting metadata already written by identity sync does not backfill an issuer.
+// same transaction, so a failure leaves neither behind.
 func (s *Service) persistProvisionedOrganization(
 	ctx context.Context,
 	provisionedOrg identity.ProvisionedOrganization,
@@ -1603,6 +1740,21 @@ func (s *Service) persistProvisionedOrganization(
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
 	queries := orgRepo.New(tx)
+	// The membership sync locks on the identity-provider user ID, so lock on the
+	// same key when there is one.
+	lockKey := provisionedOrg.WorkOSUserID
+	if lockKey == "" {
+		lockKey = userID
+	}
+	if err := orgcap.LockUser(ctx, tx, lockKey); err != nil {
+		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("lock organization provisioning: %w", err)
+	}
+	if err := orgcap.RequireRoomForOrganization(ctx, tx, userID, provisionedOrg.GramOrganizationID); err != nil {
+		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("recheck organization cap: %w", err)
+	}
+	// The partner path inserts with a create-only statement, so the upsert
+	// below only updates that row and does not report it as created.
+	created := opts.StripePromotionCodeID != ""
 	if opts.StripePromotionCodeID != "" {
 		// The existing create-only primitive rejects a row already inserted by
 		// identity sync (or a concurrent signup). Attribution never adopts an org.
@@ -1613,7 +1765,7 @@ func (s *Service) persistProvisionedOrganization(
 		}
 	}
 
-	org, created, err := queries.UpsertOrganizationMetadataWithCreation(ctx, orgRepo.UpsertOrganizationMetadataParams{
+	org, upsertCreated, err := queries.UpsertOrganizationMetadataWithCreation(ctx, orgRepo.UpsertOrganizationMetadataParams{
 		ID:          provisionedOrg.GramOrganizationID,
 		Name:        orgName,
 		Slug:        slug,
@@ -1627,15 +1779,7 @@ func (s *Service) persistProvisionedOrganization(
 	if err != nil {
 		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("create organization metadata: %w", err)
 	}
-
-	// Partner signup inserted through the create-only primitive above. Other
-	// flows may adopt metadata already written by identity synchronization;
-	// never backfill or alter issuers for those existing organizations.
-	if created || opts.StripePromotionCodeID != "" {
-		if err := s.createOrganizationIssuerTx(ctx, tx, org.ID, userID, opts.ActorEmail); err != nil {
-			return orgRepo.OrganizationMetadatum{}, fmt.Errorf("create organization sign-in issuer: %w", err)
-		}
-	}
+	created = created || upsertCreated
 
 	if _, err := queries.UpsertOrganizationUserRelationship(ctx, orgRepo.UpsertOrganizationUserRelationshipParams{
 		OrganizationID: org.ID,
@@ -1652,10 +1796,10 @@ func (s *Service) persistProvisionedOrganization(
 		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("provision organization access: %w", err)
 	}
 
-	if s.organizationSeeder == nil {
-		return orgRepo.OrganizationMetadatum{}, errors.New("organization feature seeder is not configured")
+	if s.newOrgSeeder == nil {
+		return orgRepo.OrganizationMetadatum{}, errors.New("new organization feature seeder is not configured")
 	}
-	if err := s.organizationSeeder(ctx, tx, org.ID); err != nil {
+	if err := s.newOrgSeeder(ctx, tx, org.ID); err != nil {
 		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("seed organization default entitlements: %w", err)
 	}
 
@@ -1673,6 +1817,15 @@ func (s *Service) persistProvisionedOrganization(
 	if err := tx.Commit(ctx); err != nil {
 		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("commit organization provisioning transaction: %w", err)
 	}
+	if created {
+		s.orgCreations.RecordCreated(ctx, org, opts.ActorEmail)
+		s.logger.InfoContext(ctx, "organization created",
+			attr.SlogOrganizationID(org.ID),
+			attr.SlogOrganizationCreatedSource(orgprovision.CreationSourceLabel(org)),
+			attr.SlogOrganizationCreatedEmailDomainClass(string(emaildomain.Classify(opts.ActorEmail))),
+			attr.SlogOrganizationCreatorEmailDomain(emaildomain.Domain(opts.ActorEmail)),
+		)
+	}
 
 	return org, nil
 }
@@ -1686,7 +1839,11 @@ func (s *Service) persistProvisionedOrganization(
 // /register — making that split persist would mean storing the flow origin on
 // the session, which is not worth it for this path.
 func (s *Service) redirectSignupError(ctx context.Context, payload *gen.CallbackPayload, code authErr, err error) (*gen.CallbackResult, error) {
-	s.logger.ErrorContext(ctx, "signup failed", attr.SlogError(err), attr.SlogReason(string(code)))
+	if code == authErrSelfServeDisabled {
+		s.logger.WarnContext(ctx, "signup refused", attr.SlogError(err), attr.SlogReason(string(code)))
+	} else {
+		s.logger.ErrorContext(ctx, "signup failed", attr.SlogError(err), attr.SlogReason(string(code)))
+	}
 
 	base := strings.TrimRight(s.platformHostURL(ctx, s.cfg.SignInRedirectURL), "/")
 	location := fmt.Sprintf("%s/sign-up?signin_error=%s", base, code)
@@ -1723,15 +1880,15 @@ func (s *Service) redirectSignupError(ctx context.Context, payload *gen.Callback
 //
 // createdVia is one of the createdVia constants. extra carries flow-specific
 // properties, such as the MCP client behind a Platform MCP signup, onto both
-// the onboarding event and the growth activity.
-func (s *Service) captureSignupTelemetry(ctx context.Context, email, orgName string, org orgRepo.OrganizationMetadatum, createdVia string, extra map[string]string) {
-	properties := map[string]any{
-		"action":            "new_org_created",
-		createdViaProperty:  createdVia,
-		"company_name":      orgName,
-		"organization_id":   org.ID,
-		"organization_slug": org.Slug,
-	}
+// the onboarding event and the growth activity. attribution, when the flow
+// started on the sign-up page, adds its UTMs, session and host to the event.
+func (s *Service) captureSignupTelemetry(ctx context.Context, email, orgName string, org orgRepo.OrganizationMetadatum, createdVia string, extra map[string]string, attribution *identity.SignupAttribution) {
+	properties := attribution.Properties()
+	properties["action"] = "new_org_created"
+	properties[createdViaProperty] = createdVia
+	properties["company_name"] = orgName
+	properties["organization_id"] = org.ID
+	properties["organization_slug"] = org.Slug
 	activityExtra := map[string]string{createdViaProperty: createdVia}
 	for key, value := range extra {
 		properties[key] = value
@@ -1930,6 +2087,12 @@ type signupIntent struct {
 // deploy where in-flight nonces are the old shape and fail to decode.
 func signupIntentKey(nonce string) string {
 	return "auth:signup_intent:" + nonce
+}
+
+// signupAttributionKey namespaces the sign-up attribution (see
+// identity.SignupAttribution) stashed against a login nonce.
+func signupAttributionKey(nonce string) string {
+	return "auth:signup_attribution:" + nonce
 }
 
 type supportIntent struct {

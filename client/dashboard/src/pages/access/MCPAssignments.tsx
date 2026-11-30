@@ -24,7 +24,7 @@ import {
   AssignmentProject,
   AssignmentServerIcon,
 } from "./AssignmentServerIcon";
-import { SkeletonTable } from "@/components/ui/Skeleton";
+import { SkeletonTable } from "@/components/ui/SkeletonTable";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Sheet,
@@ -283,7 +283,7 @@ export function MCPAssignments({
         <div role="alert" className="space-y-3">
           <Text>
             Couldn’t load the complete assignment review. Check your access and
-            retry before enabling the gateway.
+            retry.
           </Text>
           <Button variant="secondary" onClick={refresh}>
             <Button.Text>Retry</Button.Text>

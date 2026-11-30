@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	goahttp "goa.design/goa/v3/http"
 	goa "goa.design/goa/v3/pkg"
@@ -22,10 +23,12 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/agent"
 	srv "github.com/speakeasy-api/gram/server/gen/http/agent/server"
+	"github.com/speakeasy-api/gram/server/internal/access"
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
 	"github.com/speakeasy-api/gram/server/internal/agent/aitargets"
 	"github.com/speakeasy-api/gram/server/internal/agent/repo"
 	"github.com/speakeasy-api/gram/server/internal/agents"
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
@@ -45,14 +48,18 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orggateway"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/plugins/installmode"
+	"github.com/speakeasy-api/gram/server/internal/plugins/marketplacetokens"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
+	"github.com/speakeasy-api/gram/server/internal/sessionhandoff"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/userblock"
 )
 
 // ProductFeaturesClient is the slice of the product-features client the agent
@@ -63,6 +70,8 @@ type ProductFeaturesClient interface {
 }
 
 type Service struct {
+	aiCatalog *aivendors.Store
+
 	tracer          trace.Tracer
 	logger          *slog.Logger
 	db              *pgxpool.Pool
@@ -96,9 +105,38 @@ type Service struct {
 	// it unlimited.
 	connectionsLimiter *ratelimit.Limiter
 
+	// accessRequests lists the organization's pending access requests for
+	// listPendingAccessRequests. Nil answers it not found.
+	accessRequests *access.Service
+
+	// accessRequestsLimiter bounds listPendingAccessRequests per member. Nil
+	// leaves it unlimited.
+	accessRequestsLimiter *ratelimit.Limiter
+
+	// claudePlugins renders getClaudeObservabilityPlugin's ZIP. Nil reports
+	// the plugin as unavailable.
+	claudePlugins ClaudeObservabilityPlugins
+
 	// stateReportLimiter bounds reportState writes per device. Nil leaves it
 	// unlimited.
 	stateReportLimiter *ratelimit.Limiter
+	// newStateReportLimiter bounds, per organization, the reports that add a
+	// row. Nil leaves it unlimited.
+	newStateReportLimiter *ratelimit.Limiter
+
+	// crashReportLimiter bounds reportCrash batches per device. Nil leaves it
+	// unlimited.
+	crashReportLimiter *ratelimit.Limiter
+	// crashReportCredentialLimiter bounds reportCrash batches per credential.
+	// Nil leaves it unlimited.
+	crashReportCredentialLimiter *ratelimit.Limiter
+
+	// crashReports counts forwarded crash reports. Nil only logs them.
+	crashReports metric.Int64Counter
+
+	// marketplaceTokens opens each served project's marketplace token into
+	// its install URL.
+	marketplaceTokens *marketplacetokens.Tokens
 }
 
 // WorkloadTokenTargets resolves where a workload exchanges an identity
@@ -113,7 +151,7 @@ var (
 )
 
 // NewService constructs the agent service.
-func NewService(
+func NewService(aiCatalog *aivendors.Store,
 	logger *slog.Logger,
 	tracerProvider trace.TracerProvider,
 	db *pgxpool.Pool,
@@ -127,28 +165,38 @@ func NewService(
 	telemetryLogger *telemetry.Logger,
 	growthEmitter *growthsignals.Emitter,
 	deviceAgentTokens *deviceagenttoken.Issuer,
+	marketplaceTokens *marketplacetokens.Tokens,
 ) *Service {
 	logger = logger.With(attr.SlogComponent("agent"))
 	return &Service{
-		tracer:             tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/agent"),
-		logger:             logger,
-		db:                 db,
-		repo:               repo.New(db),
-		auth:               auth.New(logger, db, sessions, authzEngine),
-		authz:              authzEngine,
-		audit:              auditLogger,
-		productFeatures:    productFeatures,
-		serverURL:          serverURL,
-		orgHosts:           orgHosts,
-		blobStore:          blobStore,
-		telemetry:          telemetryLogger,
-		growth:             growthEmitter,
-		workloadTokens:     nil,
-		deviceAgentTokens:  deviceAgentTokens,
-		agentVersions:      nil,
-		connectionStatuses: nil,
-		connectionsLimiter: nil,
-		stateReportLimiter: nil,
+		aiCatalog:                    aiCatalog,
+		tracer:                       tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/agent"),
+		logger:                       logger,
+		db:                           db,
+		repo:                         repo.New(db),
+		auth:                         auth.New(logger, db, sessions, authzEngine),
+		authz:                        authzEngine,
+		audit:                        auditLogger,
+		productFeatures:              productFeatures,
+		serverURL:                    serverURL,
+		orgHosts:                     orgHosts,
+		blobStore:                    blobStore,
+		telemetry:                    telemetryLogger,
+		growth:                       growthEmitter,
+		workloadTokens:               nil,
+		deviceAgentTokens:            deviceAgentTokens,
+		agentVersions:                nil,
+		connectionStatuses:           nil,
+		connectionsLimiter:           nil,
+		accessRequests:               nil,
+		accessRequestsLimiter:        nil,
+		crashReportLimiter:           nil,
+		crashReports:                 nil,
+		crashReportCredentialLimiter: nil,
+		claudePlugins:                nil,
+		stateReportLimiter:           nil,
+		newStateReportLimiter:        nil,
+		marketplaceTokens:            marketplaceTokens,
 	}
 }
 
@@ -164,14 +212,20 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	endpoints.Use(middleware.MapErrors())
 	endpoints.Use(middleware.TraceMethods(service.tracer))
 	server := srv.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil)
-	// Only getPlugins accepts device-agent tokens.
+	// Only the agentPrincipalMethods accept device-agent tokens.
 	server.GetPlugins = deviceagenttoken.BearerChallenge(server.GetPlugins)
+	server.ReportCrash = deviceagenttoken.BearerChallenge(limitCrashReportBody(server.ReportCrash))
 	server.ReportState = limitStateReportBody(server.ReportState)
 	srv.Mount(mux, server)
 	// Public capability-URL route for minted session handoffs (see
 	// handoffs.go): unauthenticated by design, the token is the credential.
-	o11y.AttachHandler(mux, http.MethodGet, "/shared/handoffs/{token}", oops.ErrHandle(service.logger, service.ServeSessionHandoff).ServeHTTP)
+	o11y.AttachHandler(mux, http.MethodGet, sessionhandoff.PublicRoutePattern, oops.ErrHandle(service.logger, service.ServeSessionHandoff).ServeHTTP)
 }
+
+// agentPrincipalMethods are the only methods agent-principal keys and
+// device-agent tokens may call: polling plugins, and reporting crashes, which
+// on a server or CI box are our bugs as much as on a laptop.
+var agentPrincipalMethods = []string{"getPlugins", "reportCrash"}
 
 func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {
 	// A refused device-agent token is the better answer than a missing key
@@ -189,15 +243,16 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 		return ctx, nil
 	}
 
-	// Agent-principal keys may only poll plugins, and only with an explicit grant.
-	if method, _ := ctx.Value(goa.MethodKey).(string); method != "getPlugins" {
+	// Agent-principal keys may only call agentPrincipalMethods, and only with
+	// an explicit grant.
+	if method, _ := ctx.Value(goa.MethodKey).(string); !slices.Contains(agentPrincipalMethods, method) {
 		return ctx, oops.C(oops.CodeForbidden)
 	}
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgDeviceAgentSync, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).DeviceAgentSync()); err != nil {
 		return ctx, fmt.Errorf("authorize agent device sync: %w", err)
 	}
 	return ctx, nil
@@ -219,7 +274,7 @@ func (s *Service) JWTAuth(ctx context.Context, token string, _ *security.JWTSche
 		refusal := oops.E(oops.CodeUnauthorized, nil, "this deployment does not accept device-agent tokens")
 		return deviceagenttoken.WithAuthFailure(ctx, refusal), refusal
 	}
-	if method, _ := ctx.Value(goa.MethodKey).(string); method != "getPlugins" {
+	if method, _ := ctx.Value(goa.MethodKey).(string); !slices.Contains(agentPrincipalMethods, method) {
 		return ctx, oops.C(oops.CodeForbidden)
 	}
 
@@ -231,7 +286,7 @@ func (s *Service) JWTAuth(ctx context.Context, token string, _ *security.JWTSche
 	if !ok || authCtx == nil {
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(admitted, authz.Check{Scope: authz.ScopeOrgDeviceAgentSync, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(admitted, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).DeviceAgentSync()); err != nil {
 		err = fmt.Errorf("authorize workload device sync: %w", err)
 		return deviceagenttoken.WithAuthFailure(ctx, err), err
 	}
@@ -370,6 +425,9 @@ func (s *Service) GetPlugins(ctx context.Context, payload *gen.GetPluginsPayload
 	// adding user:<id>, user:all, or role principals. Agent keys can outlive their
 	// owner's membership, so the authenticated user id is not trusted directly.
 	principals, err := plugins.ResolveDeliveryPrincipals(ctx, s.db, authCtx.ActiveOrganizationID, email, "")
+	if errors.Is(err, plugins.ErrDeliveryUserBlocked) {
+		return nil, fmt.Errorf("plugin delivery: %w", userblock.RefusalForEmail(ctx, s.logger, "plugin_delivery", email))
+	}
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error resolving agent plugin delivery principals").LogError(ctx, s.logger)
 	}
@@ -610,7 +668,21 @@ func (s *Service) pluginSetFor(ctx context.Context, authCtx *contextvalues.AuthC
 		servers = nil
 	}
 
-	result := mv.BuildAgentPluginsView(rows, marketplaceURL, servers)
+	// A token that does not open fails the whole poll rather than leaving its
+	// marketplace out: the device keeps its cached policy when a poll fails,
+	// but removes a marketplace a successful poll omits.
+	openToken := func(row repo.GetAgentPluginSetRow) (string, error) {
+		return s.marketplaceTokens.Open(ctx, s.db, marketplacetokens.Stored{
+			OrganizationID: row.ConnectionOrganizationID,
+			Hash:           row.MarketplaceTokenHash,
+			Copies:         orgencryption.Copies{Platform: row.MarketplaceTokenEncrypted, Org: row.MarketplaceTokenOrgEncrypted},
+			Legacy:         row.MarketplaceToken,
+		})
+	}
+	result, err := mv.BuildAgentPluginsView(rows, openToken, marketplaceURL, servers)
+	if err != nil {
+		return nil, nil, marketplacetokens.OpenError(ctx, s.logger, err, authCtx.ActiveOrganizationID)
+	}
 	configuration := defaultDeviceAgentConfigurationView()
 	if hasConfiguration {
 		built, err := buildDeviceAgentConfigurationView(configurationRow)
@@ -622,7 +694,7 @@ func (s *Service) pluginSetFor(ctx context.Context, authCtx *contextvalues.AuthC
 	// Trouble reading the organization's scan targets must not break plugin
 	// delivery: a poll without ai_scan leaves agents on their cached or
 	// embedded list.
-	if list, err := aitargets.LoadOrganizationList(ctx, s.repo, authCtx.ActiveOrganizationID); err != nil {
+	if list, err := aitargets.LoadOrganizationList(ctx, s.repo, authCtx.ActiveOrganizationID, s.aiCatalog.SnapshotFor(ctx)); err != nil {
 		s.logger.WarnContext(ctx, "ai scan targets unavailable; plugin poll omits ai_scan", attr.SlogError(err))
 	} else {
 		attachAIScanEnvelope(configuration, list.Snapshot)
@@ -654,7 +726,7 @@ func (s *Service) ListSyncedUsers(ctx context.Context, _ *gen.ListSyncedUsersPay
 	if !ok || authCtx == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -685,12 +757,7 @@ func (s *Service) GetConfiguration(ctx context.Context, _ *gen.GetConfigurationP
 	if !ok || authCtx == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Check{
-		Scope:        authz.ScopeOrgAdmin,
-		ResourceKind: "",
-		ResourceID:   authCtx.ActiveOrganizationID,
-		Dimensions:   nil,
-	}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -714,12 +781,7 @@ func (s *Service) UpdateConfiguration(ctx context.Context, payload *gen.UpdateCo
 	if !ok || authCtx == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Check{
-		Scope:        authz.ScopeOrgAdmin,
-		ResourceKind: "",
-		ResourceID:   authCtx.ActiveOrganizationID,
-		Dimensions:   nil,
-	}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 

@@ -30,10 +30,14 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	mcpendpoints_repo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	remotemcp_repo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -401,6 +405,12 @@ func seedMetaValidationFixture(t *testing.T, prefix string) (context.Context, va
 
 	reader, provider := newValidationMeterProvider()
 	ctx, ti := newTestMCPServiceWithValidationTimeout(t, provider, validationProbeTimeout)
+	return ctx, seedMetaValidationFixtureOn(t, ctx, ti, reader, prefix)
+}
+
+func seedMetaValidationFixtureOn(t *testing.T, ctx context.Context, ti *testInstance, reader *sdkmetric.ManualReader, prefix string) validationFixture {
+	t.Helper()
+
 	projectID, orgID := consentTestTenant(t, ctx)
 
 	shared := createUserSessionIssuer(t, ctx, ti.conn, projectID)
@@ -409,12 +419,14 @@ func seedMetaValidationFixture(t *testing.T, prefix string) (context.Context, va
 	endpoint.MetaMcpServerID = conv.ToNullUUID(metaServerID)
 
 	member := newValidationMember(t)
-	clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, prefix, "", []uuid.UUID{shared})
+	clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, prefix, "")
 	issuerID := clientRemoteIssuerID(t, ctx, ti.conn, projectID, orgID, clientID)
-	createMetaMember(t, ctx, ti.conn, projectID, metaServerID, prefix+"-member", member.url, conv.ToNullUUID(issuerID), 0)
+	server := createMetaMember(t, ctx, ti.conn, projectID, metaServerID, prefix+"-member", member.url, conv.ToNullUUID(issuerID), 0)
+	seedMetaMemberConnectGrant(t, ctx, ti.conn, orgID, server.mcpServerID)
+	seedConsentAuthOffer(t, ctx, ti, orgID, projectID, server.mcpServerID, clientID, authz.AuthClientTypeRemoteSession)
 	insertQualifiedRemoteSessionToken(t, ctx, ti, shared, clientID, subject, "token-"+prefix, member.url)
 
-	return ctx, validationFixture{
+	return validationFixture{
 		ti:       ti,
 		reader:   reader,
 		endpoint: endpoint,
@@ -461,7 +473,8 @@ func seedStandaloneValidationFixtureWith(t *testing.T, prefix string, metaRuntim
 	challengeState.Endpoint.McpServerID = conv.ToNullUUID(serverID)
 	require.NoError(t, ti.authnChallengeCache.Store(ctx, challengeState))
 
-	clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, prefix, "", []uuid.UUID{shared})
+	clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, prefix, "")
+	seedConsentAuthOffer(t, ctx, ti, orgID, projectID, serverID, clientID, authz.AuthClientTypeRemoteSession)
 	insertQualifiedRemoteSessionToken(t, ctx, ti, shared, clientID, subject, "token-"+prefix, member.url)
 
 	return ctx, validationFixture{
@@ -760,7 +773,7 @@ func TestServeConsentAction_ValidateRefusesUnconnectedAndUnroutable(t *testing.T
 	ctx, fx := seedMetaValidationFixture(t, "aim204-refuse")
 	projectID, orgID := consentTestTenant(t, ctx)
 
-	unconnected := createConsentRemoteClient(t, ctx, fx.ti.conn, projectID, orgID, "aim204-refuse-unconnected", "", []uuid.UUID{fx.endpoint.UserSessionIssuerID})
+	unconnected := createConsentRemoteClient(t, ctx, fx.ti.conn, projectID, orgID, "aim204-refuse-unconnected", "")
 	w, err := postValidate(t, fx, unconnected)
 	require.Error(t, err)
 	var oopsErr *oops.ShareableError
@@ -770,15 +783,23 @@ func TestServeConsentAction_ValidateRefusesUnconnectedAndUnroutable(t *testing.T
 	require.Empty(t, w.Header().Get("Location"))
 
 	// A grant qualified to another upstream is unroutable on this gateway.
-	elsewhere := createConsentRemoteClient(t, ctx, fx.ti.conn, projectID, orgID, "aim204-refuse-elsewhere", "", []uuid.UUID{fx.endpoint.UserSessionIssuerID})
+	elsewhere := createConsentRemoteClient(t, ctx, fx.ti.conn, projectID, orgID, "aim204-refuse-elsewhere", "")
 	elsewhereIssuer := clientRemoteIssuerID(t, ctx, fx.ti.conn, projectID, orgID, elsewhere)
-	createMetaMember(t, ctx, fx.ti.conn, projectID, fx.endpoint.MetaMcpServerID.UUID, "aim204-refuse-claimant", "https://claimed.example.com/mcp", conv.ToNullUUID(elsewhereIssuer), 1)
+	claimantServer := createMetaMember(t, ctx, fx.ti.conn, projectID, fx.endpoint.MetaMcpServerID.UUID, "aim204-refuse-claimant", "https://claimed.example.com/mcp", conv.ToNullUUID(elsewhereIssuer), 1)
+	seedMetaMemberConnectGrant(t, ctx, fx.ti.conn, orgID, claimantServer.mcpServerID)
+	seedConsentAuthOffer(t, ctx, fx.ti, orgID, projectID, claimantServer.mcpServerID, elsewhere, authz.AuthClientTypeRemoteSession)
 	insertQualifiedRemoteSessionToken(t, ctx, fx.ti, fx.endpoint.UserSessionIssuerID, elsewhere, fx.subject, "token-elsewhere", "https://elsewhere.example.com/mcp")
 	_, err = postValidate(t, fx, elsewhere)
 	require.Error(t, err)
 	require.ErrorAs(t, err, &oopsErr)
 	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
 	require.ErrorContains(t, err, "cannot be verified")
+
+	// A notice shows on a card that isn't connected too, not just a connected one.
+	claimant := fx
+	claimant.server = "aim204-refuse-claimant"
+	page := renderConsentAt(t, claimant, consentPagePath(claimant)+"&validate_unfinished="+elsewhere.String())
+	require.Contains(t, page, "data-validation-notice")
 
 	require.Empty(t, fx.member.drain(), "no probe reached the member")
 	require.Empty(t, validationCounts(t, fx.reader))
@@ -892,9 +913,11 @@ func TestServeConsentAction_ValidateTunneledMetaMemberRoutesAsDispatchDoes(t *te
 	endpoint, stateID, subject := mintFirstPartyConsentState(t, ctx, ti, projectID, orgID, shared, "aim204-tunnel-gw")
 	endpoint.MetaMcpServerID = conv.ToNullUUID(metaServerID)
 
-	clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, "aim204-tunnel-gw", "", []uuid.UUID{shared})
+	clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, "aim204-tunnel-gw", "")
 	issuerID := clientRemoteIssuerID(t, ctx, ti.conn, projectID, orgID, clientID)
 	member := createTunneledMetaMember(t, ctx, ti.conn, projectID, metaServerID, "aim204-tunnel-member", "", conv.ToNullUUID(issuerID), 0)
+	seedMetaMemberConnectGrant(t, ctx, ti.conn, orgID, member.mcpServerID)
+	seedConsentAuthOffer(t, ctx, ti, orgID, projectID, member.mcpServerID, clientID, authz.AuthClientTypeRemoteSession)
 	serverRow, err := mcpservers_repo.New(ti.conn).GetMCPServerByIDAndProjectID(ctx, mcpservers_repo.GetMCPServerByIDAndProjectIDParams{ID: member.mcpServerID, ProjectID: projectID})
 	require.NoError(t, err)
 
@@ -993,7 +1016,8 @@ func TestServeConsentAction_ValidateStandaloneTunneledBackend(t *testing.T) {
 	endpoint, stateID, subject := mintFirstPartyConsentState(t, ctx, ti, projectID, orgID, shared, "aim204-tunnel")
 	endpoint.McpServerID = conv.ToNullUUID(server.ID)
 
-	clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, "aim204-tunnel", "", []uuid.UUID{shared})
+	clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, "aim204-tunnel", "")
+	seedConsentAuthOffer(t, ctx, ti, orgID, projectID, server.ID, clientID, authz.AuthClientTypeRemoteSession)
 	require.NoError(t, remotesessions.ResyncMCPServerRemoteSessionIssuers(ctx, ti.conn, orgID, projectID, []uuid.UUID{shared}))
 	insertQualifiedRemoteSessionToken(t, ctx, ti, shared, clientID, subject, "token-aim204-tunnel", "")
 
@@ -1022,8 +1046,8 @@ func TestServeConsentAction_ValidateStandaloneTunneledBackend(t *testing.T) {
 	require.Equal(t, map[string]int64{"valid": 1, "unknown": 1}, validationCounts(t, fx.reader))
 }
 
-// createOrgLevelConsentRemoteClient mints an organization-level issuer and client (project_id NULL) on the given user session issuers.
-func createOrgLevelConsentRemoteClient(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID, slug string, userSessionIssuerIDs []uuid.UUID) uuid.UUID {
+// createOrgLevelConsentRemoteClient mints an organization-level provider and its unplaced registration.
+func createOrgLevelConsentRemoteClient(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID, slug string) uuid.UUID {
 	t.Helper()
 	asBase := "https://" + slug + "-as.example.com"
 	q := remotesessions_repo.New(conn)
@@ -1049,12 +1073,6 @@ func createOrgLevelConsentRemoteClient(t *testing.T, ctx context.Context, conn *
 		ClientIDIssuedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
 	})
 	require.NoError(t, err)
-	for _, usi := range userSessionIssuerIDs {
-		require.NoError(t, q.AttachRemoteSessionClientToUserSessionIssuer(ctx, remotesessions_repo.AttachRemoteSessionClientToUserSessionIssuerParams{
-			RemoteSessionClientID: rsc.ID,
-			UserSessionIssuerID:   usi,
-		}))
-	}
 	return rsc.ID
 }
 
@@ -1071,9 +1089,11 @@ func TestServeConsentAction_ValidateOrgLevelClient(t *testing.T) {
 	endpoint.MetaMcpServerID = conv.ToNullUUID(metaServerID)
 
 	member := newValidationMember(t)
-	clientID := createOrgLevelConsentRemoteClient(t, ctx, ti.conn, orgID, "aim204-org", []uuid.UUID{shared})
+	clientID := createOrgLevelConsentRemoteClient(t, ctx, ti.conn, orgID, "aim204-org")
 	issuerID := clientRemoteIssuerID(t, ctx, ti.conn, projectID, orgID, clientID)
-	createMetaMember(t, ctx, ti.conn, projectID, metaServerID, "aim204-org-member", member.url, conv.ToNullUUID(issuerID), 0)
+	server := createMetaMember(t, ctx, ti.conn, projectID, metaServerID, "aim204-org-member", member.url, conv.ToNullUUID(issuerID), 0)
+	seedMetaMemberConnectGrant(t, ctx, ti.conn, orgID, server.mcpServerID)
+	seedConsentAuthOffer(t, ctx, ti, orgID, projectID, server.mcpServerID, clientID, authz.AuthClientTypeRemoteSession)
 	insertQualifiedRemoteSessionToken(t, ctx, ti, shared, clientID, subject, "token-aim204-org", member.url)
 
 	fx := validationFixture{ti: ti, reader: reader, endpoint: endpoint, stateID: stateID, subject: subject, member: member, clientID: clientID, name: "aim204-org-member", server: "aim204-org-member"}
@@ -1132,7 +1152,7 @@ func TestServeConsentAction_ValidatePersistsVerdictAfterRefresh(t *testing.T) {
 			require.NoError(t, err)
 			refreshEncrypted, err := fx.ti.enc.Encrypt([]byte("refresh-validation-token"))
 			require.NoError(t, err)
-			configured, err := remotesessions_repo.New(fx.ti.conn).UpsertRemoteSession(ctx, remotesessions_repo.UpsertRemoteSessionParams{
+			configured, err := remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
 				SubjectUrn:            fx.subject,
 				UserSessionIssuerID:   fx.endpoint.UserSessionIssuerID,
 				RemoteSessionClientID: fx.clientID,
@@ -1184,13 +1204,7 @@ func TestServeConsentAction_ValidateRefusesExpiredGrant(t *testing.T) {
 		ProjectID:       conv.ToNullUUID(projectID),
 	}))
 
-	_, err := postValidate(t, fx, fx.clientID)
-	require.Error(t, err)
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
-	require.ErrorContains(t, err, "Connect this service before verifying it.")
-	require.Empty(t, fx.member.drain(), "no probe reached the member")
+	requireVerifyNotice(t, fx, fx.clientID, verifyExpiredCard)
 	require.Empty(t, validationCounts(t, fx.reader))
 }
 
@@ -1206,7 +1220,8 @@ func TestServeConsentAction_ToolsetEndpointOffersNoRecheck(t *testing.T) {
 	endpoint.ToolsetID = conv.ToNullUUID(uuid.New())
 
 	member := newValidationMember(t)
-	clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, "aim204-toolset", "", []uuid.UUID{shared})
+	clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, "aim204-toolset", "")
+	seedConsentSignInPlacement(t, ctx, ti, shared, clientID)
 	insertQualifiedRemoteSessionToken(t, ctx, ti, shared, clientID, subject, "token-aim204-toolset", member.url)
 
 	fx := validationFixture{ti: ti, reader: reader, endpoint: endpoint, stateID: stateID, subject: subject, member: member, clientID: clientID, name: ""}
@@ -1237,7 +1252,7 @@ func TestServeConsentAction_ValidateReconnectMidProbeLeavesNewGrantUnvalidated(t
 		if err != nil {
 			return fmt.Errorf("encrypt: %w", err)
 		}
-		_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSession(ctx, remotesessions_repo.UpsertRemoteSessionParams{
+		_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
 			SubjectUrn:            fx.subject,
 			UserSessionIssuerID:   fx.endpoint.UserSessionIssuerID,
 			RemoteSessionClientID: fx.clientID,
@@ -1286,7 +1301,7 @@ func TestServeConsentAction_ValidateRateLimited(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusSeeOther, w.Code)
 	location := w.Header().Get("Location")
-	require.Equal(t, consentPagePath(fx)+"&validate_limited="+fx.clientID.String(), location)
+	require.Equal(t, consentPagePath(fx)+"&consent=required&validate_limited="+fx.clientID.String(), location)
 	require.Empty(t, fx.member.drain(), "a limited verify never reaches the member")
 
 	page := renderConsentAt(t, fx, location)
@@ -1312,6 +1327,40 @@ func introspectionServer(t *testing.T, body *atomic.Pointer[string]) string {
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+func seedHostedGatewayValidationFixture(t *testing.T, prefix string) (context.Context, validationFixture) {
+	t.Helper()
+	ctx, fx := seedMetaValidationFixture(t, prefix)
+	projectID, orgID := consentTestTenant(t, ctx)
+	hosted := seedHostedMetaMember(t, ctx, fx.ti, fx.endpoint.MetaMcpServerID.UUID, "Hosted verify", 1, mcpservers.VisibilityPublic)
+	assigned := createConsentRemoteClient(t, ctx, fx.ti.conn, projectID, orgID, prefix+"-assigned", "")
+	_, err := upstreamclientsrepo.New(fx.ti.conn).AssociateMCPServerRemoteSessionClient(ctx, upstreamclientsrepo.AssociateMCPServerRemoteSessionClientParams{
+		OrganizationID: orgID, ProjectID: projectID, McpServerID: hosted.serverID, RemoteSessionClientID: assigned,
+	})
+	require.NoError(t, err)
+	var body atomic.Pointer[string]
+	body.Store(conv.PtrEmpty(`{"active":false}`))
+	_, err = testrepo.New(fx.ti.conn).ForceRemoteSessionIssuerEnrichmentEndpointsFixture(ctx, testrepo.ForceRemoteSessionIssuerEnrichmentEndpointsFixtureParams{
+		UserinfoEndpoint: pgtype.Text{}, IntrospectionEndpoint: conv.ToPGText(introspectionServer(t, &body)), JwksUri: pgtype.Text{},
+		RemoteSessionClientID: assigned, ProjectID: projectID, OrganizationID: orgID,
+	})
+	require.NoError(t, err)
+	insertQualifiedRemoteSessionToken(t, ctx, fx.ti, fx.endpoint.UserSessionIssuerID, assigned, fx.subject, "assigned-token", "")
+	fx.clientID = assigned
+	fx.server = hosted.slug
+	return ctx, fx
+}
+
+func TestServeConsentAction_ValidateHostedAssignmentWithoutIssuerLink(t *testing.T) {
+	t.Parallel()
+	ctx, fx := seedHostedGatewayValidationFixture(t, "hosted-verify")
+	rec := recordValidationAttempts(t, ctx, fx)
+	requireValidated(t, fx)
+	require.Empty(t, fx.member.drain(), "hosted Verify must not send its grant to the proxied member")
+	require.Equal(t, string(remotesessions.ValidationOutcomeInactive), storedSession(t, ctx, fx).ValidationStatus.String)
+	row := rec.RequireStep(mcpconnectionattempts.StepProviderSignIn, mcpconnectionattempts.CodeProviderRejected)
+	require.Equal(t, fx.clientID.String(), row.RemoteSessionClientID)
 }
 
 // Only introspection can tell a member's rejection from a token the provider no longer honours.
@@ -1401,4 +1450,121 @@ func TestServeConsentAction_ValidateMemberProtocolRevisions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A refresh that failed with nothing on record keeps the card connected, so the notice says Verify didn't finish.
+func TestServeConsentAction_ValidateWithNoRecordedOutageShowsNotice(t *testing.T) {
+	t.Parallel()
+
+	ctx, fx := seedMetaValidationFixture(t, "aim866-unfinished")
+	sess := storedSession(t, ctx, fx)
+	refresh, err := fx.ti.enc.Encrypt([]byte("live-refresh"))
+	require.NoError(t, err)
+	access, err := fx.ti.enc.Encrypt([]byte("expired"))
+	require.NoError(t, err)
+	_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn: sess.SubjectUrn, UserSessionIssuerID: sess.UserSessionIssuerID, RemoteSessionClientID: sess.RemoteSessionClientID,
+		AccessTokenEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
+	})
+	require.NoError(t, err)
+	projectID, orgID := consentTestTenant(t, ctx)
+	// The provider answers, but its tokens can't be stored: Postgres refuses a NUL in text.
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"a","refresh_token":"r","expires_in":3600,"scope":"read\u0000write"}`))
+	}))
+	t.Cleanup(provider.Close)
+	rows, err := testrepo.New(fx.ti.conn).ForceRemoteSessionIssuerTokenEndpointFixture(ctx, testrepo.ForceRemoteSessionIssuerTokenEndpointFixtureParams{
+		TokenEndpoint: conv.ToPGText(provider.URL), RemoteSessionClientID: fx.clientID, ProjectID: projectID, OrganizationID: orgID,
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+
+	w, err := postValidate(t, fx, fx.clientID)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	page := renderConsentAt(t, fx, w.Header().Get("Location"))
+	require.Contains(t, page, "data-validation-notice")
+	require.Contains(t, page, "Your last Verify didn")
+	require.Contains(t, page, "If it keeps happening, ask your administrator to contact Speakeasy support.")
+	require.NotContains(t, page, "Unavailable · try again shortly")
+	require.NotContains(t, renderConsent(t, fx), "Your last Verify didn", "the notice is not sticky")
+}
+
+// Status comes from stored state: the URL alone can't mark a card Unavailable or hide a notice on one.
+func TestConsentPage_ValidateUnfinishedParamOnlyAddsTheNotice(t *testing.T) {
+	t.Parallel()
+
+	_, fx := seedMetaValidationFixture(t, "aim866-url-only")
+	page := renderConsentAt(t, fx, consentPagePath(fx)+"&validate_unfinished="+fx.clientID.String())
+	require.NotContains(t, page, "Unavailable · try again shortly")
+	require.Contains(t, page, "Your last Verify didn")
+}
+
+// Verify while another request holds the refresh is a moment's wait, not a problem on our side.
+func TestServeConsentAction_ValidateWhileRefreshIsBusySaysWait(t *testing.T) {
+	t.Parallel()
+
+	ctx, fx := seedMetaValidationFixture(t, "aim866-busy")
+	sess := storedSession(t, ctx, fx)
+	refresh, err := fx.ti.enc.Encrypt([]byte("live-refresh"))
+	require.NoError(t, err)
+	access, err := fx.ti.enc.Encrypt([]byte("expired"))
+	require.NoError(t, err)
+	_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn: sess.SubjectUrn, UserSessionIssuerID: sess.UserSessionIssuerID, RemoteSessionClientID: sess.RemoteSessionClientID,
+		AccessTokenEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
+	})
+	require.NoError(t, err)
+	held, err := fx.ti.cacheAdapter.Add(ctx, "remotesession:refresh:"+sess.SubjectUrn.String()+":"+sess.RemoteSessionClientID.String(), time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	w, err := postValidate(t, fx, fx.clientID)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	require.Contains(t, w.Header().Get("Location"), "validate_limited=")
+}
+
+// A failing provider reads as an outage on the consent page's Verify, and the
+// grant survives it.
+func TestServeConsentAction_ValidateDuringProviderOutageSaysRetry(t *testing.T) {
+	t.Parallel()
+
+	ctx, fx := seedMetaValidationFixture(t, "aim866-outage")
+	projectID, orgID := consentTestTenant(t, ctx)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(provider.Close)
+	rows, err := testrepo.New(fx.ti.conn).ForceRemoteSessionIssuerTokenEndpointFixture(ctx, testrepo.ForceRemoteSessionIssuerTokenEndpointFixtureParams{
+		TokenEndpoint: conv.ToPGText(provider.URL), RemoteSessionClientID: fx.clientID, ProjectID: projectID, OrganizationID: orgID,
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+
+	sess := storedSession(t, ctx, fx)
+	refresh, err := fx.ti.enc.Encrypt([]byte("live-refresh"))
+	require.NoError(t, err)
+	access, err := fx.ti.enc.Encrypt([]byte("expired"))
+	require.NoError(t, err)
+	_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn: sess.SubjectUrn, UserSessionIssuerID: sess.UserSessionIssuerID, RemoteSessionClientID: sess.RemoteSessionClientID,
+		AccessTokenEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
+	})
+	require.NoError(t, err)
+
+	w, err := postValidate(t, fx, fx.clientID)
+	require.NoError(t, err, "no dead-end error page")
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	location := w.Header().Get("Location")
+	page := renderConsentAt(t, fx, location)
+	require.Contains(t, page, "Unavailable · try again shortly", "the card says so, from stored state")
+	require.NotContains(t, page, "data-validate-link", "nothing to verify during the outage")
+	require.NotContains(t, page, "data-validation-notice", "the card already says it")
+	require.True(t, storedSession(t, ctx, fx).RefreshTokenEncrypted.Valid, "the outage keeps the grant")
+	require.Empty(t, fx.member.drain(), "no probe reached the member")
 }

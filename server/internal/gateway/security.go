@@ -2,7 +2,10 @@ package gateway
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -39,13 +42,37 @@ func processSecurity(
 	mergedEnv := env.Merged()
 
 	securityHeadersProcessed := make(map[string]string)
-	setHeader := func(key, value string) {
+	// applied keeps the credential behind each header or query parameter the request ends up carrying.
+	applied := make(map[string]toolconfig.AppliedCredential)
+	credentialFrom := func(variable string, grant bool) toolconfig.AppliedCredential {
+		return toolconfig.AppliedCredential{
+			Variable:    variable,
+			System:      env.UserConfig.Get(variable) == "" && env.SavedConfig.Get(variable) == "",
+			ClientGrant: grant,
+			Carrier:     "",
+		}
+	}
+	// A grant that failed without the proxy answering 401 counts only if nothing else sent an Authorization.
+	var grantFailure toolconfig.ClientGrantFailure
+	var grantCredential toolconfig.AppliedCredential
+	setHeader := func(key, value, variable string) {
 		req.Header.Set(key, value)
 		securityHeadersProcessed[http.CanonicalHeaderKey(key)] = value
+		applied[http.CanonicalHeaderKey(key)] = credentialFrom(variable, false)
 	}
 	defer func() {
 		// if tool calling logging is enabled this will record the headers that were set with redaction
 		attrRecorder.RecordRequestHeaders(securityHeadersProcessed, true)
+		if env.Credentials != nil {
+			if _, sent := applied[http.CanonicalHeaderKey("Authorization")]; grantFailure != "" && !sent {
+				applied[http.CanonicalHeaderKey("Authorization")] = grantCredential
+				env.Credentials.GrantFailure = grantFailure
+			}
+			for carrier, credential := range applied {
+				credential.Carrier = carrier
+				env.Credentials.Sent = append(env.Credentials.Sent, credential)
+			}
+		}
 	}()
 	// Each tool declares one or more security schemes derived from its OpenAPI
 	// definition, and Speakeasy maps every scheme to the environment variable(s) that
@@ -75,11 +102,12 @@ func processSecurity(
 				key := security.EnvVariables[0]
 				switch security.Placement.Value {
 				case "header":
-					setHeader(security.Name.Value, mergedEnv.Get(key))
+					setHeader(security.Name.Value, mergedEnv.Get(key), key)
 				case "query":
 					values := req.URL.Query()
 					values.Set(security.Name.Value, mergedEnv.Get(key))
 					req.URL.RawQuery = values.Encode()
+					applied["?"+security.Name.Value] = credentialFrom(key, false)
 				default:
 					logger.ErrorContext(ctx, "unsupported api key placement", attr.SlogSecurityPlacement(security.Placement.Value))
 				}
@@ -93,18 +121,19 @@ func processSecurity(
 					logger.InfoContext(ctx, "tool defines bearer auth but its env var is empty, proceeding without Authorization header", attr.SlogEnvVarName(security.EnvVariables[0]), attr.SlogSecurityScheme(security.Scheme.Value))
 				} else {
 					token := mergedEnv.Get(security.EnvVariables[0])
-					setHeader("Authorization", formatForBearer(token))
+					setHeader("Authorization", formatForBearer(token), security.EnvVariables[0])
 				}
 			case "basic":
 				if len(security.EnvVariables) < 2 {
 					logger.InfoContext(ctx, "tool defines basic auth but its env vars are not fully configured, proceeding without Authorization header", attr.SlogSecurityScheme(security.Scheme.Value))
 				} else {
-					var username, password string
+					var username, password, passwordVar string
 					for _, envVar := range security.EnvVariables {
 						if strings.Contains(envVar, "USERNAME") {
 							username = mergedEnv.Get(envVar)
 						} else if strings.Contains(envVar, "PASSWORD") {
 							password = mergedEnv.Get(envVar)
+							passwordVar = envVar
 						}
 					}
 
@@ -116,6 +145,7 @@ func processSecurity(
 						req.SetBasicAuth(username, password)
 						// special case doesn't go through normal setHeader function
 						securityHeadersProcessed[http.CanonicalHeaderKey("Authorization")] = req.Header.Get("Authorization")
+						applied[http.CanonicalHeaderKey("Authorization")] = credentialFrom(passwordVar, false)
 					}
 				}
 			default:
@@ -128,7 +158,7 @@ func processSecurity(
 					if token := mergedEnv.Get(envVar); token == "" {
 						logger.InfoContext(ctx, "tool defines openid connect auth but its access token env var is empty, proceeding without Authorization header", attr.SlogEnvVarName(envVar))
 					} else {
-						setHeader("Authorization", formatForBearer(token))
+						setHeader("Authorization", formatForBearer(token), envVar)
 					}
 				}
 			}
@@ -145,30 +175,40 @@ func processSecurity(
 							if token := mergedEnv.Get(envVar); token == "" {
 								logger.InfoContext(ctx, "tool defines oauth2 auth but its access token env var is empty, proceeding without Authorization header", attr.SlogEnvVarName(envVar))
 							} else {
-								setHeader("Authorization", formatForBearer(token))
+								setHeader("Authorization", formatForBearer(token), envVar)
 							}
 						}
 					}
 				case "client_credentials":
-					token, err := processClientCredentials(ctx, logger, guardianPolicy, req, cacheImpl, tool, plan.SecurityScopes, security, mergedEnv, serverURL)
+					token, variable, grant, err := processClientCredentials(ctx, logger, guardianPolicy, req, cacheImpl, tool, plan.SecurityScopes, security, env, mergedEnv, serverURL)
 					if err != nil {
 						logger.ErrorContext(ctx, "could not process client credentials", attr.SlogError(err))
-						if strings.Contains(err.Error(), "failed to make client credentials token request") {
+						if failure, ok := errors.AsType[*clientCredentialsError](err); ok && failure.tokenRequest {
+							message := clientGrantFailureMessage(failure.failure)
+							if env.Credentials != nil {
+								applied[http.CanonicalHeaderKey("Authorization")] = credentialFrom(variable, grant)
+								env.Credentials.GrantFailure = failure.failure
+							}
 							w.Header().Set("Content-Type", "application/json")
 							w.WriteHeader(http.StatusUnauthorized)
 							if responseStatusCodeCapture != nil {
 								*responseStatusCodeCapture = http.StatusUnauthorized
 							}
 							if err := json.NewEncoder(w).Encode(toolcallErrorSchema{
-								Error: err.Error(),
+								Error: message,
 							}); err != nil {
 								logger.ErrorContext(ctx, "failed to encode tool call error", attr.SlogError(err))
 							}
 							return false
 						}
+						if failure, ok := errors.AsType[*clientCredentialsError](err); ok {
+							grantFailure = failure.failure
+							grantCredential = credentialFrom(variable, grant)
+						}
 					}
 					if token != "" {
-						setHeader("Authorization", formatForBearer(token))
+						setHeader("Authorization", formatForBearer(token), variable)
+						applied[http.CanonicalHeaderKey("Authorization")] = credentialFrom(variable, grant)
 					}
 				}
 			}
@@ -183,10 +223,35 @@ func processSecurity(
 		canonicalKey := http.CanonicalHeaderKey(headerKey)
 		if _, alreadyProcessed := securityHeadersProcessed[canonicalKey]; !alreadyProcessed {
 			req.Header.Set(headerKey, value)
+			if canonicalKey == "Authorization" && value != "" {
+				applied[canonicalKey] = toolconfig.AppliedCredential{Variable: key, System: true, ClientGrant: false, Carrier: ""}
+			}
 		}
 	}
 
 	return true
+}
+
+// envLayer is the layer of a ToolCallEnv a variable takes its value from, lowest first.
+type envLayer int
+
+const (
+	layerSystem envLayer = iota
+	layerSaved
+	layerRequest
+)
+
+// layerOf reports the layer that supplies key: the highest one holding a
+// non-empty value for it. A key no layer sets counts as system environment.
+func layerOf(env toolconfig.ToolCallEnv, key string) envLayer {
+	switch {
+	case env.HasUserValue(key):
+		return layerRequest
+	case key != "" && env.SavedConfig.Get(key) != "":
+		return layerSaved
+	default:
+		return layerSystem
+	}
 }
 
 type oAuthFlows struct {
@@ -203,8 +268,10 @@ type oAuthFlow struct {
 var _ cache.CacheableObject[clientCredentialsTokenCache] = (*clientCredentialsTokenCache)(nil)
 
 type clientCredentialsTokenCache struct {
-	ProjectID   string
-	ClientID    string
+	ProjectID string
+	ClientID  string
+	// SecretHash is clientSecretHash of the secret the token was obtained with.
+	SecretHash  string
 	TokenURL    string
 	AccessToken string
 	Scopes      []string
@@ -224,12 +291,20 @@ func normalizeScopes(scopes []string) string {
 	return strings.Join(normalized, ",")
 }
 
-func clientCredentialsTokenCacheCacheKey(projectID, clientID, tokenURL string, scopes []string) string {
-	return "clientCredentialsTokenCache:projectID-" + projectID + "-clientID-" + clientID + "-tokenURL-" + url.QueryEscape(tokenURL) + "-scopes-" + normalizeScopes(scopes)
+// clientSecretHash identifies a client secret in a cache key without storing
+// it. A token is cached under the secret that obtained it, so only a call
+// holding the same client ID and secret reuses it.
+func clientSecretHash(projectID, clientID, clientSecret string) string {
+	sum := sha256.Sum256([]byte(projectID + "\x00" + clientID + "\x00" + clientSecret))
+	return hex.EncodeToString(sum[:])
+}
+
+func clientCredentialsTokenCacheCacheKey(projectID, clientID, secretHash, tokenURL string, scopes []string) string {
+	return "clientCredentialsTokenCache:projectID-" + projectID + "-clientID-" + clientID + "-secret-" + secretHash + "-tokenURL-" + url.QueryEscape(tokenURL) + "-scopes-" + normalizeScopes(scopes)
 }
 
 func (c clientCredentialsTokenCache) CacheKey() string {
-	return clientCredentialsTokenCacheCacheKey(c.ProjectID, c.ClientID, c.TokenURL, c.Scopes)
+	return clientCredentialsTokenCacheCacheKey(c.ProjectID, c.ClientID, c.SecretHash, c.TokenURL, c.Scopes)
 }
 
 func (c clientCredentialsTokenCache) TTL() time.Duration {
@@ -246,34 +321,53 @@ type clientCredentialsTokenResponseCamelCase struct {
 	ExpiresIn   int    `json:"expiresIn"`
 }
 
-func processClientCredentials(ctx context.Context, logger *slog.Logger, guardianPolicy *guardian.Policy, req *http.Request, cacheImpl cache.Cache, tool *ToolDescriptor, planScopes map[string][]string, security *HTTPToolSecurity, mergedEnv *toolconfig.CaseInsensitiveEnv, serverURL string) (string, error) {
+func processClientCredentials(ctx context.Context, logger *slog.Logger, guardianPolicy *guardian.Policy, req *http.Request, cacheImpl cache.Cache, tool *ToolDescriptor, planScopes map[string][]string, security *HTTPToolSecurity, env toolconfig.ToolCallEnv, mergedEnv *toolconfig.CaseInsensitiveEnv, serverURL string) (string, string, bool, error) {
 	// To discuss, currently we are taking the approach of exact scope match for reused tokens
 	// We could look into enabling a prefix match feature for caches where we return multiple entries matching the projectID, clientID, tokenURL and then check scopes against all returned values
 	// We would want to make sure any underlying cache implementation supports this feature
 	tokenCache := cache.NewTypedObjectCache[clientCredentialsTokenCache](logger.With(attr.SlogCacheNamespace("client_credentials_token_cache")), cacheImpl, cache.SuffixNone)
-	var clientSecret, clientID, tokenURLOverride, accessToken string
+	var clientSecret, clientID, tokenURLOverride, accessToken, secretVar, clientIDVar, tokenURLVar, accessTokenVar string
 	for _, v := range security.EnvVariables {
 		if strings.Contains(v, "CLIENT_SECRET") {
 			clientSecret = mergedEnv.Get(v)
+			secretVar = v
 		} else if strings.Contains(v, "CLIENT_ID") {
 			clientID = mergedEnv.Get(v)
+			clientIDVar = v
 		} else if strings.Contains(v, "TOKEN_URL") {
 			tokenURLOverride = mergedEnv.Get(v)
+			tokenURLVar = v
 		} else if strings.Contains(v, "ACCESS_TOKEN") {
 			accessToken = mergedEnv.Get(v)
+			accessTokenVar = v
 		}
 	}
 
 	if accessToken != "" {
-		return accessToken, nil
+		return accessToken, accessTokenVar, false, nil
+	}
+
+	// A token URL override applies only from the layer the client ID and
+	// secret come from, or one below it: a request-level override needs both
+	// in the request, and a saved one needs neither in system environment.
+	// Otherwise fall back to the layers at or below the client's, or the
+	// tool's default tokenUrl.
+	clientLayer := min(layerOf(env, clientIDVar), layerOf(env, secretVar))
+	if layerOf(env, tokenURLVar) > clientLayer {
+		logger.WarnContext(ctx, "token url override not used: client id and client secret come from a lower configuration layer", attr.SlogEnvVarName(tokenURLVar), attr.SlogSecurityScheme(security.Key))
+		if clientLayer == layerSaved {
+			tokenURLOverride = env.ConfiguredGet(tokenURLVar)
+		} else {
+			tokenURLOverride = env.SystemEnv.Get(tokenURLVar)
+		}
 	}
 
 	if clientSecret == "" {
-		return "", fmt.Errorf("missing client secret for client credentials")
+		return "", "", false, fmt.Errorf("missing client secret for client credentials")
 	}
 
 	if clientID == "" {
-		return "", fmt.Errorf("missing client id for client credentials")
+		return "", "", false, fmt.Errorf("missing client id for client credentials")
 	}
 
 	var requestedScopes []string
@@ -283,11 +377,11 @@ func processClientCredentials(ctx context.Context, logger *slog.Logger, guardian
 
 	var oauthFlows oAuthFlows
 	if err := json.Unmarshal(security.OAuthFlows, &oauthFlows); err != nil {
-		return "", fmt.Errorf("failed to unmarshal oauth flows for client credentials: %w", err)
+		return "", secretVar, true, &clientCredentialsError{failure: toolconfig.ClientGrantMisconfigured, err: fmt.Errorf("failed to unmarshal oauth flows for client credentials: %w", err), tokenRequest: false}
 	}
 
 	if oauthFlows.ClientCredentials == nil {
-		return "", fmt.Errorf("no client credentials flow found")
+		return "", secretVar, true, &clientCredentialsError{failure: toolconfig.ClientGrantMisconfigured, err: fmt.Errorf("no client credentials flow found"), tokenRequest: false}
 	}
 
 	tokenURL := oauthFlows.ClientCredentials.TokenUrl
@@ -300,13 +394,14 @@ func processClientCredentials(ctx context.Context, logger *slog.Logger, guardian
 	}
 
 	if tokenURL == "" {
-		return "", fmt.Errorf("no client credentials token url found")
+		return "", secretVar, true, &clientCredentialsError{failure: toolconfig.ClientGrantMisconfigured, err: fmt.Errorf("no client credentials token url found"), tokenRequest: false}
 	}
 
-	cacheKey := clientCredentialsTokenCacheCacheKey(tool.ProjectID, clientID, tokenURL, requestedScopes)
+	secretHash := clientSecretHash(tool.ProjectID, clientID, clientSecret)
+	cacheKey := clientCredentialsTokenCacheCacheKey(tool.ProjectID, clientID, secretHash, tokenURL, requestedScopes)
 	if token := getTokenFromCache(ctx, logger, tokenCache, cacheKey); token != "" {
 		req.Header.Set("Authorization", formatForBearer(token))
-		return token, nil
+		return token, secretVar, true, nil
 	}
 
 	// Prepare the token request
@@ -322,7 +417,7 @@ func processClientCredentials(ctx context.Context, logger *slog.Logger, guardian
 
 	tokenReq, err := http.NewRequestWithContext(ctx, "POST", tokenURL, data)
 	if err != nil {
-		return "", fmt.Errorf("failed to create client credentials token request: %w", err)
+		return "", secretVar, true, &clientCredentialsError{failure: toolconfig.ClientGrantMisconfigured, err: fmt.Errorf("failed to create client credentials token request: %w", err), tokenRequest: false}
 	}
 
 	tokenReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -332,7 +427,7 @@ func processClientCredentials(ctx context.Context, logger *slog.Logger, guardian
 	client.Timeout = 10 * time.Second
 	resp, err := client.Do(tokenReq)
 	if err != nil {
-		return "", fmt.Errorf("failed to make client credentials token request: %w", err)
+		return "", secretVar, true, &clientCredentialsError{failure: clientCredentialsTransportFailure(err), err: fmt.Errorf("failed to make client credentials token request: %w", err), tokenRequest: true}
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); closeErr != nil {
@@ -352,7 +447,7 @@ func processClientCredentials(ctx context.Context, logger *slog.Logger, guardian
 
 			retryResp, retryErr := retryTokenRequestWithBasicAuth(ctx, client, tokenURL, clientID, clientSecret, requestedScopes)
 			if retryErr != nil {
-				return "", fmt.Errorf("failed to make client credentials token request: %w", retryErr)
+				return "", secretVar, true, &clientCredentialsError{failure: clientCredentialsTransportFailure(retryErr), err: fmt.Errorf("failed to make client credentials token request: %w", retryErr), tokenRequest: true}
 			}
 
 			resp = retryResp
@@ -362,21 +457,21 @@ func processClientCredentials(ctx context.Context, logger *slog.Logger, guardian
 		if resp.StatusCode != http.StatusOK {
 			bodyBytes, err := io.ReadAll(resp.Body)
 			if err != nil {
-				return "", fmt.Errorf("failed to make client credentials token request: status %d, failed to read response body: %w", resp.StatusCode, err)
+				return "", secretVar, true, &clientCredentialsError{failure: toolconfig.ClientGrantUnavailable, err: fmt.Errorf("failed to make client credentials token request: status %d, failed to read response body: %w", resp.StatusCode, err), tokenRequest: true}
 			}
 
-			return "", fmt.Errorf("failed to make client credentials token request: status %d, response: %s", resp.StatusCode, string(bodyBytes))
+			return "", secretVar, true, &clientCredentialsError{failure: clientCredentialsStatusFailure(resp.StatusCode), err: fmt.Errorf("failed to make client credentials token request: status %d, response: %s", resp.StatusCode, string(bodyBytes)), tokenRequest: true}
 		}
 	}
 
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("failed to read client credentials token response body: %w", err)
+		return "", secretVar, true, &clientCredentialsError{failure: toolconfig.ClientGrantUnavailable, err: fmt.Errorf("failed to read client credentials token response body: %w", err), tokenRequest: false}
 	}
 
 	accessToken, expiresIn, err := parseClientCredentialsTokenResponse(bodyBytes)
 	if err != nil {
-		return "", fmt.Errorf("failed to parse client credentials token response: %w", err)
+		return "", secretVar, true, &clientCredentialsError{failure: toolconfig.ClientGrantMisconfigured, err: fmt.Errorf("failed to parse client credentials token response: %w", err), tokenRequest: false}
 	}
 
 	// If we are passed an expiry value we will use the cache
@@ -384,6 +479,7 @@ func processClientCredentials(ctx context.Context, logger *slog.Logger, guardian
 		if err := tokenCache.Store(ctx, clientCredentialsTokenCache{
 			ProjectID:   tool.ProjectID,
 			ClientID:    clientID,
+			SecretHash:  secretHash,
 			TokenURL:    tokenURL,
 			AccessToken: accessToken,
 			Scopes:      requestedScopes,
@@ -394,7 +490,68 @@ func processClientCredentials(ctx context.Context, logger *slog.Logger, guardian
 		}
 	}
 
-	return accessToken, nil
+	return accessToken, secretVar, true, nil
+}
+
+// clientCredentialsError carries why a token request failed without changing its message.
+type clientCredentialsError struct {
+	failure toolconfig.ClientGrantFailure
+	err     error
+
+	// tokenRequest: the token request itself failed, so the caller gets a 401 and a message.
+	tokenRequest bool
+}
+
+func (e *clientCredentialsError) Error() string { return e.err.Error() }
+
+func (e *clientCredentialsError) Unwrap() error { return e.err }
+
+func clientCredentialsTransportFailure(err error) toolconfig.ClientGrantFailure {
+	switch guardian.AddressFailureOf(err, false) {
+	case guardian.AddressNotAllowed:
+		return toolconfig.ClientGrantBlocked
+	case guardian.AddressNotFound:
+		return toolconfig.ClientGrantAddressNotFound
+	case guardian.AddressFine:
+	}
+	if errors.Is(err, guardian.ErrBlockedIP) {
+		// A redirect to a refused address keeps the reading it had before address codes.
+		return toolconfig.ClientGrantMisconfigured
+	}
+	return toolconfig.ClientGrantUnavailable
+}
+
+const (
+	clientGrantUnavailableMessage   = "This tool couldn't sign in: its sign-in service didn't answer or had an error. If it keeps happening, check its sign-in address if you set it yourself, or ask your administrator."
+	clientGrantRejectedMessage      = "This tool couldn't sign in: its sign-in service refused the request. If you didn't set its sign-in details yourself, ask your administrator to check the tool's sign-in setup."
+	clientGrantAddressMessage       = "This tool couldn't sign in: its sign-in address can't be used. If you didn't set it yourself, ask your administrator to check it."
+	clientGrantMisconfiguredMessage = "This tool couldn't sign in: its sign-in service answered in a way Speakeasy didn't expect. If you didn't set its sign-in address yourself, ask your administrator to check it."
+)
+
+// clientGrantFailureMessage names what failed in everyday words; both address failures read the same.
+func clientGrantFailureMessage(failure toolconfig.ClientGrantFailure) string {
+	switch failure {
+	case toolconfig.ClientGrantUnavailable:
+		return clientGrantUnavailableMessage
+	case toolconfig.ClientGrantRejected:
+		return clientGrantRejectedMessage
+	case toolconfig.ClientGrantBlocked, toolconfig.ClientGrantAddressNotFound:
+		return clientGrantAddressMessage
+	case toolconfig.ClientGrantMisconfigured:
+		return clientGrantMisconfiguredMessage
+	default:
+		return clientGrantMisconfiguredMessage
+	}
+}
+
+func clientCredentialsStatusFailure(status int) toolconfig.ClientGrantFailure {
+	switch {
+	case status == http.StatusBadRequest || status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return toolconfig.ClientGrantRejected
+	case status == http.StatusTooManyRequests || status >= http.StatusInternalServerError:
+		return toolconfig.ClientGrantUnavailable
+	}
+	return toolconfig.ClientGrantMisconfigured
 }
 
 // Technically the OAuth spec does expect snake_case field names in the response but we will be generous to mistakes and try with camelCase
@@ -466,6 +623,7 @@ func getTokenFromCache(ctx context.Context, logger *slog.Logger, tokenCache cach
 		if err := tokenCache.Delete(ctx, clientCredentialsTokenCache{
 			ProjectID:   cachedToken.ProjectID,
 			ClientID:    cachedToken.ClientID,
+			SecretHash:  cachedToken.SecretHash,
 			TokenURL:    cachedToken.TokenURL,
 			AccessToken: cachedToken.AccessToken,
 			Scopes:      cachedToken.Scopes,

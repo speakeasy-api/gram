@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/oauthtest"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -40,10 +41,14 @@ func TestFederatedFailureSafeCauses(t *testing.T) {
 		{errors.New("secret token response"), oops.CodeUnavailable},
 		{fmt.Errorf("secret: %w", remotesessions.ErrFederatedSigning), oops.CodeUnexpected},
 		{fmt.Errorf("secret: %w", remotesessions.ErrFederatedUnavailable), oops.CodeUnavailable},
+		{errors.Join(remotesessions.ErrFederatedUnavailable, remotesessions.ErrFederatedSigning), oops.CodeUnavailable},
 	} {
 		code, cause := federatedFailure(test.cause)
 		require.Equal(t, test.code, code)
 		require.NotContains(t, cause.Error(), "secret")
+		if errors.Is(test.cause, remotesessions.ErrFederatedSigning) {
+			require.ErrorIs(t, cause, remotesessions.ErrFederatedSigning)
+		}
 	}
 }
 
@@ -59,7 +64,7 @@ func TestFederatedFailureResponse(t *testing.T) {
 				logger := testenv.NewLogger(t)
 				serverURL, err := url.Parse("https://gram.example")
 				require.NoError(t, err)
-				s := &Service{siteURL: serverURL, serverURL: serverURL, logger: logger, metrics: mcpmetrics.NewMetrics(meter.Meter("test"), logger)}
+				s := &Service{aiCatalog: aivendorstest.NewStore(), siteURL: serverURL, serverURL: serverURL, logger: logger, metrics: mcpmetrics.NewMetrics(meter.Meter("test"), logger)}
 				endpoint := &ResolvedMcpEndpoint{RouteBase: "/mcp", Slug: "test-server"}
 				state := AuthnChallengeState{FirstParty: firstParty, RedirectURI: "http://127.0.0.1:8080/callback", State: "original-client-state"}
 				w := httptest.NewRecorder()
@@ -130,7 +135,7 @@ func TestFederatedIdentityFailureInlineAndRedirect(t *testing.T) {
 			logger := testenv.NewLogger(t)
 			serverURL, err := url.Parse("https://mcp.example.test")
 			require.NoError(t, err)
-			s := &Service{siteURL: serverURL, serverURL: serverURL, logger: logger, metrics: mcpmetrics.NewMetrics(testenv.NewMeterProvider(t).Meter("test"), logger)}
+			s := &Service{aiCatalog: aivendorstest.NewStore(), siteURL: serverURL, serverURL: serverURL, logger: logger, metrics: mcpmetrics.NewMetrics(testenv.NewMeterProvider(t).Meter("test"), logger)}
 			endpoint := &ResolvedMcpEndpoint{RouteBase: "/mcp", Slug: "test-server"}
 			state := AuthnChallengeState{FirstParty: firstParty, RedirectURI: "http://127.0.0.1:8080/callback", State: "original-state"}
 			response := httptest.NewRecorder()

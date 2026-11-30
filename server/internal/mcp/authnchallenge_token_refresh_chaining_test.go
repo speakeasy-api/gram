@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -14,14 +15,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/oauth/protectedresource"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -35,16 +41,19 @@ const chainedRefreshResourceIssuer = "https://as.chained-refresh.example.test"
 // naming the endpoint's upstream, the binding's resource client attached with
 // no interactive session, and a human holding a refreshable MCP grant.
 type chainedRefreshFixture struct {
-	ti           *testInstance
-	org          string
-	human        string
-	idpIssuer    uuid.UUID
-	idpClient    uuid.UUID
-	configHash   string
-	slug         string
-	clientID     string
-	refreshToken string
-	resourceKey  string
+	ti             *testInstance
+	org            string
+	human          string
+	idpIssuer      uuid.UUID
+	idpClient      uuid.UUID
+	configHash     string
+	slug           string
+	clientID       string
+	refreshToken   string
+	resourceKey    string
+	userIssuer     uuid.UUID
+	serverID       uuid.UUID
+	resourceClient uuid.UUID
 }
 
 func newChainedRefreshFixture(t *testing.T) (context.Context, chainedRefreshFixture) {
@@ -84,14 +93,13 @@ func newChainedRefreshFixture(t *testing.T) (context.Context, chainedRefreshFixt
 	require.NoError(t, err)
 	secret, err := ti.enc.Encrypt([]byte("resource-secret"))
 	require.NoError(t, err)
-	resourceClient, err := rs.CreateRemoteSessionClient(ctx, remotesessions_repo.CreateRemoteSessionClientParams{
+	resourceClient, err := rs.CreateRemoteSessionClientFixture(ctx, remotesessions_repo.CreateRemoteSessionClientFixtureParams{
 		OrganizationID: conv.ToPGText(org), RemoteSessionIssuerID: resourceIssuer.ID, ClientID: "chained-resource-client",
 		ClientSecretEncrypted: conv.ToPGText(secret), TokenEndpointAuthMethod: conv.ToPGText(oauthwire.AuthMethodClientSecretPost), Scope: []string{},
 	})
 	require.NoError(t, err)
 	_, err = rs.SetEMAClientGrants(ctx, remotesessions_repo.SetEMAClientGrantsParams{GrantTypes: []string{oauthwire.GrantTypeJWTBearer}, ID: resourceClient.ID, ProjectID: uuid.NullUUID{}, OrganizationID: conv.ToPGText(org)})
 	require.NoError(t, err)
-	require.NoError(t, rs.AttachRemoteSessionClientToUserSessionIssuer(ctx, remotesessions_repo.AttachRemoteSessionClientToUserSessionIssuerParams{RemoteSessionClientID: resourceClient.ID, UserSessionIssuerID: userIssuer.ID}))
 
 	const upstream = "https://api.chained-refresh.example.test/mcp"
 	key := remotesessions_repo.GetEMABindingParams{ProjectID: project, OrganizationID: org, UserSessionIssuerID: userIssuer.ID, RemoteSessionIssuerID: resourceIssuer.ID, Resource: upstream}
@@ -108,6 +116,7 @@ func newChainedRefreshFixture(t *testing.T) (context.Context, chainedRefreshFixt
 
 	slug := "chained-refresh-" + uuid.NewString()[:8]
 	serverID := attachConsentRemoteMcpServer(t, ctx, ti.conn, project, userIssuer.ID, slug, upstream)
+	associateServerRegistration(t, ctx, ti.conn, org, project, serverID, resourceClient.ID)
 	_, err = mcpendpointsrepo.New(ti.conn).CreateMCPEndpoint(ctx, mcpendpointsrepo.CreateMCPEndpointParams{
 		ProjectID: project, CustomDomainID: uuid.NullUUID{}, McpServerID: conv.ToNullUUID(serverID), MetaMcpServerID: uuid.NullUUID{}, Slug: slug,
 	})
@@ -121,14 +130,18 @@ func newChainedRefreshFixture(t *testing.T) (context.Context, chainedRefreshFixt
 	require.NoError(t, err)
 	refreshToken := "refresh-" + uuid.NewString()
 	refreshHash := sha256.Sum256([]byte(refreshToken))
+	jti := uuid.NewString()
 	_, err = us.CreateUserSession(ctx, usersessions_repo.CreateUserSessionParams{
 		UserSessionIssuerID: userIssuer.ID, UserSessionClientID: uuid.NullUUID{UUID: client.ID, Valid: true},
-		SubjectUrn: urn.NewUserSubject(human), Jti: uuid.NewString(),
+		SubjectUrn: urn.NewUserSubject(human), Jti: jti,
 		RefreshTokenHash: conv.ToPGText(base64.RawURLEncoding.EncodeToString(refreshHash[:])),
 		RefreshExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), ExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Minute)),
 		SignInID: uuid.NullUUID{},
 	})
 	require.NoError(t, err)
+
+	offer := seedTypedSessionClient(t, ctx, ti, org, project, serverID, resourceClient.ID, authz.AuthClientTypeRemoteSession, urn.NewUserSubject(human))
+	seedTypedSessionChoice(t, ctx, ti, org, userIssuer.ID, jti, serverID, offer)
 
 	trusted, err := rs.GetTrustedRemoteSessionClientForOrganization(ctx, remotesessions_repo.GetTrustedRemoteSessionClientForOrganizationParams{OrganizationID: org, IssuerID: idpIssuer, ClientID: idpClient})
 	require.NoError(t, err)
@@ -136,6 +149,7 @@ func newChainedRefreshFixture(t *testing.T) (context.Context, chainedRefreshFixt
 		ti: ti, org: org, human: human, idpIssuer: idpIssuer, idpClient: idpClient,
 		configHash: remotesessions.FederatedDelegationConfigurationHash(org, trusted.RemoteSessionIssuer, trusted.RemoteSessionClient),
 		slug:       slug, clientID: client.ClientID, refreshToken: refreshToken, resourceKey: resourceKey,
+		userIssuer: userIssuer.ID, serverID: serverID, resourceClient: resourceClient.ID,
 	}
 }
 
@@ -162,7 +176,7 @@ func (f chainedRefreshFixture) installNonProbingChainer(t *testing.T, cached fun
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 	challenges := remotesessions.NewChallengeManager(logger, testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), f.ti.conn, f.ti.enc, policy, nil, f.ti.cacheAdapter, f.ti.serverURL)
-	chainer := identitychaining.New(logger, f.ti.conn, f.ti.enc, challenges, remotesessions.NewDelegationService(f.ti.conn, f.ti.enc, challenges), nil, f.ti.cacheAdapter)
+	chainer := identitychaining.New(logger, f.ti.conn, challenges.UpstreamTokens(), challenges, remotesessions.NewDelegationService(f.ti.conn, challenges), nil, f.ti.cacheAdapter)
 	chainer.SetResourceResolver(func(context.Context, string, uuid.UUID, string) (protectedresource.EndpointResource, error) {
 		t.Error("the token endpoint must never probe the upstream")
 		return protectedresource.EndpointResource{}, errors.New("unexpected probe")
@@ -179,7 +193,7 @@ func (f chainedRefreshFixture) retainDelegation(t *testing.T, ctx context.Contex
 	if status == "durable_credential_present" {
 		refresh = conv.ToPGText("encrypted-refresh")
 	}
-	_, err := remotesessions_repo.New(f.ti.conn).UpsertTrustedDelegationCredential(ctx, remotesessions_repo.UpsertTrustedDelegationCredentialParams{
+	_, err := remotesessions_repo.New(f.ti.conn).UpsertTrustedDelegationCredentialFixture(ctx, remotesessions_repo.UpsertTrustedDelegationCredentialFixtureParams{
 		OrganizationID: f.org, ClientID: f.idpClient, IssuerID: f.idpIssuer, SubjectUrn: urn.NewUserSubject(f.human).String(), ExpectedGeneration: 0,
 		CredentialConfigHash:       conv.ToPGText(f.configHash),
 		ObservationStatus:          conv.ToPGText(status),
@@ -248,11 +262,8 @@ func TestHandleToken_ChainedRefreshNeedsReconnectAfterTrustedRegistrationRotated
 	t.Parallel()
 	ctx, f := newChainedRefreshFixture(t)
 	f.retainDelegation(t, ctx, "durable_credential_present")
-	rotated, err := f.ti.enc.Encrypt([]byte("rotated-secret"))
-	require.NoError(t, err)
-	_, err = remotesessions_repo.New(f.ti.conn).UpdateOrganizationRemoteSessionClient(ctx, remotesessions_repo.UpdateOrganizationRemoteSessionClientParams{
-		ClientSecretEncrypted: conv.ToPGText(rotated), ID: f.idpClient, OrganizationID: conv.ToPGText(f.org),
-	})
+	owner := clientsecrets.OwnerOf(conv.ToPGText(f.org), uuid.NullUUID{UUID: uuid.Nil, Valid: false})
+	_, err := clientsecretstest.New(t, f.ti.conn, f.ti.enc).Set(ctx, f.ti.conn, f.idpClient, owner, []byte("rotated-secret"), pgtype.Timestamptz{})
 	require.NoError(t, err)
 	requireRefreshReconnect(t, f.refresh(t, ctx))
 }
@@ -283,4 +294,112 @@ func TestHandleToken_ChainedRefreshWithColdDiscoveryCacheProceeds(t *testing.T) 
 	require.NoError(t, f.ti.cacheAdapter.Delete(ctx, f.resourceKey))
 	res := f.refresh(t, ctx)
 	require.Equal(t, http.StatusOK, res.code, "without cached discovery the refresh cannot name the runtime's binding, so it proceeds: %s", res.body)
+}
+
+// callEndpoint initializes the fixture's endpoint as the human with a live
+// session, so the real chainer, delegation service and gate answer it.
+func (f chainedRefreshFixture) callEndpoint(t *testing.T, ctx context.Context) (*httptest.ResponseRecorder, error) {
+	t.Helper()
+	subject := urn.NewUserSubject(f.human)
+	seedUserMCPConnectGrant(t, ctx, f.ti.conn, f.org, f.human, f.serverID.String())
+	token, jti, err := sessiontokens.NewSigner("test-jwt-secret").Mint(sessiontokens.MintParams{
+		Subject:  subject,
+		Audience: urn.NewUserSessionIssuer(f.userIssuer).String(),
+		Issuer:   f.ti.serverURL.String() + "/mcp/" + f.slug,
+		Lifetime: time.Hour,
+	})
+	require.NoError(t, err)
+	persistTestUserSession(t, f.ti, f.userIssuer, subject, jti)
+	project := *requireProjectAuthContext(t, ctx).ProjectID
+	client := seedTypedSessionClient(t, ctx, f.ti, f.org, project, f.serverID, f.resourceClient, authz.AuthClientTypeEMA, subject)
+	seedTypedSessionChoice(t, ctx, f.ti, f.org, f.userIssuer, jti, f.serverID, client)
+	return servePublicHTTP(t, context.Background(), f.ti, f.slug, makeInitializeBody(), token, nil)
+}
+
+// A failing company sign-in reaches the person as plain text with no reason
+// code, through the real chainer, for each state of the retained delegation.
+func TestServePublic_ChainedDelegationFailureMessages(t *testing.T) {
+	t.Parallel()
+	const (
+		retryMessage = "Company sign-in for this server is temporarily unavailable. Try again in a moment."
+		adminMessage = "Company sign-in for this server isn't working. Contact your administrator."
+	)
+	setState := func(t *testing.T, ctx context.Context, f chainedRefreshFixture, state remotesessions_repo.SetTrustedDelegationStateFixtureParams) {
+		t.Helper()
+		state.OrganizationID, state.ClientID = f.org, f.idpClient
+		affected, err := remotesessions_repo.New(f.ti.conn).SetTrustedDelegationStateFixture(ctx, state)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, affected)
+	}
+	for _, tc := range []struct {
+		name    string
+		arrange func(*testing.T, context.Context, chainedRefreshFixture)
+		code    oops.Code
+		message string
+	}{
+		{
+			name: "paused after the provider refused",
+			arrange: func(t *testing.T, ctx context.Context, f chainedRefreshFixture) {
+				t.Helper()
+				setState(t, ctx, f, remotesessions_repo.SetTrustedDelegationStateFixtureParams{
+					ObservationStatus: conv.ToPGText("configuration_failure"),
+					RetryAfter:        conv.ToPGTimestamptz(time.Now().Add(5 * time.Minute)),
+				})
+			},
+			code: oops.CodeForbidden, message: adminMessage,
+		},
+		{
+			name: "erased after an invalid identity",
+			arrange: func(t *testing.T, ctx context.Context, f chainedRefreshFixture) {
+				t.Helper()
+				setState(t, ctx, f, remotesessions_repo.SetTrustedDelegationStateFixtureParams{ObservationStatus: conv.ToPGText("configuration_failure")})
+			},
+			code: oops.CodeUnauthorized, message: reconnectDescription,
+		},
+		{
+			name: "renewal in flight",
+			arrange: func(t *testing.T, ctx context.Context, f chainedRefreshFixture) {
+				t.Helper()
+				setState(t, ctx, f, remotesessions_repo.SetTrustedDelegationStateFixtureParams{RefreshClaimID: uuid.NullUUID{UUID: uuid.New(), Valid: true}})
+			},
+			code: oops.CodeUnavailable, message: retryMessage,
+		},
+		{
+			name: "claim with nothing running",
+			arrange: func(t *testing.T, ctx context.Context, f chainedRefreshFixture) {
+				t.Helper()
+				// Resolve clears an expired assertion first, which would touch the row.
+				_, err := remotesessions_repo.New(f.ti.conn).ClearExpiredTrustedDelegationAssertion(ctx, remotesessions_repo.ClearExpiredTrustedDelegationAssertionParams{OrganizationID: f.org, ClientID: f.idpClient, IssuerID: f.idpIssuer, SubjectUrn: urn.NewUserSubject(f.human).String()})
+				require.NoError(t, err)
+				setState(t, ctx, f, remotesessions_repo.SetTrustedDelegationStateFixtureParams{
+					RefreshClaimID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
+					UpdatedAt:      conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
+				})
+			},
+			code: oops.CodeUnauthorized, message: reconnectDescription,
+		},
+		{
+			name: "registration changed",
+			arrange: func(t *testing.T, ctx context.Context, f chainedRefreshFixture) {
+				t.Helper()
+				_, err := clientsecretstest.New(t, f.ti.conn, f.ti.enc).Set(ctx, f.ti.conn, f.idpClient, clientsecrets.OwnerOf(conv.ToPGText(f.org), uuid.NullUUID{UUID: uuid.Nil, Valid: false}), []byte("rotated-secret"), pgtype.Timestamptz{})
+				require.NoError(t, err)
+			},
+			code: oops.CodeUnauthorized, message: reconnectDescription,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, f := newChainedRefreshFixture(t)
+			f.retainDelegation(t, ctx, "durable_credential_present")
+			tc.arrange(t, ctx, f)
+			w, err := f.callEndpoint(t, ctx)
+			require.Equal(t, tc.message, requireOopsCode(t, err, tc.code))
+			if tc.code == oops.CodeUnauthorized {
+				require.Contains(t, w.Header().Get("WWW-Authenticate"), `error="invalid_token"`, "the client is sent to sign in")
+			} else {
+				require.Empty(t, w.Header().Get("WWW-Authenticate"))
+			}
+		})
+	}
 }

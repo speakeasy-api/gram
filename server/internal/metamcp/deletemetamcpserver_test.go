@@ -12,15 +12,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/conv"
 	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
-	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
-	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	riskrepo "github.com/speakeasy-api/gram/server/internal/risk/repo"
-	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
 
 func TestDeleteMetaMcpServer_DetachesPluginGateway(t *testing.T) {
@@ -221,7 +217,10 @@ func TestDeleteMetaMcpServer_RootAutoClearsAndAudits(t *testing.T) {
 	require.Equal(t, endpoint.ID.String(), beforeSnapshot["RootMcpEndpointID"])
 	require.Nil(t, afterSnapshot["RootMcpEndpointID"])
 
-	route, err := customdomainsrepo.New(ti.conn).GetCustomDomainRouteConfig(ctx, domain.ID)
+	route, err := customdomainsrepo.New(ti.conn).GetCustomDomainRouteConfig(ctx, customdomainsrepo.GetCustomDomainRouteConfigParams{
+		ID:             domain.ID,
+		OrganizationID: domain.OrganizationID,
+	})
 	require.NoError(t, err)
 	require.Equal(t, uuid.Nil, route.RootMcpEndpointID)
 	require.Empty(t, route.RootSlug)
@@ -332,42 +331,25 @@ func TestDeleteMetaMcpServer_RemovesGatewayFromSharedRiskPolicyScope(t *testing.
 	require.Contains(t, string(record.AfterSnapshot), serverID.String())
 }
 
-// Deleting a gateway removes its members, so a member's association with a
-// client only the gateway's issuer binds goes with them, as it does when the
-// member is removed on its own.
-func TestDeleteMetaMcpServer_PrunesGatewayOnlyAssociations(t *testing.T) {
+// Gateway deletion leaves its members' own registration offers intact.
+func TestDeleteMetaMcpServer_PreservesMemberOffers(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	auth, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
-	projectID := *authCtx.ProjectID
-
+	projectID, orgID := *auth.ProjectID, auth.ActiveOrganizationID
 	meta := seedMetaMcpServer(t, ctx, ti, "gateway with members")
 	require.NotNil(t, meta.UserSessionIssuerID)
-	remoteIssuerID := seedRemoteSessionIssuer(t, ctx, ti.conn, projectID, authCtx.ActiveOrganizationID, "gateway-only")
-	clientID := createRemoteSessionClient(t, ctx, ti.conn, projectID, authCtx.ActiveOrganizationID, remoteIssuerID, "gateway-only-client")
-	require.NoError(t, remotesessionsrepo.New(ti.conn).AttachRemoteSessionClientToUserSessionIssuer(ctx, remotesessionsrepo.AttachRemoteSessionClientToUserSessionIssuerParams{
-		RemoteSessionClientID: clientID,
-		UserSessionIssuerID:   uuid.MustParse(*meta.UserSessionIssuerID),
-	}))
-	serverID := seedMcpServer(t, ctx, ti.conn, projectID)
-	stamped, err := testrepo.New(ti.conn).SetMCPServerRemoteSessionIssuerFixture(ctx, testrepo.SetMCPServerRemoteSessionIssuerFixtureParams{
-		RemoteSessionIssuerID: conv.ToNullUUID(remoteIssuerID),
-		ID:                    serverID,
-		ProjectID:             projectID,
-	})
+	issuer := uuid.MustParse(*meta.UserSessionIssuerID)
+	provider := seedRemoteSessionIssuer(t, ctx, ti.conn, projectID, orgID, "member-provider")
+	registration := createRemoteSessionClient(t, ctx, ti.conn, projectID, orgID, provider, "member-registration")
+	server := seedMcpServer(t, ctx, ti.conn, projectID)
+	offer := seedMemberOffer(t, ctx, ti.conn, projectID, orgID, server, registration)
+	_, err := ti.service.AddMetaMcpMember(ctx, &gen.AddMetaMcpMemberPayload{MetaMcpServerID: meta.ID, McpServerID: server.String()})
 	require.NoError(t, err)
-	require.Equal(t, int64(1), stamped)
-	associations := func() int {
-		rows, err := upstreamclientsrepo.New(ti.conn).ListMCPServerRemoteSessionClients(ctx, upstreamclientsrepo.ListMCPServerRemoteSessionClientsParams{McpServerID: serverID, ProjectID: projectID})
-		require.NoError(t, err)
-		return len(rows)
-	}
-
-	_, err = ti.service.AddMetaMcpMember(ctx, &gen.AddMetaMcpMemberPayload{MetaMcpServerID: meta.ID, McpServerID: serverID.String()})
-	require.NoError(t, err)
-	require.Equal(t, 1, associations(), "joining the gateway captures its client for the member")
+	requireMemberOffers(t, ctx, ti, server, offer)
 
 	require.NoError(t, ti.service.DeleteMetaMcpServer(ctx, &gen.DeleteMetaMcpServerPayload{ID: meta.ID}))
-	require.Zero(t, associations(), "no issuer reaching the server binds the client any more")
+	require.False(t, issuerLive(t, ctx, ti, issuer), "the gateway was its issuer's last user")
+	requireMemberOffers(t, ctx, ti, server, offer)
 }

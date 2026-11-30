@@ -76,7 +76,7 @@ INSERT INTO trigger_instances (
 ON CONFLICT (project_id, target_ref)
   WHERE definition_slug = 'dashboard' AND status = 'active' AND deleted IS FALSE
 DO NOTHING
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateDashboardTriggerInstanceParams struct {
@@ -113,6 +113,79 @@ func (q *Queries) CreateDashboardTriggerInstance(ctx context.Context, arg Create
 		&i.DefinitionSlug,
 		&i.Name,
 		&i.EnvironmentID,
+		&i.AuthClientID,
+		&i.TargetKind,
+		&i.TargetRef,
+		&i.TargetDisplay,
+		&i.ConfigJson,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const createSpeakeasySlackTriggerInstance = `-- name: CreateSpeakeasySlackTriggerInstance :one
+INSERT INTO trigger_instances (
+    organization_id,
+    project_id,
+    definition_slug,
+    name,
+    environment_id,
+    target_kind,
+    target_ref,
+    target_display,
+    config_json,
+    status
+) VALUES (
+    $1,
+    $2,
+    'speakeasy_slack',
+    $3,
+    NULL,
+    $4,
+    $5,
+    $6,
+    $7,
+    'active'
+)
+ON CONFLICT (project_id, target_ref)
+  WHERE definition_slug = 'speakeasy_slack' AND status = 'active' AND deleted IS FALSE
+DO NOTHING
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+`
+
+type CreateSpeakeasySlackTriggerInstanceParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	Name           string
+	TargetKind     string
+	TargetRef      string
+	TargetDisplay  string
+	ConfigJson     []byte
+}
+
+func (q *Queries) CreateSpeakeasySlackTriggerInstance(ctx context.Context, arg CreateSpeakeasySlackTriggerInstanceParams) (TriggerInstance, error) {
+	row := q.db.QueryRow(ctx, createSpeakeasySlackTriggerInstance,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.Name,
+		arg.TargetKind,
+		arg.TargetRef,
+		arg.TargetDisplay,
+		arg.ConfigJson,
+	)
+	var i TriggerInstance
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.DefinitionSlug,
+		&i.Name,
+		&i.EnvironmentID,
+		&i.AuthClientID,
 		&i.TargetKind,
 		&i.TargetRef,
 		&i.TargetDisplay,
@@ -133,6 +206,7 @@ INSERT INTO trigger_instances (
     definition_slug,
     name,
     environment_id,
+    auth_client_id,
     target_kind,
     target_ref,
     target_display,
@@ -148,8 +222,9 @@ INSERT INTO trigger_instances (
     $7,
     $8,
     $9,
-    $10
-) RETURNING id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+    $10,
+    $11
+) RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateTriggerInstanceParams struct {
@@ -158,6 +233,7 @@ type CreateTriggerInstanceParams struct {
 	DefinitionSlug string
 	Name           string
 	EnvironmentID  uuid.NullUUID
+	AuthClientID   uuid.NullUUID
 	TargetKind     string
 	TargetRef      string
 	TargetDisplay  string
@@ -172,6 +248,7 @@ func (q *Queries) CreateTriggerInstance(ctx context.Context, arg CreateTriggerIn
 		arg.DefinitionSlug,
 		arg.Name,
 		arg.EnvironmentID,
+		arg.AuthClientID,
 		arg.TargetKind,
 		arg.TargetRef,
 		arg.TargetDisplay,
@@ -186,6 +263,7 @@ func (q *Queries) CreateTriggerInstance(ctx context.Context, arg CreateTriggerIn
 		&i.DefinitionSlug,
 		&i.Name,
 		&i.EnvironmentID,
+		&i.AuthClientID,
 		&i.TargetKind,
 		&i.TargetRef,
 		&i.TargetDisplay,
@@ -207,7 +285,7 @@ SET
 WHERE id = $1
   AND project_id = $2
   AND deleted IS FALSE
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 `
 
 type DeleteTriggerInstanceParams struct {
@@ -225,6 +303,7 @@ func (q *Queries) DeleteTriggerInstance(ctx context.Context, arg DeleteTriggerIn
 		&i.DefinitionSlug,
 		&i.Name,
 		&i.EnvironmentID,
+		&i.AuthClientID,
 		&i.TargetKind,
 		&i.TargetRef,
 		&i.TargetDisplay,
@@ -267,8 +346,50 @@ func (q *Queries) DeleteTriggerInstancesByTargetExceptDefinition(ctx context.Con
 	return err
 }
 
+const getSpeakeasySlackTriggerInstance = `-- name: GetSpeakeasySlackTriggerInstance :one
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+FROM trigger_instances
+WHERE project_id = $1
+  AND definition_slug = 'speakeasy_slack'
+  AND target_kind = $2
+  AND target_ref = $3
+  AND status = 'active'
+  AND deleted IS FALSE
+LIMIT 1
+`
+
+type GetSpeakeasySlackTriggerInstanceParams struct {
+	ProjectID  uuid.UUID
+	TargetKind string
+	TargetRef  string
+}
+
+func (q *Queries) GetSpeakeasySlackTriggerInstance(ctx context.Context, arg GetSpeakeasySlackTriggerInstanceParams) (TriggerInstance, error) {
+	row := q.db.QueryRow(ctx, getSpeakeasySlackTriggerInstance, arg.ProjectID, arg.TargetKind, arg.TargetRef)
+	var i TriggerInstance
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.DefinitionSlug,
+		&i.Name,
+		&i.EnvironmentID,
+		&i.AuthClientID,
+		&i.TargetKind,
+		&i.TargetRef,
+		&i.TargetDisplay,
+		&i.ConfigJson,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
 const getTriggerInstanceByID = `-- name: GetTriggerInstanceByID :one
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances ti
 WHERE ti.id = $1
   AND ti.project_id = $2
@@ -290,6 +411,7 @@ func (q *Queries) GetTriggerInstanceByID(ctx context.Context, arg GetTriggerInst
 		&i.DefinitionSlug,
 		&i.Name,
 		&i.EnvironmentID,
+		&i.AuthClientID,
 		&i.TargetKind,
 		&i.TargetRef,
 		&i.TargetDisplay,
@@ -304,7 +426,7 @@ func (q *Queries) GetTriggerInstanceByID(ctx context.Context, arg GetTriggerInst
 }
 
 const getTriggerInstanceByIDForUpdate = `-- name: GetTriggerInstanceByIDForUpdate :one
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances ti
 WHERE ti.id = $1
   AND ti.project_id = $2
@@ -327,6 +449,7 @@ func (q *Queries) GetTriggerInstanceByIDForUpdate(ctx context.Context, arg GetTr
 		&i.DefinitionSlug,
 		&i.Name,
 		&i.EnvironmentID,
+		&i.AuthClientID,
 		&i.TargetKind,
 		&i.TargetRef,
 		&i.TargetDisplay,
@@ -341,7 +464,7 @@ func (q *Queries) GetTriggerInstanceByIDForUpdate(ctx context.Context, arg GetTr
 }
 
 const getTriggerInstanceByIDPublic = `-- name: GetTriggerInstanceByIDPublic :one
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances ti
 WHERE ti.id = $1
   AND ti.deleted IS FALSE
@@ -357,6 +480,7 @@ func (q *Queries) GetTriggerInstanceByIDPublic(ctx context.Context, id uuid.UUID
 		&i.DefinitionSlug,
 		&i.Name,
 		&i.EnvironmentID,
+		&i.AuthClientID,
 		&i.TargetKind,
 		&i.TargetRef,
 		&i.TargetDisplay,
@@ -442,7 +566,7 @@ func (q *Queries) GetWakeWorkloadSession(ctx context.Context, arg GetWakeWorkloa
 }
 
 const listActiveTriggerInstancesByTarget = `-- name: ListActiveTriggerInstancesByTarget :many
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances ti
 WHERE ti.project_id = $1
   AND ti.definition_slug = $2
@@ -480,6 +604,7 @@ func (q *Queries) ListActiveTriggerInstancesByTarget(ctx context.Context, arg Li
 			&i.DefinitionSlug,
 			&i.Name,
 			&i.EnvironmentID,
+			&i.AuthClientID,
 			&i.TargetKind,
 			&i.TargetRef,
 			&i.TargetDisplay,
@@ -569,7 +694,7 @@ func (q *Queries) ListTriggerEvents(ctx context.Context, arg ListTriggerEventsPa
 }
 
 const listTriggerInstances = `-- name: ListTriggerInstances :many
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances ti
 WHERE ti.project_id = $1
   AND ti.deleted IS FALSE
@@ -592,6 +717,7 @@ func (q *Queries) ListTriggerInstances(ctx context.Context, projectID uuid.UUID)
 			&i.DefinitionSlug,
 			&i.Name,
 			&i.EnvironmentID,
+			&i.AuthClientID,
 			&i.TargetKind,
 			&i.TargetRef,
 			&i.TargetDisplay,
@@ -690,7 +816,7 @@ SET
 WHERE id = $2
   AND project_id = $3
   AND deleted IS FALSE
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 `
 
 type SetTriggerInstanceStatusParams struct {
@@ -709,6 +835,7 @@ func (q *Queries) SetTriggerInstanceStatus(ctx context.Context, arg SetTriggerIn
 		&i.DefinitionSlug,
 		&i.Name,
 		&i.EnvironmentID,
+		&i.AuthClientID,
 		&i.TargetKind,
 		&i.TargetRef,
 		&i.TargetDisplay,
@@ -730,7 +857,7 @@ SET
 WHERE id = $2
   AND status = $3
   AND deleted IS FALSE
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 `
 
 type SetTriggerInstanceStatusByIDParams struct {
@@ -749,6 +876,7 @@ func (q *Queries) SetTriggerInstanceStatusByID(ctx context.Context, arg SetTrigg
 		&i.DefinitionSlug,
 		&i.Name,
 		&i.EnvironmentID,
+		&i.AuthClientID,
 		&i.TargetKind,
 		&i.TargetRef,
 		&i.TargetDisplay,
@@ -805,22 +933,28 @@ SET
         WHEN $2::boolean THEN $3::uuid
         ELSE environment_id
     END,
-    target_kind = COALESCE($4, target_kind),
-    target_ref = COALESCE($5, target_ref),
-    target_display = COALESCE($6, target_display),
-    config_json = COALESCE($7, config_json),
-    status = COALESCE($8, status),
+    auth_client_id = CASE
+        WHEN $4::boolean THEN $5::uuid
+        ELSE auth_client_id
+    END,
+    target_kind = COALESCE($6, target_kind),
+    target_ref = COALESCE($7, target_ref),
+    target_display = COALESCE($8, target_display),
+    config_json = COALESCE($9, config_json),
+    status = COALESCE($10, status),
     updated_at = clock_timestamp()
-WHERE id = $9
-  AND project_id = $10
+WHERE id = $11
+  AND project_id = $12
   AND deleted IS FALSE
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
 `
 
 type UpdateTriggerInstanceParams struct {
 	Name                pgtype.Text
 	UpdateEnvironmentID bool
 	EnvironmentID       uuid.NullUUID
+	UpdateAuthClientID  bool
+	AuthClientID        uuid.NullUUID
 	TargetKind          pgtype.Text
 	TargetRef           pgtype.Text
 	TargetDisplay       pgtype.Text
@@ -835,6 +969,8 @@ func (q *Queries) UpdateTriggerInstance(ctx context.Context, arg UpdateTriggerIn
 		arg.Name,
 		arg.UpdateEnvironmentID,
 		arg.EnvironmentID,
+		arg.UpdateAuthClientID,
+		arg.AuthClientID,
 		arg.TargetKind,
 		arg.TargetRef,
 		arg.TargetDisplay,
@@ -851,6 +987,7 @@ func (q *Queries) UpdateTriggerInstance(ctx context.Context, arg UpdateTriggerIn
 		&i.DefinitionSlug,
 		&i.Name,
 		&i.EnvironmentID,
+		&i.AuthClientID,
 		&i.TargetKind,
 		&i.TargetRef,
 		&i.TargetDisplay,

@@ -9,6 +9,8 @@ import { saveState } from "@/pages/platform-admin/rbac-override-state";
 
 const mocks = vi.hoisted(() => ({
   orgRead: true,
+  projectId: "project_current",
+  workloadWrite: true,
   agents: vi.fn(),
   coverage: vi.fn(),
   roster: vi.fn(),
@@ -22,27 +24,17 @@ vi.mock("@/contexts/Auth", () => ({
   useIsPlatformAdmin: () => true,
   useOrganization: () => ({ id: "org_example", slug: "example" }),
   useSession: () => mocks.session,
+  useProject: () => ({ id: mocks.projectId }),
 }));
 vi.mock("@/contexts/Sdk", () => ({
   useSdkClient: () => ({}),
   useProjectSlugForRequests: () => "example",
+  useSlugs: () => ({ orgSlug: "example", projectSlug: "example" }),
 }));
 vi.mock("@/hooks/useRBAC", () => ({
-  useRBAC: () => ({ hasScope: () => mocks.orgRead }),
-}));
-vi.mock("@/routes", () => ({
-  useOrgRoutes: () => ({ identity: { href: () => "/org/identity" } }),
-  useRoutes: () => ({
-    agents: { href: () => "/agents" },
-    identities: {
-      agents: {
-        href: () => "/identities/agents",
-        new: { href: () => "/identities/agents/new" },
-      },
-      detail: {
-        overview: { href: (urn: string) => `/identities/${urn}/overview` },
-      },
-    },
+  useRBAC: () => ({
+    hasScope: (scope: string) =>
+      scope === "workload:write" ? mocks.workloadWrite : mocks.orgRead,
   }),
 }));
 vi.mock("@gram/client/react-query/_context.js", () => ({
@@ -130,6 +122,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   mocks.orgRead = true;
+  mocks.projectId = "project_current";
+  mocks.workloadWrite = true;
   mocks.session = {
     user: { id: "user_example" },
     organizationOverride: false,
@@ -228,6 +222,30 @@ it.each(["unknown", "unknown,agent"])(
   },
 );
 
+it("reads a separate agents roster when the current project changes", async () => {
+  const { rerenderPage } = setup();
+  await screen.findByText("Registered agent");
+  expect(mocks.agents).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ projectId: "project_current" }),
+    expect.anything(),
+  );
+
+  mocks.projectId = "project_other";
+  mocks.agents.mockResolvedValue({
+    items: [{ id: "agent_other", name: "Other project agent" }],
+  });
+  rerenderPage();
+
+  expect(screen.queryByText("Registered agent")).toBeNull();
+  await screen.findByText("Other project agent");
+  expect(mocks.agents).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ projectId: "project_other" }),
+    expect.anything(),
+  );
+});
+
 it("keeps agents visible and refetches their permissions when the RBAC override changes", async () => {
   setup("", "agent");
   await screen.findByText("Registered agent");
@@ -244,6 +262,27 @@ it("keeps agents visible and refetches their permissions when the RBAC override 
   expect(screen.getByText("New agent identity")).toBeTruthy();
 });
 
+it("offers the Claude Tag setup only to someone who can trust a platform", async () => {
+  mocks.agents.mockResolvedValue({ items: [] });
+  setup("", "agent");
+  expect(await screen.findByText("Set up Claude Tag")).toBeTruthy();
+  cleanup();
+  // Claude Tag signs in with workload identity: without workload:write the
+  // wizard would refuse the setup at its Agent sign-in step.
+  mocks.workloadWrite = false;
+  setup("", "agent");
+  expect(await screen.findByText("New agent identity")).toBeTruthy();
+  expect(screen.queryByText("Set up Claude Tag")).toBeNull();
+});
+
+it("does not read the people roster on the agents roster", async () => {
+  mocks.agents.mockResolvedValue({ items: [] });
+  setup("", "agent");
+  await waitFor(() => expect(mocks.agents).toHaveBeenCalled());
+  expect(mocks.roster).not.toHaveBeenCalled();
+  expect(mocks.coverage).not.toHaveBeenCalled();
+});
+
 // Ported from the agent-management page's tests when that page was retired.
 // A support session is reading on someone else's behalf, and an agent's
 // management API answers to the owner — so the roster does not read it at all
@@ -255,7 +294,7 @@ it("does not read agents in an organization override session", async () => {
     impersonatorEmail: undefined,
   };
   setup("", "agent");
-  await waitFor(() => expect(mocks.roster).toHaveBeenCalled());
+  await screen.findByTestId("filters");
   expect(mocks.agents).not.toHaveBeenCalled();
   expect(screen.queryByText("New agent identity")).toBeNull();
 });
@@ -267,7 +306,7 @@ it("does not read agents while impersonating", async () => {
     impersonatorEmail: "support@example.test",
   };
   setup("", "agent");
-  await waitFor(() => expect(mocks.roster).toHaveBeenCalled());
+  await screen.findByTestId("filters");
   expect(mocks.agents).not.toHaveBeenCalled();
   expect(screen.queryByText("New agent identity")).toBeNull();
 });

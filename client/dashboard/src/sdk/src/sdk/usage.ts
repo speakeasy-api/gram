@@ -3,11 +3,11 @@
  */
 
 import { usageCancelStripeSubscription } from "../funcs/usageCancelStripeSubscription.js";
-import { usageCreateCheckout } from "../funcs/usageCreateCheckout.js";
 import { usageCreateCustomerSession } from "../funcs/usageCreateCustomerSession.js";
 import { usageCreateStripeCheckout } from "../funcs/usageCreateStripeCheckout.js";
 import { usageCreateStripePortalSession } from "../funcs/usageCreateStripePortalSession.js";
 import { usageCreateTopUpCheckout } from "../funcs/usageCreateTopUpCheckout.js";
+import { usageCreateTrialPaymentMethodCheckout } from "../funcs/usageCreateTrialPaymentMethodCheckout.js";
 import { usageGetBillingEmail } from "../funcs/usageGetBillingEmail.js";
 import { usageGetInferenceSpendCaps } from "../funcs/usageGetInferenceSpendCaps.js";
 import { usageGetMeterUsage } from "../funcs/usageGetMeterUsage.js";
@@ -40,10 +40,6 @@ import {
   CancelStripeSubscriptionSecurity,
 } from "../models/operations/cancelstripesubscription.js";
 import {
-  CreateCheckoutRequest,
-  CreateCheckoutSecurity,
-} from "../models/operations/createcheckout.js";
-import {
   CreateCustomerSessionRequest,
   CreateCustomerSessionSecurity,
 } from "../models/operations/createcustomersession.js";
@@ -59,6 +55,10 @@ import {
   CreateTopUpCheckoutRequest,
   CreateTopUpCheckoutSecurity,
 } from "../models/operations/createtopupcheckout.js";
+import {
+  CreateTrialPaymentMethodCheckoutRequest,
+  CreateTrialPaymentMethodCheckoutSecurity,
+} from "../models/operations/createtrialpaymentmethodcheckout.js";
 import {
   GetBillingEmailRequest,
   GetBillingEmailSecurity,
@@ -126,25 +126,6 @@ export class Usage extends ClientSDK {
     options?: RequestOptions,
   ): Promise<StripeSubscription> {
     return unwrapAsync(usageCancelStripeSubscription(
-      this,
-      request,
-      security,
-      options,
-    ));
-  }
-
-  /**
-   * createCheckout usage
-   *
-   * @remarks
-   * Create a checkout link for upgrading to the business plan
-   */
-  async createCheckout(
-    request?: CreateCheckoutRequest | undefined,
-    security?: CreateCheckoutSecurity | undefined,
-    options?: RequestOptions,
-  ): Promise<string> {
-    return unwrapAsync(usageCreateCheckout(
       this,
       request,
       security,
@@ -221,6 +202,25 @@ export class Usage extends ClientSDK {
     options?: RequestOptions,
   ): Promise<string> {
     return unwrapAsync(usageCreateTopUpCheckout(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * createTrialPaymentMethodCheckout usage
+   *
+   * @remarks
+   * Create an embedded Stripe Checkout session that saves a card to start the organization's free trial
+   */
+  async createTrialPaymentMethodCheckout(
+    request?: CreateTrialPaymentMethodCheckoutRequest | undefined,
+    security?: CreateTrialPaymentMethodCheckoutSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<StripeEmbeddedCheckout> {
+    return unwrapAsync(usageCreateTrialPaymentMethodCheckout(
       this,
       request,
       security,

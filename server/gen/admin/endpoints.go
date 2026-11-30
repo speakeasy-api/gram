@@ -17,110 +17,152 @@ import (
 
 // Endpoints wraps the "admin" service endpoints.
 type Endpoints struct {
-	Login                                   goa.Endpoint
-	Callback                                goa.Endpoint
-	Logout                                  goa.Endpoint
-	GetSession                              goa.Endpoint
-	GetOrganizationFeatures                 goa.Endpoint
-	SetOrganizationFeature                  goa.Endpoint
-	GetOrganizationChatAnalysisSettings     goa.Endpoint
-	SetOrganizationChatAnalysisSettings     goa.Endpoint
-	TriggerOrganizationChatAnalysis         goa.Endpoint
-	OpenOrganizationInDashboard             goa.Endpoint
-	GetProject                              goa.Endpoint
-	UpdateOrganization                      goa.Endpoint
-	BulkUpdateAccountType                   goa.Endpoint
-	DisableOrganization                     goa.Endpoint
-	EnableOrganization                      goa.Endpoint
-	GetOrganization                         goa.Endpoint
-	ListOrganizationMembers                 goa.Endpoint
-	ListOrganizationProjects                goa.Endpoint
-	ListProjectMcpServers                   goa.Endpoint
-	ListOrganizationActivity                goa.Endpoint
-	ListUsers                               goa.Endpoint
-	ListUserOrganizations                   goa.Endpoint
-	ListOrganizations                       goa.Endpoint
-	ExtendTrial                             goa.Endpoint
-	CreateOrganization                      goa.Endpoint
-	RearmTrial                              goa.Endpoint
-	GetOrganizationStats                    goa.Endpoint
-	RepairInferenceKey                      goa.Endpoint
-	GetInferenceKeys                        goa.Endpoint
-	SetInferenceKeyMonthlyLimit             goa.Endpoint
-	GetInferenceSpendHistory                goa.Endpoint
-	GetPaygBillingSummary                   goa.Endpoint
-	GetStripeCustomer                       goa.Endpoint
-	SetStripeCustomer                       goa.Endpoint
-	SetAdoptionDashboardURL                 goa.Endpoint
-	GetStripeSubscription                   goa.Endpoint
-	CancelStripeSubscription                goa.Endpoint
-	ResumeStripeSubscription                goa.Endpoint
-	MarkEnterpriseTrialConverted            goa.Endpoint
-	CreateGlobalIssuer                      goa.Endpoint
-	GetGlobalIssuerDuplicatePreflight       goa.Endpoint
-	ListGlobalIssuers                       goa.Endpoint
-	GetGlobalIssuer                         goa.Endpoint
-	UpdateGlobalIssuer                      goa.Endpoint
-	DeleteGlobalIssuer                      goa.Endpoint
-	FetchGlobalIssuerMetadata               goa.Endpoint
-	RefreshGlobalIssuerMetadata             goa.Endpoint
-	ListGlobalIssuerConvergenceCandidates   goa.Endpoint
-	GetGlobalIssuerMigratePreflight         goa.Endpoint
-	MigrateToGlobalIssuer                   goa.Endpoint
-	UploadPlatformImage                     goa.Endpoint
-	ServeImage                              goa.Endpoint
-	StartTrial                              goa.Endpoint
-	ChangeTrialEndDate                      goa.Endpoint
-	GetMeterUsage                           goa.Endpoint
-	GetSpendBreakdown                       goa.Endpoint
-	GetSupportMatrix                        goa.Endpoint
-	UpdateSupportMatrix                     goa.Endpoint
-	GetSupportCoverage                      goa.Endpoint
-	DescribeMcpServerHealth                 goa.Endpoint
-	GetMcpServerToolCalls                   goa.Endpoint
-	GetHookClients                          goa.Endpoint
-	ListExternalMcpMigrationCandidates      goa.Endpoint
-	PreviewExternalMcpMigration             goa.Endpoint
-	MigrateExternalMcpServers               goa.Endpoint
-	ListRegistryPromotionCandidates         goa.Endpoint
-	GetRegistryPromotionCandidate           goa.Endpoint
-	PromoteRegistryCandidate                goa.Endpoint
-	CurateRegistryPromotionCandidate        goa.Endpoint
-	RetryRegistryPromotionDocs              goa.Endpoint
-	GetRegistryOktaCandidates               goa.Endpoint
-	ListRegistryOktaUnmapped                goa.Endpoint
-	ListRegistryEntries                     goa.Endpoint
-	GetRegistryEntry                        goa.Endpoint
-	CreateRegistryEntry                     goa.Endpoint
-	SaveRegistryEntry                       goa.Endpoint
-	SetRegistryEntryPublished               goa.Endpoint
-	ListOnboardingSteps                     goa.Endpoint
-	GetOnboardingStackOptions               goa.Endpoint
-	GetOrganizationOnboardingStack          goa.Endpoint
-	SetOrganizationOnboardingStack          goa.Endpoint
-	ListOnboardingUseCases                  goa.Endpoint
-	CreateOnboardingUseCase                 goa.Endpoint
-	UpdateOnboardingUseCase                 goa.Endpoint
-	DeleteOnboardingUseCase                 goa.Endpoint
-	ListOnboardingPlaybooks                 goa.Endpoint
-	CreateOnboardingPlaybook                goa.Endpoint
-	UpdateOnboardingPlaybook                goa.Endpoint
-	DeleteOnboardingPlaybook                goa.Endpoint
-	CloneOnboardingPlaybook                 goa.Endpoint
-	GetOrganizationOnboardingPlaybook       goa.Endpoint
-	AssignOrganizationOnboardingPlaybook    goa.Endpoint
-	ListSignupOffers                        goa.Endpoint
-	CreateSignupOffer                       goa.Endpoint
-	UpdateSignupOffer                       goa.Endpoint
-	GetStripeSubscriptionCandidate          goa.Endpoint
-	SetStripeSubscription                   goa.Endpoint
-	ListCustomerUsage                       goa.Endpoint
-	ListUpstreamOAuthMigrationOrganizations goa.Endpoint
-	GetUpstreamOAuthMigrationStatus         goa.Endpoint
-	RunUpstreamOAuthMigration               goa.Endpoint
-	EnableUpstreamAuthEnforcement           goa.Endpoint
-	DisableUpstreamAuthEnforcement          goa.Endpoint
-	BackfillMcpAuthGrants                   goa.Endpoint
+	Login                                      goa.Endpoint
+	Callback                                   goa.Endpoint
+	Logout                                     goa.Endpoint
+	GetSession                                 goa.Endpoint
+	GetOrganizationFeatures                    goa.Endpoint
+	SetOrganizationFeature                     goa.Endpoint
+	GetOrganizationChatAnalysisSettings        goa.Endpoint
+	SetOrganizationChatAnalysisSettings        goa.Endpoint
+	TriggerOrganizationChatAnalysis            goa.Endpoint
+	OpenOrganizationInDashboard                goa.Endpoint
+	GetProject                                 goa.Endpoint
+	UpdateOrganization                         goa.Endpoint
+	BulkUpdateAccountType                      goa.Endpoint
+	DisableOrganization                        goa.Endpoint
+	EnableOrganization                         goa.Endpoint
+	ResolveOrganizations                       goa.Endpoint
+	BulkDisableOrganizations                   goa.Endpoint
+	GetOrganization                            goa.Endpoint
+	ListOrganizationMembers                    goa.Endpoint
+	ListOrganizationProjects                   goa.Endpoint
+	ListProjectMcpServers                      goa.Endpoint
+	ListOrganizationActivity                   goa.Endpoint
+	ListUsers                                  goa.Endpoint
+	ListUserOrganizations                      goa.Endpoint
+	ListOrganizations                          goa.Endpoint
+	ExtendTrial                                goa.Endpoint
+	CreateOrganization                         goa.Endpoint
+	RearmTrial                                 goa.Endpoint
+	GetOrganizationStats                       goa.Endpoint
+	RepairInferenceKey                         goa.Endpoint
+	GetInferenceKeys                           goa.Endpoint
+	SetInferenceKeyMonthlyLimit                goa.Endpoint
+	GetInferenceSpendHistory                   goa.Endpoint
+	GetPaygBillingSummary                      goa.Endpoint
+	GetStripeCustomer                          goa.Endpoint
+	SetStripeCustomer                          goa.Endpoint
+	SetAdoptionDashboardURL                    goa.Endpoint
+	GetStripeSubscription                      goa.Endpoint
+	CancelStripeSubscription                   goa.Endpoint
+	ResumeStripeSubscription                   goa.Endpoint
+	MarkEnterpriseTrialConverted               goa.Endpoint
+	CreateGlobalIssuer                         goa.Endpoint
+	GetGlobalIssuerDuplicatePreflight          goa.Endpoint
+	ListGlobalIssuers                          goa.Endpoint
+	GetGlobalIssuer                            goa.Endpoint
+	UpdateGlobalIssuer                         goa.Endpoint
+	DeleteGlobalIssuer                         goa.Endpoint
+	FetchGlobalIssuerMetadata                  goa.Endpoint
+	RefreshGlobalIssuerMetadata                goa.Endpoint
+	ListGlobalIssuerConvergenceCandidates      goa.Endpoint
+	GetGlobalIssuerMigratePreflight            goa.Endpoint
+	MigrateToGlobalIssuer                      goa.Endpoint
+	UploadPlatformImage                        goa.Endpoint
+	ServeImage                                 goa.Endpoint
+	StartTrial                                 goa.Endpoint
+	ChangeTrialEndDate                         goa.Endpoint
+	GetMeterUsage                              goa.Endpoint
+	GetSpendBreakdown                          goa.Endpoint
+	GetSupportMatrix                           goa.Endpoint
+	UpdateSupportMatrix                        goa.Endpoint
+	GetSupportCoverage                         goa.Endpoint
+	DescribeMcpServerHealth                    goa.Endpoint
+	SetMcpServerScopePin                       goa.Endpoint
+	GetMcpServerToolCalls                      goa.Endpoint
+	GetHookClients                             goa.Endpoint
+	GetOrganizationHookFleet                   goa.Endpoint
+	ListRegistryPromotionCandidates            goa.Endpoint
+	GetRegistryPromotionCandidate              goa.Endpoint
+	PromoteRegistryCandidate                   goa.Endpoint
+	CurateRegistryPromotionCandidate           goa.Endpoint
+	RetryRegistryPromotionDocs                 goa.Endpoint
+	GetRegistryOktaCandidates                  goa.Endpoint
+	ListRegistryOktaUnmapped                   goa.Endpoint
+	ListRegistryEntries                        goa.Endpoint
+	GetRegistryEntry                           goa.Endpoint
+	CreateRegistryEntry                        goa.Endpoint
+	SaveRegistryEntry                          goa.Endpoint
+	SetRegistryEntryPublished                  goa.Endpoint
+	ListOnboardingSteps                        goa.Endpoint
+	GetOnboardingStackOptions                  goa.Endpoint
+	GetOrganizationOnboardingStack             goa.Endpoint
+	SetOrganizationOnboardingStack             goa.Endpoint
+	ListOnboardingUseCases                     goa.Endpoint
+	CreateOnboardingUseCase                    goa.Endpoint
+	UpdateOnboardingUseCase                    goa.Endpoint
+	DeleteOnboardingUseCase                    goa.Endpoint
+	ListOnboardingPlaybooks                    goa.Endpoint
+	CreateOnboardingPlaybook                   goa.Endpoint
+	UpdateOnboardingPlaybook                   goa.Endpoint
+	DeleteOnboardingPlaybook                   goa.Endpoint
+	CloneOnboardingPlaybook                    goa.Endpoint
+	GetOrganizationOnboardingPlaybook          goa.Endpoint
+	AssignOrganizationOnboardingPlaybook       goa.Endpoint
+	ListSignupOffers                           goa.Endpoint
+	CreateSignupOffer                          goa.Endpoint
+	UpdateSignupOffer                          goa.Endpoint
+	GetSelfServeStatus                         goa.Endpoint
+	SetSelfServeDisabled                       goa.Endpoint
+	ListPlatformMcpFeedback                    goa.Endpoint
+	GetStripeSubscriptionCandidate             goa.Endpoint
+	SetStripeSubscription                      goa.Endpoint
+	ListCustomerUsage                          goa.Endpoint
+	ListUpstreamOAuthMigrationOrganizations    goa.Endpoint
+	GetUpstreamOAuthMigrationStatus            goa.Endpoint
+	RunUpstreamOAuthMigration                  goa.Endpoint
+	EnableUpstreamAuthEnforcement              goa.Endpoint
+	DisableUpstreamAuthEnforcement             goa.Endpoint
+	BackfillMcpAuthGrants                      goa.Endpoint
+	BackfillMcpConnectGrants                   goa.Endpoint
+	GetSecretBackfills                         goa.Endpoint
+	RunMarketplaceTokenBackfill                goa.Endpoint
+	RunRunnerKeyOrganizationBackfill           goa.Endpoint
+	GetProjectRedeployPreview                  goa.Endpoint
+	RedeployProject                            goa.Endpoint
+	ListCustomDomains                          goa.Endpoint
+	ListPlatformExternalCredentials            goa.Endpoint
+	GetGcpIamPlatformCredential                goa.Endpoint
+	CreateGcpIamPlatformCredential             goa.Endpoint
+	UpdateGcpIamPlatformCredential             goa.Endpoint
+	VerifyGcpIamPlatformCredential             goa.Endpoint
+	DeleteGcpIamPlatformCredential             goa.Endpoint
+	GetMemoryEvalOptions                       goa.Endpoint
+	ListMemoryEvalRuns                         goa.Endpoint
+	GetMemoryEvalRun                           goa.Endpoint
+	StartMemoryEvalRun                         goa.Endpoint
+	ListAssistantOrganizations                 goa.Endpoint
+	RepairOrganizationAssistantAgentNames      goa.Endpoint
+	BackfillOrganizationAssistantBuiltinGrants goa.Endpoint
+	MigrateOrganizationAssistantSlack          goa.Endpoint
+	ListOrganizationAssistants                 goa.Endpoint
+	MigrateOrganizationAssistantIdentities     goa.Endpoint
+	MigrateOrganizationAssistantsToKit         goa.Endpoint
+	GetHooksRollout                            goa.Endpoint
+	GetHooksReleaseProgress                    goa.Endpoint
+	SetHooksRolloutDefault                     goa.Endpoint
+	GetOrganizationHooksRollout                goa.Endpoint
+	SetOrganizationHooksRollout                goa.Endpoint
+	ClearOrganizationHooksRollout              goa.Endpoint
+	ListTailscaleOAuthMigration                goa.Endpoint
+	RunTailscaleOAuthMigrationStep             goa.Endpoint
+	GetOrganizationEncryption                  goa.Endpoint
+	ListOrganizationEncryptionTransitions      goa.Endpoint
+	EnrollOrganizationEncryption               goa.Endpoint
+	RollbackOrganizationEncryption             goa.Endpoint
+	RunOrganizationEncryption                  goa.Endpoint
+	FinalizeOrganizationEncryption             goa.Endpoint
 }
 
 // UploadPlatformImageRequestData holds both the payload and the HTTP request
@@ -146,110 +188,152 @@ func NewEndpoints(s Service) *Endpoints {
 	// Casting service to Auther interface
 	a := s.(Auther)
 	return &Endpoints{
-		Login:                                   NewLoginEndpoint(s),
-		Callback:                                NewCallbackEndpoint(s),
-		Logout:                                  NewLogoutEndpoint(s),
-		GetSession:                              NewGetSessionEndpoint(s, a.APIKeyAuth),
-		GetOrganizationFeatures:                 NewGetOrganizationFeaturesEndpoint(s, a.APIKeyAuth),
-		SetOrganizationFeature:                  NewSetOrganizationFeatureEndpoint(s, a.APIKeyAuth),
-		GetOrganizationChatAnalysisSettings:     NewGetOrganizationChatAnalysisSettingsEndpoint(s, a.APIKeyAuth),
-		SetOrganizationChatAnalysisSettings:     NewSetOrganizationChatAnalysisSettingsEndpoint(s, a.APIKeyAuth),
-		TriggerOrganizationChatAnalysis:         NewTriggerOrganizationChatAnalysisEndpoint(s, a.APIKeyAuth),
-		OpenOrganizationInDashboard:             NewOpenOrganizationInDashboardEndpoint(s, a.APIKeyAuth),
-		GetProject:                              NewGetProjectEndpoint(s, a.APIKeyAuth),
-		UpdateOrganization:                      NewUpdateOrganizationEndpoint(s, a.APIKeyAuth),
-		BulkUpdateAccountType:                   NewBulkUpdateAccountTypeEndpoint(s, a.APIKeyAuth),
-		DisableOrganization:                     NewDisableOrganizationEndpoint(s, a.APIKeyAuth),
-		EnableOrganization:                      NewEnableOrganizationEndpoint(s, a.APIKeyAuth),
-		GetOrganization:                         NewGetOrganizationEndpoint(s, a.APIKeyAuth),
-		ListOrganizationMembers:                 NewListOrganizationMembersEndpoint(s, a.APIKeyAuth),
-		ListOrganizationProjects:                NewListOrganizationProjectsEndpoint(s, a.APIKeyAuth),
-		ListProjectMcpServers:                   NewListProjectMcpServersEndpoint(s, a.APIKeyAuth),
-		ListOrganizationActivity:                NewListOrganizationActivityEndpoint(s, a.APIKeyAuth),
-		ListUsers:                               NewListUsersEndpoint(s, a.APIKeyAuth),
-		ListUserOrganizations:                   NewListUserOrganizationsEndpoint(s, a.APIKeyAuth),
-		ListOrganizations:                       NewListOrganizationsEndpoint(s, a.APIKeyAuth),
-		ExtendTrial:                             NewExtendTrialEndpoint(s, a.APIKeyAuth),
-		CreateOrganization:                      NewCreateOrganizationEndpoint(s, a.APIKeyAuth),
-		RearmTrial:                              NewRearmTrialEndpoint(s, a.APIKeyAuth),
-		GetOrganizationStats:                    NewGetOrganizationStatsEndpoint(s, a.APIKeyAuth),
-		RepairInferenceKey:                      NewRepairInferenceKeyEndpoint(s, a.APIKeyAuth),
-		GetInferenceKeys:                        NewGetInferenceKeysEndpoint(s, a.APIKeyAuth),
-		SetInferenceKeyMonthlyLimit:             NewSetInferenceKeyMonthlyLimitEndpoint(s, a.APIKeyAuth),
-		GetInferenceSpendHistory:                NewGetInferenceSpendHistoryEndpoint(s, a.APIKeyAuth),
-		GetPaygBillingSummary:                   NewGetPaygBillingSummaryEndpoint(s, a.APIKeyAuth),
-		GetStripeCustomer:                       NewGetStripeCustomerEndpoint(s, a.APIKeyAuth),
-		SetStripeCustomer:                       NewSetStripeCustomerEndpoint(s, a.APIKeyAuth),
-		SetAdoptionDashboardURL:                 NewSetAdoptionDashboardURLEndpoint(s, a.APIKeyAuth),
-		GetStripeSubscription:                   NewGetStripeSubscriptionEndpoint(s, a.APIKeyAuth),
-		CancelStripeSubscription:                NewCancelStripeSubscriptionEndpoint(s, a.APIKeyAuth),
-		ResumeStripeSubscription:                NewResumeStripeSubscriptionEndpoint(s, a.APIKeyAuth),
-		MarkEnterpriseTrialConverted:            NewMarkEnterpriseTrialConvertedEndpoint(s, a.APIKeyAuth),
-		CreateGlobalIssuer:                      NewCreateGlobalIssuerEndpoint(s, a.APIKeyAuth),
-		GetGlobalIssuerDuplicatePreflight:       NewGetGlobalIssuerDuplicatePreflightEndpoint(s, a.APIKeyAuth),
-		ListGlobalIssuers:                       NewListGlobalIssuersEndpoint(s, a.APIKeyAuth),
-		GetGlobalIssuer:                         NewGetGlobalIssuerEndpoint(s, a.APIKeyAuth),
-		UpdateGlobalIssuer:                      NewUpdateGlobalIssuerEndpoint(s, a.APIKeyAuth),
-		DeleteGlobalIssuer:                      NewDeleteGlobalIssuerEndpoint(s, a.APIKeyAuth),
-		FetchGlobalIssuerMetadata:               NewFetchGlobalIssuerMetadataEndpoint(s, a.APIKeyAuth),
-		RefreshGlobalIssuerMetadata:             NewRefreshGlobalIssuerMetadataEndpoint(s, a.APIKeyAuth),
-		ListGlobalIssuerConvergenceCandidates:   NewListGlobalIssuerConvergenceCandidatesEndpoint(s, a.APIKeyAuth),
-		GetGlobalIssuerMigratePreflight:         NewGetGlobalIssuerMigratePreflightEndpoint(s, a.APIKeyAuth),
-		MigrateToGlobalIssuer:                   NewMigrateToGlobalIssuerEndpoint(s, a.APIKeyAuth),
-		UploadPlatformImage:                     NewUploadPlatformImageEndpoint(s, a.APIKeyAuth),
-		ServeImage:                              NewServeImageEndpoint(s),
-		StartTrial:                              NewStartTrialEndpoint(s, a.APIKeyAuth),
-		ChangeTrialEndDate:                      NewChangeTrialEndDateEndpoint(s, a.APIKeyAuth),
-		GetMeterUsage:                           NewGetMeterUsageEndpoint(s, a.APIKeyAuth),
-		GetSpendBreakdown:                       NewGetSpendBreakdownEndpoint(s, a.APIKeyAuth),
-		GetSupportMatrix:                        NewGetSupportMatrixEndpoint(s, a.APIKeyAuth),
-		UpdateSupportMatrix:                     NewUpdateSupportMatrixEndpoint(s, a.APIKeyAuth),
-		GetSupportCoverage:                      NewGetSupportCoverageEndpoint(s, a.APIKeyAuth),
-		DescribeMcpServerHealth:                 NewDescribeMcpServerHealthEndpoint(s, a.APIKeyAuth),
-		GetMcpServerToolCalls:                   NewGetMcpServerToolCallsEndpoint(s, a.APIKeyAuth),
-		GetHookClients:                          NewGetHookClientsEndpoint(s, a.APIKeyAuth),
-		ListExternalMcpMigrationCandidates:      NewListExternalMcpMigrationCandidatesEndpoint(s, a.APIKeyAuth),
-		PreviewExternalMcpMigration:             NewPreviewExternalMcpMigrationEndpoint(s, a.APIKeyAuth),
-		MigrateExternalMcpServers:               NewMigrateExternalMcpServersEndpoint(s, a.APIKeyAuth),
-		ListRegistryPromotionCandidates:         NewListRegistryPromotionCandidatesEndpoint(s, a.APIKeyAuth),
-		GetRegistryPromotionCandidate:           NewGetRegistryPromotionCandidateEndpoint(s, a.APIKeyAuth),
-		PromoteRegistryCandidate:                NewPromoteRegistryCandidateEndpoint(s, a.APIKeyAuth),
-		CurateRegistryPromotionCandidate:        NewCurateRegistryPromotionCandidateEndpoint(s, a.APIKeyAuth),
-		RetryRegistryPromotionDocs:              NewRetryRegistryPromotionDocsEndpoint(s, a.APIKeyAuth),
-		GetRegistryOktaCandidates:               NewGetRegistryOktaCandidatesEndpoint(s, a.APIKeyAuth),
-		ListRegistryOktaUnmapped:                NewListRegistryOktaUnmappedEndpoint(s, a.APIKeyAuth),
-		ListRegistryEntries:                     NewListRegistryEntriesEndpoint(s, a.APIKeyAuth),
-		GetRegistryEntry:                        NewGetRegistryEntryEndpoint(s, a.APIKeyAuth),
-		CreateRegistryEntry:                     NewCreateRegistryEntryEndpoint(s, a.APIKeyAuth),
-		SaveRegistryEntry:                       NewSaveRegistryEntryEndpoint(s, a.APIKeyAuth),
-		SetRegistryEntryPublished:               NewSetRegistryEntryPublishedEndpoint(s, a.APIKeyAuth),
-		ListOnboardingSteps:                     NewListOnboardingStepsEndpoint(s, a.APIKeyAuth),
-		GetOnboardingStackOptions:               NewGetOnboardingStackOptionsEndpoint(s, a.APIKeyAuth),
-		GetOrganizationOnboardingStack:          NewGetOrganizationOnboardingStackEndpoint(s, a.APIKeyAuth),
-		SetOrganizationOnboardingStack:          NewSetOrganizationOnboardingStackEndpoint(s, a.APIKeyAuth),
-		ListOnboardingUseCases:                  NewListOnboardingUseCasesEndpoint(s, a.APIKeyAuth),
-		CreateOnboardingUseCase:                 NewCreateOnboardingUseCaseEndpoint(s, a.APIKeyAuth),
-		UpdateOnboardingUseCase:                 NewUpdateOnboardingUseCaseEndpoint(s, a.APIKeyAuth),
-		DeleteOnboardingUseCase:                 NewDeleteOnboardingUseCaseEndpoint(s, a.APIKeyAuth),
-		ListOnboardingPlaybooks:                 NewListOnboardingPlaybooksEndpoint(s, a.APIKeyAuth),
-		CreateOnboardingPlaybook:                NewCreateOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
-		UpdateOnboardingPlaybook:                NewUpdateOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
-		DeleteOnboardingPlaybook:                NewDeleteOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
-		CloneOnboardingPlaybook:                 NewCloneOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
-		GetOrganizationOnboardingPlaybook:       NewGetOrganizationOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
-		AssignOrganizationOnboardingPlaybook:    NewAssignOrganizationOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
-		ListSignupOffers:                        NewListSignupOffersEndpoint(s, a.APIKeyAuth),
-		CreateSignupOffer:                       NewCreateSignupOfferEndpoint(s, a.APIKeyAuth),
-		UpdateSignupOffer:                       NewUpdateSignupOfferEndpoint(s, a.APIKeyAuth),
-		GetStripeSubscriptionCandidate:          NewGetStripeSubscriptionCandidateEndpoint(s, a.APIKeyAuth),
-		SetStripeSubscription:                   NewSetStripeSubscriptionEndpoint(s, a.APIKeyAuth),
-		ListCustomerUsage:                       NewListCustomerUsageEndpoint(s, a.APIKeyAuth),
-		ListUpstreamOAuthMigrationOrganizations: NewListUpstreamOAuthMigrationOrganizationsEndpoint(s, a.APIKeyAuth),
-		GetUpstreamOAuthMigrationStatus:         NewGetUpstreamOAuthMigrationStatusEndpoint(s, a.APIKeyAuth),
-		RunUpstreamOAuthMigration:               NewRunUpstreamOAuthMigrationEndpoint(s, a.APIKeyAuth),
-		EnableUpstreamAuthEnforcement:           NewEnableUpstreamAuthEnforcementEndpoint(s, a.APIKeyAuth),
-		DisableUpstreamAuthEnforcement:          NewDisableUpstreamAuthEnforcementEndpoint(s, a.APIKeyAuth),
-		BackfillMcpAuthGrants:                   NewBackfillMcpAuthGrantsEndpoint(s, a.APIKeyAuth),
+		Login:                                      NewLoginEndpoint(s),
+		Callback:                                   NewCallbackEndpoint(s),
+		Logout:                                     NewLogoutEndpoint(s),
+		GetSession:                                 NewGetSessionEndpoint(s, a.APIKeyAuth),
+		GetOrganizationFeatures:                    NewGetOrganizationFeaturesEndpoint(s, a.APIKeyAuth),
+		SetOrganizationFeature:                     NewSetOrganizationFeatureEndpoint(s, a.APIKeyAuth),
+		GetOrganizationChatAnalysisSettings:        NewGetOrganizationChatAnalysisSettingsEndpoint(s, a.APIKeyAuth),
+		SetOrganizationChatAnalysisSettings:        NewSetOrganizationChatAnalysisSettingsEndpoint(s, a.APIKeyAuth),
+		TriggerOrganizationChatAnalysis:            NewTriggerOrganizationChatAnalysisEndpoint(s, a.APIKeyAuth),
+		OpenOrganizationInDashboard:                NewOpenOrganizationInDashboardEndpoint(s, a.APIKeyAuth),
+		GetProject:                                 NewGetProjectEndpoint(s, a.APIKeyAuth),
+		UpdateOrganization:                         NewUpdateOrganizationEndpoint(s, a.APIKeyAuth),
+		BulkUpdateAccountType:                      NewBulkUpdateAccountTypeEndpoint(s, a.APIKeyAuth),
+		DisableOrganization:                        NewDisableOrganizationEndpoint(s, a.APIKeyAuth),
+		EnableOrganization:                         NewEnableOrganizationEndpoint(s, a.APIKeyAuth),
+		ResolveOrganizations:                       NewResolveOrganizationsEndpoint(s, a.APIKeyAuth),
+		BulkDisableOrganizations:                   NewBulkDisableOrganizationsEndpoint(s, a.APIKeyAuth),
+		GetOrganization:                            NewGetOrganizationEndpoint(s, a.APIKeyAuth),
+		ListOrganizationMembers:                    NewListOrganizationMembersEndpoint(s, a.APIKeyAuth),
+		ListOrganizationProjects:                   NewListOrganizationProjectsEndpoint(s, a.APIKeyAuth),
+		ListProjectMcpServers:                      NewListProjectMcpServersEndpoint(s, a.APIKeyAuth),
+		ListOrganizationActivity:                   NewListOrganizationActivityEndpoint(s, a.APIKeyAuth),
+		ListUsers:                                  NewListUsersEndpoint(s, a.APIKeyAuth),
+		ListUserOrganizations:                      NewListUserOrganizationsEndpoint(s, a.APIKeyAuth),
+		ListOrganizations:                          NewListOrganizationsEndpoint(s, a.APIKeyAuth),
+		ExtendTrial:                                NewExtendTrialEndpoint(s, a.APIKeyAuth),
+		CreateOrganization:                         NewCreateOrganizationEndpoint(s, a.APIKeyAuth),
+		RearmTrial:                                 NewRearmTrialEndpoint(s, a.APIKeyAuth),
+		GetOrganizationStats:                       NewGetOrganizationStatsEndpoint(s, a.APIKeyAuth),
+		RepairInferenceKey:                         NewRepairInferenceKeyEndpoint(s, a.APIKeyAuth),
+		GetInferenceKeys:                           NewGetInferenceKeysEndpoint(s, a.APIKeyAuth),
+		SetInferenceKeyMonthlyLimit:                NewSetInferenceKeyMonthlyLimitEndpoint(s, a.APIKeyAuth),
+		GetInferenceSpendHistory:                   NewGetInferenceSpendHistoryEndpoint(s, a.APIKeyAuth),
+		GetPaygBillingSummary:                      NewGetPaygBillingSummaryEndpoint(s, a.APIKeyAuth),
+		GetStripeCustomer:                          NewGetStripeCustomerEndpoint(s, a.APIKeyAuth),
+		SetStripeCustomer:                          NewSetStripeCustomerEndpoint(s, a.APIKeyAuth),
+		SetAdoptionDashboardURL:                    NewSetAdoptionDashboardURLEndpoint(s, a.APIKeyAuth),
+		GetStripeSubscription:                      NewGetStripeSubscriptionEndpoint(s, a.APIKeyAuth),
+		CancelStripeSubscription:                   NewCancelStripeSubscriptionEndpoint(s, a.APIKeyAuth),
+		ResumeStripeSubscription:                   NewResumeStripeSubscriptionEndpoint(s, a.APIKeyAuth),
+		MarkEnterpriseTrialConverted:               NewMarkEnterpriseTrialConvertedEndpoint(s, a.APIKeyAuth),
+		CreateGlobalIssuer:                         NewCreateGlobalIssuerEndpoint(s, a.APIKeyAuth),
+		GetGlobalIssuerDuplicatePreflight:          NewGetGlobalIssuerDuplicatePreflightEndpoint(s, a.APIKeyAuth),
+		ListGlobalIssuers:                          NewListGlobalIssuersEndpoint(s, a.APIKeyAuth),
+		GetGlobalIssuer:                            NewGetGlobalIssuerEndpoint(s, a.APIKeyAuth),
+		UpdateGlobalIssuer:                         NewUpdateGlobalIssuerEndpoint(s, a.APIKeyAuth),
+		DeleteGlobalIssuer:                         NewDeleteGlobalIssuerEndpoint(s, a.APIKeyAuth),
+		FetchGlobalIssuerMetadata:                  NewFetchGlobalIssuerMetadataEndpoint(s, a.APIKeyAuth),
+		RefreshGlobalIssuerMetadata:                NewRefreshGlobalIssuerMetadataEndpoint(s, a.APIKeyAuth),
+		ListGlobalIssuerConvergenceCandidates:      NewListGlobalIssuerConvergenceCandidatesEndpoint(s, a.APIKeyAuth),
+		GetGlobalIssuerMigratePreflight:            NewGetGlobalIssuerMigratePreflightEndpoint(s, a.APIKeyAuth),
+		MigrateToGlobalIssuer:                      NewMigrateToGlobalIssuerEndpoint(s, a.APIKeyAuth),
+		UploadPlatformImage:                        NewUploadPlatformImageEndpoint(s, a.APIKeyAuth),
+		ServeImage:                                 NewServeImageEndpoint(s),
+		StartTrial:                                 NewStartTrialEndpoint(s, a.APIKeyAuth),
+		ChangeTrialEndDate:                         NewChangeTrialEndDateEndpoint(s, a.APIKeyAuth),
+		GetMeterUsage:                              NewGetMeterUsageEndpoint(s, a.APIKeyAuth),
+		GetSpendBreakdown:                          NewGetSpendBreakdownEndpoint(s, a.APIKeyAuth),
+		GetSupportMatrix:                           NewGetSupportMatrixEndpoint(s, a.APIKeyAuth),
+		UpdateSupportMatrix:                        NewUpdateSupportMatrixEndpoint(s, a.APIKeyAuth),
+		GetSupportCoverage:                         NewGetSupportCoverageEndpoint(s, a.APIKeyAuth),
+		DescribeMcpServerHealth:                    NewDescribeMcpServerHealthEndpoint(s, a.APIKeyAuth),
+		SetMcpServerScopePin:                       NewSetMcpServerScopePinEndpoint(s, a.APIKeyAuth),
+		GetMcpServerToolCalls:                      NewGetMcpServerToolCallsEndpoint(s, a.APIKeyAuth),
+		GetHookClients:                             NewGetHookClientsEndpoint(s, a.APIKeyAuth),
+		GetOrganizationHookFleet:                   NewGetOrganizationHookFleetEndpoint(s, a.APIKeyAuth),
+		ListRegistryPromotionCandidates:            NewListRegistryPromotionCandidatesEndpoint(s, a.APIKeyAuth),
+		GetRegistryPromotionCandidate:              NewGetRegistryPromotionCandidateEndpoint(s, a.APIKeyAuth),
+		PromoteRegistryCandidate:                   NewPromoteRegistryCandidateEndpoint(s, a.APIKeyAuth),
+		CurateRegistryPromotionCandidate:           NewCurateRegistryPromotionCandidateEndpoint(s, a.APIKeyAuth),
+		RetryRegistryPromotionDocs:                 NewRetryRegistryPromotionDocsEndpoint(s, a.APIKeyAuth),
+		GetRegistryOktaCandidates:                  NewGetRegistryOktaCandidatesEndpoint(s, a.APIKeyAuth),
+		ListRegistryOktaUnmapped:                   NewListRegistryOktaUnmappedEndpoint(s, a.APIKeyAuth),
+		ListRegistryEntries:                        NewListRegistryEntriesEndpoint(s, a.APIKeyAuth),
+		GetRegistryEntry:                           NewGetRegistryEntryEndpoint(s, a.APIKeyAuth),
+		CreateRegistryEntry:                        NewCreateRegistryEntryEndpoint(s, a.APIKeyAuth),
+		SaveRegistryEntry:                          NewSaveRegistryEntryEndpoint(s, a.APIKeyAuth),
+		SetRegistryEntryPublished:                  NewSetRegistryEntryPublishedEndpoint(s, a.APIKeyAuth),
+		ListOnboardingSteps:                        NewListOnboardingStepsEndpoint(s, a.APIKeyAuth),
+		GetOnboardingStackOptions:                  NewGetOnboardingStackOptionsEndpoint(s, a.APIKeyAuth),
+		GetOrganizationOnboardingStack:             NewGetOrganizationOnboardingStackEndpoint(s, a.APIKeyAuth),
+		SetOrganizationOnboardingStack:             NewSetOrganizationOnboardingStackEndpoint(s, a.APIKeyAuth),
+		ListOnboardingUseCases:                     NewListOnboardingUseCasesEndpoint(s, a.APIKeyAuth),
+		CreateOnboardingUseCase:                    NewCreateOnboardingUseCaseEndpoint(s, a.APIKeyAuth),
+		UpdateOnboardingUseCase:                    NewUpdateOnboardingUseCaseEndpoint(s, a.APIKeyAuth),
+		DeleteOnboardingUseCase:                    NewDeleteOnboardingUseCaseEndpoint(s, a.APIKeyAuth),
+		ListOnboardingPlaybooks:                    NewListOnboardingPlaybooksEndpoint(s, a.APIKeyAuth),
+		CreateOnboardingPlaybook:                   NewCreateOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
+		UpdateOnboardingPlaybook:                   NewUpdateOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
+		DeleteOnboardingPlaybook:                   NewDeleteOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
+		CloneOnboardingPlaybook:                    NewCloneOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
+		GetOrganizationOnboardingPlaybook:          NewGetOrganizationOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
+		AssignOrganizationOnboardingPlaybook:       NewAssignOrganizationOnboardingPlaybookEndpoint(s, a.APIKeyAuth),
+		ListSignupOffers:                           NewListSignupOffersEndpoint(s, a.APIKeyAuth),
+		CreateSignupOffer:                          NewCreateSignupOfferEndpoint(s, a.APIKeyAuth),
+		UpdateSignupOffer:                          NewUpdateSignupOfferEndpoint(s, a.APIKeyAuth),
+		GetSelfServeStatus:                         NewGetSelfServeStatusEndpoint(s, a.APIKeyAuth),
+		SetSelfServeDisabled:                       NewSetSelfServeDisabledEndpoint(s, a.APIKeyAuth),
+		ListPlatformMcpFeedback:                    NewListPlatformMcpFeedbackEndpoint(s, a.APIKeyAuth),
+		GetStripeSubscriptionCandidate:             NewGetStripeSubscriptionCandidateEndpoint(s, a.APIKeyAuth),
+		SetStripeSubscription:                      NewSetStripeSubscriptionEndpoint(s, a.APIKeyAuth),
+		ListCustomerUsage:                          NewListCustomerUsageEndpoint(s, a.APIKeyAuth),
+		ListUpstreamOAuthMigrationOrganizations:    NewListUpstreamOAuthMigrationOrganizationsEndpoint(s, a.APIKeyAuth),
+		GetUpstreamOAuthMigrationStatus:            NewGetUpstreamOAuthMigrationStatusEndpoint(s, a.APIKeyAuth),
+		RunUpstreamOAuthMigration:                  NewRunUpstreamOAuthMigrationEndpoint(s, a.APIKeyAuth),
+		EnableUpstreamAuthEnforcement:              NewEnableUpstreamAuthEnforcementEndpoint(s, a.APIKeyAuth),
+		DisableUpstreamAuthEnforcement:             NewDisableUpstreamAuthEnforcementEndpoint(s, a.APIKeyAuth),
+		BackfillMcpAuthGrants:                      NewBackfillMcpAuthGrantsEndpoint(s, a.APIKeyAuth),
+		BackfillMcpConnectGrants:                   NewBackfillMcpConnectGrantsEndpoint(s, a.APIKeyAuth),
+		GetSecretBackfills:                         NewGetSecretBackfillsEndpoint(s, a.APIKeyAuth),
+		RunMarketplaceTokenBackfill:                NewRunMarketplaceTokenBackfillEndpoint(s, a.APIKeyAuth),
+		RunRunnerKeyOrganizationBackfill:           NewRunRunnerKeyOrganizationBackfillEndpoint(s, a.APIKeyAuth),
+		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewEndpoint(s, a.APIKeyAuth),
+		RedeployProject:                            NewRedeployProjectEndpoint(s, a.APIKeyAuth),
+		ListCustomDomains:                          NewListCustomDomainsEndpoint(s, a.APIKeyAuth),
+		ListPlatformExternalCredentials:            NewListPlatformExternalCredentialsEndpoint(s, a.APIKeyAuth),
+		GetGcpIamPlatformCredential:                NewGetGcpIamPlatformCredentialEndpoint(s, a.APIKeyAuth),
+		CreateGcpIamPlatformCredential:             NewCreateGcpIamPlatformCredentialEndpoint(s, a.APIKeyAuth),
+		UpdateGcpIamPlatformCredential:             NewUpdateGcpIamPlatformCredentialEndpoint(s, a.APIKeyAuth),
+		VerifyGcpIamPlatformCredential:             NewVerifyGcpIamPlatformCredentialEndpoint(s, a.APIKeyAuth),
+		DeleteGcpIamPlatformCredential:             NewDeleteGcpIamPlatformCredentialEndpoint(s, a.APIKeyAuth),
+		GetMemoryEvalOptions:                       NewGetMemoryEvalOptionsEndpoint(s, a.APIKeyAuth),
+		ListMemoryEvalRuns:                         NewListMemoryEvalRunsEndpoint(s, a.APIKeyAuth),
+		GetMemoryEvalRun:                           NewGetMemoryEvalRunEndpoint(s, a.APIKeyAuth),
+		StartMemoryEvalRun:                         NewStartMemoryEvalRunEndpoint(s, a.APIKeyAuth),
+		ListAssistantOrganizations:                 NewListAssistantOrganizationsEndpoint(s, a.APIKeyAuth),
+		RepairOrganizationAssistantAgentNames:      NewRepairOrganizationAssistantAgentNamesEndpoint(s, a.APIKeyAuth),
+		BackfillOrganizationAssistantBuiltinGrants: NewBackfillOrganizationAssistantBuiltinGrantsEndpoint(s, a.APIKeyAuth),
+		MigrateOrganizationAssistantSlack:          NewMigrateOrganizationAssistantSlackEndpoint(s, a.APIKeyAuth),
+		ListOrganizationAssistants:                 NewListOrganizationAssistantsEndpoint(s, a.APIKeyAuth),
+		MigrateOrganizationAssistantIdentities:     NewMigrateOrganizationAssistantIdentitiesEndpoint(s, a.APIKeyAuth),
+		MigrateOrganizationAssistantsToKit:         NewMigrateOrganizationAssistantsToKitEndpoint(s, a.APIKeyAuth),
+		GetHooksRollout:                            NewGetHooksRolloutEndpoint(s, a.APIKeyAuth),
+		GetHooksReleaseProgress:                    NewGetHooksReleaseProgressEndpoint(s, a.APIKeyAuth),
+		SetHooksRolloutDefault:                     NewSetHooksRolloutDefaultEndpoint(s, a.APIKeyAuth),
+		GetOrganizationHooksRollout:                NewGetOrganizationHooksRolloutEndpoint(s, a.APIKeyAuth),
+		SetOrganizationHooksRollout:                NewSetOrganizationHooksRolloutEndpoint(s, a.APIKeyAuth),
+		ClearOrganizationHooksRollout:              NewClearOrganizationHooksRolloutEndpoint(s, a.APIKeyAuth),
+		ListTailscaleOAuthMigration:                NewListTailscaleOAuthMigrationEndpoint(s, a.APIKeyAuth),
+		RunTailscaleOAuthMigrationStep:             NewRunTailscaleOAuthMigrationStepEndpoint(s, a.APIKeyAuth),
+		GetOrganizationEncryption:                  NewGetOrganizationEncryptionEndpoint(s, a.APIKeyAuth),
+		ListOrganizationEncryptionTransitions:      NewListOrganizationEncryptionTransitionsEndpoint(s, a.APIKeyAuth),
+		EnrollOrganizationEncryption:               NewEnrollOrganizationEncryptionEndpoint(s, a.APIKeyAuth),
+		RollbackOrganizationEncryption:             NewRollbackOrganizationEncryptionEndpoint(s, a.APIKeyAuth),
+		RunOrganizationEncryption:                  NewRunOrganizationEncryptionEndpoint(s, a.APIKeyAuth),
+		FinalizeOrganizationEncryption:             NewFinalizeOrganizationEncryptionEndpoint(s, a.APIKeyAuth),
 	}
 }
 
@@ -270,6 +354,8 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.BulkUpdateAccountType = m(e.BulkUpdateAccountType)
 	e.DisableOrganization = m(e.DisableOrganization)
 	e.EnableOrganization = m(e.EnableOrganization)
+	e.ResolveOrganizations = m(e.ResolveOrganizations)
+	e.BulkDisableOrganizations = m(e.BulkDisableOrganizations)
 	e.GetOrganization = m(e.GetOrganization)
 	e.ListOrganizationMembers = m(e.ListOrganizationMembers)
 	e.ListOrganizationProjects = m(e.ListOrganizationProjects)
@@ -315,11 +401,10 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.UpdateSupportMatrix = m(e.UpdateSupportMatrix)
 	e.GetSupportCoverage = m(e.GetSupportCoverage)
 	e.DescribeMcpServerHealth = m(e.DescribeMcpServerHealth)
+	e.SetMcpServerScopePin = m(e.SetMcpServerScopePin)
 	e.GetMcpServerToolCalls = m(e.GetMcpServerToolCalls)
 	e.GetHookClients = m(e.GetHookClients)
-	e.ListExternalMcpMigrationCandidates = m(e.ListExternalMcpMigrationCandidates)
-	e.PreviewExternalMcpMigration = m(e.PreviewExternalMcpMigration)
-	e.MigrateExternalMcpServers = m(e.MigrateExternalMcpServers)
+	e.GetOrganizationHookFleet = m(e.GetOrganizationHookFleet)
 	e.ListRegistryPromotionCandidates = m(e.ListRegistryPromotionCandidates)
 	e.GetRegistryPromotionCandidate = m(e.GetRegistryPromotionCandidate)
 	e.PromoteRegistryCandidate = m(e.PromoteRegistryCandidate)
@@ -350,6 +435,9 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.ListSignupOffers = m(e.ListSignupOffers)
 	e.CreateSignupOffer = m(e.CreateSignupOffer)
 	e.UpdateSignupOffer = m(e.UpdateSignupOffer)
+	e.GetSelfServeStatus = m(e.GetSelfServeStatus)
+	e.SetSelfServeDisabled = m(e.SetSelfServeDisabled)
+	e.ListPlatformMcpFeedback = m(e.ListPlatformMcpFeedback)
 	e.GetStripeSubscriptionCandidate = m(e.GetStripeSubscriptionCandidate)
 	e.SetStripeSubscription = m(e.SetStripeSubscription)
 	e.ListCustomerUsage = m(e.ListCustomerUsage)
@@ -359,6 +447,44 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.EnableUpstreamAuthEnforcement = m(e.EnableUpstreamAuthEnforcement)
 	e.DisableUpstreamAuthEnforcement = m(e.DisableUpstreamAuthEnforcement)
 	e.BackfillMcpAuthGrants = m(e.BackfillMcpAuthGrants)
+	e.BackfillMcpConnectGrants = m(e.BackfillMcpConnectGrants)
+	e.GetSecretBackfills = m(e.GetSecretBackfills)
+	e.RunMarketplaceTokenBackfill = m(e.RunMarketplaceTokenBackfill)
+	e.RunRunnerKeyOrganizationBackfill = m(e.RunRunnerKeyOrganizationBackfill)
+	e.GetProjectRedeployPreview = m(e.GetProjectRedeployPreview)
+	e.RedeployProject = m(e.RedeployProject)
+	e.ListCustomDomains = m(e.ListCustomDomains)
+	e.ListPlatformExternalCredentials = m(e.ListPlatformExternalCredentials)
+	e.GetGcpIamPlatformCredential = m(e.GetGcpIamPlatformCredential)
+	e.CreateGcpIamPlatformCredential = m(e.CreateGcpIamPlatformCredential)
+	e.UpdateGcpIamPlatformCredential = m(e.UpdateGcpIamPlatformCredential)
+	e.VerifyGcpIamPlatformCredential = m(e.VerifyGcpIamPlatformCredential)
+	e.DeleteGcpIamPlatformCredential = m(e.DeleteGcpIamPlatformCredential)
+	e.GetMemoryEvalOptions = m(e.GetMemoryEvalOptions)
+	e.ListMemoryEvalRuns = m(e.ListMemoryEvalRuns)
+	e.GetMemoryEvalRun = m(e.GetMemoryEvalRun)
+	e.StartMemoryEvalRun = m(e.StartMemoryEvalRun)
+	e.ListAssistantOrganizations = m(e.ListAssistantOrganizations)
+	e.RepairOrganizationAssistantAgentNames = m(e.RepairOrganizationAssistantAgentNames)
+	e.BackfillOrganizationAssistantBuiltinGrants = m(e.BackfillOrganizationAssistantBuiltinGrants)
+	e.MigrateOrganizationAssistantSlack = m(e.MigrateOrganizationAssistantSlack)
+	e.ListOrganizationAssistants = m(e.ListOrganizationAssistants)
+	e.MigrateOrganizationAssistantIdentities = m(e.MigrateOrganizationAssistantIdentities)
+	e.MigrateOrganizationAssistantsToKit = m(e.MigrateOrganizationAssistantsToKit)
+	e.GetHooksRollout = m(e.GetHooksRollout)
+	e.GetHooksReleaseProgress = m(e.GetHooksReleaseProgress)
+	e.SetHooksRolloutDefault = m(e.SetHooksRolloutDefault)
+	e.GetOrganizationHooksRollout = m(e.GetOrganizationHooksRollout)
+	e.SetOrganizationHooksRollout = m(e.SetOrganizationHooksRollout)
+	e.ClearOrganizationHooksRollout = m(e.ClearOrganizationHooksRollout)
+	e.ListTailscaleOAuthMigration = m(e.ListTailscaleOAuthMigration)
+	e.RunTailscaleOAuthMigrationStep = m(e.RunTailscaleOAuthMigrationStep)
+	e.GetOrganizationEncryption = m(e.GetOrganizationEncryption)
+	e.ListOrganizationEncryptionTransitions = m(e.ListOrganizationEncryptionTransitions)
+	e.EnrollOrganizationEncryption = m(e.EnrollOrganizationEncryption)
+	e.RollbackOrganizationEncryption = m(e.RollbackOrganizationEncryption)
+	e.RunOrganizationEncryption = m(e.RunOrganizationEncryption)
+	e.FinalizeOrganizationEncryption = m(e.FinalizeOrganizationEncryption)
 }
 
 // NewLoginEndpoint returns an endpoint function that calls the method "login"
@@ -673,6 +799,52 @@ func NewEnableOrganizationEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFu
 			return nil, err
 		}
 		return s.EnableOrganization(ctx, p)
+	}
+}
+
+// NewResolveOrganizationsEndpoint returns an endpoint function that calls the
+// method "resolveOrganizations" of service "admin".
+func NewResolveOrganizationsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ResolveOrganizationsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ResolveOrganizations(ctx, p)
+	}
+}
+
+// NewBulkDisableOrganizationsEndpoint returns an endpoint function that calls
+// the method "bulkDisableOrganizations" of service "admin".
+func NewBulkDisableOrganizationsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*BulkDisableOrganizationsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.BulkDisableOrganizations(ctx, p)
 	}
 }
 
@@ -1702,6 +1874,29 @@ func NewDescribeMcpServerHealthEndpoint(s Service, authAPIKeyFn security.AuthAPI
 	}
 }
 
+// NewSetMcpServerScopePinEndpoint returns an endpoint function that calls the
+// method "setMcpServerScopePin" of service "admin".
+func NewSetMcpServerScopePinEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*SetMcpServerScopePinPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.SetMcpServerScopePin(ctx, p)
+	}
+}
+
 // NewGetMcpServerToolCallsEndpoint returns an endpoint function that calls the
 // method "getMcpServerToolCalls" of service "admin".
 func NewGetMcpServerToolCallsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
@@ -1748,12 +1943,11 @@ func NewGetHookClientsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) 
 	}
 }
 
-// NewListExternalMcpMigrationCandidatesEndpoint returns an endpoint function
-// that calls the method "listExternalMcpMigrationCandidates" of service
-// "admin".
-func NewListExternalMcpMigrationCandidatesEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+// NewGetOrganizationHookFleetEndpoint returns an endpoint function that calls
+// the method "getOrganizationHookFleet" of service "admin".
+func NewGetOrganizationHookFleetEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
 	return func(ctx context.Context, req any) (any, error) {
-		p := req.(*ListExternalMcpMigrationCandidatesPayload)
+		p := req.(*GetOrganizationHookFleetPayload)
 		var err error
 		sc := security.APIKeyScheme{
 			Name:           "admin_auth",
@@ -1768,53 +1962,7 @@ func NewListExternalMcpMigrationCandidatesEndpoint(s Service, authAPIKeyFn secur
 		if err != nil {
 			return nil, err
 		}
-		return s.ListExternalMcpMigrationCandidates(ctx, p)
-	}
-}
-
-// NewPreviewExternalMcpMigrationEndpoint returns an endpoint function that
-// calls the method "previewExternalMcpMigration" of service "admin".
-func NewPreviewExternalMcpMigrationEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
-	return func(ctx context.Context, req any) (any, error) {
-		p := req.(*PreviewExternalMcpMigrationPayload)
-		var err error
-		sc := security.APIKeyScheme{
-			Name:           "admin_auth",
-			Scopes:         []string{},
-			RequiredScopes: []string{},
-		}
-		var key string
-		if p.AdminSessionToken != nil {
-			key = *p.AdminSessionToken
-		}
-		ctx, err = authAPIKeyFn(ctx, key, &sc)
-		if err != nil {
-			return nil, err
-		}
-		return s.PreviewExternalMcpMigration(ctx, p)
-	}
-}
-
-// NewMigrateExternalMcpServersEndpoint returns an endpoint function that calls
-// the method "migrateExternalMcpServers" of service "admin".
-func NewMigrateExternalMcpServersEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
-	return func(ctx context.Context, req any) (any, error) {
-		p := req.(*MigrateExternalMcpServersPayload)
-		var err error
-		sc := security.APIKeyScheme{
-			Name:           "admin_auth",
-			Scopes:         []string{},
-			RequiredScopes: []string{},
-		}
-		var key string
-		if p.AdminSessionToken != nil {
-			key = *p.AdminSessionToken
-		}
-		ctx, err = authAPIKeyFn(ctx, key, &sc)
-		if err != nil {
-			return nil, err
-		}
-		return s.MigrateExternalMcpServers(ctx, p)
+		return s.GetOrganizationHookFleet(ctx, p)
 	}
 }
 
@@ -2509,6 +2657,75 @@ func NewUpdateSignupOfferEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFun
 	}
 }
 
+// NewGetSelfServeStatusEndpoint returns an endpoint function that calls the
+// method "getSelfServeStatus" of service "admin".
+func NewGetSelfServeStatusEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetSelfServeStatusPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetSelfServeStatus(ctx, p)
+	}
+}
+
+// NewSetSelfServeDisabledEndpoint returns an endpoint function that calls the
+// method "setSelfServeDisabled" of service "admin".
+func NewSetSelfServeDisabledEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*SetSelfServeDisabledPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.SetSelfServeDisabled(ctx, p)
+	}
+}
+
+// NewListPlatformMcpFeedbackEndpoint returns an endpoint function that calls
+// the method "listPlatformMcpFeedback" of service "admin".
+func NewListPlatformMcpFeedbackEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListPlatformMcpFeedbackPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListPlatformMcpFeedback(ctx, p)
+	}
+}
+
 // NewGetStripeSubscriptionCandidateEndpoint returns an endpoint function that
 // calls the method "getStripeSubscriptionCandidate" of service "admin".
 func NewGetStripeSubscriptionCandidateEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
@@ -2714,5 +2931,884 @@ func NewBackfillMcpAuthGrantsEndpoint(s Service, authAPIKeyFn security.AuthAPIKe
 			return nil, err
 		}
 		return s.BackfillMcpAuthGrants(ctx, p)
+	}
+}
+
+// NewBackfillMcpConnectGrantsEndpoint returns an endpoint function that calls
+// the method "backfillMcpConnectGrants" of service "admin".
+func NewBackfillMcpConnectGrantsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*BackfillMcpConnectGrantsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.BackfillMcpConnectGrants(ctx, p)
+	}
+}
+
+// NewGetSecretBackfillsEndpoint returns an endpoint function that calls the
+// method "getSecretBackfills" of service "admin".
+func NewGetSecretBackfillsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetSecretBackfillsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetSecretBackfills(ctx, p)
+	}
+}
+
+// NewRunMarketplaceTokenBackfillEndpoint returns an endpoint function that
+// calls the method "runMarketplaceTokenBackfill" of service "admin".
+func NewRunMarketplaceTokenBackfillEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RunMarketplaceTokenBackfillPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RunMarketplaceTokenBackfill(ctx, p)
+	}
+}
+
+// NewRunRunnerKeyOrganizationBackfillEndpoint returns an endpoint function
+// that calls the method "runRunnerKeyOrganizationBackfill" of service "admin".
+func NewRunRunnerKeyOrganizationBackfillEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RunRunnerKeyOrganizationBackfillPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RunRunnerKeyOrganizationBackfill(ctx, p)
+	}
+}
+
+// NewGetProjectRedeployPreviewEndpoint returns an endpoint function that calls
+// the method "getProjectRedeployPreview" of service "admin".
+func NewGetProjectRedeployPreviewEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetProjectRedeployPreviewPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetProjectRedeployPreview(ctx, p)
+	}
+}
+
+// NewRedeployProjectEndpoint returns an endpoint function that calls the
+// method "redeployProject" of service "admin".
+func NewRedeployProjectEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RedeployProjectPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RedeployProject(ctx, p)
+	}
+}
+
+// NewListCustomDomainsEndpoint returns an endpoint function that calls the
+// method "listCustomDomains" of service "admin".
+func NewListCustomDomainsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListCustomDomainsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListCustomDomains(ctx, p)
+	}
+}
+
+// NewListPlatformExternalCredentialsEndpoint returns an endpoint function that
+// calls the method "listPlatformExternalCredentials" of service "admin".
+func NewListPlatformExternalCredentialsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListPlatformExternalCredentialsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListPlatformExternalCredentials(ctx, p)
+	}
+}
+
+// NewGetGcpIamPlatformCredentialEndpoint returns an endpoint function that
+// calls the method "getGcpIamPlatformCredential" of service "admin".
+func NewGetGcpIamPlatformCredentialEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetGcpIamPlatformCredentialPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetGcpIamPlatformCredential(ctx, p)
+	}
+}
+
+// NewCreateGcpIamPlatformCredentialEndpoint returns an endpoint function that
+// calls the method "createGcpIamPlatformCredential" of service "admin".
+func NewCreateGcpIamPlatformCredentialEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*CreateGcpIamPlatformCredentialPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.CreateGcpIamPlatformCredential(ctx, p)
+	}
+}
+
+// NewUpdateGcpIamPlatformCredentialEndpoint returns an endpoint function that
+// calls the method "updateGcpIamPlatformCredential" of service "admin".
+func NewUpdateGcpIamPlatformCredentialEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*UpdateGcpIamPlatformCredentialPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.UpdateGcpIamPlatformCredential(ctx, p)
+	}
+}
+
+// NewVerifyGcpIamPlatformCredentialEndpoint returns an endpoint function that
+// calls the method "verifyGcpIamPlatformCredential" of service "admin".
+func NewVerifyGcpIamPlatformCredentialEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*VerifyGcpIamPlatformCredentialPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.VerifyGcpIamPlatformCredential(ctx, p)
+	}
+}
+
+// NewDeleteGcpIamPlatformCredentialEndpoint returns an endpoint function that
+// calls the method "deleteGcpIamPlatformCredential" of service "admin".
+func NewDeleteGcpIamPlatformCredentialEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*DeleteGcpIamPlatformCredentialPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.DeleteGcpIamPlatformCredential(ctx, p)
+	}
+}
+
+// NewGetMemoryEvalOptionsEndpoint returns an endpoint function that calls the
+// method "getMemoryEvalOptions" of service "admin".
+func NewGetMemoryEvalOptionsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetMemoryEvalOptionsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetMemoryEvalOptions(ctx, p)
+	}
+}
+
+// NewListMemoryEvalRunsEndpoint returns an endpoint function that calls the
+// method "listMemoryEvalRuns" of service "admin".
+func NewListMemoryEvalRunsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListMemoryEvalRunsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListMemoryEvalRuns(ctx, p)
+	}
+}
+
+// NewGetMemoryEvalRunEndpoint returns an endpoint function that calls the
+// method "getMemoryEvalRun" of service "admin".
+func NewGetMemoryEvalRunEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetMemoryEvalRunPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetMemoryEvalRun(ctx, p)
+	}
+}
+
+// NewStartMemoryEvalRunEndpoint returns an endpoint function that calls the
+// method "startMemoryEvalRun" of service "admin".
+func NewStartMemoryEvalRunEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*StartMemoryEvalRunPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.StartMemoryEvalRun(ctx, p)
+	}
+}
+
+// NewListAssistantOrganizationsEndpoint returns an endpoint function that
+// calls the method "listAssistantOrganizations" of service "admin".
+func NewListAssistantOrganizationsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListAssistantOrganizationsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListAssistantOrganizations(ctx, p)
+	}
+}
+
+// NewRepairOrganizationAssistantAgentNamesEndpoint returns an endpoint
+// function that calls the method "repairOrganizationAssistantAgentNames" of
+// service "admin".
+func NewRepairOrganizationAssistantAgentNamesEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RepairOrganizationAssistantAgentNamesPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RepairOrganizationAssistantAgentNames(ctx, p)
+	}
+}
+
+// NewBackfillOrganizationAssistantBuiltinGrantsEndpoint returns an endpoint
+// function that calls the method "backfillOrganizationAssistantBuiltinGrants"
+// of service "admin".
+func NewBackfillOrganizationAssistantBuiltinGrantsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*BackfillOrganizationAssistantBuiltinGrantsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.BackfillOrganizationAssistantBuiltinGrants(ctx, p)
+	}
+}
+
+// NewMigrateOrganizationAssistantSlackEndpoint returns an endpoint function
+// that calls the method "migrateOrganizationAssistantSlack" of service "admin".
+func NewMigrateOrganizationAssistantSlackEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*MigrateOrganizationAssistantSlackPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.MigrateOrganizationAssistantSlack(ctx, p)
+	}
+}
+
+// NewListOrganizationAssistantsEndpoint returns an endpoint function that
+// calls the method "listOrganizationAssistants" of service "admin".
+func NewListOrganizationAssistantsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListOrganizationAssistantsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListOrganizationAssistants(ctx, p)
+	}
+}
+
+// NewMigrateOrganizationAssistantIdentitiesEndpoint returns an endpoint
+// function that calls the method "migrateOrganizationAssistantIdentities" of
+// service "admin".
+func NewMigrateOrganizationAssistantIdentitiesEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*MigrateOrganizationAssistantIdentitiesPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.MigrateOrganizationAssistantIdentities(ctx, p)
+	}
+}
+
+// NewMigrateOrganizationAssistantsToKitEndpoint returns an endpoint function
+// that calls the method "migrateOrganizationAssistantsToKit" of service
+// "admin".
+func NewMigrateOrganizationAssistantsToKitEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*MigrateOrganizationAssistantsToKitPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.MigrateOrganizationAssistantsToKit(ctx, p)
+	}
+}
+
+// NewGetHooksRolloutEndpoint returns an endpoint function that calls the
+// method "getHooksRollout" of service "admin".
+func NewGetHooksRolloutEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetHooksRolloutPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetHooksRollout(ctx, p)
+	}
+}
+
+// NewGetHooksReleaseProgressEndpoint returns an endpoint function that calls
+// the method "getHooksReleaseProgress" of service "admin".
+func NewGetHooksReleaseProgressEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetHooksReleaseProgressPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetHooksReleaseProgress(ctx, p)
+	}
+}
+
+// NewSetHooksRolloutDefaultEndpoint returns an endpoint function that calls
+// the method "setHooksRolloutDefault" of service "admin".
+func NewSetHooksRolloutDefaultEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*SetHooksRolloutDefaultPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.SetHooksRolloutDefault(ctx, p)
+	}
+}
+
+// NewGetOrganizationHooksRolloutEndpoint returns an endpoint function that
+// calls the method "getOrganizationHooksRollout" of service "admin".
+func NewGetOrganizationHooksRolloutEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetOrganizationHooksRolloutPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetOrganizationHooksRollout(ctx, p)
+	}
+}
+
+// NewSetOrganizationHooksRolloutEndpoint returns an endpoint function that
+// calls the method "setOrganizationHooksRollout" of service "admin".
+func NewSetOrganizationHooksRolloutEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*SetOrganizationHooksRolloutPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.SetOrganizationHooksRollout(ctx, p)
+	}
+}
+
+// NewClearOrganizationHooksRolloutEndpoint returns an endpoint function that
+// calls the method "clearOrganizationHooksRollout" of service "admin".
+func NewClearOrganizationHooksRolloutEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ClearOrganizationHooksRolloutPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ClearOrganizationHooksRollout(ctx, p)
+	}
+}
+
+// NewListTailscaleOAuthMigrationEndpoint returns an endpoint function that
+// calls the method "listTailscaleOAuthMigration" of service "admin".
+func NewListTailscaleOAuthMigrationEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListTailscaleOAuthMigrationPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListTailscaleOAuthMigration(ctx, p)
+	}
+}
+
+// NewRunTailscaleOAuthMigrationStepEndpoint returns an endpoint function that
+// calls the method "runTailscaleOAuthMigrationStep" of service "admin".
+func NewRunTailscaleOAuthMigrationStepEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RunTailscaleOAuthMigrationStepPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RunTailscaleOAuthMigrationStep(ctx, p)
+	}
+}
+
+// NewGetOrganizationEncryptionEndpoint returns an endpoint function that calls
+// the method "getOrganizationEncryption" of service "admin".
+func NewGetOrganizationEncryptionEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetOrganizationEncryptionPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetOrganizationEncryption(ctx, p)
+	}
+}
+
+// NewListOrganizationEncryptionTransitionsEndpoint returns an endpoint
+// function that calls the method "listOrganizationEncryptionTransitions" of
+// service "admin".
+func NewListOrganizationEncryptionTransitionsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListOrganizationEncryptionTransitionsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListOrganizationEncryptionTransitions(ctx, p)
+	}
+}
+
+// NewEnrollOrganizationEncryptionEndpoint returns an endpoint function that
+// calls the method "enrollOrganizationEncryption" of service "admin".
+func NewEnrollOrganizationEncryptionEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*EnrollOrganizationEncryptionPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.EnrollOrganizationEncryption(ctx, p)
+	}
+}
+
+// NewRollbackOrganizationEncryptionEndpoint returns an endpoint function that
+// calls the method "rollbackOrganizationEncryption" of service "admin".
+func NewRollbackOrganizationEncryptionEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RollbackOrganizationEncryptionPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RollbackOrganizationEncryption(ctx, p)
+	}
+}
+
+// NewRunOrganizationEncryptionEndpoint returns an endpoint function that calls
+// the method "runOrganizationEncryption" of service "admin".
+func NewRunOrganizationEncryptionEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RunOrganizationEncryptionPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RunOrganizationEncryption(ctx, p)
+	}
+}
+
+// NewFinalizeOrganizationEncryptionEndpoint returns an endpoint function that
+// calls the method "finalizeOrganizationEncryption" of service "admin".
+func NewFinalizeOrganizationEncryptionEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*FinalizeOrganizationEncryptionPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.FinalizeOrganizationEncryption(ctx, p)
 	}
 }

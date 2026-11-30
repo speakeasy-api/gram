@@ -1,12 +1,17 @@
 import { assert } from "@/lib/utils";
 import type { MCPServerEntry } from "@/elements/types";
-import { ToolsFilter } from "@/elements/types";
+import type { ToolsFilter } from "@/elements/types";
 import type { createMCPClient } from "@ai-sdk/mcp";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
-import { trackError } from "@/elements/lib/errorTracking";
 import { createMCPClientWithVersionFallback } from "@/lib/mcp-client";
-import { Auth } from "./useAuth";
+import {
+  createLoadSkillTool,
+  LOAD_SKILL_TOOL_NAME,
+  listServedSkills,
+  serverServesSkills,
+} from "@/elements/lib/mcpSkills";
+import type { Auth } from "./useAuth";
 
 type MCPToolsResult = Awaited<
   ReturnType<Awaited<ReturnType<typeof createMCPClient>>["tools"]>
@@ -17,6 +22,7 @@ interface NormalizedServer {
   /** Namespace prefix for this server's tools; only consulted when more than one server is configured. */
   name: string | undefined;
   environment: string | undefined;
+  accessToken?: string;
 }
 
 export function useMCPTools({
@@ -48,9 +54,16 @@ export function useMCPTools({
   const authQueryKey = Object.entries(auth.headers ?? {}).map(
     ([k, v]) => `${k}:${String(v)}`,
   );
-  const serversQueryKey = servers.map(
-    (s) => `${s.url}|${s.name ?? ""}|${s.environment ?? ""}`,
+  // Token rotation must reconnect without putting the bearer in the query key.
+  const hasServerTokens = servers.some((server) => server.accessToken);
+  const tokenSignature = hasServerTokens
+    ? JSON.stringify(servers.map((server) => server.accessToken))
+    : undefined;
+  const tokenRevision = useMemo(
+    () => (tokenSignature ? crypto.randomUUID() : undefined),
+    [tokenSignature],
   );
+  const serversQueryKey = servers.map((s) => [s.url, s.name, s.environment]);
 
   // Each MCP transport stores a direct reference to its headers object and
   // spreads it on every send, so writes propagate to subsequent tool-call
@@ -85,7 +98,13 @@ export function useMCPTools({
   const mcpHeaders = headersProxyRef.current;
 
   const queryResult = useQuery({
-    queryKey: ["mcpTools", serversQueryKey, envQueryKey, authQueryKey],
+    queryKey: [
+      "mcpTools",
+      serversQueryKey,
+      envQueryKey,
+      authQueryKey,
+      tokenRevision,
+    ],
     queryFn: async () => {
       assert(!auth.isLoading, "No auth found");
       assert(servers.length > 0, "No MCP server configured");
@@ -98,6 +117,9 @@ export function useMCPTools({
         headers: {
           ...envHeaders,
           ...authHeaders,
+          ...(server.accessToken && {
+            Authorization: `Bearer ${server.accessToken}`,
+          }),
           ...(server.environment && {
             "Gram-Environment": server.environment,
           }),
@@ -105,8 +127,21 @@ export function useMCPTools({
       }));
       perServerHeadersRef.current = serverEntries.map((s) => s.headers);
 
+      // A failed skill discovery leaves that server's tools usable, but the
+      // result is treated as stale like a partial failure so a refetch can
+      // pick the skills up.
+      let skillDiscoveryFailed = false;
       const settled = await Promise.allSettled(
         serverEntries.map(async ({ server, headers }) => {
+          if (server.accessToken && new URL(server.url).protocol !== "https:") {
+            throw new Error("MCP bearer authentication requires HTTPS");
+          }
+          // Both the transport and the separate skill probe send bearer headers.
+          const fetchFn: typeof fetch = (input, init) =>
+            globalThis.fetch(
+              input,
+              server.accessToken ? { ...init, redirect: "error" } : init,
+            );
           const client = await createMCPClientWithVersionFallback({
             clientName: "gram-elements-mcp-client",
             transport: {
@@ -116,11 +151,19 @@ export function useMCPTools({
               // @ai-sdk/mcp stores this on the transport instance and calls it
               // as `this.fetchFn(...)`; handing it bare `window.fetch` throws
               // "Illegal invocation" in browsers, so bind it via a wrapper.
-              fetch: (...args: Parameters<typeof fetch>) =>
-                globalThis.fetch(...args),
+              fetch: fetchFn,
             },
           });
-          return { server, tools: await client.tools() };
+          const tools = await client.tools();
+          const withSkills = await withSkillTool(
+            client,
+            server,
+            headers,
+            tools,
+            fetchFn,
+          );
+          if (!withSkills.discovered) skillDiscoveryFailed = true;
+          return { server, tools: withSkills.tools };
         }),
       );
 
@@ -131,12 +174,11 @@ export function useMCPTools({
         const result = settled[i]!;
         if (result.status === "rejected") {
           rejected++;
-          trackError(result.reason, {
-            source: "custom",
-            scope: "mcp-tools",
-            serverName: server.name ?? deriveNameFromUrl(server.url),
-            serverUrl: server.url,
-          });
+          // The error can carry the endpoint URL and response body, so log
+          // only which server failed.
+          console.error(
+            `Failed to list MCP tools from ${server.name ?? deriveNameFromUrl(server.url)}.`,
+          );
           continue;
         }
         const prefix = namespaced
@@ -149,7 +191,8 @@ export function useMCPTools({
       }
 
       partialFailureRef.current =
-        rejected > 0 && rejected < serverEntries.length;
+        (rejected > 0 && rejected < serverEntries.length) ||
+        skillDiscoveryFailed;
 
       // Surface as a query rejection only when every server failed, so React
       // Query's retry/backoff still recovers from total outages (e.g. expired
@@ -170,7 +213,7 @@ export function useMCPTools({
     // Errors surface inline via mcpToolsError, not an error boundary, even
     // under a host QueryClient that defaults to throwing.
     throwOnError: false,
-    gcTime: Infinity,
+    gcTime: hasServerTokens ? 0 : Infinity,
   });
 
   // Filter tools outside of the query to ensure filtering is applied whenever
@@ -209,6 +252,7 @@ function normalizeServers(
       url: entry.url,
       name: entry.name,
       environment: entry.environment,
+      accessToken: entry.accessToken,
     }));
   }
   if (mcp) {
@@ -261,4 +305,49 @@ function transformEnvironmentToHeaders(environment: Record<string, unknown>) {
     },
     {} as Record<string, string>,
   );
+}
+
+/**
+ * Adds the load-skill tool when the server serves skills over the Skills
+ * extension and serves this caller at least one. Skill discovery is best
+ * effort: a failure is tracked and leaves the server's tools as they are, with
+ * `discovered` false so the caller can retry later, and a server tool that
+ * already uses the name keeps it.
+ */
+async function withSkillTool(
+  client: Awaited<ReturnType<typeof createMCPClientWithVersionFallback>>,
+  server: NormalizedServer,
+  headers: Record<string, string>,
+  tools: MCPToolsResult,
+  fetchFn: typeof fetch,
+): Promise<{ tools: MCPToolsResult; discovered: boolean }> {
+  if (!serverServesSkills(client) || LOAD_SKILL_TOOL_NAME in tools) {
+    return { tools, discovered: true };
+  }
+  try {
+    const skills = await listServedSkills({
+      url: server.url,
+      headers,
+      protocolVersion: client.initializeResult.protocolVersion,
+      fetchFn,
+    });
+    if (skills.length === 0) return { tools, discovered: true };
+    return {
+      tools: {
+        ...tools,
+        [LOAD_SKILL_TOOL_NAME]: createLoadSkillTool(
+          client,
+          skills,
+        ) as unknown as MCPToolsResult[string],
+      },
+      discovered: true,
+    };
+  } catch {
+    // The error can carry the endpoint URL and response body, so log only
+    // which server failed.
+    console.error(
+      `Failed to list MCP skills from ${server.name ?? deriveNameFromUrl(server.url)}.`,
+    );
+    return { tools, discovered: false };
+  }
 }

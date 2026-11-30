@@ -32,13 +32,16 @@ func (deterministicChatIDAdapter) ChatID(assistantID uuid.UUID, correlationID st
 }
 
 var sourceAdapters = map[string]sourceAdapter{
-	sourceKindSlack:     slackAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
-	sourceKindMSTeams:   msteamsAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
-	sourceKindLinear:    linearAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
-	sourceKindGithub:    githubAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
-	sourceKindCron:      cronAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
-	sourceKindWake:      wakeAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
-	sourceKindDashboard: dashboardAdapter{},
+	sourceKindSlack: slackAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}, preferSpeakeasyApp: false},
+	// Speakeasy Slack app events decode like a customer Slack app's, and in
+	// Project Gateway mode target speakeasy-slack when granted in platformSlugs.
+	sourceKindSpeakeasySlack: slackAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}, preferSpeakeasyApp: true},
+	sourceKindMSTeams:        msteamsAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
+	sourceKindLinear:         linearAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
+	sourceKindGithub:         githubAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
+	sourceKindCron:           cronAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
+	sourceKindWake:           wakeAdapter{deterministicChatIDAdapter: deterministicChatIDAdapter{}},
+	sourceKindDashboard:      dashboardAdapter{},
 }
 
 func getSourceAdapter(kind string) (sourceAdapter, error) {

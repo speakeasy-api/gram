@@ -62,11 +62,6 @@ func CreateCustomerSessionUsagePath() string {
 	return "/rpc/usage.createCustomerSession"
 }
 
-// CreateCheckoutUsagePath returns the URL path to the usage service createCheckout HTTP endpoint.
-func CreateCheckoutUsagePath() string {
-	return "/rpc/usage.createCheckout"
-}
-
 // GetStripeCheckoutStatusUsagePath returns the URL path to the usage service getStripeCheckoutStatus HTTP endpoint.
 func GetStripeCheckoutStatusUsagePath() string {
 	return "/rpc/usage.getStripeCheckoutStatus"
@@ -75,6 +70,11 @@ func GetStripeCheckoutStatusUsagePath() string {
 // CreateStripeCheckoutUsagePath returns the URL path to the usage service createStripeCheckout HTTP endpoint.
 func CreateStripeCheckoutUsagePath() string {
 	return "/rpc/usage.createStripeCheckout"
+}
+
+// CreateTrialPaymentMethodCheckoutUsagePath returns the URL path to the usage service createTrialPaymentMethodCheckout HTTP endpoint.
+func CreateTrialPaymentMethodCheckoutUsagePath() string {
+	return "/rpc/usage.createTrialPaymentMethodCheckout"
 }
 
 // GetStripeSubscriptionUsagePath returns the URL path to the usage service getStripeSubscription HTTP endpoint.

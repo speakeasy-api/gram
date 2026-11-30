@@ -8,7 +8,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/speakeasy-api/gram/server/internal/billing"
+	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
+	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
+	"github.com/speakeasy-api/gram/server/internal/trials"
 )
 
 // Each status set exceeds the admin list's 50-row page size.
@@ -82,6 +89,67 @@ func adminSeedFixtures(now time.Time) []adminSeedFixture {
 	return fixtures
 }
 
+// AdminSeedSharedCardFingerprint is the fictional card fingerprint two trial
+// fixtures offered: it started one organization's trial and was rejected for
+// the other, so the staff view shows a card reused across organizations.
+const AdminSeedSharedCardFingerprint = "fp_admin_seed_example_shared_card"
+
+// AdminSeedPrepaidCardFingerprint is the fictional fingerprint of the prepaid
+// card a trial fixture offered.
+const AdminSeedPrepaidCardFingerprint = "fp_admin_seed_example_prepaid_card"
+
+// adminSeedTrialFixture is a fictional organization in a self-serve free trial
+// state. Card is nil for an organization that never offered one.
+type adminSeedTrialFixture struct {
+	ID, Name, Slug string
+	CreatedAt      time.Time
+	Card           *adminSeedTrialCard
+}
+
+// adminSeedTrialCard is the latest card a fixture offered, stored in its
+// trial_payment_methods row. An empty RejectionReason means the card started a
+// running enterprise trial ending at TrialEndsAt; otherwise the organization
+// has no trial and still awaits a card. Every identifier is fictional and
+// marked as an admin seed example.
+type adminSeedTrialCard struct {
+	CustomerID, PaymentMethodID, CheckoutSessionID, Fingerprint string
+	Funding, RejectionReason                                    string
+	TrialEndsAt                                                 time.Time
+}
+
+// StartedTrial reports whether the card started the fixture's trial.
+func (c *adminSeedTrialCard) StartedTrial() bool {
+	return c != nil && c.RejectionReason == ""
+}
+
+// adminSeedTrialFixtures covers the card-gated free trial: an organization
+// that waits for a card, one whose trial started with a card, one that offered
+// the same card and was rejected because it already started that trial, and
+// one whose prepaid card was rejected.
+func adminSeedTrialFixtures(now time.Time) []adminSeedTrialFixture {
+	now = now.UTC()
+	card := func(suffix, fingerprint, funding, rejection string) *adminSeedTrialCard {
+		return &adminSeedTrialCard{
+			CustomerID:        "cus_admin_seed_example_" + suffix,
+			PaymentMethodID:   "pm_admin_seed_example_" + suffix,
+			CheckoutSessionID: "cs_admin_seed_example_" + suffix,
+			Fingerprint:       fingerprint,
+			Funding:           funding,
+			RejectionReason:   rejection,
+			TrialEndsAt:       time.Time{},
+		}
+	}
+	started, reused, prepaid := now.AddDate(0, 0, -5), now.AddDate(0, 0, -2), now.AddDate(0, 0, -3)
+	startedCard := card("a", AdminSeedSharedCardFingerprint, "credit", "")
+	startedCard.TrialEndsAt = started.AddDate(0, 0, 14)
+	return []adminSeedTrialFixture{
+		{ID: "org_local_admin_trial_pending", Name: "Fictional Trial Lab Awaiting Card", Slug: "fictional-trial-lab-awaiting-card", CreatedAt: now.AddDate(0, 0, -1), Card: nil},
+		{ID: "org_local_admin_trial_card_a", Name: "Fictional Trial Lab Shared Card A", Slug: "fictional-trial-lab-shared-card-a", CreatedAt: started, Card: startedCard},
+		{ID: "org_local_admin_trial_card_b", Name: "Fictional Trial Lab Shared Card B", Slug: "fictional-trial-lab-shared-card-b", CreatedAt: reused, Card: card("b", AdminSeedSharedCardFingerprint, "credit", trials.CardRejectionUsed)},
+		{ID: "org_local_admin_trial_prepaid", Name: "Fictional Trial Lab Prepaid Card", Slug: "fictional-trial-lab-prepaid-card", CreatedAt: prepaid, Card: card("prepaid", AdminSeedPrepaidCardFingerprint, "prepaid", trials.CardRejectionPrepaid)},
+	}
+}
+
 // Dedicated fictional users cover lifecycle and overflow without changing the
 // organization-list fixtures' original membership distribution.
 type adminSeedUserFixture struct {
@@ -125,15 +193,15 @@ func runAdminSeed(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		return fmt.Errorf("begin admin seed: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	q := repo.New(tx)
 	// Serialize concurrent invocations; all fixture writes commit atomically.
-	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(890001)"); err != nil {
+	if err = q.AdminSeedLock(ctx); err != nil {
 		return fmt.Errorf("serialize admin seed: %w", err)
 	}
 	// The advisory lock only serializes seeders. Lock the local-only fixture
 	// tables against other writers too, including inserts into currently absent
 	// reserved IDs, so ownership cannot change between validation and upsert.
-	if _, err := tx.Exec(ctx, `LOCK TABLE public.organization_metadata, public.users,
- public.organization_user_relationships IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+	if err := q.LockAdminSeedIdentities(ctx); err != nil {
 		return fmt.Errorf("lock admin seed identities: %w", err)
 	}
 	fixtures := adminSeedFixtures(now)
@@ -141,10 +209,8 @@ func runAdminSeed(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 	// disabled/deleted states are refreshed deliberately; stable fictional slugs
 	// and emails, no external identity, and no unrelated memberships mark ownership.
 	for i, fixture := range fixtures {
-		var collision bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (
- SELECT 1 FROM public.organization_metadata WHERE id=$1
- AND (slug<>$2 OR workos_id IS NOT NULL))`, fixture.ID, fixture.Slug).Scan(&collision); err != nil {
+		collision, err := q.AdminSeedOrganizationCollision(ctx, repo.AdminSeedOrganizationCollisionParams{OrganizationID: fixture.ID, Slug: fixture.Slug})
+		if err != nil {
 			return fmt.Errorf("validate fictional organization identity: %w", err)
 		}
 		if collision {
@@ -154,46 +220,61 @@ func runAdminSeed(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		for member := range userIDs {
 			userIDs[member] = fmt.Sprintf("user_local_admin_fixture_%02d_%03d", i+1, member+1)
 		}
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (
- SELECT 1 FROM public.users WHERE id=ANY($1::text[])
- AND (email<>id||'@admin-seed.invalid' OR workos_id IS NOT NULL)
- UNION ALL
- SELECT 1 FROM public.organization_user_relationships
- WHERE user_id=ANY($1::text[]) AND organization_id<>$2)`, userIDs, fixture.ID).Scan(&collision); err != nil {
+		collision, err = q.AdminSeedMemberCollision(ctx, repo.AdminSeedMemberCollisionParams{UserIds: userIDs, OrganizationID: fixture.ID})
+		if err != nil {
 			return fmt.Errorf("validate fictional member identity: %w", err)
 		}
 		if collision {
 			return errors.New("admin seed member identity collision")
 		}
 	}
+	trialFixtures := adminSeedTrialFixtures(now)
+	for _, fixture := range trialFixtures {
+		collision, err := q.AdminSeedOrganizationCollision(ctx, repo.AdminSeedOrganizationCollisionParams{OrganizationID: fixture.ID, Slug: fixture.Slug})
+		if err != nil {
+			return fmt.Errorf("validate fictional trial organization identity: %w", err)
+		}
+		if collision {
+			return errors.New("admin seed trial organization identity collision")
+		}
+	}
+	updatedAt := conv.ToPGTimestamptz(now)
+	if err := seedAdminTrialFixtures(ctx, q, trialFixtures, updatedAt); err != nil {
+		return err
+	}
 	for i, fixture := range fixtures {
 		var disabledAt *time.Time
 		if fixture.Disabled {
 			disabledAt = &now
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO public.organization_metadata
-   (id,name,slug,created_at,disabled_at) VALUES ($1,$2,$3,$4,$5)
-   ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name,slug=EXCLUDED.slug,
-   created_at=EXCLUDED.created_at,disabled_at=EXCLUDED.disabled_at,updated_at=$6`,
-			fixture.ID, fixture.Name, fixture.Slug, fixture.CreatedAt, disabledAt, now)
+		err = q.AdminSeedUpsertOrganization(ctx, repo.AdminSeedUpsertOrganizationParams{
+			ID:         fixture.ID,
+			Name:       fixture.Name,
+			Slug:       fixture.Slug,
+			CreatedAt:  conv.ToPGTimestamptz(fixture.CreatedAt),
+			DisabledAt: conv.PtrToPGTimestamptz(disabledAt),
+			UpdatedAt:  updatedAt,
+		})
 		if err != nil {
 			return fmt.Errorf("seed fictional organization: %w", err)
 		}
 		for member := 1; member <= fixture.Members; member++ {
 			userID := fmt.Sprintf("user_local_admin_fixture_%02d_%03d", i+1, member)
-			_, err = tx.Exec(ctx, `INSERT INTO public.users (id,email,display_name)
-    VALUES ($1,$2,$3) ON CONFLICT (id) DO UPDATE SET
-    email=EXCLUDED.email,display_name=EXCLUDED.display_name,deleted_at=NULL,updated_at=$4`,
-				userID, userID+"@admin-seed.invalid", "Fictional Admin Member", now)
+			err = q.AdminSeedUpsertMember(ctx, repo.AdminSeedUpsertMemberParams{
+				ID:          userID,
+				Email:       userID + "@admin-seed.invalid",
+				DisplayName: "Fictional Admin Member",
+				UpdatedAt:   updatedAt,
+			})
 			if err != nil {
 				return fmt.Errorf("seed fictional member: %w", err)
 			}
-			// A reserved negative ID range avoids the normal identity sequence and
-			// preserves membership IDs across reruns without delete/reinsert churn.
-			_, err = tx.Exec(ctx, `INSERT INTO public.organization_user_relationships
-    (id,organization_id,user_id) VALUES ($1,$2,$3)
-    ON CONFLICT (organization_id,user_id) DO UPDATE SET deleted_at=NULL,updated_at=$4`,
-				int64(-8900000-(i+1)*1000-member), fixture.ID, userID, now)
+			err = q.AdminSeedUpsertMembership(ctx, repo.AdminSeedUpsertMembershipParams{
+				ID:             int64(-8900000 - (i+1)*1000 - member),
+				OrganizationID: fixture.ID,
+				UserID:         userID,
+				UpdatedAt:      updatedAt,
+			})
 			if err != nil {
 				return fmt.Errorf("seed fictional membership: %w", err)
 			}
@@ -204,10 +285,8 @@ func runAdminSeed(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		if orgIDs == nil {
 			orgIDs = []string{}
 		}
-		var collision bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (
-   SELECT 1 FROM public.users WHERE id=$1 AND (email<>id||'@admin-seed.invalid' OR workos_id IS NOT NULL)
-   UNION ALL SELECT 1 FROM public.organization_user_relationships WHERE user_id=$1 AND NOT (organization_id=ANY($2::text[])))`, fixture.ID, orgIDs).Scan(&collision); err != nil {
+		collision, err := q.AdminSeedEdgeUserCollision(ctx, repo.AdminSeedEdgeUserCollisionParams{UserID: fixture.ID, OrganizationIds: orgIDs})
+		if err != nil {
 			return fmt.Errorf("validate fictional edge user: %w", err)
 		}
 		if collision {
@@ -223,10 +302,15 @@ func runAdminSeed(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		if fixture.HasLogin {
 			lastLogin = &now
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO public.users (id,email,display_name,deleted_at,workos_deleted_at,last_login)
-   VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO UPDATE SET display_name=EXCLUDED.display_name,
-   deleted_at=EXCLUDED.deleted_at,workos_deleted_at=EXCLUDED.workos_deleted_at,last_login=EXCLUDED.last_login,updated_at=$7`,
-			fixture.ID, fixture.ID+"@admin-seed.invalid", fixture.Name, deletedAt, workosDeletedAt, lastLogin, now); err != nil {
+		if err := q.AdminSeedUpsertEdgeUser(ctx, repo.AdminSeedUpsertEdgeUserParams{
+			ID:              fixture.ID,
+			Email:           fixture.ID + "@admin-seed.invalid",
+			DisplayName:     fixture.Name,
+			DeletedAt:       conv.PtrToPGTimestamptz(deletedAt),
+			WorkosDeletedAt: conv.PtrToPGTimestamptz(workosDeletedAt),
+			LastLogin:       conv.PtrToPGTimestamptz(lastLogin),
+			UpdatedAt:       updatedAt,
+		}); err != nil {
 			return fmt.Errorf("seed fictional edge user: %w", err)
 		}
 		for j, orgID := range orgIDs {
@@ -234,15 +318,83 @@ func runAdminSeed(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 			if fixture.DeletedMembership {
 				membershipDeletedAt = &now
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO public.organization_user_relationships (id,organization_id,user_id,deleted_at)
-    VALUES ($1,$2,$3,$4) ON CONFLICT (organization_id,user_id) DO UPDATE SET deleted_at=EXCLUDED.deleted_at,updated_at=$5`,
-				int64(-9200000-i*100-j), orgID, fixture.ID, membershipDeletedAt, now); err != nil {
+			if err := q.AdminSeedUpsertEdgeMembership(ctx, repo.AdminSeedUpsertEdgeMembershipParams{
+				ID:             int64(-9200000 - i*100 - j),
+				OrganizationID: orgID,
+				UserID:         fixture.ID,
+				DeletedAt:      conv.PtrToPGTimestamptz(membershipDeletedAt),
+				UpdatedAt:      updatedAt,
+			}); err != nil {
 				return fmt.Errorf("seed fictional edge membership: %w", err)
 			}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit admin seed: %w", err)
+	}
+	return nil
+}
+
+// seedAdminTrialFixtures writes the free trial fixtures. Each one is reset to
+// its fixture state, so a card or trial a developer added locally does not
+// survive a rerun. Every write is scoped to one fictional organization.
+func seedAdminTrialFixtures(ctx context.Context, q *repo.Queries, fixtures []adminSeedTrialFixture, updatedAt pgtype.Timestamptz) error {
+	for _, fixture := range fixtures {
+		accountType, whitelisted := string(billing.TierBase), false
+		if fixture.Card.StartedTrial() {
+			accountType, whitelisted = string(billing.TierEnterprise), true
+		}
+		if err := q.AdminSeedUpsertTrialOrganization(ctx, repo.AdminSeedUpsertTrialOrganizationParams{
+			ID:              fixture.ID,
+			Name:            fixture.Name,
+			Slug:            fixture.Slug,
+			GramAccountType: accountType,
+			Whitelisted:     whitelisted,
+			CreationSource:  orgprovision.SourceSignup,
+			CreatedAt:       conv.ToPGTimestamptz(fixture.CreatedAt),
+			UpdatedAt:       updatedAt,
+		}); err != nil {
+			return fmt.Errorf("seed fictional trial organization: %w", err)
+		}
+
+		if fixture.Card == nil {
+			if err := q.AdminSeedClearTrialPaymentMethod(ctx, fixture.ID); err != nil {
+				return fmt.Errorf("clear fictional trial card: %w", err)
+			}
+		} else {
+			var rejection pgtype.Text
+			if !fixture.Card.StartedTrial() {
+				rejection = conv.ToPGText(fixture.Card.RejectionReason)
+			}
+			if err := q.AdminSeedUpsertTrialPaymentMethod(ctx, repo.AdminSeedUpsertTrialPaymentMethodParams{
+				OrganizationID:          fixture.ID,
+				StripeCustomerID:        fixture.Card.CustomerID,
+				StripePaymentMethodID:   fixture.Card.PaymentMethodID,
+				CardFingerprint:         fixture.Card.Fingerprint,
+				CardFunding:             fixture.Card.Funding,
+				StripeCheckoutSessionID: fixture.Card.CheckoutSessionID,
+				RejectionReason:         rejection,
+				OfferedAt:               conv.ToPGTimestamptz(fixture.CreatedAt),
+			}); err != nil {
+				return fmt.Errorf("seed fictional trial card: %w", err)
+			}
+		}
+
+		if !fixture.Card.StartedTrial() {
+			if err := q.AdminSeedClearTrial(ctx, fixture.ID); err != nil {
+				return fmt.Errorf("clear fictional trial: %w", err)
+			}
+			continue
+		}
+		if err := q.AdminSeedUpsertTrial(ctx, repo.AdminSeedUpsertTrialParams{
+			OrganizationID: fixture.ID,
+			Tier:           string(billing.TierEnterprise),
+			EndsAt:         conv.ToPGTimestamptz(fixture.Card.TrialEndsAt),
+			CreatedAt:      conv.ToPGTimestamptz(fixture.Card.TrialEndsAt.AddDate(0, 0, -14)),
+			UpdatedAt:      updatedAt,
+		}); err != nil {
+			return fmt.Errorf("seed fictional trial: %w", err)
+		}
 	}
 	return nil
 }

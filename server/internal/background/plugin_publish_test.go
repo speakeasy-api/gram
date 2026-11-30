@@ -2,6 +2,7 @@ package background
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -232,19 +234,128 @@ func TestPluginPublishWorkflowDebounced_StarterForceSignalAppliesToFirstRun(t *t
 	require.False(t, captured[0].SkipIfUnchanged)
 }
 
+// A manual sync folded into a pending ordinary run, before or after the
+// ordinary trigger, must make that run a manual sync: dropping it would leave
+// the pending changes of plugins whose auto sync is off unpublished.
+func TestPluginPublishWorkflowDebounced_SyncSurvivesCoalescingWithOrdinarySignals(t *testing.T) {
+	t.Parallel()
+
+	for name, messages := range map[string][]string{
+		"sync last":  {pluginPublishEnqueueSignal, pluginPublishSyncSignal},
+		"sync first": {pluginPublishSyncSignal, pluginPublishEnqueueSignal, pluginPublishForceSignal},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var suite testsuite.WorkflowTestSuite
+			env := suite.NewTestWorkflowEnvironment()
+			recorder := &recordPublishInputs{mu: sync.Mutex{}, inputs: nil}
+			recorder.register(env, false)
+
+			params := PluginPublishParams{ProjectID: uuid.New(), CreatedByUserID: "user_01HZ", CommitMessage: "Update plugin packages", SkipIfUnchanged: true}
+			env.RegisterDelayedCallback(func() {
+				for _, message := range messages {
+					env.SignalWorkflow(pluginPublishDebounceSignal(params), message)
+				}
+			}, 0)
+
+			env.ExecuteWorkflow(PluginPublishWorkflowDebounced, params)
+
+			require.True(t, env.IsWorkflowCompleted())
+			require.NoError(t, env.GetWorkflowError())
+			captured := recorder.captured()
+			require.Len(t, captured, 1, "the signals coalesce into one run")
+			require.True(t, captured[0].IncludePausedPlugins, "the coalesced run must publish paused plugins' pending changes")
+		})
+	}
+}
+
+// Which run a manual sync applies to: one arriving while an ordinary publish
+// runs makes the follow-up run a sync, as a forced trigger does. A sync holds
+// for its own run only, so changes made to a plugin whose auto sync is off
+// while it publishes keep waiting; but a sync whose run failed has not
+// happened, so the follow-up run still carries it out.
+func TestPluginPublishWorkflowDebounced_SyncAppliesToTheRunItReaches(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		startAsSync bool
+		midRun      string
+		failRun     bool
+		nextSync    bool
+	}{
+		"sync arriving mid-run upgrades the follow-up":     {startAsSync: false, midRun: pluginPublishSyncSignal, failRun: false, nextSync: true},
+		"completed sync does not carry into the next run":  {startAsSync: true, midRun: pluginPublishEnqueueSignal, failRun: false, nextSync: false},
+		"failed sync carries into the run that follows it": {startAsSync: true, midRun: pluginPublishEnqueueSignal, failRun: true, nextSync: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var suite testsuite.WorkflowTestSuite
+			env := suite.NewTestWorkflowEnvironment()
+			params := PluginPublishParams{ProjectID: uuid.New(), CreatedByUserID: "user_01HZ", CommitMessage: "Update plugin packages", SkipIfUnchanged: true, IncludePausedPlugins: test.startAsSync}
+
+			var inputs []plugins.PublishProjectInput
+			env.RegisterActivityWithOptions(
+				func(_ context.Context, input plugins.PublishProjectInput) (*plugins.PublishProjectResult, error) {
+					inputs = append(inputs, input)
+					if len(inputs) == 1 {
+						env.SignalWorkflow(pluginPublishDebounceSignal(params), test.midRun)
+					}
+					if test.failRun {
+						return nil, errors.New("push failed")
+					}
+					return &plugins.PublishProjectResult{RepoURL: "https://github.com/test-org/repo", Skipped: false}, nil
+				},
+				activity.RegisterOptions{Name: "PublishPluginProject"},
+			)
+
+			env.ExecuteWorkflow(PluginPublishWorkflowDebounced, params)
+
+			require.Equal(t, test.startAsSync, inputs[0].IncludePausedPlugins)
+			var canErr *workflow.ContinueAsNewError
+			require.ErrorAs(t, env.GetWorkflowError(), &canErr)
+			var next PluginPublishParams
+			require.NoError(t, converter.GetDefaultDataConverter().FromPayloads(canErr.Input, &next))
+			require.Equal(t, test.nextSync, next.IncludePausedPlugins)
+			require.True(t, next.SkipIfUnchanged, "a manual sync stays fingerprint-gated")
+		})
+	}
+}
+
+func TestPluginPublishSignalMessage(t *testing.T) {
+	t.Parallel()
+
+	ordinary := PluginPublishParams{ProjectID: uuid.New(), CreatedByUserID: "", CommitMessage: "", SkipIfUnchanged: true}
+	require.Equal(t, pluginPublishEnqueueSignal, pluginPublishSignalMessage(ordinary))
+
+	forced := ordinary
+	forced.SkipIfUnchanged = false
+	require.Equal(t, pluginPublishForceSignal, pluginPublishSignalMessage(forced))
+
+	synced := ordinary
+	synced.IncludePausedPlugins = true
+	require.Equal(t, pluginPublishSyncSignal, pluginPublishSignalMessage(synced))
+}
+
 // rejectingPublishClient stands in for the plugins service and refuses every
-// publish the way an organization with no member to attribute keys to does.
+// publish with err, the way the service refuses one it can never complete.
 type rejectingPublishClient struct {
 	mu    sync.Mutex
 	calls int
+	err   error
 }
 
 func (c *rejectingPublishClient) PublishProject(context.Context, plugins.PublishProjectInput) (*plugins.PublishProjectResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls++
-	return nil, fmt.Errorf("%w: organization %q", plugins.ErrPluginAPIKeyCreatorNotMember, "org_none")
+	return nil, c.err
 }
+
+// errDisabledOrganization is the error the plugins service returns for a
+// publish whose organization is disabled.
+var errDisabledOrganization = oops.E(oops.CodeForbidden, plugins.ErrOrganizationDisabled, "organization is disabled")
 
 func TestPluginPublishWorkflow_NoActorIsRejectedOnce(t *testing.T) {
 	t.Parallel()
@@ -256,7 +367,7 @@ func TestPluginPublishWorkflow_NoActorIsRejectedOnce(t *testing.T) {
 	// hop before the Temporal SDK decides retryability from the error's
 	// concrete type, so a wrapper there silently turns the permanent
 	// rejection into three attempts and a failed workflow.
-	client := &rejectingPublishClient{mu: sync.Mutex{}, calls: 0}
+	client := &rejectingPublishClient{mu: sync.Mutex{}, calls: 0, err: fmt.Errorf("%w: organization %q", plugins.ErrPluginAPIKeyCreatorNotMember, "org_none")}
 	var a Activities
 	a.pluginPublisher = activities.NewPluginPublisher(testenv.NewLogger(t), nil, client)
 	env.RegisterActivity(a.PublishPluginProject)
@@ -275,4 +386,31 @@ func TestPluginPublishWorkflow_NoActorIsRejectedOnce(t *testing.T) {
 	require.NoError(t, env.GetWorkflowResult(&result))
 	require.True(t, result.Skipped)
 	require.Equal(t, 1, client.calls, "a permanent rejection must not be retried")
+}
+
+func TestPluginPublishWorkflow_DisabledOrganizationIsRejectedOnce(t *testing.T) {
+	t.Parallel()
+
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+
+	client := &rejectingPublishClient{mu: sync.Mutex{}, calls: 0, err: errDisabledOrganization}
+	var a Activities
+	a.pluginPublisher = activities.NewPluginPublisher(testenv.NewLogger(t), nil, client)
+	env.RegisterActivity(a.PublishPluginProject)
+
+	env.ExecuteWorkflow(PluginPublishWorkflow, PluginPublishParams{
+		ProjectID:       uuid.New(),
+		CreatedByUserID: "user_01HZ",
+		CommitMessage:   "Update plugin packages",
+		SkipIfUnchanged: true,
+	})
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError())
+
+	var result plugins.PublishProjectResult
+	require.NoError(t, env.GetWorkflowResult(&result))
+	require.True(t, result.Skipped)
+	require.Equal(t, 1, client.calls, "a disabled organization's publish must not be retried")
 }

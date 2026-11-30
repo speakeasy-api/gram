@@ -3,6 +3,7 @@
  */
 
 import { keysCreate } from "../funcs/keysCreate.js";
+import { keysExtendAgentKeys } from "../funcs/keysExtendAgentKeys.js";
 import { keysList } from "../funcs/keysList.js";
 import { keysRevokeById } from "../funcs/keysRevokeById.js";
 import { keysRotate } from "../funcs/keysRotate.js";
@@ -16,6 +17,10 @@ import {
   CreateAPIKeyRequest,
   CreateAPIKeySecurity,
 } from "../models/operations/createapikey.js";
+import {
+  ExtendAgentAPIKeysRequest,
+  ExtendAgentAPIKeysSecurity,
+} from "../models/operations/extendagentapikeys.js";
 import {
   ListAPIKeysRequest,
   ListAPIKeysSecurity,
@@ -59,10 +64,29 @@ export class Keys extends ClientSDK {
   }
 
   /**
+   * extendAgentKeys keys
+   *
+   * @remarks
+   * Add mcp:connect grants to every live key the caller issued for an agent, so servers the agent is given reach the keys it already runs with. Each key's new policy is checked like issuance: the agent, its owner and the caller must all allow it. Keys issued by someone else are left as they are. The result lists only the keys this call changed: keys that already held the grants, expired keys and other people's keys are not in it.
+   */
+  async extendAgentKeys(
+    request: ExtendAgentAPIKeysRequest,
+    security?: ExtendAgentAPIKeysSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<ListKeysResult> {
+    return unwrapAsync(keysExtendAgentKeys(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
    * listKeys keys
    *
    * @remarks
-   * List all api keys for an organization
+   * List an organization's api keys, newest first. Send limit to get one page at a time and follow next_cursor for the rest. Without limit, every matching key is returned in one response.
    */
   async list(
     request?: ListAPIKeysRequest | undefined,

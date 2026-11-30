@@ -1,13 +1,19 @@
 package oktaresourceconnections_test
 
 import (
+	"bytes"
+	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
+	unproxiedrepo "github.com/speakeasy-api/gram/server/internal/unproxiedmcp/repo"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/okta_resource_connections"
@@ -17,7 +23,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections/provisiontest"
 	idprepo "github.com/speakeasy-api/gram/server/internal/identityproviderconnections/repo"
@@ -90,19 +95,25 @@ func TestList_ClientBindingStates(t *testing.T) {
 	recordAgent(t, ctx, si, "wlp1")
 
 	projectID := createProject(t, ctx, si, si.orgID, "proj")
-	missing := createServer(t, ctx, si, projectID, createResourceIssuer(t, ctx, si, si.orgID, projectID, true), "Missing")
+	// A proxied server with no live offer is not eligible.
+	missing, _ := createServerWithBackend(t, ctx, si, projectID, createResourceIssuer(t, ctx, si, si.orgID, projectID, true), uuid.NullUUID{UUID: createUserSessionIssuer(t, ctx, si), Valid: true}, "Missing")
+	dropFixtureOffers(t, ctx, si, missing)
 	ambiguousIssuer := createResourceIssuer(t, ctx, si, si.orgID, projectID, true)
-	addClient(t, ctx, si, ambiguousIssuer, uuid.NullUUID{UUID: projectID, Valid: true}, "0oaone")
-	addClient(t, ctx, si, ambiguousIssuer, uuid.NullUUID{}, "0oatwo")
+	first := addClient(t, ctx, si, ambiguousIssuer, uuid.NullUUID{UUID: projectID, Valid: true}, "0oaone")
+	second := addClient(t, ctx, si, ambiguousIssuer, uuid.NullUUID{}, "0oatwo")
 	ambiguous := createServer(t, ctx, si, projectID, ambiguousIssuer, "Ambiguous")
+	dropFixtureOffers(t, ctx, si, ambiguous)
+	offerClient(t, ctx, si, projectID, ambiguous, first)
+	offerClient(t, ctx, si, projectID, ambiguous, second)
 
 	res := list(t, ctx, si, true)
-	require.Equal(t, "missing", rowFor(t, res, missing).ClientBinding)
-	require.Nil(t, rowFor(t, res, missing).ClientID)
+	for _, server := range res.Servers {
+		require.NotEqual(t, missing.String(), server.McpServerID)
+	}
 	require.Equal(t, "ambiguous", rowFor(t, res, ambiguous).ClientBinding)
 }
 
-func TestList_UsesAttachedClient(t *testing.T) {
+func TestList_UsesOfferedClient(t *testing.T) {
 	t.Parallel()
 	ctx, si := newTestService(t)
 	projectID := createProject(t, ctx, si, si.orgID, "proj")
@@ -111,11 +122,8 @@ func TestList_UsesAttachedClient(t *testing.T) {
 	serverID, _ := createServerWithBackend(t, ctx, si, projectID, issuerID, uuid.NullUUID{UUID: login, Valid: true}, "Fronted")
 	addClient(t, ctx, si, issuerID, uuid.NullUUID{UUID: projectID, Valid: true}, "unattached")
 	attached := addClient(t, ctx, si, issuerID, uuid.NullUUID{}, "attached")
-	err := remotesessionsrepo.New(si.conn).AttachRemoteSessionClientToUserSessionIssuer(ctx, remotesessionsrepo.AttachRemoteSessionClientToUserSessionIssuerParams{
-		RemoteSessionClientID: attached,
-		UserSessionIssuerID:   login,
-	})
-	require.NoError(t, err)
+	dropFixtureOffers(t, ctx, si, serverID)
+	offerClient(t, ctx, si, projectID, serverID, attached)
 	row := rowFor(t, list(t, ctx, si, true), serverID)
 	require.Equal(t, "single", row.ClientBinding)
 	require.Equal(t, "attached", conv.PtrValOr(row.ClientID, ""))
@@ -244,14 +252,19 @@ func TestConfirm_RejectsServersWithoutOneClient(t *testing.T) {
 	recordAgent(t, ctx, si, "wlp1")
 	projectID := createProject(t, ctx, si, si.orgID, "proj-"+uuid.NewString()[:8])
 
-	missing := createServer(t, ctx, si, projectID, createResourceIssuer(t, ctx, si, si.orgID, projectID, true), "Missing")
+	// A proxied server with no live offer is not eligible.
+	missing, _ := createServerWithBackend(t, ctx, si, projectID, createResourceIssuer(t, ctx, si, si.orgID, projectID, true), uuid.NullUUID{UUID: createUserSessionIssuer(t, ctx, si), Valid: true}, "Missing")
+	dropFixtureOffers(t, ctx, si, missing)
 	_, err := confirm(t, ctx, si, audience, nil, missing)
-	requireOopsCode(t, err, oops.CodeFailedPrecondition)
+	requireOopsCode(t, err, oops.CodeNotFound)
 
 	issuerID := createResourceIssuer(t, ctx, si, si.orgID, projectID, true)
-	addClient(t, ctx, si, issuerID, uuid.NullUUID{UUID: projectID, Valid: true}, "0oafirstclient")
-	addClient(t, ctx, si, issuerID, uuid.NullUUID{UUID: projectID, Valid: true}, "0oasecondclient")
+	first := addClient(t, ctx, si, issuerID, uuid.NullUUID{UUID: projectID, Valid: true}, "0oafirstclient")
+	second := addClient(t, ctx, si, issuerID, uuid.NullUUID{UUID: projectID, Valid: true}, "0oasecondclient")
 	ambiguous := createServer(t, ctx, si, projectID, issuerID, "Ambiguous")
+	dropFixtureOffers(t, ctx, si, ambiguous)
+	offerClient(t, ctx, si, projectID, ambiguous, first)
+	offerClient(t, ctx, si, projectID, ambiguous, second)
 	_, err = confirm(t, ctx, si, audience, nil, ambiguous)
 	requireOopsCode(t, err, oops.CodeFailedPrecondition)
 
@@ -317,6 +330,7 @@ func TestSharedUpstream_OneRowManyServers(t *testing.T) {
 	require.NoError(t, err)
 	twin, err := si.q.CreateEligibleMCPServerFixture(ctx, repo.CreateEligibleMCPServerFixtureParams{ProjectID: a.projectID, Name: conv.ToPGText("Twin"), Slug: conv.ToPGText(slug), RemoteMcpServerID: uuid.NullUUID{UUID: backendID, Valid: true}, RemoteSessionIssuerID: uuid.NullUUID{UUID: a.issuerID, Valid: true}, UserSessionIssuerID: uuid.NullUUID{}, Visibility: "private"})
 	require.NoError(t, err)
+	offerIssuerClient(t, ctx, si, a.projectID, twin, a.issuerID)
 
 	confirmed, err := confirm(t, ctx, si, audience, nil, a.serverID)
 	require.NoError(t, err)
@@ -342,6 +356,8 @@ func TestSharedUpstream_OneRowManyServers(t *testing.T) {
 	other := createResourceIssuer(t, ctx, si, si.orgID, a.projectID, true)
 	_, err = si.q.SetMCPServerIssuerFixture(ctx, repo.SetMCPServerIssuerFixtureParams{RemoteSessionIssuerID: uuid.NullUUID{UUID: other, Valid: true}, ID: twin, ProjectID: a.projectID})
 	require.NoError(t, err)
+	dropFixtureOffers(t, ctx, si, twin)
+	offerIssuerClient(t, ctx, si, a.projectID, twin, other)
 	res = list(t, ctx, si, true)
 	require.Equal(t, "needs_connection", rowFor(t, res, twin).State)
 	require.Equal(t, "connected", rowFor(t, res, a.serverID).State)
@@ -406,6 +422,7 @@ func TestList_SkipsRevokedTunnels(t *testing.T) {
 			RemoteSessionIssuerID: uuid.NullUUID{UUID: f.issuerID, Valid: true},
 		})
 		require.NoError(t, err)
+		offerIssuerClient(t, ctx, si, f.projectID, id, f.issuerID)
 		return id
 	}
 	live := tunneled("Live", "active")
@@ -419,7 +436,14 @@ func TestList_SkipsRevokedTunnels(t *testing.T) {
 	require.Contains(t, ids, live.String())
 	require.NotContains(t, ids, revoked.String())
 
-	_, err := confirm(t, ctx, si, audience, nil, revoked)
+	// The transaction-time lookup must also classify live tunnels as using
+	// typed offers, not only remote-backed targets.
+	eligible, err := si.q.GetEligibleServer(ctx, repo.GetEligibleServerParams{OrganizationID: si.orgID, McpServerID: live})
+	require.NoError(t, err)
+	require.True(t, eligible.UsesTypedOffers)
+	require.Len(t, eligible.OfferedClientIds, 1)
+
+	_, err = confirm(t, ctx, si, audience, nil, revoked)
 	requireOopsCode(t, err, oops.CodeNotFound)
 }
 
@@ -429,15 +453,8 @@ func TestResourceConnections_Guards(t *testing.T) {
 	recordAgent(t, ctx, si, "wlp1")
 	f := capableServer(t, ctx, si, "Epsilon")
 
-	// Flag off: confirm refused, reads still work.
-	si.flags.SetFlag(feature.FlagOktaConnections, si.orgID, false)
-	_, err := confirm(t, ctx, si, audience, nil, f.serverID)
-	requireOopsCode(t, err, oops.CodeForbidden)
-	require.Len(t, list(t, ctx, si, true).Servers, 1)
-	si.flags.SetFlag(feature.FlagOktaConnections, si.orgID, true)
-
 	// Support sessions read but never confirm.
-	_, err = confirm(t, asSupportSession(ctx, si), si, audience, nil, f.serverID)
+	_, err := confirm(t, asSupportSession(ctx, si), si, audience, nil, f.serverID)
 	requireOopsCode(t, err, oops.CodeForbidden)
 	require.Len(t, list(t, asSupportSession(ctx, si), si, true).Servers, 1)
 
@@ -459,9 +476,8 @@ func TestResourceConnections_Guards(t *testing.T) {
 	otherCtx := authztest.WithExactGrants(t, contextvalues.SetAuthContext(ctx, &other), authz.NewGrant(authz.ScopeOrgAdmin, otherOrg), authz.NewGrant(authz.ScopeMCPRead, authz.WildcardResource))
 	_, err = si.svc.List(otherCtx, &gen.ListPayload{SessionToken: nil, IncludeAll: true})
 	requireOopsCode(t, err, oops.CodeFailedPrecondition)
-	otherSi := &instance{svc: si.svc, conn: si.conn, q: si.q, orgID: otherOrg, connectionID: uuid.Nil, flags: si.flags, authCtx: &other}
+	otherSi := &instance{svc: si.svc, conn: si.conn, q: si.q, orgID: otherOrg, connectionID: uuid.Nil, authCtx: &other}
 	otherSi.connectionID = createConnection(t, otherCtx, otherSi)
-	si.flags.SetFlag(feature.FlagOktaConnections, otherOrg, true)
 	require.Empty(t, list(t, otherCtx, otherSi, true).Servers)
 	_, err = confirm(t, otherCtx, otherSi, audience, nil, f.serverID)
 	requireOopsCode(t, err, oops.CodeNotFound)
@@ -571,5 +587,128 @@ func TestReadinessQueries_ValidateUserSessionIssuerScope(t *testing.T) {
 			}
 			require.True(t, found, "login issuer validity must not hide the upstream server")
 		})
+	}
+}
+
+// Where typed auth clients choose upstream authentication, a server's
+// authorization server is the one it offers, whatever was derived for it, and a
+// server offering nothing has none. Elsewhere the derived one stands.
+func TestEligibleServersFollowTypedOffers(t *testing.T) {
+	t.Parallel()
+
+	ctx, si := newTestService(t)
+	projectID := createProject(t, ctx, si, si.orgID, "typed-offers-"+uuid.NewString()[:8])
+	derived := createResourceIssuer(t, ctx, si, si.orgID, projectID, false)
+	offered := createResourceIssuer(t, ctx, si, si.orgID, projectID, false)
+	identityProvider := createResourceIssuer(t, ctx, si, si.orgID, projectID, false)
+	fixtures := authclientbackfill.New(si.conn)
+	offer := func(serverID, issuerID uuid.UUID, clientType string) (uuid.UUID, uuid.UUID) {
+		client, err := remotesessionsrepo.New(si.conn).CreateRemoteSessionClient(ctx, remotesessionsrepo.CreateRemoteSessionClientParams{
+			ProjectID: conv.ToNullUUID(projectID), OrganizationID: conv.ToPGText(si.orgID), RemoteSessionIssuerID: issuerID,
+			ClientID: "offered-" + uuid.NewString()[:8], ClientIDIssuedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		})
+		require.NoError(t, err)
+		authClientID, err := fixtures.SeedAuthClientFixture(ctx, authclientbackfill.SeedAuthClientFixtureParams{OrganizationID: si.orgID, ProjectID: conv.ToNullUUID(projectID), ClientType: clientType, Source: "admin", RemoteSessionClientID: conv.ToNullUUID(client.ID)})
+		require.NoError(t, err)
+		require.NoError(t, fixtures.SeedServerAuthClientLinkFixture(ctx, authclientbackfill.SeedServerAuthClientLinkFixtureParams{ProjectID: projectID, OrganizationID: si.orgID, McpServerID: serverID, AuthClientID: authClientID, Source: "admin"}))
+		return client.ID, authClientID
+	}
+
+	personal := createServerWithLegacyIssuer(t, ctx, si, projectID, derived, "personal")
+	personalClient, _ := offer(personal, offered, authz.AuthClientTypeRemoteSession)
+	chained := createServerWithLegacyIssuer(t, ctx, si, projectID, derived, "chained")
+	offer(chained, offered, authz.AuthClientTypeRemoteSession)
+	offer(chained, identityProvider, authz.AuthClientTypeEMA)
+	nothing := createServerWithLegacyIssuer(t, ctx, si, projectID, derived, "nothing")
+
+	// Unproxied servers sharing an issuer never receive typed offers.
+	backend, err := unproxiedrepo.New(si.conn).CreateServer(ctx, unproxiedrepo.CreateServerParams{
+		ID: uuid.New(), ProjectID: projectID, Name: conv.ToPGText("Unproxied"),
+		Slug: conv.ToPGText("unproxied"), Url: "https://unproxied.example/mcp",
+	})
+	require.NoError(t, err)
+	unproxied, err := si.q.CreateEligibleMCPServerFixture(ctx, repo.CreateEligibleMCPServerFixtureParams{
+		ProjectID: projectID, Name: conv.ToPGText("Unproxied"), Slug: conv.ToPGText("unproxied"),
+		UnproxiedMcpServerID: conv.ToNullUUID(backend.ID), RemoteSessionIssuerID: conv.ToNullUUID(derived), Visibility: "private",
+	})
+	require.NoError(t, err)
+	associateServerIssuer(t, ctx, si, projectID, unproxied, derived)
+
+	issuerOf := func(serverID uuid.UUID) (uuid.UUID, bool) {
+		rows, err := si.q.ListEligibleServers(ctx, si.orgID)
+		require.NoError(t, err)
+		var listed *repo.ListEligibleServersRow
+		for _, row := range rows {
+			if row.ID == serverID {
+				listed = &row
+			}
+		}
+		one, err := si.q.GetEligibleServer(ctx, repo.GetEligibleServerParams{OrganizationID: si.orgID, McpServerID: serverID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			require.Nil(t, listed, "the list and the single read agree")
+			return uuid.Nil, false
+		}
+		require.NoError(t, err)
+		require.NotNil(t, listed, "the list includes the same eligible server")
+		require.Equal(t, one.IssuerID, listed.IssuerID, "the list and the single read agree")
+		require.Equal(t, one.UsesTypedOffers, listed.UsesTypedOffers, "the list and transaction-time read agree on the offer path")
+		return one.IssuerID, true
+	}
+
+	issuer, eligible := issuerOf(unproxied)
+	require.True(t, eligible, "unproxied servers stay eligible without offers")
+	require.Equal(t, derived, issuer)
+	unproxiedRow, err := si.q.GetEligibleServer(ctx, repo.GetEligibleServerParams{OrganizationID: si.orgID, McpServerID: unproxied})
+	require.NoError(t, err)
+	require.False(t, unproxiedRow.UsesTypedOffers, "client resolution must also retain derived clients for unproxied servers")
+	require.Empty(t, unproxiedRow.OfferedClientIds)
+	listed, err := si.q.ListEligibleServers(ctx, si.orgID)
+	require.NoError(t, err)
+	for _, row := range listed {
+		if row.ID == unproxied {
+			require.False(t, row.UsesTypedOffers, "list client resolution must retain derived clients too")
+		}
+	}
+	issuer, eligible = issuerOf(personal)
+	require.True(t, eligible)
+	require.Equal(t, offered, issuer)
+	issuer, eligible = issuerOf(chained)
+	require.True(t, eligible)
+	require.Equal(t, identityProvider, issuer, "an identity-provider client's authorization server comes first")
+	_, eligible = issuerOf(nothing)
+	require.False(t, eligible, "a proxied server that offers nothing has no authorization server")
+
+	row, err := si.q.GetEligibleServer(ctx, repo.GetEligibleServerParams{OrganizationID: si.orgID, McpServerID: personal})
+	require.NoError(t, err)
+	require.True(t, row.UsesTypedOffers)
+	require.Equal(t, []uuid.UUID{personalClient}, row.OfferedClientIds)
+
+	several, err := si.q.GetEligibleServer(ctx, repo.GetEligibleServerParams{OrganizationID: si.orgID, McpServerID: chained})
+	require.NoError(t, err)
+	require.Len(t, several.OfferedClientIds, 2)
+	require.True(t, slices.IsSortedFunc(several.OfferedClientIds, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) }), "offered clients are in a stable order")
+
+	for _, tc := range []struct {
+		name     string
+		withdraw func(serverID, authClientID uuid.UUID) error
+	}{
+		{name: "disabled", withdraw: func(_, authClientID uuid.UUID) error {
+			return fixtures.SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: authClientID})
+		}},
+		{name: "deleted", withdraw: func(_, authClientID uuid.UUID) error {
+			return fixtures.SoftDeleteAuthClientFixture(ctx, authClientID)
+		}},
+		{name: "detached", withdraw: func(serverID, _ uuid.UUID) error {
+			return fixtures.SoftDeleteServerAuthClientLinksFixture(ctx, serverID)
+		}},
+	} {
+		serverID := createServerWithLegacyIssuer(t, ctx, si, projectID, derived, "withdrawn-"+tc.name)
+		_, authClientID := offer(serverID, offered, authz.AuthClientTypeRemoteSession)
+		issuer, eligible := issuerOf(serverID)
+		require.True(t, eligible, tc.name)
+		require.Equal(t, offered, issuer, tc.name)
+		require.NoError(t, tc.withdraw(serverID, authClientID), tc.name)
+		_, eligible = issuerOf(serverID)
+		require.False(t, eligible, "a %s offer gives the server no authorization server", tc.name)
 	}
 }

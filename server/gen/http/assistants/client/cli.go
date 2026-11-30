@@ -79,10 +79,13 @@ func BuildCreateAssistantPayload(assistantsCreateAssistantBody string, assistant
 	{
 		err = json.Unmarshal([]byte(assistantsCreateAssistantBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"instructions\": \"abc123\",\n      \"max_concurrency\": 1,\n      \"mcp_servers\": [\n         {\n            \"endpoint_slug\": \"abc123\",\n            \"environment_slug\": \"abc123\",\n            \"mcp_server_slug\": \"abc123\"\n         }\n      ],\n      \"model\": \"abc123\",\n      \"name\": \"abc123\",\n      \"status\": \"paused\",\n      \"toolsets\": [\n         {\n            \"environment_slug\": \"abc123\",\n            \"toolset_slug\": \"abc123\"\n         }\n      ],\n      \"warm_ttl_seconds\": 1\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"instructions\": \"abc123\",\n      \"max_concurrency\": 1,\n      \"mcp_servers\": [\n         {\n            \"endpoint_slug\": \"abc123\",\n            \"environment_slug\": \"abc123\",\n            \"mcp_server_slug\": \"abc123\"\n         }\n      ],\n      \"model\": \"abc123\",\n      \"name\": \"abc123\",\n      \"reasoning_effort\": \"low\",\n      \"status\": \"paused\",\n      \"toolsets\": [\n         {\n            \"environment_slug\": \"abc123\",\n            \"toolset_slug\": \"abc123\"\n         }\n      ],\n      \"warm_ttl_seconds\": 1\n   }'")
 		}
 		if body.Toolsets == nil {
 			err = goa.MergeErrors(err, goa.MissingFieldError("toolsets", "body"))
+		}
+		if !(body.ReasoningEffort == "none" || body.ReasoningEffort == "low" || body.ReasoningEffort == "medium" || body.ReasoningEffort == "high") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.reasoning_effort", body.ReasoningEffort, []any{"none", "low", "medium", "high"}))
 		}
 		if body.Status != nil {
 			if !(*body.Status == "active" || *body.Status == "paused") {
@@ -106,12 +109,19 @@ func BuildCreateAssistantPayload(assistantsCreateAssistantBody string, assistant
 		}
 	}
 	v := &assistants.CreateAssistantPayload{
-		Name:           body.Name,
-		Model:          body.Model,
-		Instructions:   body.Instructions,
-		WarmTTLSeconds: body.WarmTTLSeconds,
-		MaxConcurrency: body.MaxConcurrency,
-		Status:         body.Status,
+		Name:            body.Name,
+		Model:           body.Model,
+		ReasoningEffort: body.ReasoningEffort,
+		Instructions:    body.Instructions,
+		WarmTTLSeconds:  body.WarmTTLSeconds,
+		MaxConcurrency:  body.MaxConcurrency,
+		Status:          body.Status,
+	}
+	{
+		var zero string
+		if v.ReasoningEffort == zero {
+			v.ReasoningEffort = "medium"
+		}
 	}
 	if body.Toolsets != nil {
 		v.Toolsets = make([]*types.AssistantToolsetRef, len(body.Toolsets))
@@ -141,57 +151,6 @@ func BuildCreateAssistantPayload(assistantsCreateAssistantBody string, assistant
 	return v, nil
 }
 
-// BuildUpgradeAssistantIdentityPayload builds the payload for the assistants
-// upgradeAssistantIdentity endpoint from CLI flags.
-func BuildUpgradeAssistantIdentityPayload(assistantsUpgradeAssistantIdentityBody string, assistantsUpgradeAssistantIdentitySessionToken string, assistantsUpgradeAssistantIdentityProjectSlugInput string) (*assistants.UpgradeAssistantIdentityPayload, error) {
-	var err error
-	var body UpgradeAssistantIdentityRequestBody
-	{
-		err = json.Unmarshal([]byte(assistantsUpgradeAssistantIdentityBody), &body)
-		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"agent_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"agent_name\": \"aa\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
-		}
-		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
-		if body.AgentID != nil {
-			err = goa.MergeErrors(err, goa.ValidateFormat("body.agent_id", *body.AgentID, goa.FormatUUID))
-		}
-		if body.AgentName != nil {
-			if utf8.RuneCountInString(*body.AgentName) < 1 {
-				err = goa.MergeErrors(err, goa.InvalidLengthError("body.agent_name", *body.AgentName, utf8.RuneCountInString(*body.AgentName), 1, true))
-			}
-		}
-		if body.AgentName != nil {
-			if utf8.RuneCountInString(*body.AgentName) > 120 {
-				err = goa.MergeErrors(err, goa.InvalidLengthError("body.agent_name", *body.AgentName, utf8.RuneCountInString(*body.AgentName), 120, false))
-			}
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	var sessionToken *string
-	{
-		if assistantsUpgradeAssistantIdentitySessionToken != "" {
-			sessionToken = &assistantsUpgradeAssistantIdentitySessionToken
-		}
-	}
-	var projectSlugInput *string
-	{
-		if assistantsUpgradeAssistantIdentityProjectSlugInput != "" {
-			projectSlugInput = &assistantsUpgradeAssistantIdentityProjectSlugInput
-		}
-	}
-	v := &assistants.UpgradeAssistantIdentityPayload{
-		ID:        body.ID,
-		AgentID:   body.AgentID,
-		AgentName: body.AgentName,
-	}
-	v.SessionToken = sessionToken
-	v.ProjectSlugInput = projectSlugInput
-
-	return v, nil
-}
-
 // BuildUpdateAssistantPayload builds the payload for the assistants
 // updateAssistant endpoint from CLI flags.
 func BuildUpdateAssistantPayload(assistantsUpdateAssistantBody string, assistantsUpdateAssistantSessionToken string, assistantsUpdateAssistantProjectSlugInput string) (*assistants.UpdateAssistantPayload, error) {
@@ -200,9 +159,14 @@ func BuildUpdateAssistantPayload(assistantsUpdateAssistantBody string, assistant
 	{
 		err = json.Unmarshal([]byte(assistantsUpdateAssistantBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"expected_runtime_version\": 3,\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"instructions\": \"abc123\",\n      \"max_concurrency\": 1,\n      \"mcp_servers\": [\n         {\n            \"endpoint_slug\": \"abc123\",\n            \"environment_slug\": \"abc123\",\n            \"mcp_server_slug\": \"abc123\"\n         }\n      ],\n      \"model\": \"abc123\",\n      \"name\": \"abc123\",\n      \"runtime_version\": 3,\n      \"status\": \"paused\",\n      \"toolsets\": [\n         {\n            \"environment_slug\": \"abc123\",\n            \"toolset_slug\": \"abc123\"\n         }\n      ],\n      \"warm_ttl_seconds\": 1\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"expected_runtime_version\": 3,\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"instructions\": \"abc123\",\n      \"max_concurrency\": 1,\n      \"mcp_servers\": [\n         {\n            \"endpoint_slug\": \"abc123\",\n            \"environment_slug\": \"abc123\",\n            \"mcp_server_slug\": \"abc123\"\n         }\n      ],\n      \"model\": \"abc123\",\n      \"name\": \"abc123\",\n      \"reasoning_effort\": \"low\",\n      \"runtime_version\": 3,\n      \"status\": \"paused\",\n      \"toolsets\": [\n         {\n            \"environment_slug\": \"abc123\",\n            \"toolset_slug\": \"abc123\"\n         }\n      ],\n      \"warm_ttl_seconds\": 1\n   }'")
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if body.ReasoningEffort != nil {
+			if !(*body.ReasoningEffort == "none" || *body.ReasoningEffort == "low" || *body.ReasoningEffort == "medium" || *body.ReasoningEffort == "high") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.reasoning_effort", *body.ReasoningEffort, []any{"none", "low", "medium", "high"}))
+			}
+		}
 		if body.RuntimeVersion != nil {
 			if !(*body.RuntimeVersion == 2 || *body.RuntimeVersion == 3) {
 				err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime_version", *body.RuntimeVersion, []any{2, 3}))
@@ -238,6 +202,7 @@ func BuildUpdateAssistantPayload(assistantsUpdateAssistantBody string, assistant
 		ID:                     body.ID,
 		Name:                   body.Name,
 		Model:                  body.Model,
+		ReasoningEffort:        body.ReasoningEffort,
 		Instructions:           body.Instructions,
 		WarmTTLSeconds:         body.WarmTTLSeconds,
 		MaxConcurrency:         body.MaxConcurrency,
@@ -385,6 +350,73 @@ func BuildSendMessagePayload(assistantsSendMessageBody string, assistantsSendMes
 	return v, nil
 }
 
+// BuildInferIntentPayload builds the payload for the assistants inferIntent
+// endpoint from CLI flags.
+func BuildInferIntentPayload(assistantsInferIntentBody string, assistantsInferIntentSessionToken string, assistantsInferIntentProjectSlugInput string) (*assistants.InferIntentPayload, error) {
+	var err error
+	var body InferIntentRequestBody
+	{
+		err = json.Unmarshal([]byte(assistantsInferIntentBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"activity\": [\n         {\n            \"at\": \"1970-01-01T00:00:01Z\",\n            \"detail\": \"aaa\",\n            \"kind\": \"action\"\n         },\n         {\n            \"at\": \"1970-01-01T00:00:01Z\",\n            \"detail\": \"aaa\",\n            \"kind\": \"action\"\n         },\n         {\n            \"at\": \"1970-01-01T00:00:01Z\",\n            \"detail\": \"aaa\",\n            \"kind\": \"action\"\n         }\n      ],\n      \"assistant_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"current_path\": \"aaa\"\n   }'")
+		}
+		if body.Activity == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("activity", "body"))
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.assistant_id", body.AssistantID, goa.FormatUUID))
+		if body.CurrentPath != nil {
+			if utf8.RuneCountInString(*body.CurrentPath) > 500 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.current_path", *body.CurrentPath, utf8.RuneCountInString(*body.CurrentPath), 500, false))
+			}
+		}
+		if len(body.Activity) > 60 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.activity", body.Activity, len(body.Activity), 60, false))
+		}
+		for _, e := range body.Activity {
+			if e != nil {
+				if err2 := ValidateAssistantActivityEntryRequestBody(e); err2 != nil {
+					err = goa.MergeErrors(err, err2)
+				}
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if assistantsInferIntentSessionToken != "" {
+			sessionToken = &assistantsInferIntentSessionToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if assistantsInferIntentProjectSlugInput != "" {
+			projectSlugInput = &assistantsInferIntentProjectSlugInput
+		}
+	}
+	v := &assistants.InferIntentPayload{
+		AssistantID: body.AssistantID,
+		CurrentPath: body.CurrentPath,
+	}
+	if body.Activity != nil {
+		v.Activity = make([]*assistants.AssistantActivityEntry, len(body.Activity))
+		for i, val := range body.Activity {
+			if val == nil {
+				v.Activity[i] = nil
+				continue
+			}
+			v.Activity[i] = marshalAssistantActivityEntryRequestBodyToAssistantsAssistantActivityEntry(val)
+		}
+	} else {
+		v.Activity = []*assistants.AssistantActivityEntry{}
+	}
+	v.SessionToken = sessionToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
 // BuildInterruptTurnPayload builds the payload for the assistants
 // interruptTurn endpoint from CLI flags.
 func BuildInterruptTurnPayload(assistantsInterruptTurnBody string, assistantsInterruptTurnSessionToken string, assistantsInterruptTurnProjectSlugInput string) (*assistants.InterruptTurnPayload, error) {
@@ -461,6 +493,92 @@ func BuildEnsureManagedAssistantPayload(assistantsEnsureManagedAssistantSessionT
 		}
 	}
 	v := &assistants.EnsureManagedAssistantPayload{}
+	v.SessionToken = sessionToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
+// BuildListExecutionProfilesPayload builds the payload for the assistants
+// listExecutionProfiles endpoint from CLI flags.
+func BuildListExecutionProfilesPayload(assistantsListExecutionProfilesAssistantID string, assistantsListExecutionProfilesSessionToken string, assistantsListExecutionProfilesProjectSlugInput string) (*assistants.ListExecutionProfilesPayload, error) {
+	var err error
+	var assistantID string
+	{
+		assistantID = assistantsListExecutionProfilesAssistantID
+		err = goa.MergeErrors(err, goa.ValidateFormat("assistant_id", assistantID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if assistantsListExecutionProfilesSessionToken != "" {
+			sessionToken = &assistantsListExecutionProfilesSessionToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if assistantsListExecutionProfilesProjectSlugInput != "" {
+			projectSlugInput = &assistantsListExecutionProfilesProjectSlugInput
+		}
+	}
+	v := &assistants.ListExecutionProfilesPayload{}
+	v.AssistantID = assistantID
+	v.SessionToken = sessionToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
+// BuildSetExecutionProfileChoicePayload builds the payload for the assistants
+// setExecutionProfileChoice endpoint from CLI flags.
+func BuildSetExecutionProfileChoicePayload(assistantsSetExecutionProfileChoiceBody string, assistantsSetExecutionProfileChoiceSessionToken string, assistantsSetExecutionProfileChoiceProjectSlugInput string) (*assistants.SetExecutionProfileChoicePayload, error) {
+	var err error
+	var body SetExecutionProfileChoiceRequestBody
+	{
+		err = json.Unmarshal([]byte(assistantsSetExecutionProfileChoiceBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"assistant_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"auth_client_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"automatic\": false,\n      \"execution_context\": \"userless\",\n      \"expected_version\": 1,\n      \"mcp_server_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"no_auth\": false,\n      \"trigger_instance_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.assistant_id", body.AssistantID, goa.FormatUUID))
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trigger_instance_id", body.TriggerInstanceID, goa.FormatUUID))
+		if !(body.ExecutionContext == "user_backed" || body.ExecutionContext == "userless") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.execution_context", body.ExecutionContext, []any{"user_backed", "userless"}))
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.mcp_server_id", body.McpServerID, goa.FormatUUID))
+		if body.AuthClientID != nil {
+			err = goa.MergeErrors(err, goa.ValidateFormat("body.auth_client_id", *body.AuthClientID, goa.FormatUUID))
+		}
+		if body.ExpectedVersion < 0 {
+			err = goa.MergeErrors(err, goa.InvalidRangeError("body.expected_version", body.ExpectedVersion, 0, true))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if assistantsSetExecutionProfileChoiceSessionToken != "" {
+			sessionToken = &assistantsSetExecutionProfileChoiceSessionToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if assistantsSetExecutionProfileChoiceProjectSlugInput != "" {
+			projectSlugInput = &assistantsSetExecutionProfileChoiceProjectSlugInput
+		}
+	}
+	v := &assistants.SetExecutionProfileChoicePayload{
+		AssistantID:       body.AssistantID,
+		TriggerInstanceID: body.TriggerInstanceID,
+		ExecutionContext:  body.ExecutionContext,
+		McpServerID:       body.McpServerID,
+		AuthClientID:      body.AuthClientID,
+		NoAuth:            body.NoAuth,
+		Automatic:         body.Automatic,
+		ExpectedVersion:   body.ExpectedVersion,
+	}
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 

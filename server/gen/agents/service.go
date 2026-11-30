@@ -26,11 +26,16 @@ type Service interface {
 	Create(context.Context, *CreatePayload) (res *ManagedAgent, err error)
 	// Get implements get.
 	Get(context.Context, *GetPayload) (res *ManagedAgent, err error)
+	// Get the project gateway an agent runtime must call. Uses the same agent
+	// authorization as credential issuance and does not require project:read.
+	// Unscoped agents must be assigned to a project before setup.
+	GetRuntimeGateway(context.Context, *GetRuntimeGatewayPayload) (res *AgentRuntimeGateway, err error)
 	// Rename implements rename.
 	Rename(context.Context, *RenamePayload) (res *ManagedAgent, err error)
 	// List safe allow-only credential grant candidates shared by the live agent,
 	// owner, and current authorizer. Candidates with unrepresentable exclusions
-	// are conservatively omitted. Issuance revalidates every grant.
+	// are conservatively omitted unless carry_exclusions is set. Issuance
+	// revalidates every grant.
 	ListDelegableGrants(context.Context, *ListDelegableGrantsPayload) (res []*AgentPolicyGrantForm, err error)
 	// ListPolicyGrants implements listPolicyGrants.
 	ListPolicyGrants(context.Context, *ListPolicyGrantsPayload) (res []*AgentPolicyGrant, err error)
@@ -90,7 +95,7 @@ const ServiceName = "agents"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [21]string{"listSessions", "revokeSession", "list", "create", "get", "rename", "listDelegableGrants", "listPolicyGrants", "checkPolicyGrants", "createPolicyGrant", "updatePolicyGrant", "deletePolicyGrant", "listConnectionBlocks", "blockAgentOnConnection", "removeConnectionBlock", "transfer", "reassign", "suspend", "resume", "revoke", "delete"}
+var MethodNames = [22]string{"listSessions", "revokeSession", "list", "create", "get", "getRuntimeGateway", "rename", "listDelegableGrants", "listPolicyGrants", "checkPolicyGrants", "createPolicyGrant", "updatePolicyGrant", "deletePolicyGrant", "listConnectionBlocks", "blockAgentOnConnection", "removeConnectionBlock", "transfer", "reassign", "suspend", "resume", "revoke", "delete"}
 
 // AgentConnectionBlock is the result type of the agents service
 // blockAgentOnConnection method.
@@ -185,8 +190,25 @@ type AgentPolicySelector struct {
 	ServerIdentity *string
 }
 
+// AgentRuntimeGateway is the result type of the agents service
+// getRuntimeGateway method.
+type AgentRuntimeGateway struct {
+	// Whether the agent runtime may use its bound project's gateway.
+	Available bool
+	// The bound project's gateway MCP URL. Set only when available.
+	URL *string
+	// Why runtime setup is unavailable. Set only when not available.
+	UnavailableReason *string
+}
+
 type AgentSession struct {
-	ID               string
+	ID string
+	// Who signed in: the agent itself, or a workload that federation assigns to
+	// the agent.
+	SubjectKind string
+	// The workload's subject as its platform issued it. Set only when subject_kind
+	// is workload.
+	WorkloadSubject  *string
 	ProjectID        *string
 	IssuerID         string
 	IssuerSlug       string
@@ -284,6 +306,14 @@ type GetPayload struct {
 	ID           string
 }
 
+// GetRuntimeGatewayPayload is the payload type of the agents service
+// getRuntimeGateway method.
+type GetRuntimeGatewayPayload struct {
+	SessionToken *string
+	// First-class agent identifier
+	AgentID string
+}
+
 // ListAgentConnectionBlocksResult is the result type of the agents service
 // listConnectionBlocks method.
 type ListAgentConnectionBlocksResult struct {
@@ -323,6 +353,11 @@ type ListDelegableGrantsPayload struct {
 	// Each narrows discovery like toolset_id; the result is the union of
 	// candidates across all of them.
 	ToolsetIds []string
+	// Keep a wildcard candidate that a narrower exclusion overlaps, and return
+	// that exclusion beside it as a blocklist-scope grant, instead of omitting the
+	// candidate. Requesting both on a key needs delegated grants version 4 or
+	// later.
+	CarryExclusions bool
 	// First-class agent identifier
 	AgentID string
 }
@@ -334,6 +369,8 @@ type ListPayload struct {
 	Cursor *string
 	// The number of agents to return per page.
 	Limit int
+	// Keep only agents assigned to this project in the active organization.
+	ProjectID *string
 	// Case-insensitive substring match on the agent name.
 	Search *string
 	// Keep only agents in these lifecycle states.

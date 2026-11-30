@@ -245,12 +245,18 @@ func DecodeLoginRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.D
 	return func(r *http.Request) (*auth.LoginPayload, error) {
 		var payload *auth.LoginPayload
 		var (
-			redirect       *string
-			orgName        *string
-			partnerCode    *string
-			email          *string
-			supportHandoff *string
-			err            error
+			redirect           *string
+			orgName            *string
+			partnerCode        *string
+			email              *string
+			supportHandoff     *string
+			utmSource          *string
+			utmMedium          *string
+			utmCampaign        *string
+			utmTerm            *string
+			utmContent         *string
+			analyticsSessionID *string
+			err                error
 		)
 		qp := r.URL.Query()
 		redirectRaw := qp.Get("redirect")
@@ -278,10 +284,34 @@ func DecodeLoginRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.D
 		if supportHandoffRaw != "" {
 			supportHandoff = &supportHandoffRaw
 		}
+		utmSourceRaw := qp.Get("utm_source")
+		if utmSourceRaw != "" {
+			utmSource = &utmSourceRaw
+		}
+		utmMediumRaw := qp.Get("utm_medium")
+		if utmMediumRaw != "" {
+			utmMedium = &utmMediumRaw
+		}
+		utmCampaignRaw := qp.Get("utm_campaign")
+		if utmCampaignRaw != "" {
+			utmCampaign = &utmCampaignRaw
+		}
+		utmTermRaw := qp.Get("utm_term")
+		if utmTermRaw != "" {
+			utmTerm = &utmTermRaw
+		}
+		utmContentRaw := qp.Get("utm_content")
+		if utmContentRaw != "" {
+			utmContent = &utmContentRaw
+		}
+		analyticsSessionIDRaw := qp.Get("analytics_session_id")
+		if analyticsSessionIDRaw != "" {
+			analyticsSessionID = &analyticsSessionIDRaw
+		}
 		if err != nil {
 			return payload, err
 		}
-		payload = NewLoginPayload(redirect, orgName, partnerCode, email, supportHandoff)
+		payload = NewLoginPayload(redirect, orgName, partnerCode, email, supportHandoff, utmSource, utmMedium, utmCampaign, utmTerm, utmContent, analyticsSessionID)
 
 		return payload, nil
 	}
@@ -2108,6 +2138,21 @@ func marshalAuthTrialToTrialResponseBody(v *auth.Trial) *TrialResponseBody {
 	res := &TrialResponseBody{
 		StartedAt: v.StartedAt,
 		EndsAt:    v.EndsAt,
+	}
+
+	return res
+}
+
+// marshalAuthTrialCardRejectionToTrialCardRejectionResponseBody builds a value
+// of type *TrialCardRejectionResponseBody from a value of type
+// *auth.TrialCardRejection.
+func marshalAuthTrialCardRejectionToTrialCardRejectionResponseBody(v *auth.TrialCardRejection) *TrialCardRejectionResponseBody {
+	if v == nil {
+		return nil
+	}
+	res := &TrialCardRejectionResponseBody{
+		Reason:     v.Reason,
+		RejectedAt: v.RejectedAt,
 	}
 
 	return res

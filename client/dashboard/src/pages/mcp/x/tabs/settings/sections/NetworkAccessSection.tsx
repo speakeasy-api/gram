@@ -7,6 +7,7 @@ import {
   SettingsSection,
 } from "@/components/detail/settings-section";
 import { Button } from "@/components/ui/Button";
+import { Spinner } from "@/components/ui/Spinner";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/Field";
@@ -54,7 +55,6 @@ import { useProductFeatures } from "@gram/client/react-query/productFeatures.js"
 import { useUpdateMcpServerMutation } from "@gram/client/react-query/updateMcpServer.js";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { NetworkTrafficPanel } from "./NetworkTrafficPanel";
@@ -207,6 +207,9 @@ function NetworkAccessSectionContent({
     [endpoints, ingress],
   );
   const featureQuerySuccessful = features.isSuccess;
+  // An organization without private access can only be public, so the picker
+  // has nothing to offer; the footer names the one next step instead.
+  const notEntitled = featureQuerySuccessful && !entitled;
   const ingressQuerySuccessful = canReadIngress && ingressResult.isSuccess;
   const privateChoicesAvailable =
     featureQuerySuccessful &&
@@ -439,7 +442,12 @@ function NetworkAccessSectionContent({
               onValueChange={(value) =>
                 setDraft(value as UpdateMcpServerFormNetworkAccessMode)
               }
-              disabled={isUpdating || !supportsEditing}
+              disabled={
+                isUpdating ||
+                !supportsEditing ||
+                (notEntitled &&
+                  currentMode === McpServerNetworkAccessMode.PublicOnly)
+              }
             >
               <SelectTrigger
                 id="mcp-network-access-mode"
@@ -471,12 +479,14 @@ function NetworkAccessSectionContent({
                 </SelectItem>
               </SelectContent>
             </Select>
-            <FieldDescription>
-              Private modes are available only while the organization is
-              entitled and its private ingress is online.
-            </FieldDescription>
+            {notEntitled ? null : (
+              <FieldDescription>
+                Private modes are available only while the organization&apos;s
+                private ingress is online.
+              </FieldDescription>
+            )}
           </Field>
-          {canReadIngress && (
+          {canReadIngress && !notEntitled && (
             <Button asChild variant="secondary" size="sm">
               <orgRoutes.domains.Link>
                 Configure organization network access
@@ -631,7 +641,7 @@ function NetworkAccessSectionContent({
             >
               {isUpdating && (
                 <Button.LeftIcon>
-                  <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                  <Spinner className="mr-0" />
                 </Button.LeftIcon>
               )}
               <Button.Text>Make private only</Button.Text>
@@ -685,8 +695,8 @@ function networkAccessHint({
   if (!hasEligibleEndpoint) {
     const address =
       endpointNamespaceKind === "custom_domain"
-        ? "Custom Address on the domain configured for your private network"
-        : "Hosted Address";
+        ? "custom address on the domain configured for your private network"
+        : "hosted address";
     const section = isGateway ? "Gateway URL" : "Server URL";
     return currentMode === McpServerNetworkAccessMode.PublicOnly
       ? `In ${section}, add a ${address} so clients can reach this ${isGateway ? "gateway" : "server"} through your private network.`

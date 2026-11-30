@@ -279,6 +279,27 @@ func TestServeOrganizationGateway_DirectConnectionListsMemberTools(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NotContains(t, w.Body.String(), "unknown tool")
+
+	// An explicit no-upstream hosted server remains callable, while a hosted
+	// server that requires upstream auth without a placement is withheld from
+	// gateway admission.
+	for _, required := range []bool{false, true} {
+		err = testrepo.New(ti.conn).SetMCPServerRequiresUpstreamAuthFixture(ctx, testrepo.SetMCPServerRequiresUpstreamAuthFixtureParams{
+			ID: hosted.serverID, RequiresUpstreamAuth: pgtype.Bool{Bool: required, Valid: true},
+		})
+		require.NoError(t, err)
+		w, err = serveOrganizationGatewayHTTP(t, t.Context(), ti, fx.organizationSlug, bearer, makeMetaRPCBody(t, "tools/call", map[string]any{
+			"name": hosted.slug + "--alpha", "arguments": map[string]any{},
+		}))
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		if required {
+			require.Contains(t, w.Body.String(), "unknown server")
+		} else {
+			require.NotContains(t, w.Body.String(), "unknown server")
+			require.NotContains(t, w.Body.String(), "has no usable upstream configuration")
+		}
+	}
 }
 
 func TestServeOrganizationGateway_SameSlugInTwoProjects(t *testing.T) {
@@ -345,8 +366,9 @@ func TestServeConsentAction_OrganizationGatewayConnectsAnotherProjectsClient(t *
 	seedMetaMember(t, ctx, ti.conn, otherProject.ID, otherMeta.ID, "other public", otherSlug, 0, mcpservers.VisibilityPublic)
 	otherServer, err := mcpserversrepo.New(ti.conn).GetMCPServerBySlug(ctx, mcpserversrepo.GetMCPServerBySlugParams{Slug: conv.ToPGText(otherSlug), ProjectID: otherProject.ID})
 	require.NoError(t, err)
-	client := createConsentRemoteClient(t, ctx, ti.conn, otherProject.ID, authCtx.ActiveOrganizationID, "orggw-"+uuid.NewString()[:8], "", []uuid.UUID{otherServer.UserSessionIssuerID.UUID, fx.issuerID})
-	require.NoError(t, remotesessions.ResyncMCPServerRemoteSessionIssuers(ctx, ti.conn, authCtx.ActiveOrganizationID, otherProject.ID, []uuid.UUID{otherServer.UserSessionIssuerID.UUID}))
+	client := createConsentRemoteClient(t, ctx, ti.conn, otherProject.ID, authCtx.ActiveOrganizationID, "orggw-"+uuid.NewString()[:8], "")
+	authClientID := seedConsentAuthOffer(t, ctx, ti, authCtx.ActiveOrganizationID, otherProject.ID, otherServer.ID, client, "remote_session")
+	seedUserMCPConnectGrant(t, ctx, ti.conn, authCtx.ActiveOrganizationID, fx.subject.ID, otherServer.ID.String())
 
 	endpoint, err := ti.service.LoadResolvedMcpEndpointBySlug(t.Context(), testenv.NewLogger(t), fx.organizationSlug, "mcp/gateway")
 	require.NoError(t, err)
@@ -386,6 +408,9 @@ func TestServeConsentAction_OrganizationGatewayConnectsAnotherProjectsClient(t *
 	require.Equal(t, client, login.RemoteSessionClientID)
 	require.Equal(t, otherProject.ID, login.ProjectID, "the login runs in the project that owns the client")
 	require.Equal(t, mcproute.OrganizationGateway, login.RouteBase, "the login returns to the gateway's consent page")
+	require.NotNil(t, login.TypedAuthorization)
+	require.Equal(t, otherServer.ID, login.TypedAuthorization.ServerID)
+	require.Equal(t, authClientID, login.TypedAuthorization.AuthClientID)
 	require.Equal(t, fx.organizationSlug, login.McpSlug)
 }
 
@@ -454,6 +479,47 @@ func TestOrganizationGatewayRoutes_ShadowedEndpointKeepsItsRoutes(t *testing.T) 
 	require.Contains(t, w.Body.String(), `"client_id"`)
 }
 
+func getGatewayPath(t *testing.T, router goahttp.Muxer, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	return w
+}
+
+// A GET from an MCP client opens no standalone stream on the organization
+// gateway, as on a stored gateway; browsers get the landing page instead.
+func TestOrganizationGatewayRoutes_ClientGetIsMethodNotAllowed(t *testing.T) {
+	t.Parallel()
+	_, ti := newTestMCPService(t)
+	router := goahttp.NewMuxer()
+	mcp.Attach(router, ti.service.Service, nil)
+
+	w := getGatewayPath(t, router, "/mcp/gateway/any-organization")
+	require.Equal(t, http.StatusMethodNotAllowed, w.Code, w.Body.String())
+}
+
+// An endpoint whose slug is "gateway" keeps its own GET routes, which the
+// organization gateway's GET route would otherwise capture.
+func TestOrganizationGatewayRoutes_ShadowedEndpointKeepsItsGetRoutes(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestMCPService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	router := goahttp.NewMuxer()
+	mcp.Attach(router, ti.service.Service, nil)
+
+	w := getGatewayPath(t, router, "/mcp/gateway/authorize")
+	require.Equal(t, http.StatusMethodNotAllowed, w.Code, "without such an endpoint the path names an organization")
+
+	issuerID := createUserSessionIssuer(t, ctx, ti.conn, *authCtx.ProjectID)
+	createMetaMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, authCtx.ActiveOrganizationID, "gateway", issuerID)
+
+	w = getGatewayPath(t, router, "/mcp/gateway/authorize")
+	require.NotEqual(t, http.StatusMethodNotAllowed, w.Code, "the endpoint's own authorize route answers")
+}
+
 // The gateway's consent page lists only the servers the person can reach,
 // and a reachable server's connect page shows the connection behind it: a
 // client whose only servers are hidden from them stays off every page, along
@@ -491,8 +557,8 @@ func testOrganizationGatewayPicksTools(t *testing.T, mode metamcp.DiscoveryMode,
 		seedUserMCPConnectGrant(t, ctx, ti.conn, authCtx.ActiveOrganizationID, fx.subject.ID, id.String())
 	}
 	if mode == metamcp.DiscoveryModeCode {
+		enableCodeMode(t, ctx, ti)
 		mcp.SetTestCodeExecutor(ti.service.Service, &recordingCodeExecutor{run: func(ctx context.Context, code string, host codemode.Host) (*codemode.ExecutionResult, error) {
-			enableCodeMode(t, ctx, ti)
 			if code != "discover" {
 				result, err := host.Call(ctx, code, json.RawMessage(`{}`))
 				if err != nil {
@@ -504,8 +570,13 @@ func testOrganizationGatewayPicksTools(t *testing.T, mode metamcp.DiscoveryMode,
 			}
 			servers, err := host.Servers(ctx, codemode.PageArgs{})
 			require.NoError(t, err)
-			require.Contains(t, servers.Items, codemode.Server{Slug: hosted.slug, Name: "Hosted tools"})
-			require.Contains(t, servers.Items, codemode.Server{Slug: "remote-counted", Name: "Remote"})
+			names := make(map[string]string)
+			for _, server := range servers.Items {
+				names[server.Slug] = server.Name
+				require.NotNil(t, server.Connection)
+			}
+			require.Equal(t, "Hosted tools", names[hosted.slug])
+			require.Equal(t, "Remote", names["remote-counted"])
 			page, err := host.Search(ctx, codemode.SearchArgs{Query: ""})
 			require.NoError(t, err)
 			require.False(t, page.Incomplete)
@@ -679,18 +750,20 @@ func TestServeConsent_OrganizationGatewayListsOnlyReachableServersClients(t *tes
 	require.True(t, ok)
 	projectID := *authCtx.ProjectID
 
-	serverIssuer := func(slug string) uuid.UUID {
+	serverForSlug := func(slug string) mcpserversrepo.McpServer {
 		server, err := mcpserversrepo.New(ti.conn).GetMCPServerBySlug(ctx, mcpserversrepo.GetMCPServerBySlugParams{Slug: conv.ToPGText(slug), ProjectID: projectID})
 		require.NoError(t, err)
-		return server.UserSessionIssuerID.UUID
+		return server
 	}
-	grantedIssuer := serverIssuer(fx.granted)
-	deniedIssuer := serverIssuer(fx.denied)
+	granted, denied := serverForSlug(fx.granted), serverForSlug(fx.denied)
 	reachable := "reachable-" + uuid.NewString()[:8]
 	hidden := "hidden-" + uuid.NewString()[:8]
-	createConsentRemoteClient(t, ctx, ti.conn, projectID, authCtx.ActiveOrganizationID, reachable, "", []uuid.UUID{grantedIssuer, fx.issuerID})
-	createConsentRemoteClient(t, ctx, ti.conn, projectID, authCtx.ActiveOrganizationID, hidden, "", []uuid.UUID{deniedIssuer, fx.issuerID})
-	require.NoError(t, remotesessions.ResyncMCPServerRemoteSessionIssuers(ctx, ti.conn, authCtx.ActiveOrganizationID, projectID, []uuid.UUID{grantedIssuer, deniedIssuer}))
+	reachableClient := createConsentRemoteClient(t, ctx, ti.conn, projectID, authCtx.ActiveOrganizationID, reachable, "")
+	hiddenClient := createConsentRemoteClient(t, ctx, ti.conn, projectID, authCtx.ActiveOrganizationID, hidden, "")
+	for _, target := range []struct{ server, client uuid.UUID }{{granted.ID, reachableClient}, {denied.ID, hiddenClient}} {
+		associateServerRegistration(t, ctx, ti.conn, authCtx.ActiveOrganizationID, projectID, target.server, target.client)
+		seedServerAuthOffer(t, ctx, ti.conn, authCtx.ActiveOrganizationID, projectID, target.server, target.client, "remote_session")
+	}
 
 	endpoint, err := ti.service.LoadResolvedMcpEndpointBySlug(t.Context(), testenv.NewLogger(t), fx.organizationSlug, "mcp/gateway")
 	require.NoError(t, err)

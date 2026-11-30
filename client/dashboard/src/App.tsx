@@ -55,8 +55,12 @@ import { SHARED_SKILL_BASE_PATH } from "./pages/skills/share-link";
 import { SharedSkillPage } from "./pages/skills/SharedSkillPage";
 import SwitchOrg from "./pages/demo/SwitchOrg";
 import TrialEnded from "./pages/demo/TrialEnded";
+import StartTrial from "./pages/demo/StartTrial";
+import { pageHrefs, withOrgPages, withProjectPages } from "./route-pages";
 import { useRoutes, useOrgRoutes } from "./routes";
 import { isCliAuthFlowLocation } from "@/lib/cli-auth-flow";
+import { InspectOAuthCallback } from "@/pages/mcp/inspect/InspectOAuthCallback";
+import { INSPECT_OAUTH_CALLBACK } from "@/lib/inspect-oauth";
 
 // Logout may have navigated here after Clear-Site-Data emptied localStorage.
 // theme-init.ts already restores when it can; this covers the module path
@@ -100,6 +104,12 @@ export default function App(): JSX.Element {
     applyTheme(initialTheme);
   }, []);
 
+  // Keep the authorization code out of analytics and session replay.
+  // The issuer always reaches this path by full-page navigation.
+  if (window.location.pathname === INSPECT_OAUTH_CALLBACK) {
+    return <InspectOAuthCallback />;
+  }
+
   return (
     <ConfigProvider theme={theme} setTheme={applyTheme}>
       <TooltipProvider>
@@ -139,6 +149,7 @@ function AppContent() {
     return (
       <CliCallback
         keyScope={cliFlow.keyScope}
+        pkceKeyScope={cliFlow.pkceKeyScope}
         localCallbackUrl={cliFlow.cliCallbackUrl}
         projectSlug={cliFlow.projectSlug}
         organizationId={cliFlow.organizationId}
@@ -161,6 +172,8 @@ function AppContent() {
 const RouteProvider = () => {
   const routes = useRoutes();
   const orgRoutes = useOrgRoutes();
+  const pagedRoutes = useMemo(() => withProjectPages(routes), [routes]);
+  const pagedOrgRoutes = useMemo(() => withOrgPages(orgRoutes), [orgRoutes]);
   const { addActions, removeActions } = useCommandPalette();
   const { orgSlug, projectSlug } = useSlugs();
   const location = useLocation();
@@ -238,8 +251,8 @@ const RouteProvider = () => {
   // section. Stored client-side (localStorage), scoped per workspace.
   // matchesCurrent uses exact segment counts, so the active top-level route is
   // the real current page. We record the EXACT path (not the section base) so a
-  // detail page like /sources/externalmcp/notion is its own entry — labelled by
-  // the item slug ("notion") rather than the section ("Sources").
+  // detail page like /sources/openapi/petstore is its own entry — labelled by
+  // the item slug ("petstore") rather than the section ("Sources").
   useEffect(() => {
     // Wait until the user id resolves before recording — otherwise the early
     // write lands on the shared anonymous key instead of the per-user one.
@@ -250,6 +263,9 @@ const RouteProvider = () => {
     // so recording one would file a redirect under the reader's recent pages
     // instead of the page they actually ended up on.
     if (orgRoutes.killswitch.active) return;
+    // Channels is hidden from navigation, so a visit must not resurface it in
+    // Command K either.
+    if (routes.channels.active) return;
     const active =
       Object.values(routes).find((r) => r.active && !r.external) ??
       Object.values(orgRoutes).find((r) => r.active && !r.external);
@@ -302,14 +318,15 @@ const RouteProvider = () => {
   // once a project is selected (their goTo() needs the :projectSlug); org pages
   // are always available.
   useEffect(() => {
+    // Nav routes come from their own useRoutes call, so they are matched to
+    // the page map by href. Nested nav routes (People, Agents) count too.
+    const projectPageHrefs = pageHrefs(Object.values(pagedRoutes));
     const projectActions = projectSlug
       ? projectNavRoutes
           .filter(
             ({ route, scope, resourceId, projectId }) =>
               !route.external &&
-              // A roster with child routes renders through indexComponent, not
-              // component, and is just as reachable — the palette takes either.
-              (route.component || route.indexComponent) &&
+              projectPageHrefs.has(route.href()) &&
               route.title &&
               // Mirror the sidebar's per-page scope gating so the palette never
               // offers (nor navigates to) pages the user can't access.
@@ -324,9 +341,9 @@ const RouteProvider = () => {
     // dev. Filtering here keeps them out of the palette for regular users.
     const showPlatformAdmin = import.meta.env.DEV || isPlatformAdmin;
     const orgActions = orgRoutesToNavActions(
-      orgRoutes,
+      pagedOrgRoutes,
       showPlatformAdmin,
-      hasAnyScope(["org:read", "org:admin"]),
+      hasAnyScope,
     );
 
     const allActions = [...projectActions, ...orgActions];
@@ -337,7 +354,8 @@ const RouteProvider = () => {
     };
   }, [
     projectNavRoutes,
-    orgRoutes,
+    pagedRoutes,
+    pagedOrgRoutes,
     projectSlug,
     hasAnyScope,
     isPlatformAdmin,
@@ -346,7 +364,7 @@ const RouteProvider = () => {
   ]);
 
   const routeElements = useMemo(() => {
-    const allRoutes = Object.values(routes);
+    const allRoutes = Object.values(pagedRoutes);
     const unauthenticatedRoutes = allRoutes.filter(
       (route) => route.unauthenticated,
     );
@@ -358,7 +376,7 @@ const RouteProvider = () => {
         !outsideStructureRoutes.includes(route) && !route.unauthenticated,
     );
 
-    const orgRouteValues = Object.values(orgRoutes);
+    const orgRouteValues = Object.values(pagedOrgRoutes);
     const orgHomeRoute = orgRouteValues.find((r) => r.url === "");
     const outsideOrgLayoutRoutes = orgRouteValues.filter(
       (route) => route.outsideMainLayout,
@@ -380,6 +398,12 @@ const RouteProvider = () => {
         <Route path="/trial-ended" element={<LoginCheck />}>
           <Route index element={<TrialEnded />} />
         </Route>
+        {/* Full-page gate for a trial that starts once an admin saves a card.
+            Stripe returns here (with session_id) when a card needs an extra
+            verification step. */}
+        <Route path="/start-trial" element={<LoginCheck />}>
+          <Route index element={<StartTrial />} />
+        </Route>
         <Route
           path="/shadow-mcp/request"
           element={<ShadowMCPRequestAccess />}
@@ -392,6 +416,9 @@ const RouteProvider = () => {
           path="/risk-policy-challenge/acknowledge"
           element={<RiskPolicyChallengeAcknowledge />}
         />
+        {/* Short form of the acknowledge link, /ack#<token>, for surfaces
+            that cut a hook message off after a line or two (Claude Cowork). */}
+        <Route path="/ack" element={<RiskPolicyChallengeAcknowledge />} />
         <Route path="/blocks/:id" element={<BlockPage />} />
         <Route
           path={`${SHARED_SKILL_BASE_PATH}/:token`}
@@ -420,7 +447,7 @@ const RouteProvider = () => {
         </Route>
       </Routes>
     );
-  }, [routes, orgRoutes]);
+  }, [pagedRoutes, pagedOrgRoutes]);
 
   // Above the router: the mode-switch animation spans the route swap between
   // its shrink and zoom beats, so its state has to outlive that navigation.
@@ -430,6 +457,7 @@ const RouteProvider = () => {
 type LocalAuthFlow = {
   cliCallbackUrl: string;
   keyScope: "producer" | "hooks";
+  pkceKeyScope: "producer" | null;
   projectSlug: string | null;
   organizationId: string | null;
   codeChallenge: string | null;
@@ -456,6 +484,9 @@ function useCliAuthFlow(): LocalAuthFlow | null {
     return {
       cliCallbackUrl,
       keyScope: keyScope === "hooks" ? "hooks" : "producer",
+      // PKCE codes mint device-agent keys unless the client asks for a
+      // producer key by name, so the producer default above never applies.
+      pkceKeyScope: keyScope === "producer" ? "producer" : null,
       projectSlug,
       organizationId,
       codeChallenge,

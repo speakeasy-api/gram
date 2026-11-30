@@ -98,7 +98,7 @@ func (s *Service) ListTriggerDefinitions(ctx context.Context, _ *gen.ListTrigger
 }
 
 func (s *Service) ListTriggerInstances(ctx context.Context, _ *gen.ListTriggerInstancesPayload) (*gen.ListTriggerInstancesResult, error) {
-	authCtx, err := s.requireAccess(ctx, authz.ScopeProjectRead)
+	authCtx, err := s.requireAccess(ctx, authz.ProjectRef.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +126,7 @@ func (s *Service) ListTriggerInstances(ctx context.Context, _ *gen.ListTriggerIn
 }
 
 func (s *Service) ListTriggerEvents(ctx context.Context, payload *gen.ListTriggerEventsPayload) (*gen.ListTriggerEventsResult, error) {
-	authCtx, err := s.requireAccess(ctx, authz.ScopeProjectRead)
+	authCtx, err := s.requireAccess(ctx, authz.ProjectRef.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func (s *Service) ListTriggerEvents(ctx context.Context, payload *gen.ListTrigge
 }
 
 func (s *Service) GetTriggerInstance(ctx context.Context, payload *gen.GetTriggerInstancePayload) (*types.TriggerInstance, error) {
-	authCtx, err := s.requireAccess(ctx, authz.ScopeProjectRead)
+	authCtx, err := s.requireAccess(ctx, authz.ProjectRef.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func (s *Service) GetTriggerInstance(ctx context.Context, payload *gen.GetTrigge
 }
 
 func (s *Service) CreateTriggerInstance(ctx context.Context, payload *gen.CreateTriggerInstancePayload) (*types.TriggerInstance, error) {
-	authCtx, err := s.requireAccess(ctx, authz.ScopeProjectWrite)
+	authCtx, err := s.requireAccess(ctx, authz.ProjectRef.Write)
 	if err != nil {
 		return nil, err
 	}
@@ -194,6 +194,14 @@ func (s *Service) CreateTriggerInstance(ctx context.Context, payload *gen.Create
 		}
 		envID = uuid.NullUUID{UUID: parsed, Valid: true}
 	}
+	var authClientID uuid.NullUUID
+	if payload.AuthClientID != nil {
+		parsed, err := uuid.Parse(*payload.AuthClientID)
+		if err != nil {
+			return nil, oops.E(oops.CodeBadRequest, err, "invalid auth client id").LogError(ctx, s.logger)
+		}
+		authClientID = uuid.NullUUID{UUID: parsed, Valid: true}
+	}
 
 	item, err := s.app.Create(ctx, bgtriggers.CreateParams{
 		OrganizationID: authCtx.ActiveOrganizationID,
@@ -201,6 +209,7 @@ func (s *Service) CreateTriggerInstance(ctx context.Context, payload *gen.Create
 		DefinitionSlug: payload.DefinitionSlug,
 		Name:           payload.Name,
 		EnvironmentID:  envID,
+		AuthClientID:   authClientID,
 		TargetKind:     payload.TargetKind,
 		TargetRef:      payload.TargetRef,
 		TargetDisplay:  payload.TargetDisplay,
@@ -230,7 +239,7 @@ func (s *Service) CreateTriggerInstance(ctx context.Context, payload *gen.Create
 }
 
 func (s *Service) UpdateTriggerInstance(ctx context.Context, payload *gen.UpdateTriggerInstancePayload) (*types.TriggerInstance, error) {
-	authCtx, err := s.requireAccess(ctx, authz.ScopeProjectWrite)
+	authCtx, err := s.requireAccess(ctx, authz.ProjectRef.Write)
 	if err != nil {
 		return nil, err
 	}
@@ -245,12 +254,25 @@ func (s *Service) UpdateTriggerInstance(ctx context.Context, payload *gen.Update
 		return nil, toTriggerError(ctx, s.logger, err, "get trigger instance")
 	}
 
+	if payload.EnvironmentID != nil && payload.AuthClientID != nil {
+		return nil, oops.E(oops.CodeBadRequest, nil, "trigger cannot specify both environment_id and auth_client_id").LogWarn(ctx, s.logger)
+	}
+
 	environmentID := nullUUIDToUUID(existing.EnvironmentID)
+	authClientID := nullUUIDToUUID(existing.AuthClientID)
 	if payload.EnvironmentID != nil {
 		environmentID, err = uuid.Parse(*payload.EnvironmentID)
 		if err != nil {
 			return nil, oops.E(oops.CodeBadRequest, err, "invalid environment id").LogError(ctx, s.logger)
 		}
+		authClientID = uuid.Nil
+	}
+	if payload.AuthClientID != nil {
+		authClientID, err = uuid.Parse(*payload.AuthClientID)
+		if err != nil {
+			return nil, oops.E(oops.CodeBadRequest, err, "invalid auth client id").LogError(ctx, s.logger)
+		}
+		environmentID = uuid.Nil
 	}
 
 	configMap, err := configJSONToMap(existing.ConfigJson)
@@ -268,10 +290,12 @@ func (s *Service) UpdateTriggerInstance(ctx context.Context, payload *gen.Update
 
 	item, err := s.app.Update(ctx, bgtriggers.UpdateParams{
 		ID:             triggerID,
+		OrganizationID: authCtx.ActiveOrganizationID,
 		ProjectID:      *authCtx.ProjectID,
 		DefinitionSlug: existing.DefinitionSlug,
 		Name:           valueOrDefault(payload.Name, existing.Name),
 		EnvironmentID:  uuid.NullUUID{UUID: environmentID, Valid: environmentID != uuid.Nil},
+		AuthClientID:   uuid.NullUUID{UUID: authClientID, Valid: authClientID != uuid.Nil},
 		TargetKind:     valueOrDefault(payload.TargetKind, existing.TargetKind),
 		TargetRef:      valueOrDefault(payload.TargetRef, existing.TargetRef),
 		TargetDisplay:  valueOrDefault(payload.TargetDisplay, existing.TargetDisplay),
@@ -307,7 +331,7 @@ func (s *Service) UpdateTriggerInstance(ctx context.Context, payload *gen.Update
 }
 
 func (s *Service) DeleteTriggerInstance(ctx context.Context, payload *gen.DeleteTriggerInstancePayload) error {
-	authCtx, err := s.requireAccess(ctx, authz.ScopeProjectWrite)
+	authCtx, err := s.requireAccess(ctx, authz.ProjectRef.Write)
 	if err != nil {
 		return err
 	}
@@ -336,7 +360,7 @@ func (s *Service) DeleteTriggerInstance(ctx context.Context, payload *gen.Delete
 }
 
 func (s *Service) PauseTriggerInstance(ctx context.Context, payload *gen.PauseTriggerInstancePayload) (*types.TriggerInstance, error) {
-	authCtx, err := s.requireAccess(ctx, authz.ScopeProjectWrite)
+	authCtx, err := s.requireAccess(ctx, authz.ProjectRef.Write)
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +380,7 @@ func (s *Service) PauseTriggerInstance(ctx context.Context, payload *gen.PauseTr
 }
 
 func (s *Service) ResumeTriggerInstance(ctx context.Context, payload *gen.ResumeTriggerInstancePayload) (*types.TriggerInstance, error) {
-	authCtx, err := s.requireAccess(ctx, authz.ScopeProjectWrite)
+	authCtx, err := s.requireAccess(ctx, authz.ProjectRef.Write)
 	if err != nil {
 		return nil, err
 	}
@@ -432,12 +456,12 @@ func (s *Service) HandleWebhook(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *Service) requireAccess(ctx context.Context, scope authz.Scope) (*contextvalues.AuthContext, error) {
+func (s *Service) requireAccess(ctx context.Context, permission func(authz.ProjectRef) authz.Check) (*contextvalues.AuthContext, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Check{Scope: scope, ResourceKind: "", ResourceID: authCtx.ProjectID.String(), Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, permission(authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)))); err != nil {
 		return nil, err
 	}
 	return authCtx, nil
@@ -502,6 +526,10 @@ func toTriggerError(ctx context.Context, logger *slog.Logger, err error, message
 		// self-correct. The chain is already user-actionable: it's only
 		// reached when the input fails validation.
 		public = fmt.Sprintf("%s: %s", message, err.Error())
+	case errors.Is(err, bgtriggers.ErrTargetUnavailable):
+		// Deliberate deployment configuration, not an outage: 501 rather
+		// than 503, which generated SDK clients retry.
+		return oops.E(oops.CodeNotImplemented, err, "%s: %s", message, err.Error()).LogWarn(ctx, logger)
 	case errors.Is(err, bgtriggers.ErrAuthFailed):
 		// Webhook signature failures are client faults: a 401 on a public
 		// endpoint, commonly a single trigger with a stale or wrong signing

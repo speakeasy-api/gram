@@ -19,11 +19,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/customdomains"
-	"github.com/speakeasy-api/gram/server/internal/hostedmcp/hostingstate"
-	"github.com/speakeasy-api/gram/server/internal/hostedmcp/legacyalias"
-	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcpendpoints"
 	mcpendpoints_repo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
@@ -36,7 +31,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	projects_repo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
-	toolsets_repo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
 )
@@ -67,6 +61,11 @@ type ResolvedMcpEndpoint struct {
 	// enforcement so an explicit issuer policy is not lost;
 	// RequireUserSessionIssuer is the one place that does so.
 	CIMDAdmissionModeRaw pgtype.Text
+
+	// clientInfoScope keys this endpoint's session client-info records. Empty
+	// when no record exists or the gate can't name it: a direct remote server
+	// records none, and a hosted mcp_server keys by a toolset slug it hasn't loaded.
+	clientInfoScope string
 
 	// CustomDomainID, when valid, scopes the endpoint to a custom domain.
 	CustomDomainID uuid.NullUUID
@@ -117,6 +116,11 @@ type ResolvedMcpEndpoint struct {
 	// serving it, and on every MCP request.
 	sharedResource *sharedResource
 
+	// serverDisplayName and serverSlug name the MCP server an endpoint resolved
+	// through an mcp_server serves; empty for every other resolution.
+	serverDisplayName string
+	serverSlug        string
+
 	// RouteBase is the route surface — drives URL construction in
 	// WriteAuthenticateChallenge, the issuer URL emitted by /token, the
 	// consent form action, and the redirect from idp_callback.
@@ -146,6 +150,21 @@ type ResolvedMcpEndpoint struct {
 	UserSessionIssuerID uuid.UUID
 }
 
+// clientInfoProjectID is the project this endpoint's client-info records are keyed under.
+func (e *ResolvedMcpEndpoint) clientInfoProjectID() uuid.UUID {
+	if e.MetaMcpServerID.Valid {
+		return uuid.Nil
+	}
+	return e.ProjectID
+}
+
+func mcpServerClientInfoScope(mcpServer *mcpservers_repo.McpServer) string {
+	if mcpServer.TunneledMcpServerID.Valid {
+		return tunnelClientInfoScopePrefix + mcpServer.ID.String()
+	}
+	return ""
+}
+
 // AuthorizationServerURLs is the set of URLs the endpoint advertises in
 // its RFC 8414 authorization-server metadata document. Issuer is the
 // endpoint root (also the value used for the `iss` claim of minted JWTs);
@@ -156,6 +175,12 @@ type AuthorizationServerURLs struct {
 	Token     string
 	Register  string
 	Revoke    string
+
+	// IssuerAlias is a second issuer identifier the authorization server
+	// answers to on the host a request was sent to, or "" when it has none.
+	// It is never advertised as the issuer of tokens or authorization
+	// responses; only client assertions may name it.
+	IssuerAlias string
 }
 
 // AuthorizationServerURLs builds every OAuth metadata URL the endpoint
@@ -166,7 +191,7 @@ func (e *ResolvedMcpEndpoint) AuthorizationServerURLs(baseURL string) (Authoriza
 	if err != nil {
 		return AuthorizationServerURLs{}, err
 	}
-	urls := AuthorizationServerURLs{Issuer: root, Authorize: "", Token: "", Register: "", Revoke: ""}
+	urls := AuthorizationServerURLs{Issuer: root, Authorize: "", Token: "", Register: "", Revoke: "", IssuerAlias: ""}
 	for _, p := range []struct {
 		target *string
 		suffix string
@@ -185,9 +210,9 @@ func (e *ResolvedMcpEndpoint) AuthorizationServerURLs(baseURL string) (Authoriza
 	return urls, nil
 }
 
-// clientAssertionAudiences is the pair of aud values a client assertion may
-// name when authenticating at the given endpoint: the issuer identifier, or
-// that endpoint's own URL.
+// clientAssertionAudiences is the aud values a client assertion may name when
+// authenticating at the given endpoint: the issuer identifier or its alias,
+// or that endpoint's own URL.
 //
 // Derived from the same values the RFC 8414 document advertises, so what a
 // client can read from metadata and what an assertion may name are one
@@ -203,8 +228,9 @@ func (u AuthorizationServerURLs) clientAssertionAudiences(at clientAssertionEndp
 		endpoint = u.Revoke
 	}
 	return privatekeyjwt.Audiences{
-		Issuer:   u.Issuer,
-		Endpoint: endpoint,
+		Issuer:      u.Issuer,
+		IssuerAlias: u.IssuerAlias,
+		Endpoint:    endpoint,
 	}
 }
 
@@ -428,11 +454,8 @@ func (e *ResolvedMcpEndpoint) ValidateRef(ref EndpointRef) error {
 	if ref.IsPublic != nil && e.IsPublic != *ref.IsPublic {
 		return errToolsetEndpointMismatch
 	}
-	// Modern states pin the owning server/meta row and, when present, the
-	// delegated toolset. A legacy direct-toolset ref can intentionally survive a
-	// migration to a server-backed endpoint only when slug, issuer, visibility,
-	// route, domain, and the exact toolset all still match. States carrying no
-	// backend ID retain TTL-bounded compatibility with pre-field cached values.
+	// A state naming a server or meta row, or a toolset, must still match it;
+	// a backend-less ref is checked on the other fields only.
 	if ref.McpServerID.Valid || ref.MetaMcpServerID.Valid {
 		if e.McpServerID != ref.McpServerID || e.MetaMcpServerID != ref.MetaMcpServerID {
 			return errToolsetEndpointMismatch
@@ -470,6 +493,11 @@ func (e *ResolvedMcpEndpoint) ValidateRef(ref EndpointRef) error {
 	return nil
 }
 
+// IsSingleServer reports an endpoint for one MCP server rather than a toolset or gateway.
+func (e *ResolvedMcpEndpoint) IsSingleServer() bool {
+	return e.McpServerID.Valid && !e.ToolsetID.Valid
+}
+
 // NewResolvedMcpEndpointFromMcpServer materialises a ResolvedMcpEndpoint
 // from a resolved (mcp_endpoint, mcp_server) pair plus the owning
 // project's organisation id. Caller is responsible for first checking
@@ -490,6 +518,7 @@ func NewResolvedMcpEndpointFromMcpServer(
 		AudienceURN: urn.NewUserSessionIssuer(mcpServer.UserSessionIssuerID.UUID).String(),
 		// Stamped by RequireUserSessionIssuer, which every path runs next.
 		CIMDAdmissionModeRaw:      pgtype.Text{String: "", Valid: false},
+		clientInfoScope:           mcpServerClientInfoScope(mcpServer),
 		CustomDomainID:            mcpEndpoint.CustomDomainID,
 		IsPublic:                  mcpServer.Visibility == mcpservers.VisibilityPublic,
 		idJAGConfigured:           false,
@@ -500,6 +529,8 @@ func NewResolvedMcpEndpointFromMcpServer(
 		OrganizationID:            organizationID,
 		ProjectID:                 mcpEndpoint.ProjectID,
 		RouteBase:                 routeBase,
+		serverDisplayName:         mcpservers.ServerDisplayName(*mcpServer),
+		serverSlug:                mcpServer.Slug.String,
 		sharedAuthorizationServer: nil,
 		sharedResource:            nil,
 		Slug:                      mcpEndpoint.Slug,
@@ -507,6 +538,17 @@ func NewResolvedMcpEndpointFromMcpServer(
 		UpstreamResource:          "",
 		UserSessionIssuerID:       mcpServer.UserSessionIssuerID.UUID,
 	}
+}
+
+// proxiedServerID is the MCP server this endpoint serves directly when that
+// server's upstream clients are the ones its callers need. It is invalid for a
+// gateway, and for a hosted server, whose tools dispatch through every client
+// the issuer binds.
+func (e *ResolvedMcpEndpoint) proxiedServerID() uuid.NullUUID {
+	if e.ToolsetID.Valid || e.MetaMcpServerID.Valid {
+		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}
+	}
+	return e.McpServerID
 }
 
 // connectResourceID is the mcp:connect resource id: the server or meta-server
@@ -519,16 +561,6 @@ func (e *ResolvedMcpEndpoint) connectResourceID() uuid.UUID {
 		return e.MetaMcpServerID.UUID
 	}
 	return e.ToolsetID.UUID
-}
-
-// legacyToolsetAudienceURN is the pre-migration toolset-URN audience a
-// toolset-backed wrapper's bearers may still carry; ok is false for every
-// other endpoint shape (AIS-633; acceptance is deleted by AIS-646).
-func (e *ResolvedMcpEndpoint) legacyToolsetAudienceURN() (string, bool) {
-	if !e.McpServerID.Valid || !e.ToolsetID.Valid {
-		return "", false
-	}
-	return urn.NewToolset(e.ToolsetID.UUID).String(), true
 }
 
 // NewResolvedMcpEndpointFromMetaMcpServer materialises a ResolvedMcpEndpoint
@@ -549,6 +581,7 @@ func NewResolvedMcpEndpointFromMetaMcpServer(
 		AudienceURN: urn.NewUserSessionIssuer(metaServer.UserSessionIssuerID.UUID).String(),
 		// Stamped by RequireUserSessionIssuer, which every path runs next.
 		CIMDAdmissionModeRaw:      pgtype.Text{String: "", Valid: false},
+		clientInfoScope:           metaClientInfoScope(metaServer.ID),
 		CustomDomainID:            mcpEndpoint.CustomDomainID,
 		IsPublic:                  false,
 		idJAGConfigured:           false,
@@ -559,6 +592,8 @@ func NewResolvedMcpEndpointFromMetaMcpServer(
 		OrganizationID:            organizationID,
 		ProjectID:                 mcpEndpoint.ProjectID,
 		RouteBase:                 routeBase,
+		serverDisplayName:         "",
+		serverSlug:                "",
 		sharedAuthorizationServer: nil,
 		sharedResource:            nil,
 		Slug:                      mcpEndpoint.Slug,
@@ -568,41 +603,11 @@ func NewResolvedMcpEndpointFromMetaMcpServer(
 	}
 }
 
-// newResolvedMcpEndpointFromToolset materialises a ResolvedMcpEndpoint
-// from a resolved toolsets row. Caller is responsible for first checking
-// hosting.UserSessionIssuerID.Valid. routeBase is the URL surface the
-// request arrived under — the WWW-Authenticate URL, OAuth issuer URL, and
-// consent form action all need to match the caller's surface.
-func newResolvedMcpEndpointFromToolset(toolset *toolsets_repo.Toolset, hosting hostingstate.Hosting, alias legacyalias.Alias, routeBase mcproute.Base) *ResolvedMcpEndpoint {
-	return &ResolvedMcpEndpoint{
-		AudienceURN: urn.NewToolset(toolset.ID).String(),
-		// Stamped by RequireUserSessionIssuer, which every path runs next.
-		CIMDAdmissionModeRaw:      pgtype.Text{String: "", Valid: false},
-		CustomDomainID:            alias.CustomDomainID,
-		IsPublic:                  hosting.Public,
-		idJAGConfigured:           false,
-		issuerStamped:             false,
-		useAuthenticationHost:     false,
-		McpServerID:               uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		MetaMcpServerID:           uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		OrganizationID:            toolset.OrganizationID,
-		ProjectID:                 toolset.ProjectID,
-		RouteBase:                 routeBase,
-		sharedAuthorizationServer: nil,
-		sharedResource:            nil,
-		Slug:                      conv.PtrValOr(conv.FromPGText[string](alias.Slug), ""),
-		ToolsetID:                 uuid.NullUUID{UUID: toolset.ID, Valid: true},
-		UpstreamResource:          "",
-		UserSessionIssuerID:       hosting.UserSessionIssuerID.UUID,
-	}
-}
-
 // loadResolvedMcpEndpointByRef resolves the cached EndpointRef stored
 // on an in-flight AuthnChallengeState back to a fresh
 // ResolvedMcpEndpoint and verifies its issuer FK is still live.
-// Dispatches on the ref's McpServerID — when valid, resolves through the
-// mcp_endpoints → mcp_servers path; otherwise resolves through
-// the legacy /mcp toolsets path. Returns CodeNotFound when the
+// Dispatches on the ref's backend: the organization gateway, a meta MCP
+// server, or an mcp_server. Returns CodeNotFound when the
 // underlying row is missing or no longer issuer-gated. Used by
 // HandleIDPCallback (mounted under both route surfaces) to resume an
 // in-flight challenge against the addressing path it was minted under.
@@ -637,7 +642,7 @@ func (s *Service) loadResolvedMcpEndpointByRef(ctx context.Context, ref Endpoint
 			OrganizationID:   ref.Authority.OrganizationID,
 			NetworkIngressID: uuid.Nil,
 			NetworkIdentity:  nil,
-		}}
+		}, organizationGatewayDefault: false}
 	}
 	return endpoint, nil
 }
@@ -729,59 +734,8 @@ func (s *Service) buildResolvedMcpEndpointByRef(ctx context.Context, ref Endpoin
 		return endpoint, nil
 	}
 
-	if ref.Authority.IsPrivate() {
-		// Legacy direct-toolset addressing has no organization-pinned private
-		// resolver and must never become a private fallback.
-		return nil, oops.E(oops.CodeNotFound, mcpendpoints.ErrPolicyDenied, "not found")
-	}
-	toolset, hosting, alias, wrapperID, err := s.loadToolset(ctx, ref.McpSlug, ref.CustomDomainID, true)
-	switch {
-	case errors.Is(err, errToolsetNotFound):
-		return nil, oops.E(oops.CodeNotFound, err, "mcp server not found")
-	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "load mcp server").LogError(ctx, s.logger)
-	}
-	s.recordToolsetSlugFallback(ctx, s.logger, mcpmetrics.LegacyFallbackChallengeResume, ref.McpSlug, toolset, alias, wrapperID)
-	if !hosting.UserSessionIssuerID.Valid {
-		return nil, oops.E(oops.CodeNotFound, nil, "not found")
-	}
-	// loadToolset has already checked the canonical hosted policy for this public fallback.
-	// Honour the surface the challenge was minted under so the resumed
-	// endpoint's URLs match the original mint.
-	return newResolvedMcpEndpointFromToolset(toolset, hosting, alias, ref.RouteBase), nil
-}
-
-// loadResolvedMcpEndpointByToolsetSlug resolves an mcp_slug to a
-// ResolvedMcpEndpoint via the legacy toolsets path and verifies its
-// issuer FK is still live. Returns CodeNotFound when either no toolset
-// matches the slug or the toolset is not issuer-gated. routeBase is the
-// surface the request arrived under and propagates
-// into the resolved endpoint's URL building. Used as the fallback leaf
-// of LoadResolvedMcpEndpointBySlug for slugs with no mcp_endpoint →
-// mcp_server row yet (issuer-gated toolset-backed servers predating the
-// toolsets → mcp_servers migration).
-func (s *Service) loadResolvedMcpEndpointByToolsetSlug(ctx context.Context, mcpSlug string, routeBase mcproute.Base, entryPoint mcpmetrics.LegacyFallbackEntryPoint) (*ResolvedMcpEndpoint, error) {
-	var customDomainID uuid.NullUUID
-	if domainCtx := customdomains.FromContext(ctx); domainCtx != nil {
-		customDomainID = uuid.NullUUID{UUID: domainCtx.DomainID, Valid: true}
-	}
-	toolset, hosting, alias, wrapperID, err := s.loadToolset(ctx, mcpSlug, customDomainID, false)
-	switch {
-	case errors.Is(err, errToolsetNotFound):
-		return nil, oops.E(oops.CodeNotFound, err, "mcp server not found")
-	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "failed to load MCP server").LogError(ctx, s.logger)
-	}
-	s.recordToolsetSlugFallback(ctx, s.logger, entryPoint, mcpSlug, toolset, alias, wrapperID)
-	if !hosting.UserSessionIssuerID.Valid {
-		return nil, oops.E(oops.CodeNotFound, nil, "not found")
-	}
-	// loadToolset has already checked the canonical hosted policy for this public fallback.
-	endpoint := newResolvedMcpEndpointFromToolset(toolset, hosting, alias, routeBase)
-	if err := s.RequireUserSessionIssuer(ctx, endpoint); err != nil {
-		return nil, err
-	}
-	return endpoint, nil
+	// A ref naming neither a gateway nor a server cannot resume.
+	return nil, oops.E(oops.CodeNotFound, nil, "mcp server not found")
 }
 
 // buildResolvedMetaMcpEndpointByRef resolves a cached EndpointRef minted

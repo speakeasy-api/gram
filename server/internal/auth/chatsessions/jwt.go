@@ -58,9 +58,10 @@ func (m *Manager) GenerateToken(ctx context.Context, claims ChatSessionClaims, e
 // reports that the token itself was rejected (malformed, bad signature,
 // expired, or revoked) and the caller should be treated as unauthenticated;
 // an error without invalidToken is a server fault, such as a failed
-// revocation lookup.
+// revocation lookup. Dashboard session epochs are checked by Authorize;
+// ValidateToken alone does not establish permission to access a resource.
 func (m *Manager) ValidateToken(ctx context.Context, tokenString string) (claims *ChatSessionClaims, invalidToken bool, err error) {
-	//nolint:exhaustruct // no point in setting all the claims fields
+	//nolint:exhaustruct_v5 // no point in setting all the claims fields
 	token, err := jwt.ParseWithClaims(tokenString, &ChatSessionClaims{}, func(token *jwt.Token) (any, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
@@ -75,6 +76,11 @@ func (m *Manager) ValidateToken(ctx context.Context, tokenString string) (claims
 	claims, ok := token.Claims.(*ChatSessionClaims)
 	if !ok || !token.Valid {
 		return nil, true, fmt.Errorf("invalid token")
+	}
+	// Chat session tokens carry a JTI, organization ID, and no issuer; reject
+	// JWTs minted for other purposes with the same signing key.
+	if claims.Issuer != "" || claims.ID == "" || claims.OrgID == "" {
+		return nil, true, fmt.Errorf("invalid chat session token")
 	}
 
 	isRevoked, err := m.IsTokenRevoked(ctx, claims.ID)

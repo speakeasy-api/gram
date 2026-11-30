@@ -9,6 +9,7 @@ package agent
 
 import (
 	"context"
+	"io"
 
 	types "github.com/speakeasy-api/gram/server/gen/types"
 	goa "goa.design/goa/v3/pkg"
@@ -36,6 +37,19 @@ type Service interface {
 	// per-user key, or an org install key with the user's email vouched in the
 	// Gram-User-Email header, the same way getPlugins resolves the polling user.
 	GetMyConnections(context.Context, *GetMyConnectionsPayload) (res *GetMyConnectionsResult, err error)
+	// Download the organization's Claude observability plugin as a ZIP for the
+	// enrolled user to upload to claude.ai (Customize > Plugins), so sessions in
+	// Claude's cloud environment are recorded. The plugin carries a hooks-only key
+	// attributed to the enrolled user; each download replaces that user's previous
+	// key. Requires a per-user key, whose owner is the enrolled user. The org
+	// install key is refused: it is shared by every device in the organization, so
+	// it cannot prove which member is asking, and accepting it would let any
+	// holder mint a key attributed to any member and revoke theirs.
+
+	// If body implements [io.WriterTo], that implementation will be used instead.
+	// Consider [goa.design/goa/v3/pkg.SkipResponseWriter] to adapt existing
+	// implementations.
+	GetClaudeObservabilityPlugin(context.Context, *GetClaudeObservabilityPluginPayload) (res *GetClaudeObservabilityPluginResult, body io.ReadCloser, err error)
 	// Hide an MCP server for the enrolled user, the same preference the gateway
 	// consent page's Hide sets. Gateways leave a hidden server out of the user's
 	// tools, and getMyConnections reports it as hidden. Only servers
@@ -121,6 +135,14 @@ type Service interface {
 	// device coverage matches managed endpoints only. Contract: device-agent
 	// ADR-0029.
 	ReportState(context.Context, *ReportStatePayload) (res *ReportStateResult, err error)
+	// Report device agent crashes: fatal crashes, recovered panics and
+	// self-rollbacks (device-agent ADR-0030). Forwarded to Speakeasy's monitoring
+	// and not stored. Accepts the credentials getPlugins accepts: the per-user
+	// key, the org install key (with a vouched email), and, with the device-sync
+	// grant, agent keys and device-agent tokens. The agent scrubs every report
+	// before sending it; the server accepts only reports shaped like a Go crash
+	// and scrubs them again.
+	ReportCrash(context.Context, *ReportCrashPayload) (res *ReportCrashResult, err error)
 	// Mint a short-lived capability URL for a rendered session-handoff document
 	// (session portability). The device agent uploads the handoff it rendered from
 	// the local transcript; the returned URL serves the markdown exactly once
@@ -131,6 +153,31 @@ type Service interface {
 	// a fetch-by-token URL for uploaded content is a per-user, content-bearing
 	// surface (the same DNO-383 blast-radius rule as getSessionMeta).
 	CreateSessionHandoff(context.Context, *CreateSessionHandoffPayload) (res *CreateSessionHandoffResult, err error)
+	// List the organization's pending access requests for an organization
+	// administrator, newest first, at most 50, each with a link that opens it in
+	// the dashboard to decide. Decisions are made in the dashboard or Slack, never
+	// from the device agent. A user who is not an administrator gets an empty
+	// list. Requires a per-user key; the org install key, device-agent tokens and
+	// agent identities are refused. Answers not found while access requests are
+	// off for the organization.
+	ListPendingAccessRequests(context.Context, *ListPendingAccessRequestsPayload) (res *ListPendingAccessRequestsResult, err error)
+	// List the permissions the enrolled user can ask for as temporary access from
+	// the device agent, and their own pending requests. Only permissions that can
+	// be given temporarily are listed, and a permission the user already holds on
+	// every resource is left out. Requires a per-user key; the org install key,
+	// device-agent tokens and agent identities are refused. Answers not found
+	// while access requests are off for the organization.
+	ListRequestableAccess(context.Context, *ListRequestableAccessPayload) (res *ListRequestableAccessResult, err error)
+	// File an access request for the enrolled user from the device agent. The
+	// request is stored and administrators are notified by email and Slack, the
+	// same as a request from the dashboard; decisions are made there, never from
+	// the device agent. Only permissions that can be given temporarily are
+	// accepted. Asking again while a request for the same access is pending
+	// returns that request without notifying anyone again. Requires a per-user
+	// key; the org install key, device-agent tokens and agent identities are
+	// refused. Answers not found while access requests are off for the
+	// organization.
+	RequestAccess(context.Context, *RequestAccessPayload) (res *AgentRequestAccessResult, err error)
 }
 
 // Auther defines the authorization functions to be implemented by the service.
@@ -155,7 +202,7 @@ const ServiceName = "agent"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [15]string{"getPlugins", "getMyConnections", "hideMcpServer", "unhideMcpServer", "listSyncedUsers", "getConfiguration", "updateConfiguration", "listAiScanTargets", "upsertAiScanTarget", "deleteAiScanTarget", "getSessionMeta", "reportSessionMoved", "reportAIScan", "reportState", "createSessionHandoff"}
+var MethodNames = [20]string{"getPlugins", "getMyConnections", "getClaudeObservabilityPlugin", "hideMcpServer", "unhideMcpServer", "listSyncedUsers", "getConfiguration", "updateConfiguration", "listAiScanTargets", "upsertAiScanTarget", "deleteAiScanTarget", "getSessionMeta", "reportSessionMoved", "reportAIScan", "reportState", "reportCrash", "createSessionHandoff", "listPendingAccessRequests", "listRequestableAccess", "requestAccess"}
 
 // One AI detection target a device-agent scan matched.
 type AIScanMatch struct {
@@ -172,6 +219,74 @@ type AIScanMatch struct {
 	// Installed version, when the scan could read one statically (e.g. from the
 	// app bundle's Info.plist).
 	Version *string
+}
+
+// The exact access a device agent asks for with requestAccess.
+type AgentAccessRequestTarget struct {
+	// The scope to request, such as mcp:connect.
+	Scope string
+	// The resource the scope applies to.
+	ResourceID string
+	// The resource's display name.
+	ResourceName *string
+}
+
+type AgentCrashBuild struct {
+	// speakeasyd or speakeasy-ui.
+	Binary  string
+	Version string
+	// Release channel.
+	Channel *string
+	Os      *string
+	Arch    *string
+	// OS release, e.g. 15.4 on macOS or the kernel release on Linux.
+	OsVersion *string
+}
+
+type AgentCrashFrame struct {
+	// Fully qualified function name.
+	Function string
+	// Module-relative source file.
+	File *string
+	Line *int
+}
+
+// One device agent crash: a fatal crash, a recovered panic, or a self-rollback.
+type AgentCrashReport struct {
+	// Report schema version.
+	SchemaVersion int
+	// Random report id; repeats of the same id are one report.
+	ID string
+	// fatal, recovered or rollback.
+	Kind string
+	// Where it happened: ipc, policy_scheduler, update_scheduler, aiscan,
+	// sessions, ui or runtime.
+	Component string
+	// When it happened, by the device clock.
+	OccurredAt string
+	// Times this crash recurred in one process before it was reported.
+	Count int
+	// The build that crashed, which is not always the build that reports it.
+	Build *AgentCrashBuild
+	// Go runtime error text, when the panic was one. Other panics send panic_type
+	// instead.
+	Message *string
+	// Go type of a non-runtime panic value.
+	PanicType *string
+	// Frames of the crashing goroutine, innermost first.
+	Stack []*AgentCrashFrame
+	// Goroutines in a fatal dump besides the crashing one. Their stacks are not
+	// sent.
+	OtherGoroutines *int
+	// For a rollback: the version that failed and the one restored.
+	Rollback *AgentCrashRollback
+}
+
+type AgentCrashRollback struct {
+	// Version that failed to stabilize.
+	From *string
+	// Version restored.
+	To *string
 }
 
 type AgentMCPServer struct {
@@ -208,6 +323,51 @@ type AgentMarketplace struct {
 	Name string
 	// Git URL for the marketplace, served by the marketplace proxy.
 	URL string
+}
+
+// One of the user's own pending access requests.
+type AgentOwnAccessRequest struct {
+	// Access request ID.
+	ID string
+	// The scope asked for.
+	Scope string
+	// The scope's name as the role editor shows it.
+	PermissionLabel string
+	// The resource asked for. Absent when the request covers every resource of its
+	// kind.
+	ResourceID *string
+	// The resource's name, as it was when the request was made.
+	ResourceName *string
+	CreatedAt    string
+	// When the request lapses without a decision.
+	ExpiresAt string
+}
+
+// A pending access request an organization administrator can decide in the
+// dashboard.
+type AgentPendingAccessRequest struct {
+	// Access request ID.
+	ID string
+	// The requester's display name, or their email when they have none.
+	RequesterDisplayName string
+	// The scope asked for.
+	Scope string
+	// The scope's name as the role editor shows it.
+	PermissionLabel string
+	// The resource's name, as it was when the request was made.
+	ResourceName *string
+	// The requester's note to the administrators.
+	Message *string
+	// How long the requester asked to have the access, in seconds counted from
+	// approval.
+	RequestedDurationSeconds *int
+	// When the requester asked to have the access until.
+	RequestedUntil *string
+	CreatedAt      string
+	// When the request lapses.
+	ExpiresAt string
+	// Dashboard page that opens the request to approve or deny it.
+	DecideURL string
 }
 
 type AgentPlugin struct {
@@ -253,6 +413,42 @@ type AgentPollingPrincipal struct {
 	DisplayName string
 }
 
+// AgentRequestAccessResult is the result type of the agent service
+// requestAccess method.
+type AgentRequestAccessResult struct {
+	// The stored request.
+	Request *AgentOwnAccessRequest
+	// False when a request for the same access was already pending and was
+	// returned instead; nobody was notified again.
+	Created bool
+}
+
+// A permission the user can ask for as temporary access.
+type AgentRequestablePermission struct {
+	// The scope to request.
+	Scope string
+	// The scope's name as the role editor shows it.
+	Label string
+	// What a holder of the scope can do.
+	Description string
+	// The kind of resource the scope applies to, such as project, mcp or chat.
+	ResourceType string
+	// True when the user can ask for the scope on every resource of its kind. For
+	// a scope that applies to a project, projects narrows the choice to one
+	// project.
+	AllResources bool
+	// For a scope that applies to a project, the projects the user can see but
+	// does not hold the scope on, so they can ask for one. Empty for other scopes.
+	Projects []*AgentRequestableProject
+}
+
+type AgentRequestableProject struct {
+	// Project ID, sent as resource_id.
+	ID string
+	// Project name.
+	Name string
+}
+
 type AgentServerConnection struct {
 	// The server's id, as getPlugins reports it on each plugin server.
 	ID string
@@ -273,6 +469,9 @@ type AgentServerConnection struct {
 	// True when the user hid this server, from the gateway consent page or the
 	// device agent. Absent when not hidden.
 	Hidden *bool
+	// What to send to requestAccess to ask for access to this server. Present only
+	// when state is no_access and access requests are on for the organization.
+	RequestAccess *AgentAccessRequestTarget
 }
 
 type AgentSessionMeta struct {
@@ -531,6 +730,19 @@ type DeviceAgentConfiguration struct {
 	UpdatedAt *string
 }
 
+// GetClaudeObservabilityPluginPayload is the payload type of the agent service
+// getClaudeObservabilityPlugin method.
+type GetClaudeObservabilityPluginPayload struct {
+	ApikeyToken *string
+}
+
+// GetClaudeObservabilityPluginResult is the result type of the agent service
+// getClaudeObservabilityPlugin method.
+type GetClaudeObservabilityPluginResult struct {
+	ContentType        string
+	ContentDisposition string
+}
+
 // GetConfigurationPayload is the payload type of the agent service
 // getConfiguration method.
 type GetConfigurationPayload struct {
@@ -669,6 +881,35 @@ type ListAiScanTargetsResult struct {
 	Targets []*AiScanTarget
 }
 
+// ListPendingAccessRequestsPayload is the payload type of the agent service
+// listPendingAccessRequests method.
+type ListPendingAccessRequestsPayload struct {
+	ApikeyToken *string
+}
+
+// ListPendingAccessRequestsResult is the result type of the agent service
+// listPendingAccessRequests method.
+type ListPendingAccessRequestsResult struct {
+	// Pending requests, newest first. At most 50. Empty for a user who is not an
+	// organization administrator.
+	Requests []*AgentPendingAccessRequest
+}
+
+// ListRequestableAccessPayload is the payload type of the agent service
+// listRequestableAccess method.
+type ListRequestableAccessPayload struct {
+	ApikeyToken *string
+}
+
+// ListRequestableAccessResult is the result type of the agent service
+// listRequestableAccess method.
+type ListRequestableAccessResult struct {
+	// Permissions the user can ask for, in the role editor's order.
+	Permissions []*AgentRequestablePermission
+	// The user's own pending requests, newest first.
+	Pending []*AgentOwnAccessRequest
+}
+
 // ListSyncedUsersPayload is the payload type of the agent service
 // listSyncedUsers method.
 type ListSyncedUsersPayload struct {
@@ -707,6 +948,32 @@ type ReportAIScanPayload struct {
 	SerialNumber *string
 	// Hostname of the machine that was scanned, when the agent can read it.
 	Hostname *string
+}
+
+// ReportCrashPayload is the payload type of the agent service reportCrash
+// method.
+type ReportCrashPayload struct {
+	DeviceAgentToken *string
+	ApikeyToken      *string
+	// Queued crash reports, oldest first.
+	Reports []*AgentCrashReport
+	// Email of the enrolled user, sent in the Gram-User-Email header.
+	// Authoritative when authenticating with an org-scoped agent install key;
+	// ignored for a per-user key, whose owner is the enrolled user.
+	Email *string
+	// Hardware serial number of the machine that crashed, when the agent can read
+	// it.
+	SerialNumber *string
+	// Kind of machine the agent runs on (endpoint, server or ephemeral), sent in
+	// the Gram-Device-Environment header.
+	Environment *string
+}
+
+// ReportCrashResult is the result type of the agent service reportCrash method.
+type ReportCrashResult struct {
+	// Reports accepted. A report not shaped like a device agent crash is dropped
+	// and not counted. The agent removes every report in the batch on success.
+	Accepted int
 }
 
 // ReportSessionMovedPayload is the payload type of the agent service
@@ -788,6 +1055,29 @@ type ReportStateResult struct {
 	ReceivedAt string
 }
 
+// RequestAccessPayload is the payload type of the agent service requestAccess
+// method.
+type RequestAccessPayload struct {
+	ApikeyToken *string
+	// The scope to request. Must be one that can be given temporarily, as
+	// listRequestableAccess lists.
+	Scope string
+	// The resource to request the scope on: a project ID from
+	// listRequestableAccess, or the resource a no_access server's request_access
+	// names. Absent asks for every resource of the scope's kind.
+	ResourceID *string
+	// Optional note to the approver.
+	Message *string
+	// How long the user would like the access for, counted from approval. A
+	// suggestion the approver still decides on. Cannot be sent with
+	// requested_until.
+	Duration *string
+	// When the user would like the access until, such as the end of their day as
+	// their own clock reads it. Must be in the future and at most 24 hours away.
+	// Cannot be sent with duration.
+	RequestedUntil *string
+}
+
 type SyncedAgentUser struct {
 	// Email the device agent reported on sync. Resolve against org members for
 	// display.
@@ -816,11 +1106,11 @@ type UpdateConfigurationPayload struct {
 	SessionToken *string
 	// Shareable device-agent settings. Supported keys include platforms,
 	// update_channel, auto_update, pinned_target, blocked_versions,
-	// sync_interval_seconds, ai_scan_interval_seconds, and disable_ai_scan.
-	// update_channel and blocked_versions can only be set by Speakeasy platform
-	// administrators; per-device identity and secret keys are forbidden, as is
-	// ai_scan, which Speakeasy injects from the organization's scan target list
-	// when serving agents.
+	// sync_interval_seconds, ai_scan_interval_seconds, disable_ai_scan, and
+	// disable_crash_reports. update_channel and blocked_versions can only be set
+	// by Speakeasy platform administrators; per-device identity and secret keys
+	// are forbidden, as is ai_scan, which Speakeasy injects from the
+	// organization's scan target list when serving agents.
 	Config map[string]any
 }
 

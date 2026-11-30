@@ -10,6 +10,13 @@ pub struct McpServer {
     pub url: String,
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_gateway: bool,
+}
+
+/// Returns true when the server list is the single Project Gateway entry.
+pub fn is_gateway_mode(servers: &[McpServer]) -> bool {
+    servers.len() == 1 && servers[0].is_gateway
 }
 
 /// `/threads/{thread_id}/turn` request body. The runner looks up — or
@@ -169,6 +176,8 @@ pub struct ThreadBootstrap {
     pub assistant_id: String,
     pub project_id: String,
     pub model: String,
+    #[serde(default = "default_reasoning_effort")]
+    pub reasoning_effort: String,
     #[serde(default)]
     pub instructions: String,
     pub completions_url: String,
@@ -181,6 +190,10 @@ pub struct ThreadBootstrap {
     pub context_window: Option<u64>,
     #[serde(default)]
     pub compaction: CompactionPolicy,
+}
+
+fn default_reasoning_effort() -> String {
+    "medium".into()
 }
 
 #[cfg(test)]

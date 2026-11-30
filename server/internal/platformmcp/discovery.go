@@ -1,4 +1,4 @@
-//nolint:exhaustruct // MCP SDK and Code Mode types deliberately rely on documented zero-value defaults.
+//nolint:exhaustruct_v5 // MCP SDK and Code Mode types deliberately rely on documented zero-value defaults.
 package platformmcp
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -24,7 +25,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/codemode"
 	"github.com/speakeasy-api/gram/server/internal/feature"
-	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
 )
 
 // discoveryMode is the tool surface one Platform MCP request is served.
@@ -85,40 +85,36 @@ func (r *Runtime) WithDiscovery(config DiscoveryConfig) *Runtime {
 	return r
 }
 
-// harnessProducts maps each CIMD document URL in the aivendors registry to its
-// product ID, resolved once because the registry is static.
-var harnessProducts = sync.OnceValue(func() map[string]string {
-	products := make(map[string]string)
-	for _, product := range aivendors.Products() {
-		for _, clientID := range aivendors.GatewayMatchersFor(product).ClientIDs {
-			products[clientID] = product.ID
-		}
-	}
-	return products
-})
-
 // harnessForClient names the harness behind a verified OAuth client_id: the
-// aivendors product whose CIMD document admitted it, or "unknown". It
-// resolves through the CIMD admission catalog the same way the MCP gateway
-// does, never through the client's self-reported clientInfo. A dynamically
-// registered client has an opaque client_id that matches no entry.
-func harnessForClient(clientID string) string {
-	if preset, ok := admission.CatalogPreset(clientID); ok {
-		if product, ok := harnessProducts()[preset.URL]; ok {
-			return product
-		}
+// catalog product whose CIMD document admitted it, or "unknown". It resolves
+// through the CIMD admission catalog the same way the MCP gateway does, never
+// through the client's self-reported clientInfo. A dynamically registered
+// client has an opaque client_id that matches no entry.
+func harnessForClient(catalog *aivendors.Snapshot, clientID string) string {
+	if preset, ok := catalog.CatalogPreset(clientID); ok {
+		return preset.ProductID
 	}
 	return "unknown"
 }
 
 // discoveryModeFor resolves the surface for one request. Every failure serves
 // the full catalogue, the pre-rollout behaviour.
+//
+// ChatGPT always gets the full catalogue, whatever the flag says. The ChatGPT
+// app directory requires every model-callable operation to be listed upfront
+// as its own tool, so the meta-tools that run other tools by name fail its
+// review. ChatGPT connectors share one client_id per MCP server origin, so the
+// reviewed app cannot be told apart from other ChatGPT connections.
 func (r *Runtime) discoveryModeFor(ctx context.Context, logger *slog.Logger, principal Principal) discoveryMode {
 	if r.discovery.Flags == nil || principal.OrganizationID == "" {
 		return discoveryFull
 	}
+	harness := harnessForClient(r.registrar.aiCatalogSnapshot(ctx), principal.ClientID)
+	if harness == chatGPTProductID {
+		return discoveryFull
+	}
 	variant, err := feature.FlagVariantLocal(ctx, r.discovery.Flags, feature.FlagPlatformMCPDiscoveryMode, principal.OrganizationID, nil, map[string]string{
-		"harness":         harnessForClient(principal.ClientID),
+		"harness":         harness,
 		"organization_id": principal.OrganizationID,
 	})
 	if err != nil {
@@ -142,21 +138,10 @@ func (r *Runtime) codeModeAvailable(ctx context.Context, organizationID string) 
 	return r.discovery.CodeExecutor != nil && r.discovery.CodeModeAvailable != nil && r.discovery.CodeModeAvailable(ctx, organizationID)
 }
 
-type discoveryModeKey struct{}
-
-// discoveryModeFromContext reads the surface the discovery middleware chose.
-// A request it never saw is a full-catalogue request.
-func discoveryModeFromContext(ctx context.Context) discoveryMode {
-	if mode, ok := ctx.Value(discoveryModeKey{}).(discoveryMode); ok {
-		return mode
-	}
-	return discoveryFull
-}
-
 // discoveryMiddleware serves a caller in the small surface from the meta-tools
-// plus the first-run tools. It sits outside the allowlist and catalogue
-// middleware: its tools/list takes the first-run tools from the catalogue they
-// filter for this caller, and a dispatched call enters them as an ordinary tools/call,
+// plus the first-run tools. It sits outside the catalogue middleware: its
+// tools/list takes the first-run tools from the catalogue they filter for this
+// caller, and a dispatched call enters them as an ordinary tools/call,
 // so the meta-tools reach a catalogue tool through the same SDK validation,
 // per-tool authorization, handler and fail-safe as a direct call does.
 func discoveryMiddleware(runtime *Runtime, logger *slog.Logger) mcp.Middleware {
@@ -164,7 +149,6 @@ func discoveryMiddleware(runtime *Runtime, logger *slog.Logger) mcp.Middleware {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			principal := mustPrincipal(ctx)
 			mode := runtime.discoveryModeFor(ctx, logger, principal)
-			ctx = context.WithValue(ctx, discoveryModeKey{}, mode)
 			if mode == discoveryFull {
 				return next(ctx, method, req)
 			}
@@ -260,9 +244,8 @@ func firstRunToolsFor(ctx context.Context, next mcp.MethodHandler, method string
 // discoveryInstructions replace the full server instructions, which Codex cuts
 // to 1 KB. Tool-specific rules travel with describe_platform_tool instead.
 func discoveryInstructions(mode discoveryMode) string {
-	instructions := "Speakeasy's AI Control Plane lets an administrator put MCP servers and skills in front of the people in their organization. This connection lists the tools most people use first; call them directly. " +
-		"For any other Platform tool, find it with search_platform_tools (plain words, such as \"add an MCP server to a plugin\"), call describe_platform_tool for its input schema and rules, then run it with call_platform_tool. Answer how-to and setup questions with search_speakeasy_docs and cite the pages it returns. " +
-		"Write tools preview first: show the user what will change and wait for explicit confirmation before calling again with confirmed set. Never request or accept tokens, passwords or secrets in chat. Do not read tool names, IDs or error codes aloud."
+	instructions := "Speakeasy's AI Control Plane lets an administrator put MCP servers and skills in front of the people in their organization, and manage access, logs, analytics, risk signals, exports, dashboards and Organizational Memory (team decisions). Call the listed tools directly. Before saying something can't be done, find the tool with search_platform_tools in plain words, then describe_platform_tool and call_platform_tool. Answer how-to questions with search_speakeasy_docs and cite its pages. " +
+		"Writes: call with confirmed:false first, even if the user agreed, and show the preview; send confirmed:true only after the user approves it. Never request or accept tokens, passwords or secrets in chat. Do not read tool names, IDs or error codes aloud."
 	if mode == discoveryCode {
 		instructions += " For multi-step work, execute runs Python that can search, describe and call every tool as platform--<tool name>."
 	}
@@ -276,60 +259,64 @@ var (
 	executePlatformCodeSchema  = json.RawMessage(`{"type":"object","properties":{"code":{"type":"string","minLength":1,"maxLength":65536,"description":"Python program; its final JSON-compatible expression is returned."},"tools":{"type":"array","maxItems":10000,"uniqueItems":true,"items":{"type":"string"},"description":"Optional exact platform--<tool> allowlist narrowing this execution. Omit for every permitted tool; [] permits none."}},"required":["code"],"additionalProperties":false}`)
 )
 
-const executePlatformCodeDescription = `Execute Python against every Platform tool you may use. Top-level await works; await every helper. Fresh state each run; the final expression returns JSON.
+const executePlatformCodeDescription = `Run Python against every Platform tool you may use. Await every helper. Each run starts fresh and returns its final expression as JSON.
 
-Discover, then inspect:
+Search and describe in one run:
 
     page = await tools.search("add an MCP server from the catalog")
-    details = await tools.describe(page["items"][0]["path"]) if page["items"] else None
-    {"page": page, "details": details}
+    await tools.describe(page["items"][0]["path"]) if page["items"] else page
 
 Next run, call with the described inputSchema:
 
     r = await tools.call("platform--search_mcp_catalog", {"query": "linear"})
     r["data"] if r["ok"] else r
 
-Paths are platform--<tool name>. search(query="", limit=10, cursor=None), max limit 50; empty query lists tools; paginate with next_cursor. Calls return {ok, data, content, outcome, error?}; check ok. A refused call (unknown tool, invalid arguments) gives ok False, error "tool_call_rejected" and the reason in content.
+Paths are platform--<tool name>. search(query="", limit=10, cursor=None): an empty query lists every tool, limit is at most 50, page with next_cursor. call returns {ok, data, content, outcome, error?}; check ok. A refused call gives ok False, error "tool_call_rejected" and the reason in content.
 
-Write tools keep their own safeguards: preview with confirmed false and get the user's explicit confirmation before a confirmed call. Errors and cancellation never undo writes; when an outcome is unknown, read the state again and never replay automatically.
+Write tools keep their safeguards: preview with confirmed false and make a confirmed call only after the user explicitly agrees. Errors and cancellation never undo writes; on an unknown outcome read the state again, never replay.
 
-Python subset; import asyncio enables await asyncio.gather(...). No external packages, filesystem, environment, network or sleep. Limits: 64 KiB source, 30 s wall, 64 helper calls, 256 KiB result.`
+Python subset; import asyncio for asyncio.gather. No packages, filesystem, environment, network or sleep. Limits: 64 KiB source, 30 s wall, 64 helper calls, 256 KiB result.`
 
 // discoveryTools are the meta-tools every caller in the small surface lists.
 // The first-run tools listed next to them depend on the caller; for every other
 // tool, what a caller may use is decided when it searches, describes or calls.
 func discoveryTools(mode discoveryMode) []*mcp.Tool {
-	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)}
+	readOnly := readOnlyAnnotations()
 	tools := []*mcp.Tool{
 		{
 			Name:        searchPlatformToolsName,
-			Title:       "Search Platform tools",
+			Title:       "Search Speakeasy Tools",
 			Description: "Search the Speakeasy Platform tools you may use, ranked for a plain-language query. Returns names and short descriptions; describe a tool before calling it.",
 			InputSchema: searchPlatformToolsSchema,
 			Annotations: readOnly,
 		},
 		{
 			Name:        describePlatformToolName,
-			Title:       "Describe Platform tools",
+			Title:       "Get Speakeasy Tool Details",
 			Description: "Return the full description, input schema, annotations and usage rules of named Platform tools. Names you may not use come back in not_found.",
 			InputSchema: describePlatformToolSchema,
 			Annotations: readOnly,
 		},
 		{
 			Name:        callPlatformToolName,
-			Title:       "Call a Platform tool",
+			Title:       "Speakeasy Tool",
 			Description: "Run one Platform tool by exact name with arguments matching its input schema. The tool keeps its own authorization, confirmation, idempotency and audit rules, and returns its own result.",
 			InputSchema: callPlatformToolSchema,
 			Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(true)},
+			// A host draws a card only for a tool whose spec links the card
+			// view, so the meta-tools link it for the card tools they reach.
+			// A result without a card collapses the view to nothing.
+			Meta: cardToolMeta(),
 		},
 	}
 	if mode == discoveryCode {
 		tools = append(tools, &mcp.Tool{
 			Name:        executePlatformCodeName,
-			Title:       "Execute Python against Platform tools",
+			Title:       "Speakeasy Code",
 			Description: executePlatformCodeDescription,
 			InputSchema: executePlatformCodeSchema,
 			Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(true)},
+			Meta:        cardToolMeta(),
 		})
 	}
 	return tools
@@ -449,6 +436,12 @@ func (s *discoverySurface) describe(ctx context.Context, arguments json.RawMessa
 	return discoveryResult(output)
 }
 
+// chatGPTProductID is the catalog product whose CIMD documents identify a
+// ChatGPT caller.
+const chatGPTProductID = "chatgpt"
+
+var instructionToolNamePattern = regexp.MustCompile(`\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b`)
+
 // guidanceFor returns the instruction paragraphs that name a tool.
 func (r *Registrar) guidanceFor(name string) []string {
 	var guidance []string
@@ -551,11 +544,15 @@ func (s *discoverySurface) execute(ctx context.Context, arguments json.RawMessag
 	if err != nil {
 		return nil, fmt.Errorf("encode code execution: %w", err)
 	}
-	return &mcp.CallToolResult{
+	result := &mcp.CallToolResult{
 		Content:           []mcp.Content{&mcp.TextContent{Text: string(structured)}},
 		StructuredContent: json.RawMessage(structured),
 		IsError:           execution.Error != nil,
-	}, nil
+	}
+	if card, ok := backend.card(); ok {
+		result.Meta = mcp.Meta{cardMetaKey: card}
+	}
+	return result, nil
 }
 
 // codeAdmissionMessage explains why a program was never submitted. Every one
@@ -580,6 +577,22 @@ func codeAdmissionMessage(ctx context.Context, logger *slog.Logger, err error) s
 // call carries the request's identity, grants and audit attribution.
 type codeBackend struct {
 	surface *discoverySurface
+
+	// cards are the result cards the program's calls returned. Helpers may
+	// run concurrently, so mu guards them.
+	mu    sync.Mutex
+	cards []string
+}
+
+// card is the one card the program's calls returned. The execute result shows
+// it only when there is exactly one, so it never has to pick between them.
+func (b *codeBackend) card() (string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.cards) != 1 {
+		return "", false
+	}
+	return b.cards[0], true
 }
 
 var _ codemode.Backend = (*codeBackend)(nil)
@@ -631,6 +644,11 @@ func (b *codeBackend) Call(ctx context.Context, path string, arguments json.RawM
 	}
 	if rejection != "" {
 		return nil, &codemode.DispatchError{Rejection: rejection}
+	}
+	if card, ok := result.Meta[cardMetaKey].(string); ok {
+		b.mu.Lock()
+		b.cards = append(b.cards, card)
+		b.mu.Unlock()
 	}
 	raw, err := json.Marshal(result)
 	if err != nil {

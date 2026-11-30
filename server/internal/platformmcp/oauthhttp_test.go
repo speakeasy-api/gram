@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/oauthtest"
 	"github.com/stretchr/testify/require"
+	goahttp "goa.design/goa/v3/http"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/speakeasy-api/gram/server/internal/auth/identity"
@@ -147,6 +149,10 @@ type testOrganizationSelector struct {
 	organizations []OrganizationOption
 }
 
+// twoTestOrganizations keeps the organization picker in a flow whose identity
+// provider reports no organization.
+var twoTestOrganizations = []OrganizationOption{{ID: "org-1", Name: "Organization one", WorkOSID: "org_workos_1"}, {ID: "org-2", Name: "Organization two", WorkOSID: "org_workos_2"}}
+
 func (s testOrganizationSelector) EligibleOrganizations(context.Context, string) ([]OrganizationOption, error) {
 	return s.organizations, nil
 }
@@ -246,7 +252,7 @@ func TestOAuthHTTPSelectsOrganizationAfterIDPCallback(t *testing.T) {
 	t.Parallel()
 
 	service := newTestOAuthHTTP(t)
-	service.organizations = testOrganizationSelector{organizations: []OrganizationOption{{ID: "org-1", Name: "Organization one"}}}
+	service.organizations = testOrganizationSelector{organizations: twoTestOrganizations}
 	store := testStore(t, service)
 	require.NoError(t, store.RegisterClient(context.Background(), platformoauth.Client{ID: "client-1", Name: "test", RedirectURIs: []string{"http://127.0.0.1:3000/callback"}}))
 
@@ -290,6 +296,7 @@ func TestOAuthHTTPCompletesChallengeStateHandoff(t *testing.T) {
 	t.Parallel()
 
 	service := newTestOAuthHTTP(t)
+	service.organizations = testOrganizationSelector{organizations: twoTestOrganizations}
 	store := testStore(t, service)
 	require.NoError(t, store.RegisterClient(context.Background(), platformoauth.Client{ID: "client-1", Name: "test", RedirectURIs: []string{"http://127.0.0.1:3000/callback"}}))
 
@@ -322,6 +329,8 @@ func TestOAuthHTTPCompletesChallengeStateHandoff(t *testing.T) {
 
 	connectURL, err := url.Parse(selected.Header().Get("Location"))
 	require.NoError(t, err)
+	require.NotEqual(t, state, connectURL.Query().Get("state"), "the consent step continues under a fresh state")
+	state = connectURL.Query().Get("state")
 	connect := httptest.NewRecorder()
 	service.ConnectHandler().ServeHTTP(connect, httptest.NewRequest(http.MethodGet, connectURL.String(), nil))
 	require.Equal(t, http.StatusOK, connect.Code)
@@ -334,12 +343,12 @@ func TestOAuthHTTPCompletesChallengeStateHandoff(t *testing.T) {
 	scriptNonce, _, found := strings.Cut(noncePart, "'")
 	require.True(t, found)
 	require.NotEmpty(t, scriptNonce)
-	require.Contains(t, connect.Body.String(), `nonce="`+scriptNonce+`"`)
-	require.Contains(t, connect.Body.String(), `action.name = "action"`)
-	require.Contains(t, contentSecurityPolicy, "form-action 'self' http://127.0.0.1:3000")
+	require.Contains(t, connect.Body.String(), `<script nonce="`+scriptNonce+`" src="`+oauthPageScriptURL+`"></script>`)
+	require.NotContains(t, connect.Body.String(), `action.name = "action"`, "the ingress CSP blocks inline scripts")
+	require.NotContains(t, contentSecurityPolicy, "form-action", "Chrome applies form-action to the client's onward redirects")
 
 	approve := httptest.NewRecorder()
-	approveForm := url.Values{"state": {state}, "csrf_token": {csrf}, "action": {"approve"}}
+	approveForm := url.Values{"state": {state}, "csrf_token": {csrf}, "organization_id": {"org-1"}, "action": {"approve"}}
 	approveRequest := httptest.NewRequest(http.MethodPost, "/platform-mcp/connect", strings.NewReader(approveForm.Encode()))
 	approveRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	service.ConnectHandler().ServeHTTP(approve, approveRequest)
@@ -354,16 +363,19 @@ func TestOAuthHTTPCompletesChallengeStateHandoff(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, replayed.Code)
 }
 
-func TestOAuthPageContentSecurityPolicyOnlyAllowsHTTPRedirectOrigins(t *testing.T) {
+func TestOAuthPageScriptIsServedFromHashedURL(t *testing.T) {
 	t.Parallel()
 
-	policy := oauthPageContentSecurityPolicy("https://client.example/callback?next=unexpected", "nonce")
-	require.Contains(t, policy, "form-action 'self' https://client.example")
-	require.NotContains(t, policy, "/callback")
-	require.NotContains(t, policy, "?next")
-
-	policy = oauthPageContentSecurityPolicy("javascript:alert(1)", "nonce")
-	require.Contains(t, policy, "form-action 'self';")
+	require.Regexp(t, `^/platform-mcp/oauth-page-[0-9a-f]{8}\.js$`, oauthPageScriptURL)
+	mux := goahttp.NewMuxer()
+	newTestOAuthHTTP(t).Attach(mux)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, oauthPageScriptURL, nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, "application/javascript; charset=utf-8", w.Header().Get("Content-Type"))
+	require.Contains(t, w.Header().Get("Cache-Control"), "immutable")
+	require.Contains(t, w.Body.String(), `action.name = "action"`)
+	require.Contains(t, w.Body.String(), "window.close()")
 }
 
 func TestOAuthHTTPGateErrorsDistinguishUnavailableFromDenied(t *testing.T) {
@@ -397,7 +409,7 @@ func TestOAuthHTTPConnectPostRedirectsTransientGateError(t *testing.T) {
 	require.NoError(t, service.cache.Store(t.Context(), challenge))
 	service.gate = oauthTestGate{err: errors.New("feature provider unavailable")}
 
-	form := url.Values{"state": {challenge.ID}, "csrf_token": {challenge.CSRFToken}, "action": {"approve"}}
+	form := url.Values{"state": {challenge.ID}, "csrf_token": {challenge.CSRFToken}, "organization_id": {challenge.OrganizationID}, "action": {"approve"}}
 	request := httptest.NewRequest(http.MethodPost, "/platform-mcp/connect", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
@@ -538,6 +550,7 @@ func newTestOAuthHTTP(t *testing.T) *OAuthHTTP {
 	base, err := url.Parse("https://gram.example")
 	require.NoError(t, err)
 	service, err := NewOAuthHTTP(OAuthHTTPConfig{
+		AICatalog:     aivendorstest.NewStore(),
 		BaseURL:       base,
 		Cache:         &memoryCache{values: map[string]any{}},
 		Store:         platformoauth.NewInMemoryStore(),
@@ -591,6 +604,7 @@ func TestOAuthHTTPPinsIDPCallbackToOutboundOrigin(t *testing.T) {
 			t.Parallel()
 			var callbacks []string
 			service, err := NewOAuthHTTP(OAuthHTTPConfig{
+				AICatalog:          aivendorstest.NewStore(),
 				BaseURL:            base,
 				IDPCallbackBaseURL: tc.pinned,
 				Cache:              &memoryCache{values: map[string]any{}},

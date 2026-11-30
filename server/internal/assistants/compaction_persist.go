@@ -155,12 +155,15 @@ func (s *ServiceCore) RecordCompactedGeneration(ctx context.Context, projectID, 
 		})
 	}
 
+	if err := s.chatWriter.PrepareTranscriptShadow(ctx, projectID); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "prepare compacted chat messages").LogError(ctx, s.logger, logAttrs...)
+	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "begin compaction transaction").LogError(ctx, s.logger, logAttrs...)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-	if _, err := tx.Exec(ctx, "SELECT 1 FROM chats WHERE id = $1 FOR UPDATE", threadRow.ChatID); err != nil {
+	if err := chatrepo.New(tx).LockChatForCompaction(ctx, chatrepo.LockChatForCompactionParams{ID: threadRow.ChatID, ProjectID: projectID}); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "lock chat for compaction").LogError(ctx, s.logger, logAttrs...)
 	}
 	currentGen, err := chatrepo.New(tx).GetMaxGenerationForChat(ctx, chatrepo.GetMaxGenerationForChatParams{ChatID: threadRow.ChatID, ProjectID: projectID})

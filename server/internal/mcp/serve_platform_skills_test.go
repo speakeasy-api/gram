@@ -20,7 +20,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 
-	assistantsrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpskills"
@@ -32,7 +31,7 @@ import (
 )
 
 // platformSkillsFixture is a project whose managed assistant can reach the
-// managed-assistant platform toolset, with the Skills extension flag on for
+// Platform MCP read toolset, with the Skills extension flag on for
 // the owning organization.
 type platformSkillsFixture struct {
 	authCtx *contextvalues.AuthContext
@@ -47,18 +46,14 @@ func newPlatformSkillsFixture(t *testing.T, ctx context.Context, ti *testInstanc
 	require.True(t, ok)
 	require.NotNil(t, authCtx.ProjectID)
 
-	managedID := createAssistant(t, ti, authCtx, "Managed")
-	err := assistantsrepo.New(ti.conn).CreateProjectManagedAssistant(t.Context(), assistantsrepo.CreateProjectManagedAssistantParams{
-		ProjectID:   *authCtx.ProjectID,
-		AssistantID: managedID,
-	})
-	require.NoError(t, err)
+	managedID, managedAgentID := managedAssistantWithAgent(t, ti, authCtx)
+	grantProjectRead(t, ti, authCtx)
 	ti.features.SetFlag(feature.FlagSkillsOverMCP, authCtx.ActiveOrganizationID, true)
 
 	return &platformSkillsFixture{
 		authCtx: authCtx,
-		token:   mintAssistantToken(t, ti, authCtx, managedID),
-		slug:    platformtools.ManagedAssistantPlatformToolsetSlug,
+		token:   mintAgentTurnCredential(t, ti, authCtx, managedID, managedAgentID),
+		slug:    platformtools.PlatformMCPReadToolsetSlug,
 	}
 }
 
@@ -280,10 +275,9 @@ func TestServePlatformToolset_Skills_ResourcesListIsEmpty(t *testing.T) {
 func TestServePlatformToolset_Skills_FlagOffLeavesSurfaceUnchanged(t *testing.T) {
 	t.Parallel()
 
-	ctx, ti := newTestMCPService(t)
+	ctx, ti, _ := newTestMCPServiceWithPlatformMCPReadTools(t)
 	f := newPlatformSkillsFixture(t, ctx, ti)
 	ti.features.SetFlag(feature.FlagSkillsOverMCP, f.authCtx.ActiveOrganizationID, false)
-	grantProjectLogRead(t, ti, f.authCtx)
 	name := slices.Sorted(maps.Keys(embeddedPlatformSkills(t)))[0]
 	uri := mcpskills.SkillURI(mcpskills.EmbeddedProjectSlug, name)
 
@@ -296,5 +290,5 @@ func TestServePlatformToolset_Skills_FlagOffLeavesSurfaceUnchanged(t *testing.T)
 	w, err := servePlatformHTTP(t, ti, f.slug, toolsListBody(), f.token)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, w.Code, "tools stay served with the extension off: %s", w.Body.String())
-	require.Contains(t, w.Body.String(), platformtools.ToolNameSearchLogs)
+	require.Contains(t, w.Body.String(), `"get_platform_context"`)
 }

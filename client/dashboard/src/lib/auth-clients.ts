@@ -12,6 +12,7 @@ const CLIENT_TYPE_LABEL: Record<string, string> = {
   static_credential: "Static credential",
   pass_through: "Caller-supplied header",
   ema: "Enterprise-managed sign-in",
+  slack_app: "Slack app",
 };
 
 const CLIENT_TYPE_HINT: Record<string, string> = {
@@ -24,7 +25,16 @@ const CLIENT_TYPE_HINT: Record<string, string> = {
   pass_through:
     "The calling app sends its own header, and Speakeasy forwards it upstream.",
   ema: "Your identity provider vouches for the person, so nobody signs in to the upstream.",
+  slack_app:
+    "Stores encrypted Slack app credentials for an assistant's built-in Slack tools and webhooks.",
 };
+
+/** Single place deciding which RBAC scope is required to create or update Slack app auth clients. */
+export const SLACK_APP_AUTH_CLIENT_SCOPE = "org:admin" as const;
+
+/** Stable policy resource ID for the built-in assistant-slack platform toolset (PlatformToolsetID("assistant-slack")). */
+export const ASSISTANT_SLACK_TOOLSET_ID =
+  "8142a254-e580-54b7-9dae-7151efe642bf" as const;
 
 export function clientTypeLabel(clientType: string): string {
   return enumPresentation(CLIENT_TYPE_LABEL, clientType, "Upstream credential");
@@ -41,18 +51,36 @@ export const CLIENT_TYPES = [
   "static_credential",
   "pass_through",
   "ema",
+  "slack_app",
 ] as const;
 
 type StatusPresentation = {
   label: string;
   hint: string;
-  tone: "success" | "warning" | "neutral";
+  tone: "success" | "warning" | "destructive" | "neutral";
 };
 
-export const UNDECIDED_STATUS: StatusPresentation = {
-  label: "Not decided",
-  hint: "Say whether the upstream needs credentials, so a server with none is never mistaken for one that needs none.",
+const NO_AUTH_STATUS: StatusPresentation = {
+  label: "No authentication",
+  hint: "Speakeasy sends no credentials upstream. Callers still need access to the server itself.",
   tone: "neutral",
+};
+
+/**
+ * The upstream asks for sign-in, but the server has no credential turned on to
+ * send it.
+ */
+export const SIGN_IN_DETECTED_STATUS: StatusPresentation = {
+  label: "Setup incomplete",
+  hint: "The upstream needs credentials, but none is set up and turned on. Add or turn on a credential below.",
+  tone: "destructive",
+};
+
+/** A status this dashboard does not know, never read as needing none. */
+export const UNKNOWN_STATUS: StatusPresentation = {
+  label: "Status unavailable",
+  hint: "Refresh the page to load the upstream's sign-in status.",
+  tone: "warning",
 };
 
 export const UPSTREAM_AUTH_STATUS: Record<string, StatusPresentation> = {
@@ -62,16 +90,11 @@ export const UPSTREAM_AUTH_STATUS: Record<string, StatusPresentation> = {
     tone: "success",
   },
   setup_incomplete: {
-    label: "Authentication setup incomplete",
-    hint: "The upstream needs credentials, but none is turned on. Callers can't use this server until one is.",
-    tone: "warning",
+    label: "Setup incomplete",
+    hint: "This server signs in to the upstream in a way no credential below records yet. Add a credential for it.",
+    tone: "destructive",
   },
-  no_auth_required: {
-    label: "No authentication required",
-    hint: "Speakeasy sends no credentials upstream. Callers still need access to the server itself.",
-    tone: "neutral",
-  },
-  undecided: UNDECIDED_STATUS,
+  no_auth_required: NO_AUTH_STATUS,
 };
 
 /** The other servers a change to this client also changes. */
@@ -82,6 +105,9 @@ export function otherServers(
   return client.servers.filter((server) => server.id !== mcpServerId);
 }
 
-export function serverLabel(server: AuthClient["servers"][number]): string {
+export function serverLabel(server: {
+  name?: string | undefined;
+  slug?: string | undefined;
+}): string {
   return server.name?.trim() || server.slug?.trim() || "Unnamed server";
 }

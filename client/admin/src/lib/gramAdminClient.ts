@@ -1,4 +1,10 @@
 import {
+  redirecting,
+  redirectingClient as sharedRedirectingClient,
+} from "@/lib/adminSdkClient";
+export { isRedirectingToLogin, redirectOnUnauthorized } from "@/lib/adminAuth";
+
+import {
   buildAdminCurateRegistryPromotionCandidateMutation,
   type AdminCurateRegistryPromotionCandidateMutationData,
   type AdminCurateRegistryPromotionCandidateMutationError,
@@ -23,14 +29,31 @@ import type { GetRegistryPromotionCandidateRequestBody } from "@gram/admin-clien
 import type { AdminInferenceKey } from "@gram/admin-client/models/components/admininferencekey";
 import { buildAdminGetUpstreamOAuthMigrationStatusQuery } from "@gram/admin-client/react-query/adminGetUpstreamOAuthMigrationStatus.core";
 import { buildAdminListUpstreamOAuthMigrationOrganizationsQuery } from "@gram/admin-client/react-query/adminListUpstreamOAuthMigrationOrganizations.core";
-import { buildAdminRunUpstreamOAuthMigrationMutation } from "@gram/admin-client/react-query/adminRunUpstreamOAuthMigration";
 import { buildAdminEnableUpstreamAuthEnforcementMutation } from "@gram/admin-client/react-query/adminEnableUpstreamAuthEnforcement";
-import { buildAdminBackfillMcpAuthGrantsMutation } from "@gram/admin-client/react-query/adminBackfillMcpAuthGrants";
-import type { AdminBackfillMCPAuthGrantsResult } from "@gram/admin-client/models/components/adminbackfillmcpauthgrantsresult";
-import { buildAdminDisableUpstreamAuthEnforcementMutation } from "@gram/admin-client/react-query/adminDisableUpstreamAuthEnforcement";
 import type { AdminUpstreamOAuthMigrationOrganizations } from "@gram/admin-client/models/components/adminupstreamoauthmigrationorganizations";
-import type { AdminUpstreamOAuthMigrationRun } from "@gram/admin-client/models/components/adminupstreamoauthmigrationrun";
 import type { AdminUpstreamOAuthMigrationStatus } from "@gram/admin-client/models/components/adminupstreamoauthmigrationstatus";
+import { buildAdminListTailscaleOAuthMigrationQuery } from "@gram/admin-client/react-query/adminListTailscaleOAuthMigration.core";
+import { buildAdminRunTailscaleOAuthMigrationStepMutation } from "@gram/admin-client/react-query/adminRunTailscaleOAuthMigrationStep";
+import type { AdminTailscaleOAuthMigrationOrganization } from "@gram/admin-client/models/components/admintailscaleoauthmigrationorganization";
+import type { AdminTailscaleOAuthMigrationOrganizations } from "@gram/admin-client/models/components/admintailscaleoauthmigrationorganizations";
+import type { Step as TailscaleOAuthMigrationStep } from "@gram/admin-client/models/components/runtailscaleoauthmigrationsteprequestbody";
+import { buildAdminGetSecretBackfillsQuery } from "@gram/admin-client/react-query/adminGetSecretBackfills.core";
+import { buildAdminRunMarketplaceTokenBackfillMutation } from "@gram/admin-client/react-query/adminRunMarketplaceTokenBackfill";
+import { buildAdminRunRunnerKeyOrganizationBackfillMutation } from "@gram/admin-client/react-query/adminRunRunnerKeyOrganizationBackfill";
+import type { AdminMarketplaceTokenBackfill } from "@gram/admin-client/models/components/adminmarketplacetokenbackfill";
+import type { AdminRunnerKeyOrganizationBackfill } from "@gram/admin-client/models/components/adminrunnerkeyorganizationbackfill";
+import type { AdminSecretBackfills } from "@gram/admin-client/models/components/adminsecretbackfills";
+import { buildAdminGetOrganizationEncryptionQuery } from "@gram/admin-client/react-query/adminGetOrganizationEncryption.core";
+import { buildAdminListOrganizationEncryptionTransitionsQuery } from "@gram/admin-client/react-query/adminListOrganizationEncryptionTransitions.core";
+import { buildAdminEnrollOrganizationEncryptionMutation } from "@gram/admin-client/react-query/adminEnrollOrganizationEncryption";
+import { buildAdminRollbackOrganizationEncryptionMutation } from "@gram/admin-client/react-query/adminRollbackOrganizationEncryption";
+import { buildAdminRunOrganizationEncryptionMutation } from "@gram/admin-client/react-query/adminRunOrganizationEncryption";
+import { buildAdminFinalizeOrganizationEncryptionMutation } from "@gram/admin-client/react-query/adminFinalizeOrganizationEncryption";
+import type { AdminOrganizationEncryption } from "@gram/admin-client/models/components/adminorganizationencryption";
+import type { AdminOrganizationEncryptionFinalizeResult } from "@gram/admin-client/models/components/adminorganizationencryptionfinalizeresult";
+import type { AdminOrganizationEncryptionTransitionList } from "@gram/admin-client/models/components/adminorganizationencryptiontransitionlist";
+import type { AdminOrganizationEncryptionUseCase } from "@gram/admin-client/models/components/adminorganizationencryptionusecase";
+import type { AdminListOrganizationEncryptionTransitionsRequest } from "@gram/admin-client/models/operations/adminlistorganizationencryptiontransitions";
 import { buildAdminGetInferenceKeysQuery } from "@gram/admin-client/react-query/adminGetInferenceKeys.core";
 import type { AdminInferenceKeyRepairResult } from "@gram/admin-client/models/components/admininferencekeyrepairresult";
 import { buildAdminRepairInferenceKeyMutation } from "@gram/admin-client/react-query/adminRepairInferenceKey";
@@ -56,6 +79,10 @@ import { buildAdminGetRegistryEntryQuery } from "@gram/admin-client/react-query/
 import { buildAdminGetRegistryOktaCandidatesQuery } from "@gram/admin-client/react-query/adminGetRegistryOktaCandidates.core";
 import { buildAdminListRegistryOktaUnmappedQuery } from "@gram/admin-client/react-query/adminListRegistryOktaUnmapped.core";
 import { buildAdminCreateRegistryEntryMutation } from "@gram/admin-client/react-query/adminCreateRegistryEntry";
+import {
+  registryEntryName,
+  registryEntryNameKey,
+} from "@/lib/registryEntryName";
 import { buildAdminSaveRegistryEntryMutation } from "@gram/admin-client/react-query/adminSaveRegistryEntry";
 import { buildAdminSetRegistryEntryPublishedMutation } from "@gram/admin-client/react-query/adminSetRegistryEntryPublished";
 import type { UseQueryOptions } from "@tanstack/react-query";
@@ -70,17 +97,11 @@ import { buildAdminListCustomerUsageQuery } from "@gram/admin-client/react-query
 import type { AdminListCustomerUsageRequest } from "@gram/admin-client/models/operations/adminlistcustomerusage";
 import { buildAdminDescribeMcpServerHealthQuery } from "@gram/admin-client/react-query/adminDescribeMcpServerHealth.core";
 import { buildAdminGetMcpServerToolCallsQuery } from "@gram/admin-client/react-query/adminGetMcpServerToolCalls.core";
+import { buildAdminSetMcpServerScopePinMutation } from "@gram/admin-client/react-query/adminSetMcpServerScopePin";
+import type { SetMcpServerScopePinRequestBody } from "@gram/admin-client/models/components/setmcpserverscopepinrequestbody";
+import type { AdminMcpServerResourceScopes } from "@gram/admin-client/models/components/adminmcpserverresourcescopes";
 import { buildAdminChangeTrialEndDateMutation } from "@gram/admin-client/react-query/adminChangeTrialEndDate";
 import type { ChangeTrialEndDateRequestBody } from "@gram/admin-client/models/components/changetrialenddaterequestbody";
-import { buildAdminListExternalMcpMigrationCandidatesQuery } from "@gram/admin-client/react-query/adminListExternalMcpMigrationCandidates.core";
-import {
-  buildAdminPreviewExternalMcpMigrationMutation,
-  type AdminPreviewExternalMcpMigrationMutationVariables,
-} from "@gram/admin-client/react-query/adminPreviewExternalMcpMigration";
-import {
-  buildAdminMigrateExternalMcpServersMutation,
-  type AdminMigrateExternalMcpServersMutationVariables,
-} from "@gram/admin-client/react-query/adminMigrateExternalMcpServers";
 import {
   buildAdminUploadPlatformImageMutation,
   type AdminUploadPlatformImageMutationVariables,
@@ -113,6 +134,12 @@ import { buildAdminServeImageQuery } from "@gram/admin-client/react-query/adminS
 import { adminGetStripeSubscriptionCandidate } from "@gram/admin-client/funcs/adminGetStripeSubscriptionCandidate";
 import { buildAdminDisableOrganizationMutation } from "@gram/admin-client/react-query/adminDisableOrganization";
 import { buildAdminEnableOrganizationMutation } from "@gram/admin-client/react-query/adminEnableOrganization";
+import { buildAdminResolveOrganizationsMutation } from "@gram/admin-client/react-query/adminResolveOrganizations";
+import { buildAdminBulkDisableOrganizationsMutation } from "@gram/admin-client/react-query/adminBulkDisableOrganizations";
+import type { ResolveOrganizationsRequestBody } from "@gram/admin-client/models/components/resolveorganizationsrequestbody";
+import type { AdminResolveOrganizationsResult } from "@gram/admin-client/models/components/adminresolveorganizationsresult";
+import type { BulkDisableOrganizationsRequestBody } from "@gram/admin-client/models/components/bulkdisableorganizationsrequestbody";
+import type { AdminBulkDisableOrganizationsResult } from "@gram/admin-client/models/components/adminbulkdisableorganizationsresult";
 import { buildAdminExtendTrialMutation } from "@gram/admin-client/react-query/adminExtendTrial";
 import { buildAdminRearmTrialMutation } from "@gram/admin-client/react-query/adminRearmTrial";
 import { buildAdminSetStripeSubscriptionMutation } from "@gram/admin-client/react-query/adminSetStripeSubscription";
@@ -142,7 +169,6 @@ import {
 } from "@tanstack/react-query";
 
 import { GramCore } from "@gram/admin-client/core";
-import { HTTPClient } from "@gram/admin-client/lib/http";
 import { buildAdminGetSessionQuery } from "@gram/admin-client/react-query/adminGetSession.core";
 import {
   buildAdminListOrganizationActivityInfiniteQuery,
@@ -165,56 +191,7 @@ import type { AdminGetOrganizationFeaturesRequest } from "@gram/admin-client/mod
 // fetch defaults preserve the ambient first-party gram_admin cookie; do not set
 // credentials, mode, Authorization, or Cookie here.
 const mutationClient = new GramCore({ serverURL: window.location.origin });
-const redirectingHTTPClient = new HTTPClient().addHook("response", (response) =>
-  startLoginRedirect(response),
-);
-const redirectingClient = new GramCore({
-  serverURL: window.location.origin,
-  httpClient: redirectingHTTPClient,
-});
-
-let redirectingToLogin = false;
-
-export function isRedirectingToLogin(): boolean {
-  return redirectingToLogin;
-}
-
-function statusCode(error: unknown): number | undefined {
-  if (!error || typeof error !== "object") return undefined;
-  if ("statusCode" in error && typeof error.statusCode === "number") {
-    return error.statusCode;
-  }
-  if ("status" in error && typeof error.status === "number") {
-    return error.status;
-  }
-  return undefined;
-}
-
-function startLoginRedirect(error: unknown): void {
-  if (statusCode(error) === 401 && !redirectingToLogin) {
-    const returnTo = encodeURIComponent(
-      window.location.pathname + window.location.search,
-    );
-    redirectingToLogin = true;
-    window.location.href = `/admin/auth.login?return_to=${returnTo}&prompt=consent`;
-  }
-}
-
-// Shared by generated operations and the handwritten predecessor during the
-// consumer migration. Assignment starts navigation but does not unwind callers,
-// so the original error remains the operation result.
-export function redirectOnUnauthorized(error: unknown): never {
-  startLoginRedirect(error);
-  throw error;
-}
-
-async function redirecting<T>(operation: Promise<T>): Promise<T> {
-  try {
-    return await operation;
-  } catch (error) {
-    return redirectOnUnauthorized(error);
-  }
-}
+const redirectingClient = sharedRedirectingClient();
 
 function createAdminSessionQuery() {
   const generated = buildAdminGetSessionQuery(redirectingClient);
@@ -345,6 +322,30 @@ function createMcpServerHealthQuery(
     },
     staleTime: 30_000,
   });
+}
+
+// Every health read in one project. A pin applies to every server in the
+// project that shares its upstream URL, so a pin write changes what each of
+// them reports.
+export function mcpServerHealthProjectKey(
+  organizationIdOrSlug: string,
+  projectId: string,
+): readonly [string, string, string] {
+  return [
+    "gram-admin-mcp-server-health",
+    organizationIdOrSlug,
+    projectId,
+  ] as const;
+}
+
+export function adminSetMcpServerScopePin(
+  request: SetMcpServerScopePinRequestBody,
+): Promise<AdminMcpServerResourceScopes> {
+  return redirecting(
+    buildAdminSetMcpServerScopePinMutation(redirectingClient).mutationFn({
+      request,
+    }),
+  );
 }
 
 // Tool call telemetry for the same server, keyed the same way so the two
@@ -998,7 +999,12 @@ function createRegistryEntryQuery(id: string) {
   const generated = buildAdminGetRegistryEntryQuery(redirectingClient, { id });
   return queryOptions({
     ...generated,
-    queryFn: (context) => redirecting(generated.queryFn(context)),
+    queryFn: async (context) => {
+      const entry = await redirecting(generated.queryFn(context));
+      const name = registryEntryName(entry.dataJson);
+      context.client.setQueryData(registryEntryNameKey(id), { name });
+      return entry;
+    },
     enabled: id !== "",
   });
 }
@@ -1135,17 +1141,76 @@ export function upstreamOAuthMigrationStatusQuery(
   });
 }
 
-const generatedRunUpstreamOAuthMigrationMutation =
-  buildAdminRunUpstreamOAuthMigrationMutation(redirectingClient, {
+export function tailscaleOAuthMigrationQuery(): UseQueryOptions<AdminTailscaleOAuthMigrationOrganizations> {
+  const generated = buildAdminListTailscaleOAuthMigrationQuery(
+    redirectingClient,
+    { retries: { strategy: "none" } },
+  );
+  return queryOptions({
+    ...generated,
+    queryFn: (context) => redirecting(generated.queryFn(context)),
+    retry: false,
+  });
+}
+
+const generatedRunTailscaleOAuthMigrationStepMutation =
+  buildAdminRunTailscaleOAuthMigrationStepMutation(redirectingClient, {
     retries: { strategy: "none" },
   });
 
-export function runUpstreamOAuthMigration(
+export function runTailscaleOAuthMigrationStep(
   organizationID: string,
-): Promise<AdminUpstreamOAuthMigrationRun> {
+  step: TailscaleOAuthMigrationStep,
+): Promise<AdminTailscaleOAuthMigrationOrganization> {
   return redirecting(
-    generatedRunUpstreamOAuthMigrationMutation.mutationFn({
-      request: { organizationId: organizationID },
+    generatedRunTailscaleOAuthMigrationStepMutation.mutationFn({
+      request: { organizationId: organizationID, step },
+    }),
+  );
+}
+
+export function secretBackfillsQuery(): UseQueryOptions<AdminSecretBackfills> {
+  const generated = buildAdminGetSecretBackfillsQuery(redirectingClient, {
+    retries: { strategy: "none" },
+  });
+  return queryOptions({
+    ...generated,
+    queryFn: (context) => redirecting(generated.queryFn(context)),
+    retry: false,
+  });
+}
+
+const generatedRunMarketplaceTokenBackfillMutation =
+  buildAdminRunMarketplaceTokenBackfillMutation(redirectingClient, {
+    retries: { strategy: "none" },
+  });
+
+// The server refuses the run when its platform key fingerprint is not the one
+// the operator checked. Without an organization ID, the run covers every
+// organization.
+export function runMarketplaceTokenBackfill(
+  platformKeyFingerprint: string,
+  organizationId?: string,
+): Promise<AdminMarketplaceTokenBackfill> {
+  return redirecting(
+    generatedRunMarketplaceTokenBackfillMutation.mutationFn({
+      request: { platformKeyFingerprint, organizationId },
+    }),
+  );
+}
+
+const generatedRunRunnerKeyOrganizationBackfillMutation =
+  buildAdminRunRunnerKeyOrganizationBackfillMutation(redirectingClient, {
+    retries: { strategy: "none" },
+  });
+
+// Without an organization ID, the run covers every organization.
+export function runRunnerKeyOrganizationBackfill(
+  organizationId?: string,
+): Promise<AdminRunnerKeyOrganizationBackfill> {
+  return redirecting(
+    generatedRunRunnerKeyOrganizationBackfillMutation.mutationFn({
+      request: { organizationId },
     }),
   );
 }
@@ -1167,60 +1232,6 @@ export function enableUpstreamAuthEnforcement(
         shadowParityConfirmed: true,
         crossOrganizationDenialCommunicated: true,
       },
-    }),
-  );
-}
-
-const generatedDisableUpstreamAuthEnforcementMutation =
-  buildAdminDisableUpstreamAuthEnforcementMutation(redirectingClient, {
-    retries: { strategy: "none" },
-  });
-
-export function disableUpstreamAuthEnforcement(
-  organizationID: string,
-): Promise<AdminUpstreamOAuthMigrationStatus> {
-  return redirecting(
-    generatedDisableUpstreamAuthEnforcementMutation.mutationFn({
-      request: { organizationId: organizationID },
-    }),
-  );
-}
-
-function createAdminListExternalMcpMigrationCandidatesQuery() {
-  const generated =
-    buildAdminListExternalMcpMigrationCandidatesQuery(redirectingClient);
-  return queryOptions({
-    ...generated,
-    queryFn: (context) => redirecting(generated.queryFn(context)),
-  });
-}
-
-export function adminListExternalMcpMigrationCandidatesQuery(): ReturnType<
-  typeof createAdminListExternalMcpMigrationCandidatesQuery
-> {
-  return createAdminListExternalMcpMigrationCandidatesQuery();
-}
-
-export function adminPreviewExternalMcpMigration(
-  request: AdminPreviewExternalMcpMigrationMutationVariables["request"],
-): ReturnType<
-  ReturnType<typeof buildAdminPreviewExternalMcpMigrationMutation>["mutationFn"]
-> {
-  return redirecting(
-    buildAdminPreviewExternalMcpMigrationMutation(redirectingClient).mutationFn(
-      { request },
-    ),
-  );
-}
-
-export function adminMigrateExternalMcpServers(
-  request: AdminMigrateExternalMcpServersMutationVariables["request"],
-): ReturnType<
-  ReturnType<typeof buildAdminMigrateExternalMcpServersMutation>["mutationFn"]
-> {
-  return redirecting(
-    buildAdminMigrateExternalMcpServersMutation(redirectingClient).mutationFn({
-      request,
     }),
   );
 }
@@ -1308,12 +1319,135 @@ export function useCurateRegistryPromotionCandidateMutation(): UseMutationResult
     retry: false,
   });
 }
+export function organizationEncryptionQuery(
+  organizationID: string,
+): UseQueryOptions<AdminOrganizationEncryption> {
+  const generated = buildAdminGetOrganizationEncryptionQuery(
+    redirectingClient,
+    { organizationId: organizationID },
+    { retries: { strategy: "none" } },
+  );
+  return queryOptions({
+    ...generated,
+    queryFn: (context) => redirecting(generated.queryFn(context)),
+    retry: false,
+  });
+}
 
-const generatedBackfillMcpAuthGrantsMutation =
-  buildAdminBackfillMcpAuthGrantsMutation(redirectingClient, {
+export function organizationEncryptionTransitionsQuery(
+  request: AdminListOrganizationEncryptionTransitionsRequest,
+): UseQueryOptions<AdminOrganizationEncryptionTransitionList> {
+  const generated = buildAdminListOrganizationEncryptionTransitionsQuery(
+    redirectingClient,
+    request,
+    { retries: { strategy: "none" } },
+  );
+  return queryOptions({
+    ...generated,
+    queryFn: (context) => redirecting(generated.queryFn(context)),
+    retry: false,
+  });
+}
+
+// The query key every organization encryption list shares, for invalidating
+// all of them after a change, whatever their filters.
+export const organizationEncryptionTransitionsKeyPrefix =
+  buildAdminListOrganizationEncryptionTransitionsQuery(
+    redirectingClient,
+    {},
+  ).queryKey.slice(0, 3);
+
+const generatedEnrollOrganizationEncryptionMutation =
+  buildAdminEnrollOrganizationEncryptionMutation(redirectingClient, {
     retries: { strategy: "none" },
   });
 
-export function backfillMcpAuthGrants(): Promise<AdminBackfillMCPAuthGrantsResult> {
-  return redirecting(generatedBackfillMcpAuthGrantsMutation.mutationFn({}));
+export function enrollOrganizationEncryption(
+  organizationID: string,
+  useCase: string,
+): Promise<AdminOrganizationEncryptionUseCase> {
+  return redirecting(
+    generatedEnrollOrganizationEncryptionMutation.mutationFn({
+      request: { organizationId: organizationID, useCase },
+    }),
+  );
+}
+
+const generatedRollbackOrganizationEncryptionMutation =
+  buildAdminRollbackOrganizationEncryptionMutation(redirectingClient, {
+    retries: { strategy: "none" },
+  });
+
+export function rollbackOrganizationEncryption(
+  organizationID: string,
+  useCase: string,
+): Promise<AdminOrganizationEncryptionUseCase> {
+  return redirecting(
+    generatedRollbackOrganizationEncryptionMutation.mutationFn({
+      request: { organizationId: organizationID, useCase },
+    }),
+  );
+}
+
+const generatedRunOrganizationEncryptionMutation =
+  buildAdminRunOrganizationEncryptionMutation(redirectingClient, {
+    retries: { strategy: "none" },
+  });
+
+export function runOrganizationEncryption(
+  organizationID: string,
+  useCase: string,
+): Promise<AdminOrganizationEncryptionUseCase> {
+  return redirecting(
+    generatedRunOrganizationEncryptionMutation.mutationFn({
+      request: { organizationId: organizationID, useCase },
+    }),
+  );
+}
+
+const generatedFinalizeOrganizationEncryptionMutation =
+  buildAdminFinalizeOrganizationEncryptionMutation(redirectingClient, {
+    retries: { strategy: "none" },
+  });
+
+export function finalizeOrganizationEncryption(request: {
+  organizationID: string;
+  useCase: string;
+  confirmation: string;
+  acknowledgedUnreadableValues: number;
+}): Promise<AdminOrganizationEncryptionFinalizeResult> {
+  return redirecting(
+    generatedFinalizeOrganizationEncryptionMutation.mutationFn({
+      request: {
+        organizationId: request.organizationID,
+        useCase: request.useCase,
+        confirmation: request.confirmation,
+        acknowledgedUnreadableValues: request.acknowledgedUnreadableValues,
+      },
+    }),
+  );
+}
+
+// These sit apart from the organization writes above: neither call answers
+// with an organization record. The first is a read-only lookup, the second a
+// batch outcome.
+const resolveOrganizationsMutation =
+  buildAdminResolveOrganizationsMutation(redirectingClient);
+const bulkDisableOrganizationsMutation =
+  buildAdminBulkDisableOrganizationsMutation(redirectingClient);
+
+// Looks organizations up by id and slug. A POST because a list can carry a
+// thousand identifiers, but it writes nothing.
+export function resolveOrganizations(
+  request: ResolveOrganizationsRequestBody,
+): Promise<AdminResolveOrganizationsResult> {
+  return redirecting(resolveOrganizationsMutation.mutationFn({ request }));
+}
+
+// `missingIds` names what was not written. A caller that drops it reports the
+// batch as having done more than it did.
+export function bulkDisableOrganizations(
+  request: BulkDisableOrganizationsRequestBody,
+): Promise<AdminBulkDisableOrganizationsResult> {
+  return redirecting(bulkDisableOrganizationsMutation.mutationFn({ request }));
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"mime"
@@ -24,11 +25,15 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/functions"
 	"github.com/speakeasy-api/gram/server/internal/gateway"
+	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
+	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
+	mcpmetadata_repo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpriskscan"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
+	"github.com/speakeasy-api/gram/server/internal/shutdowndrain"
 	tm "github.com/speakeasy-api/gram/server/internal/telemetry"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 	"github.com/speakeasy-api/gram/server/internal/toolsets"
@@ -55,6 +60,7 @@ type resourceContent struct {
 func handleResourcesRead(
 	ctx context.Context,
 	logger *slog.Logger,
+	metrics *mcpmetrics.Metrics,
 	db *pgxpool.Pool,
 	payload *mcpInputs,
 	req *rawRequest,
@@ -118,7 +124,7 @@ func handleResourcesRead(
 
 	ctx, logger = o11y.EnrichToolCallContext(ctx, logger, descriptor.OrganizationSlug, descriptor.ProjectSlug)
 
-	userConfig, err := resolveUserConfiguration(ctx, logger, env, payload, nil)
+	savedConfig, userConfig, sources, err := resolveUserConfiguration(ctx, logger, env, payload, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -234,18 +240,42 @@ func handleResourcesRead(
 	if decision.Denied() {
 		return nil, oops.E(oops.CodeForbidden, nil, "%s", decision.UserMessage)
 	}
-	err = toolProxy.ReadResource(ctx, rw, strings.NewReader("{}"), toolconfig.ToolCallEnv{
-		UserConfig: userConfig,
-		SystemEnv:  systemConfig,
-		OAuthToken: "", // Resources do not support OAuth tokens for external MCP
-		GramEmail:  "",
-		GramChatID: payload.chatID,
+	resourceEnv := toolconfig.ToolCallEnv{
+		SystemEnv:   systemConfig,
+		SavedConfig: savedConfig,
+		UserConfig:  userConfig,
+		GramEmail:   "",
+		GramChatID:  payload.chatID,
 		// Resource reads reach functions through a separate payload that
 		// carries no caller identity, and the functions SDK exposes none on a
 		// resource handler.
-		MCPClient: toolconfig.MCPClientIdentity{Name: "", Version: "", OAuthClientID: ""},
-	}, plan, logAttrs)
+		MCPClient:   toolconfig.MCPClientIdentity{Name: "", Version: "", OAuthClientID: ""},
+		Credentials: nil,
+	}
+	// A resource is read by a function, so its variables follow the same rules as a function call.
+	settings, err := loadVariableSettings(ctx, mcpmetadata_repo.New(db), payload.projectID, toolsetID)
 	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "failed to load variable settings").LogError(ctx, logger)
+	}
+	filterOmittedEnvVars(resourceEnv, settings)
+	filterRequestVariables(ctx, logger, resourceEnv, settings, sources, true)
+	err = toolProxy.ReadResource(ctx, rw, strings.NewReader("{}"), resourceEnv, plan, logAttrs)
+	if err != nil {
+		if errors.Is(err, shutdowndrain.ErrInterrupted) {
+			interruption := interruptedAtShutdown(ctx, logger, metrics, logAttrs, mcpversions.MethodResourcesRead, string(plan.Kind), err)
+			rw.statusCode = http.StatusServiceUnavailable
+			// Whatever the tool wrote before the interrupt is incomplete, so
+			// it is not logged as the call's response.
+			rw.body.Reset()
+			return nil, interruption.Response
+		}
+		// Resource reads have no error result to carry the reason, so a
+		// disabled deployment answers as a missing resource with the reason as
+		// its message, logged at warn because nothing is broken.
+		if errors.Is(err, functions.ErrFunctionsDisabled) {
+			rw.statusCode = http.StatusNotFound
+			return nil, oops.E(oops.CodeNotFound, err, "%s", functions.ErrFunctionsDisabled.Error()).LogWarn(ctx, logger)
+		}
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to execute resource call").LogError(ctx, logger)
 	}
 
@@ -290,6 +320,8 @@ func handleResourcesRead(
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to serialize MCP passthrough result").LogError(ctx, logger)
 		}
 
+		payload.backendAnswered = rw.statusCode >= 200 && rw.statusCode < 300
+		payload.resultSucceeded = payload.backendAnswered
 		return bs, nil
 	}
 
@@ -340,6 +372,8 @@ func handleResourcesRead(
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to serialize resources/read result").LogError(ctx, logger)
 	}
 
+	payload.backendAnswered = rw.statusCode >= 200 && rw.statusCode < 300
+	payload.resultSucceeded = payload.backendAnswered
 	return bs, nil
 }
 

@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,21 +16,23 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/orghost"
 )
 
-// KitLocalCompositionConfig is an explicit local-only opt-in. This first
-// composition admits one configured, attached, issuer-gated MCP resource.
-// Built-in platform endpoints are intentionally unsupported: no human token or
-// inference bearer is ever substituted for their missing machine-auth contract.
+// kitProjectGatewayServerName is the single MCP server name configured in
+// Kit's mcp.json. Both project MCP servers and built-in Speakeasy toolsets are
+// served through this Project Gateway entry according to the agent's grants.
+const kitProjectGatewayServerName = "project-gateway"
+
+// KitLocalCompositionConfig composes runtime-owned workload authentication.
+// Inference and MCP never borrow a human token or an API key.
 type KitLocalCompositionConfig struct {
-	// Derived only from the exact persisted attachment during bootstrap.
-	mcpEnvironment string
-	// PersistedMCP derives production machine connections from the assistant attachment.
-	PersistedMCP                                              bool
+	// Set only by the native GKE composition, never from token claims.
+	nativeIdentity                                            *KitGKEIdentityConfig
+	OrgHosts                                                  *orghost.Resolver
 	Environment, Image, ExtraCACertFile, Network              string
 	Origin                                                    *url.URL
 	AllowInsecureInference                                    bool
-	MCPResource, MCPIssuer                                    *url.URL
 	MCPUserSessionIssuerID                                    uuid.UUID
 	WorkloadIssuerURL, WorkloadSubject, WorkloadAssertionFile string
 	WorkloadJWKSURL                                           string
@@ -61,22 +63,11 @@ func validateKitComposition(c KitLocalCompositionConfig) error {
 			return errors.New("kit requires explicit HTTPS external workload issuer, JWKS URL and authorization host")
 		}
 	}
-	if c.Image == "" || c.WorkloadIssuerURL == "" || c.WorkloadIssuerBaseURL == "" || c.TurnStream == nil || (!c.PersistedMCP && c.MCPUserSessionIssuerID == uuid.Nil) {
-		return errors.New("kit composition requires explicit image, workload issuer, resource issuer and turn stream")
+	if c.Image == "" || c.WorkloadIssuerURL == "" || c.WorkloadIssuerBaseURL == "" || c.TurnStream == nil {
+		return errors.New("kit composition requires explicit image, workload issuer and turn stream")
 	}
 	if c.Origin == nil || c.Origin.String() != "https://ai.speakeasy.com" || c.AllowInsecureInference {
 		return errors.New("kit requires the HTTPS Speakeasy provider origin")
-	}
-	if c.PersistedMCP {
-		return nil
-	}
-	for _, u := range []*url.URL{c.MCPResource, c.MCPIssuer} {
-		if u == nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return errors.New("kit machine MCP resource and issuer must be explicit HTTPS URLs")
-		}
-	}
-	if !strings.HasPrefix(c.MCPResource.Path, "/mcp/") || strings.Contains(strings.TrimPrefix(c.MCPResource.Path, "/mcp/"), "/") || strings.TrimPrefix(c.MCPResource.Path, "/mcp/") == "" {
-		return errors.New("kit composition supports an issuer-gated attached /mcp/<slug> resource only")
 	}
 	return nil
 }
@@ -97,8 +88,8 @@ func (s *ServiceCore) InstallKitLocalRuntime(c KitLocalCompositionConfig) error 
 	}
 	command, args := KitGatewayCommand(8081)
 	backend, err := NewKitLocalRuntimeBackend(KitLocalRuntimeConfig{
-		Environment: c.Environment, Image: c.Image, Command: command, Args: args, Env: env, GuestPort: 8081, ServerURL: c.Origin,
-		ExtraCACertFile: c.ExtraCACertFile, WorkloadAssertionFile: c.WorkloadAssertionFile, Network: c.Network, CompatibilityGeneration: "kit-workload-assertion-v1", HomeOwnedByRuntimeUser: true,
+		Environment: c.Environment, Image: c.Image, Command: command, Args: args, Env: env, GuestPort: 8081, ServerURL: s.serverURL,
+		ExtraCACertFile: c.ExtraCACertFile, WorkloadAssertionFile: c.WorkloadAssertionFile, Network: c.Network, CompatibilityGeneration: "kit-project-gateway-v2", HomeOwnedByRuntimeUser: true,
 		Bootstrap: func(ctx context.Context, r assistantRuntimeRecord) (KitLocalBootstrap, error) {
 			tx, release, err := beginKitLifecycleTransaction(ctx, s.db, r.AssistantID.String())
 			if err != nil {
@@ -146,9 +137,10 @@ func (s *ServiceCore) InstallKitLocalRuntime(c KitLocalCompositionConfig) error 
 	if err := s.installKitRuntime(backend); err != nil {
 		return err
 	}
-	// Local installation explicitly opts new assistants into this backend.
-	// Existing assistants retain their persisted runtime selection.
-	s.newAssistantRuntimeVersion = 3
+	// Projects without a served Project Gateway use the Default runtime.
+	s.newAssistantRuntimeEligible = func(ctx context.Context, tx pgx.Tx, assistant assistantRecord) (bool, error) {
+		return s.kitAssistantEligible(ctx, tx, assistant, c.OrgHosts)
+	}
 	return nil
 }
 
@@ -195,11 +187,26 @@ func (s *ServiceCore) kitProtocolFactory(c KitLocalCompositionConfig, cidrs []st
 	}
 }
 
-// The verified filesystem config owns the machine-auth connections. Do not
-// shadow it with legacy per-turn server overlays or management credentials.
-type kitConfiguredRuntimeProtocol struct{ *KitRuntimeProtocol }
+var errKitMCPConfigurationUnverified = fmt.Errorf("%w: kit runtime MCP configuration is unverified", errKitRuntimeUnrecoverable)
+
+// The verified filesystem config owns the single Project Gateway connection.
+// Do not shadow it with per-turn server overlays or management credentials.
+type kitConfiguredRuntimeProtocol struct {
+	*KitRuntimeProtocol
+}
 
 func (p *kitConfiguredRuntimeProtocol) RunTurn(ctx context.Context, r assistantRuntimeRecord, turn runTurnRequest) error {
+	var metadata struct {
+		Workload *KitWorkloadBinding `json:"workload"`
+	}
+	if err := json.Unmarshal(r.BackendMetadataJSON, &metadata); err != nil {
+		return ErrKitRuntimeBinding
+	}
+	if metadata.Workload == nil || !metadata.Workload.MCPProjectGateway {
+		// Runtimes without verified Project Gateway metadata fail closed so
+		// the turn worker revokes their credentials and replaces them cleanly.
+		return errKitMCPConfigurationUnverified
+	}
 	turn.AuthToken = ""
 	turn.MCPServers = nil
 	return p.KitRuntimeProtocol.RunTurn(ctx, r, turn)
@@ -217,29 +224,11 @@ func (s *ServiceCore) kitCompositionBootstrap(ctx context.Context, r assistantRu
 		return zero, fmt.Errorf("get Kit assistant: %w", err)
 	}
 	assistant := assistantRecordFromGetRow(row)
-	attachments, err := loadAssistantMcpServers(ctx, db, assistantrepo.LoadAssistantMcpServersParams{ProjectID: r.ProjectID, AssistantIds: []uuid.UUID{r.AssistantID}})
-	for _, attached := range attachments {
-		assistant.MCPServers = append(assistant.MCPServers, assistantMCPServerRow{ServerSlug: attached.ServerSlug, ToolsetSlug: attached.ToolsetSlug, DefaultEnvironmentSlug: attached.DefaultEnvironmentSlug, EnvironmentID: attached.EnvironmentID, EnvironmentSlug: attached.EnvironmentSlug, MCPServerID: attached.McpServerID, Visibility: attached.Visibility, EndpointSlug: attached.EndpointSlug, EndpointDomain: attached.EndpointDomain})
-	}
+	gatewayURL, issuerID, err := s.kitProjectGateway(ctx, db, assistant, c.OrgHosts)
 	if err != nil {
-		return zero, fmt.Errorf("load Kit assistant MCP servers: %w", err)
+		return zero, err
 	}
-	if c.PersistedMCP {
-		c.MCPResource, c.MCPUserSessionIssuerID, err = s.kitPersistedMCP(ctx, db, assistant)
-		if err != nil {
-			return zero, err
-		}
-	}
-	if !kitResourceAttached(assistant, s.serverURL, c.MCPResource) {
-		return zero, errors.New("configured Kit MCP resource is not an enabled attachment of this assistant")
-	}
-	c.mcpEnvironment = ""
-	for _, attached := range assistant.MCPServers {
-		if attached.Visibility != "disabled" && attached.endpointURL(s.serverURL).String() == c.MCPResource.String() {
-			c.mcpEnvironment = assistantMCPEnvironment(attached)
-			break
-		}
-	}
+	c.MCPUserSessionIssuerID = issuerID
 	if r.LifecycleTx == nil {
 		return zero, errors.New("kit bootstrap requires the runtime admission lock")
 	}
@@ -263,13 +252,24 @@ func (s *ServiceCore) kitCompositionBootstrap(ctx context.Context, r assistantRu
 	if err != nil {
 		return zero, err
 	}
-	mcpJSON, err := kitCompositionMCP(c, workload)
+	workload.MCPProjectGateway = true
+	mcpJSON, err := kitCompositionMCP(gatewayURL, workload)
 	if err != nil {
 		return zero, err
 	}
 
-	instructions := []byte("# Speakeasy assistant\n\n" + assistant.Instructions + "\n")
-	bootstrap := KitLocalBootstrap{Model: assistant.Model, AgentsMD: instructions, MCPJSON: mcpJSON, GatewayToken: []byte(gateway), Workload: workload, AssertionFile: KitWorkloadAssertionPath, InferenceEndpoint: c.Origin.String() + "/chat/completions"}
+	baseInstructions := assistant.Instructions
+	switch managed, mErr := assistantrepo.New(db).GetManagedAssistantByProject(ctx, assistant.ProjectID); {
+	case mErr == nil:
+		if managed.ID == assistant.ID {
+			baseInstructions = RenderManagedAssistantInstructions(currentAssistantInstructions(assistant.Instructions), MCPDeliveryProjectGateway)
+		}
+	case errors.Is(mErr, pgx.ErrNoRows):
+	default:
+		return zero, fmt.Errorf("resolve Kit managed assistant: %w", mErr)
+	}
+	instructions := []byte(renderKitAgentsMD(baseInstructions))
+	bootstrap := KitLocalBootstrap{Model: assistant.Model, ReasoningEffort: assistant.ReasoningEffort, AgentsMD: instructions, MCPJSON: mcpJSON, GatewayToken: []byte(gateway), Workload: workload, AssertionFile: KitWorkloadAssertionPath, InferenceEndpoint: c.Origin.String() + "/chat/completions"}
 	if err := validateKitBootstrap(bootstrap); err != nil {
 		return zero, err
 	}
@@ -279,40 +279,69 @@ func (s *ServiceCore) kitCompositionBootstrap(ctx context.Context, r assistantRu
 	return bootstrap, nil
 }
 
-func kitResourceAttached(a assistantRecord, serverURL, resource *url.URL) bool {
-	if serverURL == nil || resource == nil {
-		return false
-	}
-	// Endpoint slugs are deployment-local, not authority for an arbitrary origin.
-	// Match the same canonical URL used by resolveAssistantMCPServers before
-	// provisioning any workload credentials.
-	for _, attached := range a.MCPServers {
-		if attached.EndpointSlug != "" && attached.Visibility != "disabled" &&
-			resource.String() == attached.endpointURL(serverURL).String() {
-			return true
-		}
-	}
-	return false
+// renderKitAgentsMD builds Kit's AGENTS.md from the assistant's instructions
+// (already rendered for MCPDeliveryProjectGateway when managed) plus concise
+// Project Gateway discovery guidance. Kit does not inject MCP initialize
+// instructions into the model context, so AGENTS.md names the single
+// project-gateway server and its Progressive meta-tools.
+func renderKitAgentsMD(baseInstructions string) string {
+	return "# Speakeasy assistant\n\n" + baseInstructions + "\n\n## Project tools\n\nAll project MCP servers and built-in Speakeasy toolsets (such as `assistants`, and `platform` or Slack toolsets when granted) are exposed through the single `" + kitProjectGatewayServerName + "` MCP server. Use the `" + kitProjectGatewayServerName + "` MCP tools (`list_servers`, `describe_server`, `describe_tools`, `execute_read_only_tool`, `execute_tool`, `connection_status`) to discover and invoke them. Run `list_servers` again when needed; access can change while the conversation is running.\n"
 }
-func kitCompositionMCP(c KitLocalCompositionConfig, binding *KitWorkloadBinding) ([]byte, error) {
-	if binding == nil || binding.Audience == "" || c.MCPResource == nil {
-		return nil, errors.New("kit MCP requires workload binding and resource")
+
+// kitProjectGatewayMCPJSON builds Kit's backend-agnostic mcp.json containing
+// the single Project Gateway entry. Backends inject their own transport headers
+// (for example a proxy-swapped bearer header) or auth block (for example GKE
+// workload_identity) without duplicating the MCP configuration shape.
+func kitProjectGatewayMCPJSON(gatewayURL *url.URL, headers map[string]string, auth map[string]any) ([]byte, error) {
+	if gatewayURL == nil || gatewayURL.Scheme != "https" || gatewayURL.Host == "" || gatewayURL.User != nil || gatewayURL.RawQuery != "" || gatewayURL.Fragment != "" {
+		return nil, errors.New("kit MCP requires an explicit HTTPS Project Gateway URL")
 	}
-	path := KitWorkloadAssertionPath
-	headers := map[string]string{}
-	if c.mcpEnvironment != "" {
-		headers["Gram-Environment"] = c.mcpEnvironment
+	hdrs := map[string]string{}
+	if headers != nil {
+		maps.Copy(hdrs, headers)
 	}
-	data, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"workload": map[string]any{
-		"type": "streamable-http", "url": c.MCPResource.String(), "headers": headers, "auth": map[string]any{
-			"type": "workload_identity", "tokenFile": path, "endpointMode": "explicit", "grant": "jwtBearer",
-			"tokenEndpoint": binding.Audience + "/token", "resource": c.MCPResource.String(), "scope": "mcp:connect",
+	entry := map[string]any{
+		"type":    "streamable-http",
+		"url":     gatewayURL.String(),
+		"headers": hdrs,
+	}
+	if auth != nil {
+		entry["auth"] = auth
+	}
+	data, err := json.Marshal(map[string]any{
+		"mcpServers": map[string]any{
+			kitProjectGatewayServerName: entry,
 		},
-	}}})
+	})
 	if err != nil {
-		return nil, fmt.Errorf("encode kit workload MCP configuration: %w", err)
+		return nil, fmt.Errorf("encode kit Project Gateway MCP configuration: %w", err)
 	}
 	return data, nil
+}
+
+// kitWorkloadIdentityMCPAuth constructs the GKE/local workload_identity
+// (jwtBearer) auth block for the Project Gateway entry.
+func kitWorkloadIdentityMCPAuth(binding *KitWorkloadBinding, resource *url.URL) (map[string]any, error) {
+	if binding == nil || binding.Audience == "" || resource == nil {
+		return nil, errors.New("kit MCP requires workload binding and resource")
+	}
+	return map[string]any{
+		"type":          "workload_identity",
+		"tokenFile":     KitWorkloadAssertionPath,
+		"endpointMode":  "explicit",
+		"grant":         "jwtBearer",
+		"tokenEndpoint": binding.Audience + "/token",
+		"resource":      resource.String(),
+		"scope":         "mcp:connect",
+	}, nil
+}
+
+func kitCompositionMCP(gatewayURL *url.URL, binding *KitWorkloadBinding) ([]byte, error) {
+	auth, err := kitWorkloadIdentityMCPAuth(binding, gatewayURL)
+	if err != nil {
+		return nil, err
+	}
+	return kitProjectGatewayMCPJSON(gatewayURL, nil, auth)
 }
 
 // These helpers deliberately do not acquire an advisory lock on a second

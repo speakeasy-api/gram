@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -62,17 +63,26 @@ func describePlatformServer(skillsEnabled bool) serverDescription {
 	return description
 }
 
-func describeMetaServer(meta *metamcprepo.MetaMcpServer, mode metamcp.DiscoveryMode) serverDescription {
+// describeMetaServer describes a gateway. skillsEnabled adds the Skills
+// extension; the resources capability it depends on is declared
+// unconditionally. The flag is the gateway organization's, so it does not
+// change who a description may be shared with. members are the caller's own
+// servers, so naming any makes the description caller-varying.
+func describeMetaServer(meta *metamcprepo.MetaMcpServer, mode metamcp.DiscoveryMode, skillsEnabled bool, members []metamcp.MemberLabel) serverDescription {
 	hints := cacheHintsCallerUniform
-	if meta.UserSessionIssuerID.Valid {
+	if meta.UserSessionIssuerID.Valid || len(members) > 0 {
 		hints = cacheHintsCallerVarying
 	}
-	return serverDescription{
+	description := serverDescription{
 		capabilities: map[string]json.RawMessage{"tools": json.RawMessage("{}"), "resources": json.RawMessage("{}")},
 		identity:     serverInfoMetaServer,
-		instructions: metamcp.ResolveDiscoveryInstructions(conv.FromPGText[string](meta.Instructions), mode),
+		instructions: metamcp.ResolveDiscoveryInstructions(conv.FromPGText[string](meta.Instructions), mode, members),
 		cacheHints:   hints,
 	}
+	if skillsEnabled {
+		description.capabilities[capabilityExtensions] = skillsExtensionCapability
+	}
+	return description
 }
 
 // capabilityExtensions is the capabilities member under which a server
@@ -112,18 +122,17 @@ func describeHostedServer(ctx context.Context, logger *slog.Logger, metadataRepo
 
 	description.cacheHints = hostedListCacheHints(!payload.effectiveMCPPrivate(payload.toolsetIsPublic), payload.authenticated)
 
-	metadata, err := metadataRepo.GetMetadataByBackendID(ctx, metadata_repo.GetMetadataByBackendIDParams{ProjectID: payload.projectID, BackendID: payload.toolsetID.UUID, ToolsetBackend: true})
+	description.instructions = hostedServerInstructions(ctx, logger, metadataRepo, payload.projectID, payload.toolsetID.UUID)
+	return description
+}
+
+func hostedServerInstructions(ctx context.Context, logger *slog.Logger, metadataRepo *metadata_repo.Queries, projectID, toolsetID uuid.UUID) string {
+	metadata, err := metadataRepo.GetMetadataByBackendID(ctx, metadata_repo.GetMetadataByBackendIDParams{ProjectID: projectID, BackendID: toolsetID, ToolsetBackend: true})
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			logger.WarnContext(ctx, "failed to fetch MCP metadata for instructions", attr.SlogError(err))
 		}
-		return description
+		return ""
 	}
-
-	if !metadata.Instructions.Valid {
-		return description
-	}
-
-	description.instructions = metadata.Instructions.String
-	return description
+	return conv.FromPGTextOrEmpty[string](metadata.Instructions)
 }

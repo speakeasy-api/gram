@@ -1,12 +1,10 @@
 // Package upstreamclients records which upstream OAuth clients (remote
 // session clients) each MCP server uses.
 //
-// An association is a configuration fact about one server, unlike a client's
-// binding to a user session issuer, which every server sharing that issuer
-// inherits. Associations are written ahead of the serving path that will read
-// them: until then they are kept to the combinations the issuer bindings would
-// serve, so an association never names a client the current runtime would
-// refuse for that server.
+// An association is scoped to one server. Reconciliation prunes retired
+// servers or registrations, not compatibility rows that exist only for
+// principal attachments. Changing that junction must neither grant nor revoke
+// a server's independent typed offer.
 package upstreamclients
 
 import (
@@ -21,27 +19,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 )
 
-// Reconcile brings the project's associations in line with its issuer
-// bindings after a binding, server or gateway membership change: it
-// associates each client bound to one of userIssuerIDs with that issuer's
-// server when the server is the issuer's only consumer, associates each
-// gateway-fronted server with the one client its gateway issuer binds for
-// the server's derived authorization server, then drops associations no
-// issuer reaching the server still binds. Otherwise associations on an issuer
-// shared by several servers are only added by explicit configuration or the
-// backfill: the gateway capture is the one path that writes them, and only
-// for the single client a gateway issuer binds for a server's derived
-// authorization server.
-//
-// Each statement decides from the bindings as they are when it runs, and the
-// prune runs after the captures, so a reconcile that races a binding change
-// and captures a binding removed meanwhile prunes it again before it returns.
-//
-// The associations it captures get their typed auth clients and server links
-// in the same transaction, as every association write does. dbtx is either
-// the caller's transaction or a pool, from which a reconcile that captures
-// begins its own. Transaction callers must acquire LockEMAWriterScope before
-// their first row lock or mutation, not only when they reach this function.
+// Reconcile prunes retired associations and synchronizes their typed offers.
+// Never infer an offer from a shared sign-in issuer.
 func Reconcile(ctx context.Context, dbtx repo.DBTX, organizationID string, projectID uuid.UUID, userIssuerIDs []uuid.UUID) error {
 	if organizationID == "" || projectID == uuid.Nil {
 		return errors.New("reconcile mcp server upstream clients: no tenant scope")
@@ -57,49 +36,45 @@ func Reconcile(ctx context.Context, dbtx repo.DBTX, organizationID string, proje
 	})
 }
 
-// ReconcileInLockedTransaction captures and prunes associations atomically.
+// ReconcileInLockedTransaction prunes and synchronizes associations atomically.
 // The caller must hold LockEMAWriterScope before its first mutation or row lock.
-func ReconcileInLockedTransaction(ctx context.Context, tx pgx.Tx, organizationID string, projectID uuid.UUID, userIssuerIDs []uuid.UUID) error {
+func ReconcileInLockedTransaction(ctx context.Context, tx pgx.Tx, organizationID string, projectID uuid.UUID, _ []uuid.UUID) error {
 	if organizationID == "" || projectID == uuid.Nil || tx == nil {
 		return errors.New("reconcile mcp server upstream clients: no transaction or tenant scope")
 	}
-	q := repo.New(tx)
-	if len(userIssuerIDs) == 0 {
-		servers, err := prune(ctx, q, organizationID, projectID)
-		if err != nil {
-			return err
-		}
-		if err := authclientbackfill.SyncServerAssociations(ctx, tx, organizationID, servers...); err != nil {
-			return fmt.Errorf("sync pruned upstream clients: %w", err)
-		}
-		return nil
-	}
-	sole, err := q.CaptureSoleConsumerAssociations(ctx, repo.CaptureSoleConsumerAssociationsParams{
-		OrganizationID:       organizationID,
-		ProjectID:            projectID,
-		UserSessionIssuerIds: userIssuerIDs,
-	})
-	if err != nil {
-		return fmt.Errorf("capture mcp server upstream clients: %w", err)
-	}
-	gateway, err := q.CaptureGatewayDerivedAssociations(ctx, repo.CaptureGatewayDerivedAssociationsParams{
-		ProjectID:            projectID,
-		OrganizationID:       organizationID,
-		UserSessionIssuerIds: userIssuerIDs,
-	})
-	if err != nil {
-		return fmt.Errorf("capture gateway upstream clients: %w", err)
-	}
-	pruned, err := prune(ctx, q, organizationID, projectID)
+	pruned, err := prune(ctx, repo.New(tx), organizationID, projectID)
 	if err != nil {
 		return err
 	}
-	// After pruning, publish only the captured associations that remain.
-	// The writer scope predates capture and protects OAuth and EMA copies.
-	if err := authclientbackfill.SyncServerAssociations(ctx, tx, organizationID, append(append(sole, gateway...), pruned...)...); err != nil {
-		return fmt.Errorf("record auth clients of captured upstream clients: %w", err)
+	if err := authclientbackfill.SyncServerAssociations(ctx, tx, organizationID, pruned...); err != nil {
+		return fmt.Errorf("sync pruned upstream clients: %w", err)
 	}
 	return nil
+}
+
+// CaptureSoleConsumers records the registrations explicitly supplied by a
+// registration writer, when the sign-in has exactly one server and no gateway.
+// It never reads or copies issuer-registration compatibility rows.
+func CaptureSoleConsumers(ctx context.Context, dbtx repo.DBTX, organizationID string, projectID uuid.UUID, userIssuerIDs, clientIDs []uuid.UUID) error {
+	if len(userIssuerIDs) == 0 || len(clientIDs) == 0 {
+		return nil
+	}
+	return inTx(ctx, dbtx, func(tx pgx.Tx) error {
+		if err := authclientbackfill.LockEMAWriterScope(ctx, tx, organizationID, []uuid.UUID{projectID}); err != nil {
+			return fmt.Errorf("lock upstream association writer scope: %w", err)
+		}
+		sole, err := repo.New(tx).CaptureSoleConsumerAssociations(ctx, repo.CaptureSoleConsumerAssociationsParams{
+			OrganizationID: organizationID, ProjectID: projectID,
+			UserSessionIssuerIds: userIssuerIDs, RemoteSessionClientIds: clientIDs,
+		})
+		if err != nil {
+			return fmt.Errorf("capture explicit mcp server upstream clients: %w", err)
+		}
+		if err := authclientbackfill.SyncServerAssociations(ctx, tx, organizationID, sole...); err != nil {
+			return fmt.Errorf("record auth clients of captured upstream clients: %w", err)
+		}
+		return nil
+	})
 }
 
 func prune(ctx context.Context, q *repo.Queries, organizationID string, projectID uuid.UUID) ([]uuid.UUID, error) {
@@ -144,6 +119,11 @@ func inTx(ctx context.Context, dbtx repo.DBTX, fn func(tx pgx.Tx) error) error {
 // COALESCE(credential_id, id).
 const CredentialKindUserSession = "user_session"
 
+// CredentialKindIssuanceProfile identifies an issuance selection profile:
+// the choices a headless caller's new sessions are given, copied onto each
+// once validated.
+const CredentialKindIssuanceProfile = "issuance_profile"
+
 // CredentialKindAPIKey identifies an agent API key credential by its
 // api_keys row id. A rotation's replacement key gets the choices of the key
 // it replaces.
@@ -160,11 +140,14 @@ const (
 	// issued.
 	SelectionSourceIssuance = "issuance"
 
-	// SelectionSourceBackfill is a choice recorded for an existing credential
-	// by the offline backfill.
+	// SelectionSourceBackfill is a choice inferred for an existing credential
+	// by the offline backfill or configuration lifecycle maintenance.
 	SelectionSourceBackfill = "backfill"
 
 	// SelectionSourceNewMember is a choice recorded for a gateway member
 	// added after the credential was issued, the first time it was used.
 	SelectionSourceNewMember = "new_member"
+
+	// SelectionSourceAdmin is a choice an administrator made.
+	SelectionSourceAdmin = "admin"
 )

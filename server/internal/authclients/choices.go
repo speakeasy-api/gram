@@ -13,7 +13,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/conv"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
@@ -41,7 +40,7 @@ func (s *Service) ListMcpServerAuthClientChoices(ctx context.Context, payload *g
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, logger)
 	}
-	if err := s.authz.Require(ctx, authz.MCPCheck(authz.ScopeMCPConnect, server.ID.String(), server.ProjectID.String())); err != nil {
+	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(server.ID), authz.ProjectIDOf(server.ProjectID)).Connect()); err != nil {
 		return nil, err
 	}
 
@@ -55,5 +54,6 @@ func (s *Service) ListMcpServerAuthClientChoices(ctx context.Context, payload *g
 			choices = append(choices, &types.AuthClientChoice{ID: row.AuthClientID.UUID.String(), Name: row.AuthClientName.String, ClientType: row.ClientType.String})
 		}
 	}
-	return &gen.ListMcpServerAuthClientChoicesResult{RequiresUpstreamAuth: conv.FromPGBool[bool](server.RequiresUpstreamAuth), Choices: choices}, nil
+	status := upstreamAuthStatus(len(rows) > 0 && rows[0].RequiresUpstreamAuth, len(rows) > 0 && rows[0].UpstreamAuthPending)
+	return &gen.ListMcpServerAuthClientChoicesResult{RequiresUpstreamAuth: status == StatusConfigured, Status: status, Choices: choices}, nil
 }

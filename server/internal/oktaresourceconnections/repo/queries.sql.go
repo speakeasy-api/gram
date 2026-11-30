@@ -34,8 +34,8 @@ func (q *Queries) ClearIssuerDiscoveryFixture(ctx context.Context, arg ClearIssu
 }
 
 const createEligibleMCPServerFixture = `-- name: CreateEligibleMCPServerFixture :one
-INSERT INTO mcp_servers (project_id, name, slug, remote_mcp_server_id, remote_session_issuer_id, user_session_issuer_id, visibility)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO mcp_servers (project_id, name, slug, remote_mcp_server_id, unproxied_mcp_server_id, remote_session_issuer_id, user_session_issuer_id, visibility)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id
 `
 
@@ -44,6 +44,7 @@ type CreateEligibleMCPServerFixtureParams struct {
 	Name                  pgtype.Text
 	Slug                  pgtype.Text
 	RemoteMcpServerID     uuid.NullUUID
+	UnproxiedMcpServerID  uuid.NullUUID
 	RemoteSessionIssuerID uuid.NullUUID
 	UserSessionIssuerID   uuid.NullUUID
 	Visibility            string
@@ -55,6 +56,7 @@ func (q *Queries) CreateEligibleMCPServerFixture(ctx context.Context, arg Create
 		arg.Name,
 		arg.Slug,
 		arg.RemoteMcpServerID,
+		arg.UnproxiedMcpServerID,
 		arg.RemoteSessionIssuerID,
 		arg.UserSessionIssuerID,
 		arg.Visibility,
@@ -301,6 +303,8 @@ SELECT
   , ms.name
   , ms.slug
   , i.id AS issuer_id
+  , (ms.remote_mcp_server_id IS NOT NULL OR ms.tunneled_mcp_server_id IS NOT NULL)::boolean AS uses_typed_offers
+  , COALESCE(offers.client_ids, '{}'::uuid[])::uuid[] AS offered_client_ids
   , i.issuer
   , i.metadata_fetched_at
   , i.grant_types_supported
@@ -313,8 +317,49 @@ JOIN projects AS p
   ON p.id = ms.project_id
  AND p.organization_id = $1
  AND p.deleted IS FALSE
+LEFT JOIN LATERAL (
+    SELECT
+        array_agg(DISTINCT c.id ORDER BY c.id) AS client_ids
+      , (array_agg(c.remote_session_issuer_id ORDER BY (ac.client_type = 'ema') DESC, c.id))[1] AS issuer_id
+    FROM mcp_server_auth_clients AS offer
+    JOIN mcp_auth_clients AS ac
+      ON ac.id = offer.auth_client_id
+     AND ac.organization_id = offer.organization_id
+     AND (ac.project_id IS NULL OR ac.project_id = ms.project_id)
+     AND ac.deleted IS FALSE
+     AND ac.enabled
+     AND ac.client_type IN ('ema', 'remote_session')
+    JOIN remote_session_clients AS c
+      ON c.id = ac.remote_session_client_id
+     AND c.deleted IS FALSE
+     AND (c.project_id IS NULL OR c.project_id = ms.project_id)
+     AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)
+    JOIN remote_session_issuers AS provider
+      ON provider.id = c.remote_session_issuer_id
+     AND provider.deleted IS FALSE
+     AND (provider.project_id IS NULL OR provider.project_id = ms.project_id)
+     AND (provider.organization_id IS NULL OR provider.organization_id = p.organization_id)
+    WHERE offer.mcp_server_id = ms.id
+      AND offer.project_id = ms.project_id
+      AND offer.organization_id = p.organization_id
+      AND offer.deleted IS FALSE
+      AND (ms.remote_mcp_server_id IS NOT NULL OR ms.tunneled_mcp_server_id IS NOT NULL)
+) AS offers ON true
 JOIN remote_session_issuers AS i
-  ON i.id = ms.remote_session_issuer_id
+  ON i.id = CASE WHEN ms.remote_mcp_server_id IS NOT NULL OR ms.tunneled_mcp_server_id IS NOT NULL
+    THEN offers.issuer_id ELSE (
+       SELECT CASE WHEN count(DISTINCT c.remote_session_issuer_id) = 1
+                   THEN (array_agg(DISTINCT c.remote_session_issuer_id))[1] END
+       FROM mcp_server_remote_session_clients AS a
+       JOIN remote_session_clients AS c
+         ON c.id = a.remote_session_client_id
+        AND c.deleted IS FALSE
+       JOIN remote_session_issuers AS provider
+         ON provider.id = c.remote_session_issuer_id
+        AND provider.deleted IS FALSE
+       WHERE a.mcp_server_id = ms.id
+         AND a.deleted IS FALSE
+     ) END
  AND i.deleted IS FALSE
  AND (
    i.project_id = ms.project_id
@@ -363,6 +408,8 @@ type GetEligibleServerRow struct {
 	Name                                pgtype.Text
 	Slug                                pgtype.Text
 	IssuerID                            uuid.UUID
+	UsesTypedOffers                     bool
+	OfferedClientIds                    []uuid.UUID
 	Issuer                              string
 	MetadataFetchedAt                   pgtype.Timestamptz
 	GrantTypesSupported                 []string
@@ -385,6 +432,8 @@ func (q *Queries) GetEligibleServer(ctx context.Context, arg GetEligibleServerPa
 		&i.Name,
 		&i.Slug,
 		&i.IssuerID,
+		&i.UsesTypedOffers,
+		&i.OfferedClientIds,
 		&i.Issuer,
 		&i.MetadataFetchedAt,
 		&i.GrantTypesSupported,
@@ -683,6 +732,8 @@ SELECT
   , ms.name
   , ms.slug
   , i.id AS issuer_id
+  , (ms.remote_mcp_server_id IS NOT NULL OR ms.tunneled_mcp_server_id IS NOT NULL)::boolean AS uses_typed_offers
+  , COALESCE(offers.client_ids, '{}'::uuid[])::uuid[] AS offered_client_ids
   , i.issuer
   , i.metadata_fetched_at
   , i.grant_types_supported
@@ -695,8 +746,49 @@ JOIN projects AS p
   ON p.id = ms.project_id
  AND p.organization_id = $1
  AND p.deleted IS FALSE
+LEFT JOIN LATERAL (
+    SELECT
+        array_agg(DISTINCT c.id ORDER BY c.id) AS client_ids
+      , (array_agg(c.remote_session_issuer_id ORDER BY (ac.client_type = 'ema') DESC, c.id))[1] AS issuer_id
+    FROM mcp_server_auth_clients AS offer
+    JOIN mcp_auth_clients AS ac
+      ON ac.id = offer.auth_client_id
+     AND ac.organization_id = offer.organization_id
+     AND (ac.project_id IS NULL OR ac.project_id = ms.project_id)
+     AND ac.deleted IS FALSE
+     AND ac.enabled
+     AND ac.client_type IN ('ema', 'remote_session')
+    JOIN remote_session_clients AS c
+      ON c.id = ac.remote_session_client_id
+     AND c.deleted IS FALSE
+     AND (c.project_id IS NULL OR c.project_id = ms.project_id)
+     AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)
+    JOIN remote_session_issuers AS provider
+      ON provider.id = c.remote_session_issuer_id
+     AND provider.deleted IS FALSE
+     AND (provider.project_id IS NULL OR provider.project_id = ms.project_id)
+     AND (provider.organization_id IS NULL OR provider.organization_id = p.organization_id)
+    WHERE offer.mcp_server_id = ms.id
+      AND offer.project_id = ms.project_id
+      AND offer.organization_id = p.organization_id
+      AND offer.deleted IS FALSE
+      AND (ms.remote_mcp_server_id IS NOT NULL OR ms.tunneled_mcp_server_id IS NOT NULL)
+) AS offers ON true
 JOIN remote_session_issuers AS i
-  ON i.id = ms.remote_session_issuer_id
+  ON i.id = CASE WHEN ms.remote_mcp_server_id IS NOT NULL OR ms.tunneled_mcp_server_id IS NOT NULL
+    THEN offers.issuer_id ELSE (
+       SELECT CASE WHEN count(DISTINCT c.remote_session_issuer_id) = 1
+                   THEN (array_agg(DISTINCT c.remote_session_issuer_id))[1] END
+       FROM mcp_server_remote_session_clients AS a
+       JOIN remote_session_clients AS c
+         ON c.id = a.remote_session_client_id
+        AND c.deleted IS FALSE
+       JOIN remote_session_issuers AS provider
+         ON provider.id = c.remote_session_issuer_id
+        AND provider.deleted IS FALSE
+       WHERE a.mcp_server_id = ms.id
+         AND a.deleted IS FALSE
+     ) END
  AND i.deleted IS FALSE
  AND (
    i.project_id = ms.project_id
@@ -739,6 +831,8 @@ type ListEligibleServersRow struct {
 	Name                                pgtype.Text
 	Slug                                pgtype.Text
 	IssuerID                            uuid.UUID
+	UsesTypedOffers                     bool
+	OfferedClientIds                    []uuid.UUID
 	Issuer                              string
 	MetadataFetchedAt                   pgtype.Timestamptz
 	GrantTypesSupported                 []string
@@ -750,10 +844,15 @@ type ListEligibleServersRow struct {
 
 // Servers the organization owns (tenancy through projects, since mcp_servers
 // has no organization column) with a live backend and an authorization server
-// the organization can see. Whether Speakeasy fronts the user login does not
-// matter: readiness is about the upstream authorization server. Undiscovered
-// issuers are returned so the list can count them; whether the issuer
-// advertises ID-JAG is decided in Go so the derivation stays pure.
+// the organization can see. A proxied server needs a live typed offer; an
+// unproxied server retains its single derived authorization server. Whether
+// Speakeasy fronts the user login does not matter: readiness is about the
+// upstream authorization server. Undiscovered issuers are returned so the list
+// can count them; whether the issuer advertises ID-JAG is decided in Go so the
+// derivation stays pure.
+// Only proxied servers use typed offers; unproxied servers retain their
+// derived issuer and clients. Keep this predicate identical in both reads.
+// Prefer a live, reachable EMA offer before personal registrations.
 func (q *Queries) ListEligibleServers(ctx context.Context, organizationID string) ([]ListEligibleServersRow, error) {
 	rows, err := q.db.Query(ctx, listEligibleServers, organizationID)
 	if err != nil {
@@ -771,6 +870,8 @@ func (q *Queries) ListEligibleServers(ctx context.Context, organizationID string
 			&i.Name,
 			&i.Slug,
 			&i.IssuerID,
+			&i.UsesTypedOffers,
+			&i.OfferedClientIds,
 			&i.Issuer,
 			&i.MetadataFetchedAt,
 			&i.GrantTypesSupported,
@@ -801,18 +902,16 @@ SELECT
   , i.scopes_supported AS issuer_scopes_supported
   , i.omit_scope_fallback AS issuer_omit_scope_fallback
   , (
-      SELECT COALESCE(array_agg(link.user_session_issuer_id ORDER BY link.user_session_issuer_id), '{}'::uuid[])
-      FROM remote_session_client_user_session_issuers AS link
-      JOIN user_session_issuers AS usi ON usi.id = link.user_session_issuer_id
-      WHERE link.remote_session_client_id = c.id
-        AND usi.deleted IS FALSE
-        AND (
-          (usi.project_id IS NULL AND usi.organization_id = $1::text)
-          OR usi.project_id IN (
-            SELECT id FROM projects
-            WHERE organization_id = $1::text AND deleted IS FALSE
-          )
-        )
+      SELECT COALESCE(array_agg(DISTINCT usi.id ORDER BY usi.id), '{}'::uuid[])
+      FROM mcp_server_remote_session_clients AS link
+      JOIN mcp_servers AS server ON server.id = link.mcp_server_id
+        AND server.project_id = link.project_id AND NOT server.deleted
+      JOIN projects AS project ON project.id = server.project_id
+        AND project.organization_id = link.organization_id AND NOT project.deleted
+      JOIN user_session_issuers AS usi ON usi.id = server.user_session_issuer_id AND NOT usi.deleted
+      WHERE link.remote_session_client_id = c.id AND NOT link.deleted
+        AND link.organization_id = $1::text
+        AND (usi.project_id = project.id OR (usi.project_id IS NULL AND usi.organization_id = project.organization_id))
     )::uuid[] AS user_session_issuer_ids
 FROM remote_session_clients AS c
 JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id AND i.deleted IS FALSE

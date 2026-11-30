@@ -39,11 +39,12 @@ import {
   Plus,
   Shield,
   Ellipsis,
-  Loader2,
   ChevronRight,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
+import { Spinner } from "@/components/ui/Spinner";
+import { SkeletonTable } from "@/components/ui/SkeletonTable";
 import {
   Fragment,
   useState,
@@ -80,15 +81,18 @@ import {
   type RuleCategory,
   type PolicyAction,
 } from "./policy-data";
-import { POLICY_TYPE_LABEL, policyTypeOf } from "./policy-type";
+import {
+  isShadowMCPModePolicy,
+  POLICY_TYPE_LABEL,
+  policyTypeOf,
+} from "./policy-type";
 import { cn } from "@/lib/utils";
 import { dateTimeFormatters, HumanizeDateTime } from "@/lib/dates";
-import { useDetectionRulesStore } from "./detection-rules-data";
-import { useTelemetry } from "@/contexts/Telemetry";
+import type { useDetectionRulesStore } from "./detection-rules-data";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { FEATURE_FLAGS } from "@/lib/featureFlags";
 import { useRoutes } from "@/routes";
-import { Outlet } from "react-router";
+import { Navigate, Outlet } from "react-router";
 import {
   ACTION_OPTIONS,
   categoriesToPayload,
@@ -103,12 +107,12 @@ import {
 import { DetectionRulesTab } from "./DetectionRules";
 import {
   POLICY_CENTER_TABS,
+  movedToShadowMCP,
   policyCenterTabLabel,
   policyCenterTabs,
   resolvePolicyCenterTab,
   type PolicyCenterTab,
 } from "./policy-center-tabs";
-import { MCPApprovalsTab } from "./MCPApprovalsTab";
 import {
   compareMembersByName,
   compareRolesByName,
@@ -591,10 +595,6 @@ function policyCenterHeaderAction(
     // The targets library carries its own add button in its toolbar.
     case "shadow-ai-targets":
       return null;
-    // Access is decided per server, on the row or the server page; the queue
-    // itself is fed by requests and observed traffic.
-    case "mcp-approvals":
-      return null;
     // Requests come from held calls; approval policies are created from the
     // Policies tab.
     case "tool-approvals":
@@ -608,6 +608,12 @@ function policyCenterHeaderAction(
 }
 
 export default function PolicyCenter(): JSX.Element {
+  const routes = useRoutes();
+  const [rawTab] = useQueryState("tab");
+  // MCP approvals moved to the Shadow MCP page; its old tab link lands there.
+  if (movedToShadowMCP(rawTab)) {
+    return <Navigate to={routes.shadowMCP.href()} replace />;
+  }
   return (
     <RequireScope scope="org:admin" level="page">
       <PolicyCenterContent />
@@ -616,7 +622,7 @@ export default function PolicyCenter(): JSX.Element {
 }
 
 // Layout route wrapper: the policy list and the policy detail subpage render
-// through this Outlet (see routes.tsx policyCenter).
+// through this Outlet (see route-pages.tsx policyCenter).
 export function PolicyCenterRoot(): JSX.Element {
   return <Outlet />;
 }
@@ -625,7 +631,6 @@ function PolicyCenterContent() {
   const mode = useDetectorMode();
   const queryClient = useQueryClient();
   const routes = useRoutes();
-  const telemetry = useTelemetry();
   const { data, isLoading } = useRiskListPolicies();
   const {
     data: quarantinesData,
@@ -633,12 +638,13 @@ function PolicyCenterContent() {
     isError: quarantinesError,
     refetch: refetchQuarantines,
   } = useRiskListSessionQuarantines();
-  const nlEnabled = telemetry.isFeatureEnabled("gram-prompt-policies") ?? false;
 
   const policyRows = useMemo(
     (): PolicyRow[] =>
       (data?.policies ?? [])
-        .filter((policy) => nlEnabled || !isPromptPolicy(policy))
+        // The Shadow MCP page owns the policy behind "blocked by default"; the
+        // page treats it as a setting, not a policy.
+        .filter((policy) => !isShadowMCPModePolicy(policy))
         .map((policy) => {
           const kind: PolicyKind = isPromptPolicy(policy) ? "prompt" : "risk";
           return { kind, policy };
@@ -646,7 +652,7 @@ function PolicyCenterContent() {
         .sort(
           (a, b) => b.policy.createdAt.getTime() - a.policy.createdAt.getTime(),
         ),
-    [data?.policies, nlEnabled],
+    [data?.policies],
   );
 
   const [policyToDelete, setPolicyToDelete] = useState<PolicyRow | null>(null);
@@ -815,7 +821,7 @@ function PolicyCenterContent() {
         <Button.Text className="flex gap-2">
           {createMutation.isPending ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Spinner className="mr-0" />
               Creating...
             </>
           ) : (
@@ -911,7 +917,9 @@ function PolicyCenterContent() {
     {
       key: "actions",
       header: "",
-      width: "0.3fr",
+      // Fixed so the trigger is never clipped: cells hide overflow, and a
+      // fractional track shrinks below the button on narrower screens.
+      width: "72px",
       render: (row) => (
         <div onClick={(e) => e.stopPropagation()}>
           <DropdownMenu>
@@ -988,7 +996,7 @@ function PolicyCenterContent() {
     {
       key: "actions",
       header: "",
-      width: "0.4fr",
+      width: "120px",
       render: (row) => (
         <Button
           variant="tertiary"
@@ -1043,11 +1051,7 @@ function PolicyCenterContent() {
     />
   );
   if (isLoading) {
-    policiesBody = (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="text-muted-foreground h-5 w-5 animate-spin" />
-      </div>
-    );
+    policiesBody = <SkeletonTable label="Loading policies" />;
   } else if (policyRows.length === 0) {
     policiesBody = policiesEmptyState;
   }
@@ -1112,11 +1116,7 @@ function PolicyCenterContent() {
       />
     );
   if (quarantinesLoading) {
-    quarantinesBody = (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="text-muted-foreground h-5 w-5 animate-spin" />
-      </div>
-    );
+    quarantinesBody = <SkeletonTable label="Loading session quarantines" />;
   } else if (quarantinesError) {
     quarantinesBody = (
       <div className="border-border flex flex-col items-center gap-3 border py-12 text-center">
@@ -1155,8 +1155,7 @@ function PolicyCenterContent() {
     >
       {/* The dock follows the active tab: the Detection Rules tab took over
           the standalone page whose URL used to select these suggestions, and
-          the Shadow AI targets and MCP approvals tabs mount their own config
-          from their own data. */}
+          the Shadow AI targets tab mounts its own config from its own data. */}
       {activeTab === "detection-rules" ? (
         <InsightsConfig
           contextInfo={detectionRulesInsightsContext()}
@@ -1165,7 +1164,6 @@ function PolicyCenterContent() {
           subtitle="Ask about rule activity, noisy rules, and coverage gaps. Match content is redacted before it reaches the assistant."
         />
       ) : activeTab === "shadow-ai-targets" ||
-        activeTab === "mcp-approvals" ||
         activeTab === "tool-approvals" ? null : (
         <InsightsConfig
           contextInfo={insightsContext}
@@ -1182,7 +1180,6 @@ function PolicyCenterContent() {
         />
       )}
       {activeTab === "shadow-ai-targets" && <ShadowAITargetsTab />}
-      {activeTab === "mcp-approvals" && <MCPApprovalsTab />}
       {activeTab === "tool-approvals" && toolApprovalsEnabled && (
         <ToolApprovalsTab />
       )}

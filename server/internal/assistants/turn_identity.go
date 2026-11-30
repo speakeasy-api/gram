@@ -17,29 +17,20 @@ import (
 // fail the event terminally instead of retrying it.
 var ErrTurnIdentity = errors.New("assistant turn identity rejected")
 
+// ErrSlackSenderUnlinked means a Speakeasy Slack app sender is not linked to a
+// Speakeasy user.
+var ErrSlackSenderUnlinked = errors.New("slack sender is not linked to a Speakeasy user")
+
 // wakeIdentityVersionRequester marks wakes that captured their requester when
 // they were scheduled.
 const wakeIdentityVersionRequester = 1
 
 type slackUserLookup func(context.Context, slackrepo.ResolveSlackMappingUserParams) (string, error)
 
-// legacyTurnUserID is the user a turn acts under for an assistant without a
-// dedicated agent. Dashboard turns act as the sender carried on the payload;
-// every other source acts as the assistant's creator, which may be empty.
-func legacyTurnUserID(assistant assistantRecord, thread assistantThreadRecord, event assistantThreadEventRecord) string {
-	if thread.SourceKind == sourceKindDashboard {
-		var payload dashboardEventPayload
-		if err := json.Unmarshal(event.NormalizedPayloadJSON, &payload); err == nil && payload.UserID != "" {
-			return payload.UserID
-		}
-	}
-	return assistant.CreatedByUserID
-}
-
-// selectTurnUser picks the user a turn of an agent-backed assistant acts
-// under, and whether that user was identified by the event rather than taken
-// as the owner. Only an unmapped Slack sender falls back to the owner; a selected
-// user who is later denied is never retried as the owner.
+// selectTurnUser picks the user a turn acts under, and whether that user was
+// identified by the event rather than taken as the owner. Only an unmapped
+// Slack sender falls back to the owner; a selected user who is later denied is
+// never retried as the owner.
 //
 // Fields are read by exact key. Ingress strips every spelling of the
 // identity keys that JSON decoding would fold onto them, and only the server
@@ -100,7 +91,7 @@ func selectTurnUser(ctx context.Context, assistant assistantRecord, threadSource
 		if sender != "" {
 			return sender, true, nil
 		}
-	case sourceKindSlack:
+	case sourceKindSlack, sourceKindSpeakeasySlack:
 		team, err := exactField[string](fields, "team_id")
 		if err != nil {
 			return "", false, err
@@ -114,6 +105,11 @@ func selectTurnUser(ctx context.Context, assistant assistantRecord, threadSource
 			if err == nil && user != "" {
 				return user, true, nil
 			}
+		}
+		// The Speakeasy Slack app answers anyone in the workspace, so a turn
+		// must never fall back to the owner's permissions.
+		if source == sourceKindSpeakeasySlack {
+			return "", false, ErrSlackSenderUnlinked
 		}
 	}
 	if assistant.CreatedByUserID == "" {
@@ -136,13 +132,11 @@ func exactField[T any](fields map[string]json.RawMessage, key string) (T, error)
 	return value, nil
 }
 
-// turnIdentity is who a turn acts as. AgentBacked turns run as the
-// assistant's agent; HumanKnown says the event identified UserID rather than
-// UserID being the owner it falls back to.
+// turnIdentity is who a turn acts as. HumanKnown reports whether the event
+// identified UserID rather than UserID being the owner fallback.
 type turnIdentity struct {
-	UserID      string
-	AgentBacked bool
-	HumanKnown  bool
+	UserID     string
+	HumanKnown bool
 }
 
 // resolveTurnIdentity returns who a turn acts as. Identity failures wrap
@@ -153,9 +147,9 @@ func (s *ServiceCore) resolveTurnIdentity(ctx context.Context, assistant assista
 		return turnIdentity{}, fmt.Errorf("load turn identity state: %w", err)
 	}
 	switch states[assistant.ID].State {
-	case assistantidentity.NeverConfigured:
-		return turnIdentity{UserID: legacyTurnUserID(assistant, thread, event), AgentBacked: false, HumanKnown: false}, nil
 	case assistantidentity.Active:
+	case assistantidentity.NeverConfigured:
+		return turnIdentity{}, fmt.Errorf("%w: assistant agent identity is not configured", ErrTurnIdentity)
 	default:
 		return turnIdentity{}, fmt.Errorf("%w: assistant agent is not active", ErrTurnIdentity)
 	}
@@ -164,11 +158,18 @@ func (s *ServiceCore) resolveTurnIdentity(ctx context.Context, assistant assista
 	if err != nil {
 		return turnIdentity{}, fmt.Errorf("%w: %w", ErrTurnIdentity, err)
 	}
+	if err := s.checkTurnActor(ctx, assistant, user); err != nil {
+		return turnIdentity{}, err
+	}
+	return turnIdentity{UserID: user, HumanKnown: known}, nil
+}
+
+func (s *ServiceCore) checkTurnActor(ctx context.Context, assistant assistantRecord, user string) error {
 	if err := assistantidentity.CheckActor(ctx, s.db, s.authz, assistant.OrganizationID, assistant.ProjectID, user); err != nil {
 		if errors.Is(err, assistantidentity.ErrActorIneligible) {
-			return turnIdentity{}, fmt.Errorf("%w: turn user: %w", ErrTurnIdentity, err)
+			return fmt.Errorf("%w: turn user: %w", ErrTurnIdentity, err)
 		}
-		return turnIdentity{}, fmt.Errorf("check turn user: %w", err)
+		return fmt.Errorf("check turn user: %w", err)
 	}
-	return turnIdentity{UserID: user, AgentBacked: true, HumanKnown: known}, nil
+	return nil
 }

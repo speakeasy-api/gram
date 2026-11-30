@@ -62,11 +62,13 @@ func (e *AccessRoleMutationError) Unwrap() error { return e.Cause }
 type MCPAccessRoleRule struct {
 	MCPID       string `json:"mcp_id" jsonschema:"configured MCP ID returned by find_mcp for the explicit project"`
 	Tool        string `json:"tool,omitempty" jsonschema:"optional exact tool name currently returned by get_mcp_access"`
-	Disposition string `json:"disposition,omitempty" jsonschema:"optional closed tool disposition: read_only, destructive, idempotent, or open_world"`
+	Disposition string `json:"disposition,omitempty" jsonschema:"optional closed tool disposition: read_only, destructive, idempotent, open_world, or unannotated (tools that declare no hints)"`
 }
 
 type CreateMCPAccessRoleInput struct {
-	ProjectID      string              `json:"project_id" jsonschema:"explicit project ID that owns every configured MCP in rules"`
+	ProjectSlug string `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
+	// ProjectID replaces ProjectSlug before the handler runs: the ID of the project it names.
+	ProjectID      string              `json:"-"`
 	Name           string              `json:"name" jsonschema:"display name for the new custom role"`
 	Description    string              `json:"description,omitempty" jsonschema:"optional description for the new custom role"`
 	Rules          []MCPAccessRoleRule `json:"rules" jsonschema:"MCP access rules generated only for configured MCP IDs in this project; an empty list creates a role with no grants"`
@@ -75,7 +77,9 @@ type CreateMCPAccessRoleInput struct {
 }
 
 type UpdateMCPAccessRoleInput struct {
-	ProjectID       string              `json:"project_id" jsonschema:"explicit project ID that owns every configured MCP in the delta"`
+	ProjectSlug string `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
+	// ProjectID replaces ProjectSlug before the handler runs: the ID of the project it names.
+	ProjectID       string              `json:"-"`
 	RoleReference   string              `json:"role_reference" jsonschema:"opaque role reference returned by list_access_roles, get_mcp_access, or a role mutation"`
 	ExpectedVersion string              `json:"expected_version" jsonschema:"opaque role version returned by the preceding role mutation"`
 	AddRules        []MCPAccessRoleRule `json:"add_rules,omitempty" jsonschema:"MCP access rules to add without replacing other grants"`
@@ -95,13 +99,17 @@ type AccessRoleMutationSummary struct {
 type CreateMCPAccessRoleOutput struct {
 	Role           AccessRoleMutationSummary `json:"role"`
 	Reconciliation string                    `json:"reconciliation" jsonschema:"pending: provider sync was requested after the commit; rate_limited or unavailable: this replay did not request provider sync again because the retry allowance is spent or could not be checked"`
-	Receipt        RiskMutationToolReceipt   `json:"receipt"`
+	// SensitiveScopesAdded names the sensitive permissions the write gave
+	// the role, as the audit log records them; absent when it added none.
+	SensitiveScopesAdded []string                `json:"sensitive_scopes_added,omitempty" jsonschema:"sensitive permissions this write gave the role that it did not hold before; absent when none"`
+	Receipt              RiskMutationToolReceipt `json:"receipt"`
 }
 
 type UpdateMCPAccessRoleOutput struct {
-	Role           AccessRoleMutationSummary `json:"role"`
-	Reconciliation string                    `json:"reconciliation"`
-	Receipt        RiskMutationToolReceipt   `json:"receipt"`
+	Role                 AccessRoleMutationSummary `json:"role"`
+	Reconciliation       string                    `json:"reconciliation"`
+	SensitiveScopesAdded []string                  `json:"sensitive_scopes_added,omitempty" jsonschema:"sensitive permissions this write gave the role that it did not hold before; absent when none"`
+	Receipt              RiskMutationToolReceipt   `json:"receipt"`
 }
 
 // AccessRoleMutationBackend matches the transaction-scoped access manager API.
@@ -190,7 +198,7 @@ func (s *AccessRoleMutationService) Create(ctx context.Context, principal Princi
 		if err != nil {
 			return AccessRoleMutationReceiptResult{}, classifyAccessRoleBackendError(err)
 		}
-		return s.receiptResult(result.Role, result.Slug, "created", "pending")
+		return s.receiptResult(nil, result.Role, result.Slug, "created", "pending")
 	})
 	if err != nil {
 		return CreateMCPAccessRoleOutput{}, err
@@ -208,7 +216,7 @@ func (s *AccessRoleMutationService) Create(ctx context.Context, principal Princi
 	if err != nil {
 		return CreateMCPAccessRoleOutput{}, err
 	}
-	return CreateMCPAccessRoleOutput{Role: summary, Reconciliation: result.Reconciliation, Receipt: riskMutationToolReceipt(receipt)}, nil
+	return CreateMCPAccessRoleOutput{Role: summary, Reconciliation: result.Reconciliation, SensitiveScopesAdded: result.SensitiveScopesAdded, Receipt: riskMutationToolReceipt(receipt)}, nil
 }
 
 func (s *AccessRoleMutationService) Update(ctx context.Context, principal Principal, input UpdateMCPAccessRoleInput) (UpdateMCPAccessRoleOutput, error) {
@@ -287,7 +295,7 @@ func (s *AccessRoleMutationService) Update(ctx context.Context, principal Princi
 			return AccessRoleMutationReceiptResult{}, accessRoleMutationNotFound()
 		}
 		delivery = reconciliation
-		return s.receiptResult(result.After, result.Slug, "updated", "complete")
+		return s.receiptResult(current, result.After, result.Slug, "updated", "complete")
 	})
 	if err != nil {
 		return UpdateMCPAccessRoleOutput{}, err
@@ -303,7 +311,7 @@ func (s *AccessRoleMutationService) Update(ctx context.Context, principal Princi
 	if err != nil {
 		return UpdateMCPAccessRoleOutput{}, err
 	}
-	return UpdateMCPAccessRoleOutput{Role: summary, Reconciliation: result.Reconciliation, Receipt: riskMutationToolReceipt(receipt)}, nil
+	return UpdateMCPAccessRoleOutput{Role: summary, Reconciliation: result.Reconciliation, SensitiveScopesAdded: result.SensitiveScopesAdded, Receipt: riskMutationToolReceipt(receipt)}, nil
 }
 
 func (s *AccessRoleMutationService) admit(ctx context.Context, principal Principal, projectID string) (ResolvedProject, string, error) {
@@ -373,7 +381,7 @@ func (s *AccessRoleMutationService) resolveRules(ctx context.Context, principal 
 			return nil, accessRoleMutationInvalid("A requested exact tool name is invalid.")
 		}
 		if disposition != "" && !validAccessRoleDisposition(disposition) {
-			return nil, accessRoleMutationInvalid("Rule disposition must be read_only, destructive, idempotent, or open_world.")
+			return nil, accessRoleMutationInvalid("Rule disposition must be read_only, destructive, idempotent, open_world, or unannotated.")
 		}
 		if !requireCurrentTarget {
 			result = append(result, normalizedMCPAccessRoleRule{MCPID: mcpID.String(), Tool: tool, Disposition: disposition})
@@ -450,7 +458,10 @@ func accessRoleRulesToGenGrants(rules []normalizedMCPAccessRoleRule, projectID u
 	return grants
 }
 
-func (s *AccessRoleMutationService) receiptResult(state *accessgen.Role, roleSlug, category, reconciliation string) (AccessRoleMutationReceiptResult, error) {
+// receiptResult records the role as written. before is the role as read in
+// the same transaction, or nil for a creation, so the receipt can name the
+// sensitive permissions the write added the way the audit log does.
+func (s *AccessRoleMutationService) receiptResult(before, state *accessgen.Role, roleSlug, category, reconciliation string) (AccessRoleMutationReceiptResult, error) {
 	if state == nil || state.IsSystem || uuid.Validate(state.ID) != nil || roleSlug == "" {
 		return AccessRoleMutationReceiptResult{}, accessRoleMutationUnavailable(errors.New("unsafe role backend result"))
 	}
@@ -458,9 +469,14 @@ func (s *AccessRoleMutationService) receiptResult(state *accessgen.Role, roleSlu
 	if err != nil {
 		return AccessRoleMutationReceiptResult{}, accessRoleMutationUnavailable(err)
 	}
+	var beforeGrants []*accessgen.RoleGrant
+	if before != nil {
+		beforeGrants = before.Grants
+	}
 	return AccessRoleMutationReceiptResult{
 		RoleID: state.ID, RoleSlug: roleSlug, Name: state.Name, Description: state.Description, Version: version,
 		MCPAccess: summarizeMCPConnect(state.Grants), ResultCategory: category, Reconciliation: reconciliation,
+		SensitiveScopesAdded: authz.SensitiveScopesAdded(roleGrantScopes(beforeGrants), roleGrantScopes(state.Grants)),
 	}, nil
 }
 
@@ -569,7 +585,7 @@ func validAccessRoleName(value string) bool {
 
 func validAccessRoleDisposition(value string) bool {
 	switch value {
-	case authz.DispositionReadOnly, authz.DispositionDestructive, authz.DispositionIdempotent, authz.DispositionOpenWorld:
+	case authz.DispositionReadOnly, authz.DispositionDestructive, authz.DispositionIdempotent, authz.DispositionOpenWorld, authz.DispositionUnannotated:
 		return true
 	default:
 		return false

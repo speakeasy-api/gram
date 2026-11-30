@@ -1,10 +1,13 @@
+// @vitest-environment node
 import type { AuditLog } from "@gram/client/models/components/auditlog.js";
 import { describe, expect, it } from "vitest";
 import { AUDIT_ACTIONS } from "./audit-actions";
 import {
   formatAuditActionLabel,
   formatSubjectLabel,
+  getActorLabel,
   renderVerb,
+  sensitiveScopesAdded,
 } from "./audit-log-format";
 
 function log(partial: Partial<AuditLog> & { action: string }): AuditLog {
@@ -19,6 +22,33 @@ function log(partial: Partial<AuditLog> & { action: string }): AuditLog {
   } as AuditLog;
 }
 
+describe("sensitiveScopesAdded", () => {
+  it("reads the scopes a role change recorded", () => {
+    expect(
+      sensitiveScopesAdded(
+        log({
+          action: "access_role:update",
+          metadata: { sensitive_scopes_added: ["log:read", "chat:read"] },
+        }),
+      ),
+    ).toEqual(["log:read", "chat:read"]);
+  });
+
+  it("is empty for rows without the field or with the wrong shape", () => {
+    expect(sensitiveScopesAdded(log({ action: "access_role:update" }))).toEqual(
+      [],
+    );
+    expect(
+      sensitiveScopesAdded(
+        log({
+          action: "access_role:update",
+          metadata: { sensitive_scopes_added: "log:read" },
+        }),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("renderVerb", () => {
   it("humanizes known actions in past tense", () => {
     expect(renderVerb(log({ action: "risk_policy:delete" }))).toBe(
@@ -30,6 +60,32 @@ describe("renderVerb", () => {
     expect(renderVerb(log({ action: "skill:add_version" }))).toBe(
       "added a version to skill",
     );
+  });
+
+  it("leaves the noun to an id-only subject label", () => {
+    const id = "01900000-0000-7000-8000-000000000000";
+    expect(
+      renderVerb(
+        log({
+          action: "user-session-issuer:create",
+          subjectType: "user_session_issuer",
+          subjectId: id,
+        }),
+      ),
+    ).toBe("created");
+    expect(formatSubjectLabel(id, "user_session_issuer")).toBe(
+      "MCP sign-in 01900000",
+    );
+    expect(
+      renderVerb(
+        log({
+          action: "user-session-issuer:create",
+          subjectType: "user_session_issuer",
+          subjectId: id,
+          subjectDisplayName: "Acme",
+        }),
+      ),
+    ).toBe("created MCP sign-in");
   });
 
   it("falls back to a past-tense phrase for unknown actions", () => {
@@ -166,6 +222,12 @@ describe("formatSubjectLabel", () => {
     expect(
       formatSubjectLabel("01900000-0000-7000-8000-000000000000", "mcp_server"),
     ).toBe("MCP server 01900000");
+    expect(
+      formatSubjectLabel(
+        "01900000-0000-7000-8000-000000000000",
+        "user_session_issuer",
+      ),
+    ).toBe("MCP sign-in 01900000");
   });
 
   it("leaves human names alone", () => {
@@ -181,5 +243,37 @@ describe("past-tense fallback inflection", () => {
     expect(renderVerb(log({ action: "widget:retry" }))).toBe("retried widget");
     expect(renderVerb(log({ action: "widget:deny" }))).toBe("denied widget");
     expect(renderVerb(log({ action: "widget:relay" }))).toBe("relayed widget");
+  });
+});
+
+describe("getActorLabel", () => {
+  it("names a system actor instead of calling it Someone", () => {
+    expect(
+      getActorLabel(
+        log({ action: "x:y", actorType: "system", actorId: "kit-runtime" }),
+      ),
+    ).toBe("Speakeasy");
+    expect(
+      getActorLabel(
+        log({ action: "x:y", actorType: "user", actorId: "system" }),
+      ),
+    ).toBe("Speakeasy");
+  });
+
+  it("prefers a stored display name", () => {
+    expect(
+      getActorLabel(
+        log({
+          action: "x:y",
+          actorType: "system",
+          actorId: "internal-session-issuers",
+          actorDisplayName: "Session issuer rotation",
+        }),
+      ),
+    ).toBe("Session issuer rotation");
+  });
+
+  it("falls back to Someone for an unnamed person", () => {
+    expect(getActorLabel(log({ action: "x:y" }))).toBe("Someone");
   });
 });

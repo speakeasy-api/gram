@@ -1,4 +1,3 @@
-import { useExternalMcpOAuthConfigStatus } from "@/components/sources/sources-hooks";
 import type { Toolset } from "@/lib/toolTypes";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -25,16 +24,12 @@ export function ToolsetAuthenticationSection({
 }): JSX.Element {
   const target = useToolsetAuthTarget(toolset);
   const [externalOAuthOpen, setExternalOAuthOpen] = useState(false);
-  const externalMcpOAuthStatus = useExternalMcpOAuthConfigStatus(toolset.slug);
-  const externalOAuthAvailable = canConfigureExternalOAuth(
-    toolset,
-    externalMcpOAuthStatus === "required-unconfigured",
-  );
+  const externalOAuthAvailable = canConfigureExternalOAuth(toolset);
 
   return (
     <>
       <PageSection
-        heading="Authentication"
+        heading="Sign-in method"
         description="Who may connect to this server and how they sign in. Changes take effect on new connections."
       >
         <AuthenticationSectionBody
@@ -102,7 +97,7 @@ export function ConvertToUserSessionsButton({
   return (
     <>
       <Button variant="tertiary" onClick={() => setSheetOpen(true)}>
-        <Button.Text>Convert to User Sessions</Button.Text>
+        <Button.Text>Convert to MCP sign-in</Button.Text>
       </Button>
       <AttachRemoteIdentityProviderSheet
         open={sheetOpen}

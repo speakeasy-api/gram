@@ -1112,8 +1112,8 @@ ORDER BY b.id;
 -- chains only a request whose own inbound issuer the binding names. It is a
 -- remote server whose valid persisted protected resource names the binding's
 -- resource, or, with no valid persisted record, whose URL names it; or a
--- tunneled server whose resource identifier names it under its own derived
--- issuer. A remote server whose valid record lists authorization servers
+-- tunneled server whose resource identifier names it and whose client
+-- associations name the binding's issuer as their one provider. A remote server whose valid record lists authorization servers
 -- without the binding's issuer is returned as issuer_not_allowed, since the
 -- runtime would refuse it. direct reports that the server's own issuer is the
 -- binding's.
@@ -1191,7 +1191,25 @@ WHERE b.id = @binding_id::uuid
       OR (rp.id IS NULL AND r.url = b.resource)
     ))
     OR (t.id IS NOT NULL
-        AND s.remote_session_issuer_id = b.remote_session_issuer_id
+        AND ARRAY(
+              -- The one live provider the server's live client associations name.
+              SELECT DISTINCT c.remote_session_issuer_id
+              FROM mcp_server_remote_session_clients AS a
+              JOIN remote_session_clients AS c
+                ON c.id = a.remote_session_client_id
+               AND c.deleted IS FALSE
+               AND (c.project_id = a.project_id
+                    OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = a.organization_id)))
+              JOIN remote_session_issuers AS provider
+                ON provider.id = c.remote_session_issuer_id
+               AND provider.deleted IS FALSE
+               AND (provider.project_id = a.project_id
+                    OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = a.organization_id)))
+              WHERE a.mcp_server_id = s.id
+                AND a.project_id = s.project_id
+                AND a.organization_id = b.organization_id
+                AND a.deleted IS FALSE
+            )::uuid[] = ARRAY[b.remote_session_issuer_id]::uuid[]
         AND t.resource_identifier = b.resource)
   )
 ORDER BY s.id;
@@ -1425,7 +1443,25 @@ WHERE s.id = @mcp_server_id::uuid
           OR (rp.id IS NULL AND r.url = b.resource)
         ))
         OR (t.id IS NOT NULL
-            AND s.remote_session_issuer_id = b.remote_session_issuer_id
+            AND ARRAY(
+                  -- The one live provider the server's live client associations name.
+                  SELECT DISTINCT c.remote_session_issuer_id
+                  FROM mcp_server_remote_session_clients AS a
+                  JOIN remote_session_clients AS c
+                    ON c.id = a.remote_session_client_id
+                   AND c.deleted IS FALSE
+                   AND (c.project_id = a.project_id
+                        OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = a.organization_id)))
+                  JOIN remote_session_issuers AS provider
+                    ON provider.id = c.remote_session_issuer_id
+                   AND provider.deleted IS FALSE
+                   AND (provider.project_id = a.project_id
+                        OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = a.organization_id)))
+                  WHERE a.mcp_server_id = s.id
+                    AND a.project_id = s.project_id
+                    AND a.organization_id = p.organization_id
+                    AND a.deleted IS FALSE
+                )::uuid[] = ARRAY[b.remote_session_issuer_id]::uuid[]
             AND t.resource_identifier = b.resource)
       )
   )
@@ -1688,230 +1724,6 @@ WHERE l.organization_id = @organization_id::text
   AND l.deleted IS FALSE
 ORDER BY l.id;
 
--- name: ListUndecidedUpstreamAuthServers :many
--- The servers among those given, in the organization, whose need for upstream
--- authentication is still undecided and that still hold the evidence of a
--- backfilled client MarkServersRequiringUpstreamAuth requires: a live
--- association with a client in reach, a credential header on the server's
--- source, or a ready binding reaching the server. A dry run counts what an
--- apply marks.
-SELECT s.id
-FROM mcp_servers AS s
-JOIN projects AS p
-  ON p.id = s.project_id
- AND p.organization_id = @organization_id::text
- AND p.deleted IS FALSE
-WHERE s.id = ANY(@mcp_server_ids::uuid[])
-  AND s.deleted IS FALSE
-  AND s.requires_upstream_auth IS NULL
-  AND (EXISTS (
-    SELECT 1
-    FROM mcp_server_remote_session_clients AS a
-    JOIN remote_session_clients AS c
-      ON c.id = a.remote_session_client_id
-     AND c.attachment_scope = a.client_attachment_scope
-     AND c.deleted IS FALSE
-    JOIN remote_session_issuers AS rsi
-      ON rsi.id = c.remote_session_issuer_id
-     AND rsi.deleted IS FALSE
-     AND (rsi.project_id = a.project_id
-          OR (rsi.project_id IS NULL AND rsi.organization_id = a.organization_id)
-          OR (rsi.project_id IS NULL AND rsi.organization_id IS NULL))
-    WHERE a.mcp_server_id = s.id
-      AND a.project_id = s.project_id
-      AND a.organization_id = @organization_id::text
-      AND a.deleted IS FALSE
-  )
-  OR EXISTS (
-    SELECT 1 FROM remote_mcp_server_headers AS h
-    JOIN remote_mcp_servers AS r ON r.id = h.remote_mcp_server_id AND r.deleted IS FALSE
-    WHERE r.id = s.remote_mcp_server_id AND h.deleted IS FALSE
-      AND (lower(h.name) = 'authorization' OR h.value_from_request_header IS NOT NULL OR h.is_secret)
-    UNION ALL
-    SELECT 1 FROM tunneled_mcp_server_headers AS h
-    JOIN tunneled_mcp_servers AS t ON t.id = h.tunneled_mcp_server_id AND t.deleted IS FALSE
-    WHERE t.id = s.tunneled_mcp_server_id AND h.deleted IS FALSE
-      AND (lower(h.name) = 'authorization' OR h.value_from_request_header IS NOT NULL OR h.is_secret)
-  )
-  OR EXISTS (
-    SELECT 1
-    FROM remote_session_ema_bindings AS b
-    JOIN remote_session_issuers AS bi ON bi.id = b.remote_session_issuer_id AND bi.deleted IS FALSE
-    LEFT JOIN remote_mcp_servers AS r ON r.id = s.remote_mcp_server_id AND r.deleted IS FALSE
-    LEFT JOIN tunneled_mcp_servers AS t ON t.id = s.tunneled_mcp_server_id AND t.deleted IS FALSE
-    LEFT JOIN LATERAL (
-      SELECT rp.id, rp.resource_identifier, rp.authorization_servers
-      FROM remote_protected_resources AS rp
-      WHERE r.id IS NOT NULL
-        AND rp.project_id = s.project_id
-        AND rp.organization_id = b.organization_id
-        AND rp.deleted IS FALSE
-        AND rp.metadata_fetched_at IS NOT NULL
-        AND rp.metadata_last_error IS NULL
-        AND (rp.resource_identifier = r.url
-             OR (rtrim(rp.resource_identifier, '/') <> rtrim(r.url, '/')
-             AND rtrim(rp.metadata_url, '/') = rtrim(regexp_replace(r.url, '^(https?://[^/?#]+)(.*)$', '\1/.well-known/oauth-protected-resource\2'), '/')))
-      ORDER BY rp.metadata_fetched_at DESC, rp.id
-      LIMIT 1
-    ) AS rp ON TRUE
-    WHERE b.organization_id = @organization_id::text
-      AND b.project_id = s.project_id
-      AND (b.user_session_issuer_id = s.user_session_issuer_id
-           OR b.user_session_issuer_id = (
-             -- The gateways' issuer, as ListEMABindingServers reads it.
-             SELECT (array_agg(gi.id))[1]
-             FROM user_session_issuers AS gi
-             WHERE gi.organization_id = b.organization_id
-               AND gi.project_id IS NULL
-               AND gi.deleted IS FALSE
-               AND EXISTS (
-                 SELECT 1 FROM organization_features AS gf
-                 WHERE gf.organization_id = b.organization_id
-                   AND gf.feature_name = 'organization_gateway_disabled'
-               )
-             HAVING count(*) = 1
-           ))
-      AND b.state = 'ready'
-      AND b.remote_session_client_id IS NOT NULL
-      AND (rp.id IS NULL OR rp.authorization_servers IS NULL OR EXISTS (
-        SELECT 1 FROM unnest(rp.authorization_servers) AS allowed(server)
-        WHERE rtrim(allowed.server, '/') = rtrim(bi.issuer, '/')
-      ))
-      AND (
-        (r.id IS NOT NULL AND (
-          (rp.id IS NOT NULL AND rp.resource_identifier = b.resource)
-          OR (rp.id IS NULL AND r.url = b.resource)
-        ))
-        OR (t.id IS NOT NULL
-            AND s.remote_session_issuer_id = b.remote_session_issuer_id
-            AND t.resource_identifier = b.resource)
-      )
-  ))
-ORDER BY s.id;
-
--- name: MarkServersRequiringUpstreamAuth :many
--- Records that the given servers need upstream authentication, only where it
--- is still undecided and the server offers a live backfilled auth client whose
--- evidence still holds: for an OAuth client, a live association with its
--- upstream client; for a header client, a credential header on the server's
--- source; for an EMA client, a ready binding for its upstream reaching the
--- server. Never overwrites a decision.
-UPDATE mcp_servers AS s
-SET requires_upstream_auth = TRUE, updated_at = clock_timestamp()
-FROM projects AS p
-WHERE p.id = s.project_id
-  AND p.organization_id = @organization_id::text
-  AND p.deleted IS FALSE
-  AND s.id = ANY(@mcp_server_ids::uuid[])
-  AND s.deleted IS FALSE
-  AND s.requires_upstream_auth IS NULL
-  AND EXISTS (
-    SELECT 1
-    FROM mcp_server_auth_clients AS link
-    JOIN mcp_auth_clients AS ac
-      ON ac.id = link.auth_client_id
-     AND ac.organization_id = link.organization_id
-     AND ac.source = 'backfill'
-     AND ac.deleted IS FALSE
-    WHERE link.mcp_server_id = s.id
-      AND link.organization_id = @organization_id::text
-      AND link.source = 'backfill'
-      AND link.deleted IS FALSE
-      AND ((ac.client_type IN ('remote_session', 'service_account') AND EXISTS (
-        SELECT 1
-        FROM mcp_server_remote_session_clients AS a
-        JOIN remote_session_clients AS c
-          ON c.id = a.remote_session_client_id
-         AND c.attachment_scope = a.client_attachment_scope
-         AND c.deleted IS FALSE
-        JOIN remote_session_issuers AS rsi
-          ON rsi.id = c.remote_session_issuer_id
-         AND rsi.deleted IS FALSE
-         AND (rsi.project_id = a.project_id
-              OR (rsi.project_id IS NULL AND rsi.organization_id = a.organization_id)
-              OR (rsi.project_id IS NULL AND rsi.organization_id IS NULL))
-        WHERE a.mcp_server_id = s.id
-          AND a.project_id = s.project_id
-          AND a.organization_id = @organization_id::text
-          AND a.remote_session_client_id = ac.remote_session_client_id
-          AND a.deleted IS FALSE
-      ))
-      OR (ac.client_type IN ('static_credential', 'pass_through') AND EXISTS (
-        SELECT 1 FROM remote_mcp_server_headers AS h
-        JOIN remote_mcp_servers AS r ON r.id = h.remote_mcp_server_id AND r.deleted IS FALSE
-        WHERE r.id = s.remote_mcp_server_id AND h.deleted IS FALSE
-          AND (lower(h.name) = 'authorization' OR h.value_from_request_header IS NOT NULL OR h.is_secret)
-        UNION ALL
-        SELECT 1 FROM tunneled_mcp_server_headers AS h
-        JOIN tunneled_mcp_servers AS t ON t.id = h.tunneled_mcp_server_id AND t.deleted IS FALSE
-        WHERE t.id = s.tunneled_mcp_server_id AND h.deleted IS FALSE
-          AND (lower(h.name) = 'authorization' OR h.value_from_request_header IS NOT NULL OR h.is_secret)
-      ))
-      OR (ac.client_type = 'ema' AND EXISTS (
-        SELECT 1
-        FROM remote_session_ema_bindings AS b
-        JOIN remote_session_issuers AS bi ON bi.id = b.remote_session_issuer_id AND bi.deleted IS FALSE
-        LEFT JOIN remote_mcp_servers AS r ON r.id = s.remote_mcp_server_id AND r.deleted IS FALSE
-        LEFT JOIN tunneled_mcp_servers AS t ON t.id = s.tunneled_mcp_server_id AND t.deleted IS FALSE
-        LEFT JOIN LATERAL (
-          SELECT rp.id, rp.resource_identifier, rp.authorization_servers
-          FROM remote_protected_resources AS rp
-          WHERE r.id IS NOT NULL
-            AND rp.project_id = s.project_id
-            AND rp.organization_id = b.organization_id
-            AND rp.deleted IS FALSE
-            AND rp.metadata_fetched_at IS NOT NULL
-            AND rp.metadata_last_error IS NULL
-            AND (rp.resource_identifier = r.url
-                 OR (rtrim(rp.resource_identifier, '/') <> rtrim(r.url, '/')
-             AND rtrim(rp.metadata_url, '/') = rtrim(regexp_replace(r.url, '^(https?://[^/?#]+)(.*)$', '\1/.well-known/oauth-protected-resource\2'), '/')))
-          ORDER BY rp.metadata_fetched_at DESC, rp.id
-          LIMIT 1
-        ) AS rp ON TRUE
-        WHERE b.organization_id = @organization_id::text
-          AND b.project_id = s.project_id
-          AND (b.user_session_issuer_id = s.user_session_issuer_id
-               OR b.user_session_issuer_id = (
-                 -- The gateways' issuer, as ListEMABindingServers reads it.
-                 SELECT (array_agg(gi.id))[1]
-                 FROM user_session_issuers AS gi
-                 WHERE gi.organization_id = b.organization_id
-                   AND gi.project_id IS NULL
-                   AND gi.deleted IS FALSE
-                   AND EXISTS (
-                     SELECT 1 FROM organization_features AS gf
-                     WHERE gf.organization_id = b.organization_id
-                       AND gf.feature_name = 'organization_gateway_disabled'
-                   )
-                 HAVING count(*) = 1
-               ))
-          AND b.state = 'ready'
-          AND b.remote_session_client_id IS NOT NULL
-          AND EXISTS (
-            SELECT 1 FROM mcp_auth_client_emas AS e
-            WHERE e.auth_client_id = ac.id
-              AND e.deleted IS FALSE
-              AND e.remote_session_issuer_id = b.remote_session_issuer_id
-              AND e.remote_session_client_id = b.remote_session_client_id
-              AND e.resource = b.resource
-          )
-          AND (rp.id IS NULL OR rp.authorization_servers IS NULL OR EXISTS (
-            SELECT 1 FROM unnest(rp.authorization_servers) AS allowed(server)
-            WHERE rtrim(allowed.server, '/') = rtrim(bi.issuer, '/')
-          ))
-          AND (
-            (r.id IS NOT NULL AND (
-              (rp.id IS NOT NULL AND rp.resource_identifier = b.resource)
-              OR (rp.id IS NULL AND r.url = b.resource)
-            ))
-            OR (t.id IS NOT NULL
-                AND s.remote_session_issuer_id = b.remote_session_issuer_id
-                AND t.resource_identifier = b.resource)
-          )
-      )))
-  )
-RETURNING s.id;
-
 -- name: ListLiveCredentialClasses :many
 -- One row per live user session credential in the organization after the
 -- cursor, with the class coverage is reported by and the user session issuer
@@ -1935,23 +1747,27 @@ JOIN user_session_issuers AS usi
   ON usi.id = s.user_session_issuer_id
 LEFT JOIN projects AS p
   ON p.id = usi.project_id
-WHERE s.deleted IS FALSE
+WHERE usi.deleted IS FALSE
+  AND (usi.project_id IS NULL OR p.deleted IS FALSE)
+  AND (s.organization_id IS NULL OR s.organization_id = CASE WHEN usi.project_id IS NULL THEN usi.organization_id ELSE p.organization_id END)
+  AND s.deleted IS FALSE
   AND s.refresh_expires_at > clock_timestamp()
   AND COALESCE(s.credential_id, s.id) > @cursor::uuid
-  AND COALESCE(usi.organization_id, p.organization_id) = @organization_id::text
+  AND CASE WHEN usi.project_id IS NULL THEN usi.organization_id ELSE p.organization_id END = @organization_id::text
 ORDER BY COALESCE(s.credential_id, s.id), s.created_at DESC
 LIMIT @page_size::int;
 
 -- name: ListSelectionMappings :many
 -- Every live user session choice for a live server in the organization after
 -- the cursor, or the one named by only_id, with what mapping it onto a typed
--- auth client decides from.
+-- auth client decides from. A supplied scope_user_session_issuer_id restricts
+-- this to that issuer's live credential lineages. only_unmapped independently
+-- restricts results to choices that do not yet name a typed auth client.
 --
 -- What the upstream client choice reads today (GetUpstreamClientSelection):
--- whether the server has any upstream OAuth client association, whether the
--- chosen registration is live and associated with the server, the user
--- session issuers the registration is bound to, and whether the choice names
--- the server's headers, which reads as no-auth.
+-- whether the server has any enabled typed OAuth auth client offer
+-- (server_has_oauth_clients), whether the chosen registration is live, and
+-- whether the choice names the server's headers, which reads as no-auth.
 --
 -- The typed auth clients: an OAuth choice can name the live, enabled
 -- remote_session or service_account clients of its registration linked to
@@ -1959,9 +1775,30 @@ LIMIT @page_size::int;
 -- static_credential or pass_through clients that carry exactly the server
 -- source's current credential headers, while the server has no OAuth
 -- association and links no enabled OAuth-backed client: those are the
--- server's own headers, which the no-auth choice was served with. A mapped
+-- server's own headers, which the no-auth choice was served with. When the
+-- source has no credential headers, a client an administrator created or
+-- linked is the server's own configuration and is a candidate too. A mapped
 -- choice's client is usable while it is live, enabled, linked to the server
 -- and, for an OAuth choice, still the registration's.
+-- Compute refreshable lineages once per page, not once per candidate choice.
+-- The nullable scope keeps unscoped backfill callers unchanged. Issuer ownership
+-- is canonical; legacy sessions may omit their denormalized organization.
+WITH scoped_live_credentials AS MATERIALIZED (
+    SELECT DISTINCT COALESCE(session.credential_id, session.id) AS credential_id
+    FROM user_sessions AS session
+    JOIN user_session_issuers AS issuer ON issuer.id = session.user_session_issuer_id
+    LEFT JOIN projects AS project ON project.id = issuer.project_id
+    WHERE sqlc.narg('scope_user_session_issuer_id')::uuid IS NOT NULL
+      AND issuer.id = sqlc.narg('scope_user_session_issuer_id')::uuid
+      AND issuer.deleted IS FALSE
+      AND (
+        (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+        OR (issuer.project_id IS NOT NULL AND project.organization_id = @organization_id::text AND project.deleted IS FALSE)
+      )
+      AND (session.organization_id IS NULL OR session.organization_id = @organization_id::text)
+      AND session.deleted IS FALSE
+      AND session.refresh_expires_at > clock_timestamp()
+)
 SELECT sel.id,
        sel.project_id,
        sel.credential_id,
@@ -1991,36 +1828,32 @@ SELECT sel.id,
            AND (headers_only.project_id IS NULL OR headers_only.project_id = sel.project_id)
            AND headers_only.client_type IN ('static_credential', 'pass_through')
        )::boolean AS names_headers,
+       -- The registration and its issuer are live, which the typed resolver
+       -- requires of a choice whatever the server's associations.
        EXISTS (
          SELECT 1
-         FROM mcp_server_remote_session_clients AS a
-         WHERE a.mcp_server_id = sel.mcp_server_id
-           AND a.deleted IS FALSE
-       )::boolean AS server_has_associations,
-       EXISTS (
-         SELECT 1
-         FROM mcp_server_remote_session_clients AS a
-         JOIN remote_session_clients AS c
-           ON c.id = a.remote_session_client_id
-          AND c.deleted IS FALSE
-         WHERE a.mcp_server_id = sel.mcp_server_id
-           AND a.remote_session_client_id = sel.remote_session_client_id
-           AND a.deleted IS FALSE
-       )::boolean AS registration_associated,
-       ARRAY(
-         SELECT link.user_session_issuer_id
-         FROM remote_session_client_user_session_issuers AS link
-         WHERE link.remote_session_client_id = sel.remote_session_client_id
-         ORDER BY link.user_session_issuer_id
-       )::uuid[] AS registration_issuer_ids,
+         FROM remote_session_clients AS c
+         JOIN remote_session_issuers AS rsi
+           ON rsi.id = c.remote_session_issuer_id
+          AND rsi.deleted IS FALSE
+         JOIN projects AS project ON project.id = sel.project_id
+           AND project.organization_id = sel.organization_id AND NOT project.deleted
+         WHERE c.id = sel.remote_session_client_id
+           AND (c.project_id = project.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = project.organization_id)))
+           AND (rsi.project_id = project.id OR (rsi.project_id IS NULL AND (rsi.organization_id IS NULL OR rsi.organization_id = project.organization_id)))
+           AND c.deleted IS FALSE
+       )::boolean AS registration_live,
        ARRAY(
          SELECT ac.id
          FROM mcp_auth_clients AS ac
          JOIN mcp_server_auth_clients AS l
            ON l.auth_client_id = ac.id
           AND l.mcp_server_id = sel.mcp_server_id
+          AND l.project_id = sel.project_id
+          AND l.organization_id = sel.organization_id
           AND l.deleted IS FALSE
          WHERE ac.organization_id = sel.organization_id
+           AND (ac.project_id IS NULL OR ac.project_id = sel.project_id)
            AND ac.deleted IS FALSE
            AND ac.enabled
            AND (
@@ -2033,36 +1866,57 @@ SELECT sel.id,
                  -- headers, compared as stored. RecordUpstreamClientSelections
                  -- repeats this comparison; the two must stay identical.
                  AND (
-                   SELECT string_agg(format('%L|%L|%L', lower(h.name), h.value, h.value_from_request_header), ',' ORDER BY lower(h.name), h.value, h.value_from_request_header)
-                   FROM mcp_auth_client_headers AS h
-                   WHERE h.auth_client_id = ac.id
-                     AND h.deleted IS FALSE
-                 ) = (
-                   SELECT string_agg(format('%L|%L|%L', lower(src.name), src.value, src.value_from_request_header), ',' ORDER BY lower(src.name), src.value, src.value_from_request_header)
+                   SELECT COALESCE(
+                            cmp.client_headers = cmp.source_headers,
+                            -- A source with no credential headers has none to carry. A
+                            -- client or association an administrator created there is
+                            -- the server's own configuration and mirrors nothing, as
+                            -- GetAuthClientSelection reads it.
+                            cmp.source_headers IS NULL
+                            AND NOT (ac.source = 'backfill' AND NOT EXISTS (
+                              SELECT 1
+                              FROM mcp_server_auth_clients AS admin_link
+                              WHERE admin_link.mcp_server_id = sel.mcp_server_id
+                                AND admin_link.auth_client_id = ac.id
+                                AND admin_link.organization_id = ac.organization_id
+                                AND admin_link.deleted IS FALSE
+                                AND admin_link.source <> 'backfill'
+                            ))
+                          )
                    FROM (
-                     SELECT rh.name, rh.value, rh.value_from_request_header, rh.is_secret
-                     FROM mcp_servers AS s
-                     JOIN remote_mcp_servers AS r
-                       ON r.id = s.remote_mcp_server_id
-                      AND r.project_id = s.project_id
-                      AND r.deleted IS FALSE
-                     JOIN remote_mcp_server_headers AS rh
-                       ON rh.remote_mcp_server_id = r.id
-                      AND rh.deleted IS FALSE
-                     WHERE s.id = sel.mcp_server_id
-                     UNION ALL
-                     SELECT th.name, th.value, th.value_from_request_header, th.is_secret
-                     FROM mcp_servers AS s
-                     JOIN tunneled_mcp_servers AS t
-                       ON t.id = s.tunneled_mcp_server_id
-                      AND t.project_id = s.project_id
-                      AND t.deleted IS FALSE
-                     JOIN tunneled_mcp_server_headers AS th
-                       ON th.tunneled_mcp_server_id = t.id
-                      AND th.deleted IS FALSE
-                     WHERE s.id = sel.mcp_server_id
-                   ) AS src
-                   WHERE lower(src.name) = 'authorization' OR src.value_from_request_header IS NOT NULL OR src.is_secret
+                     SELECT (
+                       SELECT string_agg(format('%L|%L|%L', lower(h.name), h.value, h.value_from_request_header), ',' ORDER BY lower(h.name), h.value, h.value_from_request_header)
+                       FROM mcp_auth_client_headers AS h
+                       WHERE h.auth_client_id = ac.id
+                         AND h.deleted IS FALSE
+                     ) AS client_headers, (
+                       SELECT string_agg(format('%L|%L|%L', lower(src.name), src.value, src.value_from_request_header), ',' ORDER BY lower(src.name), src.value, src.value_from_request_header)
+                       FROM (
+                         SELECT rh.name, rh.value, rh.value_from_request_header, rh.is_secret
+                         FROM mcp_servers AS s
+                         JOIN remote_mcp_servers AS r
+                           ON r.id = s.remote_mcp_server_id
+                          AND r.project_id = s.project_id
+                          AND r.deleted IS FALSE
+                         JOIN remote_mcp_server_headers AS rh
+                           ON rh.remote_mcp_server_id = r.id
+                          AND rh.deleted IS FALSE
+                         WHERE s.id = sel.mcp_server_id
+                         UNION ALL
+                         SELECT th.name, th.value, th.value_from_request_header, th.is_secret
+                         FROM mcp_servers AS s
+                         JOIN tunneled_mcp_servers AS t
+                           ON t.id = s.tunneled_mcp_server_id
+                          AND t.project_id = s.project_id
+                          AND t.deleted IS FALSE
+                         JOIN tunneled_mcp_server_headers AS th
+                           ON th.tunneled_mcp_server_id = t.id
+                          AND th.deleted IS FALSE
+                         WHERE s.id = sel.mcp_server_id
+                       ) AS src
+                       WHERE lower(src.name) = 'authorization' OR src.value_from_request_header IS NOT NULL OR src.is_secret
+                     ) AS source_headers
+                   ) AS cmp
                  ))
            )
          ORDER BY ac.id
@@ -2206,6 +2060,11 @@ FROM upstream_client_selections AS sel
 WHERE sel.organization_id = @organization_id::text
   AND sel.credential_kind = 'user_session'
   AND sel.deleted IS FALSE
+  AND (sqlc.narg('scope_mcp_server_ids')::uuid[] IS NULL
+       OR sel.mcp_server_id = ANY(sqlc.narg('scope_mcp_server_ids')::uuid[]))
+  AND (NOT @only_unmapped::boolean OR sel.auth_client_id IS NULL)
+  AND (sqlc.narg('scope_user_session_issuer_id')::uuid IS NULL
+       OR sel.credential_id IN (SELECT credential_id FROM scoped_live_credentials))
   -- A choice for a deleted server is kept as history but is never served
   -- again, so it is not live coverage.
   AND EXISTS (
@@ -2262,19 +2121,6 @@ WHERE ac.organization_id = @organization_id::text
 ORDER BY ac.id
 FOR SHARE OF ac;
 
--- name: LockSelectionIssuerBinding :exec
--- Holds the binding of an unmapped OAuth choice's registration to its
--- credential's user session issuer, which is what makes the upstream client
--- choice usable, against unbinding until the transaction ends, so a choice is
--- never named after the binding it was decided from is gone. Taken after
--- LockSelectionServerAuthClients. A binding that is already gone locks
--- nothing, and the fresh decision then rejects the choice.
-SELECT link.remote_session_client_id
-FROM remote_session_client_user_session_issuers AS link
-WHERE link.remote_session_client_id = @remote_session_client_id::uuid
-  AND link.user_session_issuer_id = @user_session_issuer_id::uuid
-FOR SHARE OF link;
-
 -- name: MapSelectionToAuthClient :execrows
 -- Names a typed auth client on one choice, conditional on the evidence it was
 -- decided from: the choice is still unmapped and unchanged, and the client is
@@ -2298,6 +2144,7 @@ WHERE sel.id = @id::uuid
   AND sel.remote_session_client_id IS NOT DISTINCT FROM sqlc.narg('remote_session_client_id')::uuid
   AND ac.id = @auth_client_id::uuid
   AND ac.organization_id = sel.organization_id
+  AND (ac.project_id IS NULL OR ac.project_id = sel.project_id)
   AND ac.deleted IS FALSE
   AND ac.enabled
   AND EXISTS (
@@ -2305,6 +2152,42 @@ WHERE sel.id = @id::uuid
     FROM mcp_server_auth_clients AS l
     WHERE l.auth_client_id = ac.id
       AND l.mcp_server_id = sel.mcp_server_id
+      AND l.project_id = sel.project_id
+      AND l.organization_id = sel.organization_id
+      AND l.deleted IS FALSE
+  );
+
+-- name: MapSelectionGroupToAuthClient :execrows
+-- The caller confirmed one representative with MapSelectionToAuthClient and
+-- retains its source/server/client/binding locks for this transaction. The
+-- policy is shared by this server/registration/no-auth group; each row must
+-- still be unmapped and match the legacy evidence read for this page.
+UPDATE upstream_client_selections AS sel
+SET auth_client_id = ac.id,
+    auth_client_attachment_scope = ac.attachment_scope,
+    no_auth = FALSE,
+    updated_at = clock_timestamp()
+FROM mcp_auth_clients AS ac
+WHERE sel.id = ANY(@ids::uuid[])
+  AND sel.mcp_server_id = @mcp_server_id::uuid
+  AND sel.credential_kind = 'user_session'
+  AND sel.organization_id = @organization_id::text
+  AND sel.deleted IS FALSE
+  AND sel.auth_client_id IS NULL
+  AND sel.no_auth = @no_auth::boolean
+  AND sel.remote_session_client_id IS NOT DISTINCT FROM sqlc.narg('remote_session_client_id')::uuid
+  AND ac.id = @auth_client_id::uuid
+  AND ac.organization_id = sel.organization_id
+  AND (ac.project_id IS NULL OR ac.project_id = sel.project_id)
+  AND ac.deleted IS FALSE
+  AND ac.enabled
+  AND EXISTS (
+    SELECT 1
+    FROM mcp_server_auth_clients AS l
+    WHERE l.auth_client_id = ac.id
+      AND l.mcp_server_id = sel.mcp_server_id
+      AND l.project_id = sel.project_id
+      AND l.organization_id = sel.organization_id
       AND l.deleted IS FALSE
   );
 
@@ -2507,11 +2390,14 @@ ORDER BY l.auth_client_id, l.project_id;
 -- name: ListServerAccessGrants :many
 -- Grants that can satisfy mcp:connect, held by anyone but API keys, whose
 -- policies are provisioned separately. Like grant loading, effect is ignored.
+-- Temporary grants are skipped: a permanent default must not be derived from
+-- access that ends.
 SELECT principal_urn, scope, selectors
 FROM principal_grants
 WHERE organization_id = @organization_id
   AND scope = ANY(@scopes::text[])
   AND principal_type <> 'api_key'
+  AND expires_at IS NULL
 ORDER BY principal_urn, scope, id;
 
 -- name: ListAgentRolePrincipals :many
@@ -2529,7 +2415,9 @@ ORDER BY role_urn;
 -- one: the exact attached connection row is still live with its current credentials, it
 -- belongs to the user who attached it, that user still owns the agent, the
 -- agent and its owner are active, and the sign-in, project, upstream client
--- and issuer are live and reach the attachment's project. binding_id, when
+-- and issuer are live and reach the attachment's project. A derived connection
+-- grant does not create an offer: serving still requires a live typed offer
+-- independently of both the grant and the compatibility parent. binding_id, when
 -- set, reads that one attachment. It takes no lock: a grant is written only
 -- from a read of one attachment taken after LockAttachmentIssuers through
 -- LockAttachmentAuthClients hold what it decides from.
@@ -2561,7 +2449,6 @@ SELECT
     JOIN user_session_issuers AS usi ON usi.id = b.user_session_issuer_id AND usi.deleted IS FALSE
     JOIN user_session_issuers AS provenance ON provenance.id = rs.user_session_issuer_id AND provenance.deleted IS FALSE
     JOIN projects AS p ON p.id = b.project_id AND p.organization_id = b.organization_id AND p.deleted IS FALSE
-    JOIN remote_session_client_user_session_issuers AS link ON link.remote_session_client_id = c.id AND link.user_session_issuer_id = usi.id
     WHERE c.id = b.remote_session_client_id
       AND c.deleted IS FALSE
       AND (issuer.project_id = p.id OR (issuer.project_id IS NULL AND (issuer.organization_id IS NULL OR issuer.organization_id = p.organization_id)))
@@ -2575,6 +2462,7 @@ SELECT
     WHERE ac.organization_id = b.organization_id
       AND ac.remote_session_client_id = b.remote_session_client_id
       AND ac.client_type = 'remote_session'
+      AND (ac.project_id IS NULL OR ac.project_id = b.project_id)
       AND ac.deleted IS FALSE
   )::boolean AS client_recorded
 FROM principal_remote_session_bindings AS b
@@ -2590,8 +2478,7 @@ ORDER BY b.id;
 -- unservable (issuer deletion or migration, attachment revocation, agent
 -- suspension, revocation or reassignment, reauthorization or revocation of
 -- the connection, removal of the owner or their membership, and removal of
--- the upstream client, its issuer, the project, the sign-in binding or the
--- auth client) can commit between the read that decides a grant and the
+-- the upstream client, its issuer, the project or the auth client) can commit between the read that decides a grant and the
 -- grant. FOR SHARE, not FOR KEY SHARE, so they also wait on writers that only
 -- update a column, such as a reauthorization's grant_generation. Every
 -- candidate's owner and membership are locked first, once for the whole run,
@@ -2674,11 +2561,8 @@ SELECT c.id
 FROM principal_remote_session_bindings AS b
 JOIN remote_session_clients AS c ON c.id = b.remote_session_client_id
 JOIN projects AS p ON p.id = b.project_id
-JOIN remote_session_client_user_session_issuers AS link
-  ON link.remote_session_client_id = c.id
- AND link.user_session_issuer_id = b.user_session_issuer_id
 WHERE b.id = @binding_id AND b.organization_id = @organization_id
-FOR SHARE OF c, p, link;
+FOR SHARE OF c, p;
 
 -- name: LockAttachmentAuthClients :exec
 SELECT ac.id
@@ -2822,15 +2706,17 @@ UPDATE mcp_servers SET deleted_at = clock_timestamp() WHERE id = @id;
 UPDATE projects SET deleted_at = clock_timestamp() WHERE id = @id;
 
 -- name: SeedAgentAttachmentFixture :one
-WITH link AS (
-  INSERT INTO remote_session_client_user_session_issuers (remote_session_client_id, user_session_issuer_id)
-  VALUES (@remote_session_client_id, @user_session_issuer_id)
-  ON CONFLICT DO NOTHING
-), session AS (
-  INSERT INTO remote_sessions (subject_urn, user_session_issuer_id, remote_session_client_id, access_token_encrypted)
-  VALUES (@connection_subject::text, @user_session_issuer_id, @remote_session_client_id, 'fixture-not-a-token')
+WITH session AS (
+  INSERT INTO remote_sessions (subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted)
+  VALUES (@connection_subject::text, @user_session_issuer_id, @remote_session_client_id,
+    (SELECT org.id FROM remote_session_clients AS client
+     LEFT JOIN projects AS project ON project.id = client.project_id
+     JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
+     WHERE client.id = @remote_session_client_id),
+    'fixture-not-a-token')
   ON CONFLICT (subject_urn, remote_session_client_id) WHERE deleted IS FALSE
-  DO UPDATE SET access_token_encrypted = EXCLUDED.access_token_encrypted
+  DO UPDATE SET access_token_encrypted = EXCLUDED.access_token_encrypted,
+    organization_id = EXCLUDED.organization_id
   RETURNING id, grant_generation, user_session_issuer_id
 )
 INSERT INTO principal_remote_session_bindings (project_id, organization_id, principal_id, user_session_issuer_id, remote_session_client_id, remote_session_id, grant_generation, attached_by_subject_id)
@@ -2852,15 +2738,6 @@ VALUES (@project_id, @organization_id, @user_session_issuer_id, @subject_urn, @j
 SELECT remote_session_client_id, auth_client_id, no_auth, source
 FROM upstream_client_selections
 WHERE credential_id = @credential_id AND mcp_server_id = @mcp_server_id AND deleted IS FALSE;
-
--- name: BindClientIssuerFixture :exec
-INSERT INTO remote_session_client_user_session_issuers (remote_session_client_id, user_session_issuer_id)
-VALUES (@remote_session_client_id, @user_session_issuer_id)
-ON CONFLICT DO NOTHING;
-
--- name: UnbindClientIssuerFixture :exec
-DELETE FROM remote_session_client_user_session_issuers
-WHERE remote_session_client_id = @remote_session_client_id AND user_session_issuer_id = @user_session_issuer_id;
 
 -- name: ProbeServerLockFixture :one
 -- Fails with lock_not_available while anyone holds a lock on the server row.
@@ -2915,6 +2792,17 @@ ORDER BY kind, id;
 SELECT s.id FROM mcp_servers s
 JOIN projects p ON p.id = s.project_id
 WHERE s.id = @server_id::uuid AND p.organization_id = @organization_id::text
+FOR UPDATE OF s;
+
+-- name: LockServersForAuthClientSync :exec
+-- Locks the servers a synchronization is about to link in UUID order, which is
+-- the order LockEMAPreparationServer walks them in. The link insert takes a
+-- foreign-key lock on each server it records, and it records them in
+-- association order, so without this the two orders disagree and deadlock.
+SELECT s.id FROM mcp_servers s
+JOIN projects p ON p.id = s.project_id
+WHERE s.id = ANY(@mcp_server_ids::uuid[]) AND p.organization_id = @organization_id::text
+ORDER BY s.id
 FOR UPDATE OF s;
 
 -- name: GetEMABindingLockScope :one

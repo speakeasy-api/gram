@@ -1,3 +1,8 @@
+import {
+  ComposerDraftHandover,
+  isEmptyThreadError,
+} from "@/hooks/useComposerDraftHandover";
+import { Spinner } from "@/components/ui/Spinner";
 import { useNoToolsetsConfigured } from "@/hooks/useObservabilityMcpConfig";
 import { showProjectAssistantConnecting } from "@/hooks/projectAssistantAccess";
 import { useServerAssistantTransport } from "@/hooks/useServerAssistantTransport";
@@ -19,6 +24,13 @@ import {
   GramElementsProvider,
   useThreadId,
 } from "@/elements";
+import { ROOT_SELECTOR } from "@/elements/constants/tailwind";
+import {
+  createElementsContextBridge,
+  ElementsContextSource,
+  ElementsContextTarget,
+  usePublishedElementsSource,
+} from "@/elements/contexts/ElementsContextBridge";
 import { stripMessageContextFraming } from "@/lib/projectAssistantTranscript";
 import { AssistantMarkdownLink } from "@/components/AssistantMarkdownLink";
 import { useAssistantLinkResolver } from "@/lib/assistantEntityLinks";
@@ -30,6 +42,17 @@ import {
   INSIGHTS_DOCK_VT_CLASS,
   useInsightsDockCta,
 } from "@/hooks/useInsightsDockCta";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
+import { FEATURE_FLAGS } from "@/lib/featureFlags";
+import {
+  formatActivityContext,
+  getActivity,
+  projectRelativePath,
+} from "@/lib/activity-journal";
+import {
+  useAssistantIntent,
+  useRecordDashboardActivity,
+} from "@/components/assistant-activity";
 import { useLocation } from "react-router";
 import { useRoutes } from "@/routes";
 import { motion } from "motion/react";
@@ -45,24 +68,19 @@ import {
   ArrowLeft,
   ArrowUp,
   HistoryIcon,
-  Loader2,
   Maximize2,
   SquarePen,
   Terminal,
   X,
 } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  ReactElement,
-} from "react";
+import type { ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InsightsConfigOptions } from "./insights-context";
 import { InsightsContext, useInsightsState } from "./insights-context";
 import { InsightsShortcutKeys } from "./insights-dock-shortcut-hint";
 import { useAskAiListener } from "./command-palette/askAiBridge";
+import { TERMINAL_SKIN_COMPONENTS } from "./home/terminal-skin-components";
+import { TERMINAL_SKIN_CSS } from "./home/terminal-skin-theme";
 
 // Types-only re-export (erased at compile time, won't break Fast Refresh)
 export type { InsightsConfigOptions } from "./insights-context";
@@ -383,6 +401,12 @@ interface InsightsDockProps {
    *  tool mentions); until then it falls back to a plain input so the dock is
    *  never a dead control. */
   runtimeReady: boolean;
+  /** One line naming what the user seems to be doing, shown above the
+   *  suggestions when the composer opens. */
+  opener?: string | undefined;
+  /** Reports when the composer opens or closes, so the provider can work out
+   *  what the user is doing only when they are about to ask. */
+  onComposerExpandedChange?: (expanded: boolean) => void;
 }
 
 /** Width of the dock card across its states: chat panel open, composer
@@ -420,6 +444,8 @@ function InsightsDock({
   onOpenHistory,
   panel,
   runtimeReady,
+  opener,
+  onComposerExpandedChange,
 }: InsightsDockProps): ReactElement {
   const [value, setValue] = useState("");
   // Expansion is sticky state, not a focus mirror: it must survive the input
@@ -427,11 +453,37 @@ function InsightsDock({
   // without re-opening the dock. Collapses commit through a grace timer that
   // a route change can cancel (or, for slow clicks, undo).
   const [expanded, setExpanded] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const restoreFocusRef = useRef(false);
+  const setFallbackInput = useCallback((input: HTMLInputElement | null) => {
+    if (!input) {
+      restoreFocusRef.current = document.activeElement === inputRef.current;
+    }
+    inputRef.current = input;
+  }, []);
   /** Wraps the shared composer; also the focus target for Cmd+/. */
   const composerHostRef = useRef<HTMLDivElement>(null);
   /** Whether the shared composer holds a draft (see ComposerDraftReporter). */
   const [sharedDraft, setSharedDraft] = useState(false);
+  const continueButtonRef = useRef<HTMLButtonElement>(null);
+  const showContinue = continueMode && !value.trim() && !sharedDraft;
+  const showComposer = runtimeReady && !value.trim() && !showContinue;
+  useEffect(() => {
+    if ((!showComposer && !showContinue) || !restoreFocusRef.current) return;
+    restoreFocusRef.current = false;
+    let frame = 0;
+    let attempts = 0;
+    const focus = () => {
+      if (document.activeElement !== document.body) return;
+      if (showContinue) continueButtonRef.current?.focus();
+      else focusChatComposer(composerHostRef.current);
+      if (document.activeElement === document.body && ++attempts < 10) {
+        frame = requestAnimationFrame(focus);
+      }
+    };
+    focus();
+    return () => cancelAnimationFrame(frame);
+  }, [showComposer, showContinue]);
   const cardRef = useRef<HTMLDivElement>(null);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Stamped only by grace-timer collapses (blur/outside click), never by
@@ -467,14 +519,20 @@ function InsightsDock({
   // Keyboard shortcut path: the provider bumps focusKey when Cmd+/ fires.
   // The AUI composer's input lives in a shadow root, so it can't be reached
   // with a plain ref.
+  const handledFocusKey = useRef(0);
   useEffect(() => {
-    if (focusKey === 0) return;
-    if (runtimeReady) {
+    if (focusKey === handledFocusKey.current) return;
+    handledFocusKey.current = focusKey;
+    if (showContinue) {
+      continueButtonRef.current?.focus();
+      return;
+    }
+    if (showComposer) {
       focusChatComposer(composerHostRef.current);
       return;
     }
     inputRef.current?.focus();
-  }, [focusKey, runtimeReady]);
+  }, [focusKey, showComposer, showContinue]);
 
   // Navigation keeps the dock expanded: cancel any pending collapse, and undo
   // one that just fired (slow click — the grace timer can win the race
@@ -486,12 +544,18 @@ function InsightsDock({
       isFirstLocation.current = false;
       return;
     }
+    // Settings pages are long forms with a Save button per section; an
+    // expanded dock would sit over them, so they always open on the pill.
+    if (/\/settings(\/|$)/.test(location.pathname)) {
+      collapseNow();
+      return;
+    }
     cancelCollapse();
     if (Date.now() - collapsedAt.current < DOCK_REOPEN_WINDOW_MS) {
       collapsedAt.current = 0;
       setExpanded(true);
     }
-  }, [location.pathname, cancelCollapse]);
+  }, [location.pathname, cancelCollapse, collapseNow]);
 
   // After surviving a navigation the dock is expanded without holding focus,
   // so blur can never fire again — collapse on pointerdown outside the card
@@ -512,6 +576,15 @@ function InsightsDock({
   // the same rule: a non-empty draft holds the dock open even without focus.
   const hasDraft = value.trim().length > 0 || sharedDraft;
   const composerExpanded = !open && (expanded || hasDraft);
+  useEffect(() => {
+    onComposerExpandedChange?.(composerExpanded);
+  }, [composerExpanded, onComposerExpandedChange]);
+  // The dock unmounts when a page hides it or the user dismisses it; it is
+  // then closed, whatever it last reported.
+  useEffect(
+    () => () => onComposerExpandedChange?.(false),
+    [onComposerExpandedChange],
+  );
 
   const shortcutAria = isMacPlatform() ? "Meta+/" : "Control+/";
 
@@ -528,16 +601,17 @@ function InsightsDock({
 
   // Within the continue window the resting pill is a "Continue chat" button
   // that reopens the recent conversation instead of an "Ask anything" input.
-  const composerField = continueMode ? (
+  const composerField = showContinue ? (
     <button
       type="button"
       onClick={onContinue}
+      ref={continueButtonRef}
       tabIndex={open ? -1 : 0}
       className="text-muted-foreground hover:text-foreground min-w-0 flex-1 cursor-pointer text-left text-sm transition-colors"
     >
       Continue chat
     </button>
-  ) : runtimeReady ? (
+  ) : showComposer ? (
     // The shared composer, sending straight through the runtime — no prompt
     // hand-off, so the dock gets dictation and every other composer feature.
     <div
@@ -550,7 +624,7 @@ function InsightsDock({
     </div>
   ) : (
     <input
-      ref={inputRef}
+      ref={setFallbackInput}
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={(e) => {
@@ -573,6 +647,15 @@ function InsightsDock({
         "pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center px-4 pt-14 pb-12",
       )}
     >
+      {runtimeReady && value.trim() !== "" && (
+        <ComposerDraftHandover
+          value={value}
+          onAccepted={() => {
+            setSharedDraft(true);
+            setValue("");
+          }}
+        />
+      )}
       {/* Frosted veil under the dock: blurs the page content directly behind
           the card, radiating out as a soft ellipse centred on the dock so
           there is no rectangular edge. Pointer-events stay off so the page
@@ -674,7 +757,7 @@ function InsightsDock({
               >
                 {/* Suggestion chips — revealed above the input on focus, same
                   grid-rows technique. */}
-                {suggestions.length > 0 && (
+                {(suggestions.length > 0 || opener) && (
                   <div
                     aria-hidden={!composerExpanded}
                     className={cn(
@@ -683,6 +766,11 @@ function InsightsDock({
                     )}
                   >
                     <div className="overflow-hidden">
+                      {opener && (
+                        <p className="text-foreground px-2.5 pt-1.5 pb-2 text-sm">
+                          {opener}
+                        </p>
+                      )}
                       {/* Chips are keyed by title: a route change swaps the
                           old set out instantly (no exit animation — exiting
                           ghosts looked like artifacts) and staggers the new
@@ -952,12 +1040,44 @@ export function InsightsProvider({
     ready: assistantReady,
     allowed: assistantAllowed,
     error: assistantError,
+    retry: retryAssistant,
     needsAdmin: assistantNeedsAdmin,
   } = useServerAssistantTransport(mcpConfig.projectSlug, true, {
     getSkillIds: getSelectedSkillIds,
     onSkillIdsSent: handleSkillIdsSent,
   });
   const hideTrigger = pageHidesTrigger || !assistantAllowed;
+
+  // What the user just did and saw, so the assistant can tell what they are
+  // trying to do. Recording is local and free; the server is asked for an
+  // inferred goal only when the docked composer opens.
+  const activityContextEnabled =
+    useFeatureFlag(FEATURE_FLAGS.assistantActivityContext).status === "enabled";
+  const activityScope = `${organization.slug}/${mcpConfig.projectSlug}`;
+  useRecordDashboardActivity(activityScope, activityContextEnabled);
+  const [dockComposerExpanded, setDockComposerExpanded] = useState(false);
+  const intent = useAssistantIntent({
+    assistantId: managedAssistantId || undefined,
+    projectSlug: mcpConfig.projectSlug,
+    scope: activityScope,
+    enabled: activityContextEnabled && assistantAllowed,
+    active: dockComposerExpanded && !isExpanded,
+  });
+  // Prompts written for what the user is doing come first; the page's own
+  // suggestions fill the rest.
+  const dockSuggestions = useMemo<InsightsSuggestion[]>(() => {
+    const inferred = (intent?.suggestedPrompts ?? []).map(
+      (prompt): InsightsSuggestion => ({
+        title: prompt,
+        label: prompt,
+        prompt,
+        icon: "sparkles",
+      }),
+    );
+    if (inferred.length === 0) return suggestions;
+    const titles = new Set(inferred.map((s) => s.title));
+    return [...inferred, ...suggestions.filter((s) => !titles.has(s.title))];
+  }, [intent, suggestions]);
 
   const skillsQuery = useSkillsInfinite(
     { limit: 200, gramProject: mcpConfig.projectSlug },
@@ -1072,15 +1192,35 @@ export function InsightsProvider({
   // exception: wrapping them would nest RemoteThreadListRuntimes before their
   // useHideInsightsDock layout effect can register with this parent.
   const pageOwnsRuntime =
-    routes.playground.active ||
+    // Inspect's Chat tab mounts its own provider.
+    routes.mcp.details.inspect.active ||
+    routes.mcp.gateway.inspect.active ||
     routes.assistants.newAssistant.active ||
     routes.assistants.detail.active;
-  const runtimeMounted = assistantReady && !pageOwnsRuntime;
+  const shouldMountRuntime = assistantReady && !pageOwnsRuntime;
+  // The runtime mounts beside the page and reaches it through this bridge (see
+  // the return below). Chat surfaces wait for the current instance to publish,
+  // which also takes them down and back up around a new conversation.
+  const [runtimeBridge] = useState(createElementsContextBridge);
+  const runtimeInstance = `${mcpConfig.projectSlug}:${runtimeKey}`;
+  const publishedRuntime = usePublishedElementsSource(runtimeBridge);
+  const runtimeMounted =
+    shouldMountRuntime && publishedRuntime === runtimeInstance;
 
   // Read inside the transport wrapper via ref so override churn doesn't
   // re-create the transport identity on every parent re-render.
   const contextInfoRef = useRef(contextInfo);
   contextInfoRef.current = contextInfo;
+  const activityContextRef = useRef({
+    enabled: activityContextEnabled,
+    pathname,
+    intent,
+  });
+  activityContextRef.current = {
+    enabled: activityContextEnabled,
+    pathname,
+    intent,
+  };
 
   // Wrap the server transport so the dashboard context (date range, chart
   // identity for "Explore with AI" clicks) reaches the model. The server owns
@@ -1095,7 +1235,19 @@ export function InsightsProvider({
       const inner = serverTransport(ctx);
       return {
         sendMessages: async (args) => {
-          const ctxText = contextInfoRef.current;
+          const activityContext = activityContextRef.current;
+          const ctxText = [
+            contextInfoRef.current,
+            activityContext.enabled
+              ? formatActivityContext(
+                  projectRelativePath(activityContext.pathname),
+                  getActivity(),
+                  activityContext.intent,
+                )
+              : undefined,
+          ]
+            .filter(Boolean)
+            .join("\n\n");
           if (!ctxText) {
             return inner.sendMessages(args);
           }
@@ -1233,8 +1385,12 @@ export function InsightsProvider({
           CHAT_MARKDOWN_CSS +
           CHAT_FULLPAGE_COMPOSER_CSS +
           CHAT_LANDING_COMPOSER_CSS +
-          CHAT_LINK_CSS,
+          CHAT_LINK_CSS +
+          TERMINAL_SKIN_CSS,
       },
+      // Inert unless a surface wraps <Chat /> in TerminalSkinContext.Provider
+      // (the project homepage terminal); everywhere else renders stock.
+      components: { ...mcpConfig.components, ...TERMINAL_SKIN_COMPONENTS },
     }),
     [
       mcpConfig,
@@ -1270,12 +1426,15 @@ export function InsightsProvider({
   // Bump the runtime key so a fresh conversation opens, then queue the prompt
   // for the bridge to append once the new runtime mounts. Nonce defeats
   // reference-equality skipping when the same chart is clicked twice in a row.
-  const handleSendPrompt = useCallback((text: string) => {
-    setRuntimeKey((k) => k + 1);
-    setPendingPrompt({ text, nonce: Date.now() });
-    // Sending always drops into the live conversation, never the history list.
-    setHistoryView(false);
-  }, []);
+  const handleSendPrompt = useCallback(
+    (text: string, options?: { newConversation?: boolean }) => {
+      if (options?.newConversation !== false) setRuntimeKey((k) => k + 1);
+      setPendingPrompt({ text, nonce: Date.now() });
+      // Sending always drops into the live conversation, never the history list.
+      setHistoryView(false);
+    },
+    [],
+  );
 
   // Docked-pill "Continue chat": reopen the recent conversation as its own
   // full page. Navigating (rather than reopening the dock panel) loads the
@@ -1286,16 +1445,46 @@ export function InsightsProvider({
 
   const consumePendingPrompt = useCallback(() => setPendingPrompt(null), []);
 
+  // Dismiss genies the dock down into the sidebar-footer resume button (and
+  // the button genies it back) — same view transition as the onboarding
+  // banner. Collapse the panel too so a resume always restores the pill.
+  const {
+    dismissed: dockDismissed,
+    dismiss: dismissDock,
+    resume: resumeDock,
+  } = useInsightsDockCta();
+  const handleDockDismiss = useCallback(() => {
+    setIsExpanded(false);
+    dismissDock();
+  }, [dismissDock]);
+  // A dismissed dock renders no panel, so opening it has to bring the dock back.
+  const dockRef = useRef({
+    hidden: hideTrigger,
+    dismissed: dockDismissed,
+    resume: resumeDock,
+  });
+  dockRef.current = {
+    hidden: hideTrigger,
+    dismissed: dockDismissed,
+    resume: resumeDock,
+  };
+  const expandPanel = useCallback((expanded: boolean) => {
+    const dock = dockRef.current;
+    // A page that hides the dock keeps it dismissed, and keeps its resume button.
+    if (expanded && dock.dismissed && !dock.hidden) dock.resume();
+    setIsExpanded(expanded);
+  }, []);
+
   // Bridge: the command palette's "Ask AI" row dispatches a window event from
   // outside this provider. Open the chat panel and, when a prompt was typed,
   // drop the user straight into a running conversation.
   useAskAiListener(
     useCallback(
       (prompt: string) => {
-        setIsExpanded(true);
+        expandPanel(true);
         if (prompt.trim()) handleSendPrompt(prompt);
       },
-      [handleSendPrompt],
+      [expandPanel, handleSendPrompt],
     ),
   );
 
@@ -1310,21 +1499,14 @@ export function InsightsProvider({
     [handleSendPrompt],
   );
 
-  // Dismiss genies the dock down into the sidebar-footer resume button (and
-  // the button genies it back) — same view transition as the onboarding
-  // banner. Collapse the panel too so a resume always restores the pill.
-  const { dismissed: dockDismissed, dismiss: dismissDock } =
-    useInsightsDockCta();
-  const handleDockDismiss = useCallback(() => {
-    setIsExpanded(false);
-    dismissDock();
-  }, [dismissDock]);
-
   // Start a brand-new Project Assistant conversation. Bumping the runtime key
   // remounts the shared runtime onto a fresh thread; the new thread gets its
   // chat id from the server on the first send.
   const handleStartFresh = useCallback(() => {
     setRuntimeKey((k) => k + 1);
+    // A prompt still waiting on the old conversation must not land in the
+    // new one.
+    setPendingPrompt(null);
     setHistoryView(false);
   }, []);
 
@@ -1384,7 +1566,7 @@ export function InsightsProvider({
     () => ({
       available: !hideTrigger,
       isExpanded,
-      setIsExpanded,
+      setIsExpanded: expandPanel,
       setOverride: handleSetOverride,
       sendPrompt: handleSendPrompt,
       // Expose the gated "runtime is mounted" signal, not the raw eager
@@ -1392,16 +1574,21 @@ export function InsightsProvider({
       // only once the provider actually exists.
       assistantReady: runtimeMounted,
       assistantNeedsAdmin,
+      assistantError,
+      retryAssistant,
       newConversation: handleStartFresh,
       registerDockHide,
     }),
     [
       hideTrigger,
       isExpanded,
+      expandPanel,
       handleSetOverride,
       handleSendPrompt,
       runtimeMounted,
       assistantNeedsAdmin,
+      assistantError,
+      retryAssistant,
       handleStartFresh,
       registerDockHide,
     ],
@@ -1438,7 +1625,16 @@ export function InsightsProvider({
       {assistantError && (
         <div className="border-destructive/40 bg-destructive/10 text-destructive mx-4 mt-1 flex items-start gap-2 border px-3 py-2 text-xs">
           <Terminal className="mt-0.5 size-3.5 shrink-0" />
-          <span>{assistantError}</span>
+          <span>
+            {assistantError}{" "}
+            <button
+              type="button"
+              onClick={retryAssistant}
+              className="cursor-pointer font-medium underline underline-offset-2"
+            >
+              Try again
+            </button>
+          </span>
         </div>
       )}
 
@@ -1467,8 +1663,8 @@ export function InsightsProvider({
   // Expanded chat panel rendered inside the dock card. Granola-style header:
   // icon-only controls with no title bar — history picker on the left; new
   // conversation, full-page chat, and close on the right. The chat runtime is
-  // the shared GramElementsProvider mounted around the whole dock + outlet (see
-  // the return below), so this panel just renders against it.
+  // the shared GramElementsProvider bridged to the whole dock + outlet (see the
+  // return below), so this panel just renders against it.
   const panelContent = (
     <div className="flex h-full flex-col">
       {runtimeMounted ? (
@@ -1560,7 +1756,7 @@ export function InsightsProvider({
             noMcpAccessConfigured: noToolsetsConfigured,
           }) && (
             <div className="text-muted-foreground flex flex-1 items-center justify-center gap-2 text-sm">
-              <Loader2 className="size-4 animate-spin" />
+              <Spinner className="mr-0 size-4" />
               <span>Connecting to the Project Assistant…</span>
             </div>
           )}
@@ -1571,7 +1767,10 @@ export function InsightsProvider({
 
   // Page content (outlet) + the docked composer. The document scrolls, so the
   // composer rides a zero-height sticky rail at the end of the content: it
-  // pins to the viewport bottom and spans the content area's width.
+  // pins to the viewport bottom and spans the content area's width. `mt-auto`
+  // pushes the rail to the bottom of this full-height column when the page is
+  // shorter than the viewport (e.g. while loading); sticky alone would leave
+  // it right under the content.
   const dockSurface = (
     <div className="relative flex w-full flex-1 flex-col">
       {children}
@@ -1592,9 +1791,9 @@ export function InsightsProvider({
             Hidden on pages that opt out via hideTrigger, and while dismissed
             to the sidebar resume button. */}
       {!hideTrigger && !dockDismissed && (
-        <div className="pointer-events-none sticky bottom-0 z-30 h-0 shrink-0">
+        <div className="pointer-events-none sticky bottom-0 z-30 mt-auto h-0 shrink-0">
           <InsightsDock
-            suggestions={suggestions}
+            suggestions={dockSuggestions}
             open={isExpanded}
             focusKey={focusComposerKey}
             onSubmitPrompt={handleDockSubmit}
@@ -1604,6 +1803,8 @@ export function InsightsProvider({
             onOpenHistory={handleOpenHistory}
             panel={panelContent}
             runtimeReady={runtimeMounted}
+            opener={intent?.opener}
+            onComposerExpandedChange={setDockComposerExpanded}
           />
         </div>
       )}
@@ -1613,29 +1814,41 @@ export function InsightsProvider({
   return (
     <InsightsContext.Provider value={contextValue}>
       <InsightsRainbowStyles />
+      {/* The page keeps this position whether or not the runtime is mounted,
+          so the runtime appearing or restarting never resets page state. The
+          wrapper only takes the Elements scope once there is a runtime; until
+          then it generates no box. */}
+      <ElementsContextTarget bridge={runtimeBridge} active={runtimeMounted}>
+        <div
+          className={runtimeMounted ? cn(ROOT_SELECTOR, "h-full") : "contents"}
+        >
+          {dockSurface}
+        </div>
+      </ElementsContextTarget>
       {/* The dock and the full-page chat share ONE runtime so an in-flight
           conversation survives moving between them. It mounts eagerly for
           composer/history state, but does not run client-side MCP discovery.
           It remounts (via runtimeKey) only when a new conversation is started;
-          PendingPromptBridge appends any queued prompt to the fresh thread. */}
-      {runtimeMounted ? (
-        <GramElementsProvider
-          key={`${mcpConfig.projectSlug}:${runtimeKey}`}
-          config={elementsConfig}
-        >
-          <PendingPromptBridge
-            pending={pendingPrompt}
-            onConsume={consumePendingPrompt}
-          />
-          <StopDictationOnNavigate />
-          <OpenPanelOnSend
-            enabled={!isExpanded && !onChatRoute && !hideTrigger}
-            onSend={() => setIsExpanded(true)}
-          />
-          {dockSurface}
-        </GramElementsProvider>
-      ) : (
-        dockSurface
+          PendingPromptBridge appends any queued prompt to the fresh thread.
+          It renders no UI of its own, so its Elements root stays out of layout. */}
+      {shouldMountRuntime && (
+        <div hidden>
+          <GramElementsProvider key={runtimeInstance} config={elementsConfig}>
+            <ElementsContextSource
+              bridge={runtimeBridge}
+              sourceId={runtimeInstance}
+            />
+            <PendingPromptBridge
+              pending={pendingPrompt}
+              onConsume={consumePendingPrompt}
+            />
+            <StopDictationOnNavigate />
+            <OpenPanelOnSend
+              enabled={!isExpanded && !onChatRoute && !hideTrigger}
+              onSend={() => setIsExpanded(true)}
+            />
+          </GramElementsProvider>
+        </div>
       )}
     </InsightsContext.Provider>
   );
@@ -1644,8 +1857,8 @@ export function InsightsProvider({
 /**
  * Expand affordance in the chat panel header. Reads the current conversation
  * id from the runtime (so the full-page chat opens the same thread) and hands
- * it to the provider, which navigates to `/chat/:chatId`. Lives inside
- * GramElementsProvider so `useThreadId` resolves.
+ * it to the provider, which navigates to `/chat/:chatId`. Renders only once the
+ * shared runtime is bridged in, so `useThreadId` resolves.
  */
 function ExpandToPageButton({
   onExpand,
@@ -1740,16 +1953,6 @@ function StopDictationOnNavigate(): null {
 }
 
 /**
- * assistant-ui's EMPTY_THREAD_CORE placeholder throws a single shared sentinel
- * Error on append (and other actions) until the real thread core binds. It's
- * not exported, so we match its message to tell "thread not ready yet, retry"
- * apart from a genuine send failure.
- */
-function isEmptyThreadError(err: unknown): boolean {
-  return err instanceof Error && err.message.includes("empty thread");
-}
-
-/**
  * Lives inside the shared GramElementsProvider. When a prompt is queued
  * (sendPrompt / docked send / chat-home composer), the runtime has just been
  * remounted onto a fresh thread via its `key`, so this bridge simply appends
@@ -1767,20 +1970,27 @@ function PendingPromptBridge({
   const isThreadReady = useAuiState(
     ({ thread }) => !thread.isLoading && !thread.isDisabled,
   );
+  const isRunning = useAuiState(({ thread }) => thread.isRunning);
   const firedNonceRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!pending || !isThreadReady) return;
+    // A new prompt interrupts a running reply, like the composer's stop
+    // button; the effect runs again once the run has stopped.
+    if (isRunning) {
+      thread.cancelRun();
+      return;
+    }
     if (firedNonceRef.current === pending.nonce) return;
-    firedNonceRef.current = pending.nonce;
 
-    const { text } = pending;
+    const { text, nonce } = pending;
 
     // On a cold open the main thread is a placeholder (assistant-ui's
     // EMPTY_THREAD_CORE) until the remote thread-list runtime binds the real
     // thread core. The placeholder reports isLoading/isDisabled false but
     // throws on append, so a throw here means nothing was sent — leave the
-    // prompt queued and retry on the next runtime event. A successful append
+    // prompt queued (nonce unmarked) and retry on the next runtime event. A
+    // successful append
     // marks `done` immediately and never retries: the optimistic message lands
     // asynchronously, so a post-append "did it land?" check races and
     // re-appending duplicates the send.
@@ -1788,6 +1998,7 @@ function PendingPromptBridge({
 
     const finish = () => {
       done = true;
+      firedNonceRef.current = nonce;
       onConsume();
     };
 
@@ -1810,7 +2021,7 @@ function PendingPromptBridge({
     return () => {
       done = true;
     };
-  }, [pending, isThreadReady, thread, onConsume]);
+  }, [pending, isThreadReady, isRunning, thread, onConsume]);
 
   return null;
 }

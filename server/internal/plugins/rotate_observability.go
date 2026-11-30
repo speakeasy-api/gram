@@ -54,7 +54,7 @@ func (s *Service) RotateObservabilityCredential(ctx context.Context, payload *ge
 	}
 
 	// Matches the observability plugin download, which also mints a hooks key.
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -138,11 +138,12 @@ func (s *Service) RotateObservabilityCredential(ctx context.Context, payload *ge
 				Slug:            nil,
 				CreatedByUserID: ac.UserID,
 			},
-			GitHubUsernames:   nil,
-			CommitMessage:     "Rotate observability plugin credential",
-			SkipIfUnchanged:   true,
-			RotateHooksKey:    true,
-			HooksKeyCandidate: &candidate,
+			GitHubUsernames:      nil,
+			CommitMessage:        "Rotate observability plugin credential",
+			SkipIfUnchanged:      true,
+			IncludePausedPlugins: false,
+			RotateHooksKey:       true,
+			HooksKeyCandidate:    &candidate,
 		})
 		if err != nil {
 			return nil, err

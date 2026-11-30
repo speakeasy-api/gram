@@ -3,7 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
-	"errors"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"log/slog"
 	"net/url"
 	"testing"
@@ -13,21 +13,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/attribute"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
 	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
-	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
@@ -60,16 +54,15 @@ func TestDecideAuthClient(t *testing.T) {
 			RegistrationLive:     true,
 			RegistrationAttached: true,
 			Associated:           true,
-			RequiresUpstreamAuth: pgtype.Bool{Bool: true, Valid: true},
-			ServerHasClients:     true,
+			RequiresUpstreamAuth: true,
 		}
 	}
-	noAuth := func(requires pgtype.Bool, hasClients bool) upstreamclientsrepo.GetAuthClientSelectionRow {
+	noAuth := func(requires, pending bool) upstreamclientsrepo.GetAuthClientSelectionRow {
 		row := live(authClientTypeRemoteSession)
 		row.NoAuth = true
 		row.AuthClientID = uuid.NullUUID{UUID: uuid.Nil, Valid: false}
 		row.RequiresUpstreamAuth = requires
-		row.ServerHasClients = hasClients
+		row.UpstreamAuthPending = pending
 		return row
 	}
 	with := func(clientType string, edit func(*upstreamclientsrepo.GetAuthClientSelectionRow)) upstreamclientsrepo.GetAuthClientSelectionRow {
@@ -85,7 +78,6 @@ func TestDecideAuthClient(t *testing.T) {
 		})
 	}
 	same := func(*upstreamclientsrepo.GetAuthClientSelectionRow) {}
-	undecided := pgtype.Bool{Bool: false, Valid: false}
 
 	cases := []struct {
 		name    string
@@ -121,28 +113,27 @@ func TestDecideAuthClient(t *testing.T) {
 		{"a service account's stale header copies are served the old way", with(authClientTypeServiceAccount, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.HeadersStale = true }), authClientLegacy, authClientReasonHeadersStale},
 		{"a headers-only client missing a server credential header is a setup gap", headersOnly(authClientTypePassThrough, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.CredentialHeadersUncovered = true }), authClientGap, authClientReasonSetup},
 		{"a pass-through requiring the inbound Authorization is a setup gap", headersOnly(authClientTypePassThrough, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.RequiresDeniedSource = true }), authClientGap, authClientReasonSetup},
-		{"no-auth on a server that explicitly needs none", noAuth(pgtype.Bool{Bool: false, Valid: true}, true), authClientNoAuth, ""},
-		{"no-auth on an undecided server with no clients", noAuth(undecided, false), authClientNoAuth, ""},
-		{"no-auth on an undecided server that has clients is a gap", noAuth(undecided, true), authClientGap, authClientReasonNoAuthStale},
-		{"no-auth on a server that needs auth is a gap", noAuth(pgtype.Bool{Bool: true, Valid: true}, false), authClientGap, authClientReasonNoAuthForbidden},
+		{"no-auth on a server offering no enabled client", noAuth(false, false), authClientNoAuth, ""},
+		{"no-auth on a server with credentials no auth client records yet is a gap", noAuth(false, true), authClientGap, authClientReasonNoAuthStale},
+		{"no-auth on a server offering an enabled client is a gap", noAuth(true, false), authClientGap, authClientReasonNoAuthForbidden},
 		{"no-auth on a server with only header clients is served the old way", func() upstreamclientsrepo.GetAuthClientSelectionRow {
-			row := noAuth(pgtype.Bool{Bool: true, Valid: true}, true)
+			row := noAuth(true, false)
 			row.ServerHasHeaderClients = true
 			return row
 		}(), authClientLegacy, authClientReasonUnmapped},
-		{"no-auth on a server that declares none and keeps header clients is served the old way until enforced", func() upstreamclientsrepo.GetAuthClientSelectionRow {
-			row := noAuth(pgtype.Bool{Bool: false, Valid: true}, true)
+		{"no-auth on a server whose header clients are all disabled is served the old way until enforced", func() upstreamclientsrepo.GetAuthClientSelectionRow {
+			row := noAuth(false, false)
 			row.ServerHasHeaderClients = true
 			return row
 		}(), authClientLegacy, authClientReasonNoAuthDeclared},
 		{"no-auth on a server with header and OAuth clients is a gap", func() upstreamclientsrepo.GetAuthClientSelectionRow {
-			row := noAuth(pgtype.Bool{Bool: true, Valid: true}, true)
+			row := noAuth(true, false)
 			row.ServerHasHeaderClients = true
 			row.ServerHasOauthClients = true
 			return row
 		}(), authClientGap, authClientReasonNoAuthForbidden},
 		{"no-auth on a server with credential headers is a setup gap", func() upstreamclientsrepo.GetAuthClientSelectionRow {
-			row := noAuth(undecided, false)
+			row := noAuth(false, false)
 			row.CredentialHeadersUncovered = true
 			return row
 		}(), authClientGap, authClientReasonSetup},
@@ -155,8 +146,9 @@ func TestDecideAuthClient(t *testing.T) {
 			require.Equal(t, tc.reason, res.reason)
 			oauthBacked := res.clientType == authClientTypeRemoteSession || res.clientType == authClientTypeServiceAccount
 			mappedFallback := res.outcome == authClientLegacy && (res.reason == authClientReasonHeadersStale || res.reason == authClientReasonLegacyMayChain)
-			// A mapped fallback keeps its validated registration for the permit.
-			if oauthBacked && (res.outcome == authClientResolved || mappedFallback) {
+			// A mapped fallback keeps its validated registration for the permit,
+			// and identity chaining serves through an EMA client's registration.
+			if (oauthBacked && (res.outcome == authClientResolved || mappedFallback)) || res.reason == authClientReasonEMA {
 				require.Equal(t, validUUID(registrationID), res.choice.clientID)
 				require.Equal(t, validUUID(issuerID), res.choice.remoteSessionIssuerID)
 			} else {
@@ -198,47 +190,13 @@ func TestWithoutDeniedSources(t *testing.T) {
 	require.Len(t, kept, 1, "a stored Authorization value is the client's own credential")
 }
 
-func TestRefreshDecision(t *testing.T) {
+func TestRefreshIsUndecidedBeforeEnforcement(t *testing.T) {
 	t.Parallel()
 
-	resolved := func(clientType string) authClientResolution {
-		res := gapResolution("")
-		res.outcome = authClientResolved
-		res.clientType = clientType
-		return res
-	}
-	noAuth := gapResolution("")
-	noAuth.outcome = authClientNoAuth
-	legacy := gapResolution(authClientReasonUnmapped)
-	legacy.outcome = authClientLegacy
-	noAccess := gapResolution(authClientReasonNotPermitted)
-	noAccess.outcome = authClientNoAccess
-
-	cases := []struct {
-		name               string
-		res                authClientResolution
-		reconnect, decided bool
-	}{
-		{"a gap reconnects", gapResolution(authClientReasonClientDisabled), true, true},
-		{"no-auth refreshes", noAuth, false, true},
-		{"a static credential refreshes", resolved(authClientTypeStaticCredential), false, true},
-		{"a pass-through refreshes", resolved(authClientTypePassThrough), false, true},
-		{"a personal connection is left to the upstream client choice", resolved(authClientTypeRemoteSession), false, false},
-		{"a choice served the old way is left to it", legacy, false, false},
-		{"a refusal is not a reconnect", noAccess, false, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			reconnect, decided := refreshDecision(tc.res)
-			require.Equal(t, tc.reconnect, reconnect)
-			require.Equal(t, tc.decided, decided)
-		})
-	}
-
-	reconnect, decided, err := (&Service{}).refreshNeedsAuthClientReconnect(t.Context(), &ResolvedMcpEndpoint{McpServerID: validUUID(uuid.New()), OrganizationID: "org_a"}, urn.NewUserSubject("user_a"), "jti")
+	reconnect, chain, decided, err := (&Service{aiCatalog: aivendorstest.NewStore()}).refreshNeedsAuthClientReconnect(t.Context(), &ResolvedMcpEndpoint{McpServerID: validUUID(uuid.New()), OrganizationID: "org_a"}, urn.NewUserSubject("user_a"), "jti")
 	require.NoError(t, err)
 	require.False(t, reconnect)
+	require.False(t, chain.clientID.Valid)
 	require.False(t, decided, "without the flag the upstream client choice decides")
 }
 
@@ -262,7 +220,9 @@ func newAuthClientFixture(t *testing.T, pool *pgxpool.Pool) *authClientFixture {
 	q := authclientbackfill.New(pool)
 	enc, err := encryption.NewWithBytes(make([]byte, 32))
 	require.NoError(t, err)
-	f := &authClientFixture{t: t, q: q, service: &Service{db: pool, enc: enc, logger: testenv.NewLogger(t), authClientPermitter: connectPermitter{}}, orgID: "org_" + uuid.NewString(), projectID: uuid.New(), registration: uuid.New(), issuerID: uuid.New()}
+	f := &authClientFixture{t: t, q: q, service: &Service{
+		aiCatalog: aivendorstest.NewStore(),
+		db:        pool, enc: enc, logger: testenv.NewLogger(t), authClientPermitter: connectPermitter{}}, orgID: "org_" + uuid.NewString(), projectID: uuid.New(), registration: uuid.New(), issuerID: uuid.New()}
 	require.NoError(t, q.SeedOrganizationFixture(ctx, f.orgID))
 	require.NoError(t, q.SeedProjectFixture(ctx, authclientbackfill.SeedProjectFixtureParams{ID: f.projectID, Slug: "p-" + f.projectID.String()[:8], OrganizationID: f.orgID}))
 	require.NoError(t, q.SeedRemoteSessionIssuerFixture(ctx, authclientbackfill.SeedRemoteSessionIssuerFixtureParams{ID: f.issuerID, ProjectID: validUUID(f.projectID), Slug: "rsi-" + f.issuerID.String()[:8], Issuer: "https://auth.example.com/" + f.issuerID.String()[:8], Name: pgtype.Text{String: "Example", Valid: true}}))
@@ -398,13 +358,14 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		require.Equal(t, validUUID(f.registration), res.choice.clientID)
 	})
 
-	t.Run("a registration an admin detached is a gap", func(t *testing.T) {
+	t.Run("a saved client an admin detached from the server is a gap", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
 		id := f.client(authClientTypeServiceAccount, validUUID(f.registration), true)
+		require.NoError(t, f.q.SoftDeleteServerAuthClientLinksFixture(ctx, f.serverID))
 		res := f.resolve(f.choose(validUUID(id)))
 		require.Equal(t, authClientGap, res.outcome)
-		require.Equal(t, authClientReasonDetached, res.reason)
+		require.Equal(t, authClientReasonUnassociated, res.reason)
 	})
 
 	t.Run("a missing choice is a gap", func(t *testing.T) {
@@ -453,17 +414,17 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		require.Equal(t, authClientReasonRegistration, res.reason)
 	})
 
-	t.Run("no-auth follows requires_upstream_auth", func(t *testing.T) {
+	t.Run("no-auth follows the server's enabled auth clients, never the stored requirement", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
-		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "undecided with no clients")
+		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "no clients and no upstream credentials")
 		require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{RequiresUpstreamAuth: pgtype.Bool{Bool: true, Valid: true}, ID: f.serverID}))
-		require.Equal(t, authClientReasonNoAuthForbidden, f.resolve(f.choose(uuid.NullUUID{})).reason)
+		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "a stored requirement is ignored")
+		id := f.oauthClient(authClientTypeRemoteSession)
 		require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{RequiresUpstreamAuth: pgtype.Bool{Bool: false, Valid: true}, ID: f.serverID}))
-		f.oauthClient(authClientTypeRemoteSession)
-		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "explicitly none even with a client")
-		require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{RequiresUpstreamAuth: pgtype.Bool{}, ID: f.serverID}))
-		require.Equal(t, authClientReasonNoAuthStale, f.resolve(f.choose(uuid.NullUUID{})).reason, "undecided once a client exists")
+		require.Equal(t, authClientReasonNoAuthForbidden, f.resolve(f.choose(uuid.NullUUID{})).reason, "an enabled client requires auth whatever is stored")
+		require.NoError(t, f.q.SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: id}))
+		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "with every client disabled the server needs none")
 	})
 
 	t.Run("a legacy attach alone makes a no-auth choice stale", func(t *testing.T) {
@@ -473,12 +434,22 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		require.Equal(t, authClientReasonNoAuthStale, f.resolve(f.choose(uuid.NullUUID{})).reason)
 	})
 
-	t.Run("a disabled client still makes a no-auth choice stale", func(t *testing.T) {
+	t.Run("a legacy attach whose only client is disabled serves no-auth", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
+		f.attach()
 		id := f.client(authClientTypeServiceAccount, validUUID(f.registration), true)
 		require.NoError(t, f.q.SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: id}))
-		require.Equal(t, authClientReasonNoAuthStale, f.resolve(f.choose(uuid.NullUUID{})).reason)
+		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "an auth client recorded the attach, so it is not pending")
+	})
+
+	t.Run("a detached client leaves the server needing no auth", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthClientFixture(t, pool)
+		f.oauthClient(authClientTypeServiceAccount)
+		require.Equal(t, authClientReasonNoAuthForbidden, f.resolve(f.choose(uuid.NullUUID{})).reason)
+		require.NoError(t, f.q.SoftDeleteServerAuthClientLinksFixture(ctx, f.serverID))
+		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "a detached link is a decision, not a pending migration, though the legacy attach remains")
 	})
 
 	t.Run("a no-auth choice on a server with only header clients is served the old way", func(t *testing.T) {
@@ -487,7 +458,6 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		f.sourceHeader("Authorization", true, text("sealed-v1"), pgtype.Text{})
 		id := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
 		f.copyHeader(id, "Authorization", true, true, text("sealed-v1"), pgtype.Text{})
-		require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{RequiresUpstreamAuth: pgtype.Bool{Bool: true, Valid: true}, ID: f.serverID}))
 		selector := f.choose(uuid.NullUUID{})
 
 		res := f.serve(selector)
@@ -497,10 +467,6 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		require.NoError(t, choiceErr)
 		require.True(t, choice.noAuth(), "which serves it with the server's headers, as before")
 
-		var buf bytes.Buffer
-		f.service.logger = slog.New(slog.NewJSONHandler(&buf, nil))
-		f.service.shadowAuthClient(ctx, selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"), choice, choiceErr)
-		require.Empty(t, buf.String(), "shadow reports no mismatch")
 	})
 
 	t.Run("a no-auth choice on a server with an OAuth client stays a gap", func(t *testing.T) {
@@ -508,20 +474,18 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		f := newAuthClientFixture(t, pool)
 		f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
 		f.oauthClient(authClientTypeRemoteSession)
-		require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{RequiresUpstreamAuth: pgtype.Bool{Bool: true, Valid: true}, ID: f.serverID}))
 		res := f.resolve(f.choose(uuid.NullUUID{}))
 		require.Equal(t, authClientGap, res.outcome)
 		require.Equal(t, authClientReasonNoAuthForbidden, res.reason)
 	})
 
-	t.Run("a legacy attach keeps a no-auth choice on a header-client server a gap", func(t *testing.T) {
+	t.Run("a declared header client is not replaced by a legacy OAuth attach", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
 		f.client(authClientTypePassThrough, uuid.NullUUID{}, true)
 		f.attach()
-		res := f.resolve(f.choose(uuid.NullUUID{}))
+		res := enforcedCompatibility(f.resolve(f.choose(uuid.NullUUID{})))
 		require.Equal(t, authClientGap, res.outcome)
-		require.Equal(t, authClientReasonNoAuthStale, res.reason)
 	})
 
 	t.Run("no-auth on a server with credential headers is a setup gap", func(t *testing.T) {
@@ -653,11 +617,11 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		require.Equal(t, authClientResolved, f.resolve(f.choose(validUUID(id))).outcome, "a disabled EMA client chains nothing")
 	})
 
-	t.Run("an enforced no-auth choice on a server that declares none is served with a header client attached", func(t *testing.T) {
+	t.Run("an enforced no-auth choice is served while the server's header client is disabled", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
-		f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
-		require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{RequiresUpstreamAuth: pgtype.Bool{Bool: false, Valid: true}, ID: f.serverID}))
+		id := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
+		require.NoError(t, f.q.SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: id}))
 		selector := f.choose(uuid.NullUUID{})
 		subject := urn.NewUserSubject("user_1")
 		for range 2 {
@@ -666,10 +630,10 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 			require.Equal(t, authClientNoAuth, res.outcome)
 		}
 
-		require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{RequiresUpstreamAuth: pgtype.Bool{Bool: true, Valid: true}, ID: f.serverID}))
+		require.NoError(t, f.q.SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: true, ID: id}))
 		res, err := f.service.resolveEnforcedAuthClient(ctx, selector, f.serverID, f.projectID, subject)
 		require.NoError(t, err)
-		require.Equal(t, authClientGap, res.outcome, "a server that needs auth still refuses the old no-auth choice")
+		require.Equal(t, authClientGap, res.outcome, "once the client is enabled the server refuses the old no-auth choice")
 	})
 
 	t.Run("a personal connection that may chain sends its own headers", func(t *testing.T) {
@@ -758,17 +722,6 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		}}, permitter.asked)
 	})
 
-	t.Run("shadow never asks the permitter", func(t *testing.T) {
-		t.Parallel()
-		f := newAuthClientFixture(t, pool)
-		permitter := &recordingPermitter{asked: nil}
-		f.service.authClientPermitter = permitter
-		id := f.oauthClient(authClientTypeRemoteSession)
-		selector := f.choose(validUUID(id))
-		f.service.shadowAuthClient(ctx, selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"), upstreamChoice{clientID: validUUID(f.registration), remoteSessionIssuerID: validUUID(f.issuerID)}, nil)
-		require.Empty(t, permitter.asked)
-	})
-
 	for _, destination := range []string{"Authorization", "X-Token"} {
 		t.Run("an optional copy reading the inbound Authorization into "+destination+" is not sent", func(t *testing.T) {
 			t.Parallel()
@@ -807,7 +760,7 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		require.Equal(t, authClientReasonSetup, res.reason)
 
 		require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{RequiresUpstreamAuth: pgtype.Bool{Bool: false, Valid: true}, ID: f.serverID}))
-		require.Equal(t, authClientResolved, f.serve(f.choose(validUUID(id))).outcome, "a server needing no auth may be called without client headers")
+		require.Equal(t, authClientGap, f.serve(f.choose(validUUID(id))).outcome, "a stored no-auth requirement never lets an enabled client call the upstream anonymously")
 	})
 
 	t.Run("client headers are revealed for the proxy", func(t *testing.T) {
@@ -825,6 +778,8 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		require.Equal(t, "Authorization", headers[0].Name)
 		require.Equal(t, "Bearer static-secret", headers[0].StaticValue)
 		require.True(t, headers[0].IsRequired)
+		require.True(t, headers[0].IsSecret)
+		require.False(t, headers[1].IsSecret)
 		require.Equal(t, "X-Caller-Tenant", headers[1].ValueFromRequestHeader)
 
 		other, err := f.service.loadAuthClientHeaders(ctx, "org_"+uuid.NewString(), []uuid.UUID{id})
@@ -861,148 +816,6 @@ func TestAnnotateAuthClientRecordsIDsOnly(t *testing.T) {
 	}, got)
 }
 
-// parityPoints reads the mcp.auth_client.parity counter back by attribute set.
-func parityPoints(t *testing.T, reader *sdkmetric.ManualReader) map[attribute.Set]int64 {
-	t.Helper()
-	var rm metricdata.ResourceMetrics
-	require.NoError(t, reader.Collect(t.Context(), &rm))
-	points := map[attribute.Set]int64{}
-	for _, scope := range rm.ScopeMetrics {
-		for _, m := range scope.Metrics {
-			if m.Name != "mcp.auth_client.parity" {
-				continue
-			}
-			sum, ok := m.Data.(metricdata.Sum[int64])
-			require.True(t, ok)
-			for _, dp := range sum.DataPoints {
-				points[dp.Attributes] = dp.Value
-			}
-		}
-	}
-	return points
-}
-
-func parityKey(agreed bool, outcome, legacy authClientOutcome, reason string) attribute.Set {
-	return attribute.NewSet(attr.AuthClientParityAgreed(agreed), attr.AuthClientOutcome(string(outcome)), attr.AuthClientLegacyOutcome(string(legacy)), attr.AuthClientReason(reason))
-}
-
-func TestReportAuthClientParity(t *testing.T) {
-	t.Parallel()
-
-	registration, other := uuid.New(), uuid.New()
-	resolved := func(clientType string, clientID uuid.UUID) authClientResolution {
-		res := gapResolution("")
-		res.outcome = authClientResolved
-		res.clientID = uuid.New()
-		res.clientType = clientType
-		if clientID != uuid.Nil {
-			res.choice = upstreamChoice{clientID: validUUID(clientID), remoteSessionIssuerID: validUUID(uuid.New())}
-		}
-		return res
-	}
-	legacy := func(reason string) authClientResolution {
-		res := gapResolution(reason)
-		res.outcome = authClientLegacy
-		return res
-	}
-	oauthChoice := upstreamChoice{clientID: validUUID(registration), remoteSessionIssuerID: validUUID(uuid.New())}
-	var noAuthChoice upstreamChoice
-
-	cases := []struct {
-		name      string
-		res       authClientResolution
-		choice    upstreamChoice
-		choiceErr error
-		warn      bool
-		counted   *attribute.Set
-	}{
-		{"same client agrees", resolved(authClientTypeRemoteSession, registration), oauthChoice, nil, false, new(parityKey(true, authClientResolved, authClientResolved, authClientReasonNone))},
-		{"different client disagrees", resolved(authClientTypeRemoteSession, other), oauthChoice, nil, true, new(parityKey(false, authClientResolved, authClientResolved, authClientReasonNone))},
-		{"a headers-only client agrees with no-auth", resolved(authClientTypeStaticCredential, uuid.Nil), noAuthChoice, nil, false, new(parityKey(true, authClientResolved, authClientNoAuth, authClientReasonNone))},
-		{"a headers-only client disagrees with an unusable choice", resolved(authClientTypePassThrough, uuid.Nil), noAuthChoice, errUpstreamSelectionUnusable, true, new(parityKey(false, authClientResolved, authClientGap, authClientReasonNone))},
-		{"gap against a usable choice disagrees", gapResolution(authClientReasonClientDisabled), oauthChoice, nil, true, new(parityKey(false, authClientGap, authClientResolved, authClientReasonClientDisabled))},
-		{"a setup gap against a usable choice disagrees", gapResolution(authClientReasonSetup), noAuthChoice, nil, true, new(parityKey(false, authClientGap, authClientNoAuth, authClientReasonSetup))},
-		{"gap against an unusable choice agrees", gapResolution(authClientReasonClientDisabled), oauthChoice, errUpstreamSelectionUnusable, false, new(parityKey(true, authClientGap, authClientGap, authClientReasonClientDisabled))},
-		{"an unmapped choice is counted without a warning", legacy(authClientReasonUnmapped), oauthChoice, nil, false, new(parityKey(false, authClientLegacy, authClientResolved, authClientReasonUnmapped))},
-		{"stale header copies are a mismatch", legacy(authClientReasonHeadersStale), noAuthChoice, nil, true, new(parityKey(false, authClientLegacy, authClientNoAuth, authClientReasonHeadersStale))},
-		{"a choice that may chain is a mismatch", legacy(authClientReasonLegacyMayChain), oauthChoice, nil, true, new(parityKey(false, authClientLegacy, authClientResolved, authClientReasonLegacyMayChain))},
-		{"EMA is not compared", legacy(authClientReasonEMA), oauthChoice, nil, false, nil},
-		{"tunneled headers are not compared", legacy(authClientReasonTunneledHeaders), noAuthChoice, nil, false, nil},
-		{"a failed legacy read is not compared", resolved(authClientTypeRemoteSession, registration), oauthChoice, errors.New("connection reset"), false, nil},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var buf bytes.Buffer
-			reader := sdkmetric.NewManualReader()
-			metrics := mcpmetrics.NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), testenv.NewLogger(t))
-			s := &Service{logger: slog.New(slog.NewJSONHandler(&buf, nil)), metrics: metrics}
-			s.reportAuthClientParity(t.Context(), "org_1", uuid.New(), tc.res, tc.choice, tc.choiceErr)
-			if tc.warn {
-				require.Contains(t, buf.String(), "auth client resolver parity mismatch")
-			} else {
-				require.Empty(t, buf.String())
-			}
-			points := parityPoints(t, reader)
-			if tc.counted == nil {
-				require.Empty(t, points)
-				return
-			}
-			require.Equal(t, map[attribute.Set]int64{*tc.counted: 1}, points)
-		})
-	}
-}
-
-func TestReportAuthClientParityAnnotatesTheSpan(t *testing.T) {
-	t.Parallel()
-
-	recorder := tracetest.NewSpanRecorder()
-	ctx, span := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)).Tracer("test").Start(t.Context(), "request")
-	s := &Service{logger: testenv.NewLogger(t)}
-	s.reportAuthClientParity(ctx, "org_1", uuid.New(), gapResolution(authClientReasonClientDisabled), upstreamChoice{}, nil)
-	span.End()
-
-	got := map[string]string{}
-	for _, kv := range recorder.Ended()[0].Attributes() {
-		got[string(kv.Key)] = kv.Value.Emit()
-	}
-	require.Equal(t, string(authClientNoAuth), got["gram.auth_client.legacy_outcome"])
-	require.Equal(t, "false", got["gram.auth_client.parity_agreed"])
-}
-
-func TestShadowAuthClientCountsResolverFailures(t *testing.T) {
-	t.Parallel()
-
-	pool, err := TestInfra.CloneTestDatabase(t, "mcp_auth_client_shadow")
-	require.NoError(t, err)
-	f := newAuthClientFixture(t, pool)
-	reader := sdkmetric.NewManualReader()
-	f.service.metrics = mcpmetrics.NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), testenv.NewLogger(t))
-	selector := f.choose(uuid.NullUUID{})
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	f.service.shadowAuthClient(ctx, selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"), upstreamChoice{}, nil)
-	require.Equal(t, map[attribute.Set]int64{
-		attribute.NewSet(attr.AuthClientParityAgreed(false), attr.AuthClientOutcome(authClientParityError), attr.AuthClientLegacyOutcome(string(authClientNoAuth)), attr.AuthClientReason(authClientReasonNone)): 1,
-	}, parityPoints(t, reader))
-}
-
-func TestAuthClientModeIsOffWithoutFlags(t *testing.T) {
-	t.Parallel()
-
-	mode := func(s *Service, org string) feature.AuthClientResolverMode {
-		t.Helper()
-		m, err := s.authClientMode(t.Context(), org)
-		require.NoError(t, err)
-		return m
-	}
-	require.Equal(t, feature.AuthClientResolverOff, mode(&Service{}, "org_a"), "no flag provider keeps the upstream client choice")
-	flags := new(feature.InMemory)
-	flags.SetFlag(feature.FlagAuthClientResolverShadow, "org_a", true)
-	require.Equal(t, feature.AuthClientResolverShadow, mode(&Service{features: flags}, "org_a"))
-	require.Equal(t, feature.AuthClientResolverOff, mode(&Service{features: flags}, "org_b"))
-}
-
 func TestUpstreamClientChoiceServesMappedHeadersOnlyClients(t *testing.T) {
 	t.Parallel()
 
@@ -1022,17 +835,6 @@ func TestUpstreamClientChoiceServesMappedHeadersOnlyClients(t *testing.T) {
 			require.Equal(t, before, after, "a mapped choice serves exactly as the unmapped no-auth choice did")
 		})
 
-		t.Run(clientType+" agrees in shadow", func(t *testing.T) {
-			t.Parallel()
-			f := newAuthClientFixture(t, pool)
-			id := f.client(clientType, uuid.NullUUID{}, true)
-			selector := f.choose(validUUID(id))
-			choice, choiceErr := selector.forServer(t.Context(), f.serverID)
-			var buf bytes.Buffer
-			f.service.logger = slog.New(slog.NewJSONHandler(&buf, nil))
-			f.service.shadowAuthClient(t.Context(), selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"), choice, choiceErr)
-			require.Empty(t, buf.String())
-		})
 	}
 
 	t.Run("a disabled headers-only client serves as before mapping", func(t *testing.T) {
@@ -1114,7 +916,7 @@ func TestResolveAccessTokensServesAnAuthClientWithoutTheSignInLink(t *testing.T)
 	subject := urn.NewUserSubject("user_tokens")
 	accessEnc, err := f.service.enc.Encrypt([]byte("upstream-token"))
 	require.NoError(t, err)
-	_, err = remotesessionsrepo.New(pool).UpsertRemoteSession(ctx, remotesessionsrepo.UpsertRemoteSessionParams{
+	_, err = remotesessionsrepo.New(pool).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn:            subject,
 		UserSessionIssuerID:   consentedUnder,
 		RemoteSessionClientID: f.registration,
@@ -1142,7 +944,7 @@ func TestResolveAccessTokensServesAnAuthClientWithoutTheSignInLink(t *testing.T)
 
 // Under enforcement the resolved registration's stored grant decides a
 // refresh, whichever sign-in it was consented through; a failed check is
-// undecided, and the refresh then fails open.
+// decided as no reconnect, so the refresh fails open.
 func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 	t.Parallel()
 
@@ -1155,9 +957,6 @@ func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"})
-	flags := new(feature.InMemory)
-	flags.SetFlag(feature.FlagAuthClientResolver, f.orgID, true)
-	f.service.features = flags
 	f.enforce()
 	f.service.sessionPolicyCache = cache.NewTypedObjectCache[sessionPolicyEntry](testenv.NewLogger(t), cache.NewRedisCacheAdapter(redisClient), cache.SuffixNone)
 
@@ -1170,14 +969,15 @@ func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 	endpoint := &ResolvedMcpEndpoint{ProjectID: f.projectID, OrganizationID: f.orgID, UserSessionIssuerID: serverSignIn, McpServerID: validUUID(f.serverID)}
 
 	subject := urn.NewUserSubject("user_refresh")
-	reconnect, decided, err := f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, subject, "jti")
+	reconnect, chain, decided, err := f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, subject, "jti")
 	require.NoError(t, err)
 	require.True(t, decided)
 	require.True(t, reconnect, "no stored grant needs a reconnect")
+	require.False(t, chain.clientID.Valid, "a client the resolver serves itself never chains")
 
 	accessEnc, err := f.service.enc.Encrypt([]byte("upstream-token"))
 	require.NoError(t, err)
-	_, err = remotesessionsrepo.New(pool).UpsertRemoteSession(ctx, remotesessionsrepo.UpsertRemoteSessionParams{
+	_, err = remotesessionsrepo.New(pool).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn:            subject,
 		UserSessionIssuerID:   consentedUnder,
 		RemoteSessionClientID: f.registration,
@@ -1186,17 +986,18 @@ func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 		Scopes:                []string{},
 	})
 	require.NoError(t, err)
-	reconnect, decided, err = f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, subject, "jti")
+	reconnect, _, decided, err = f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, subject, "jti")
 	require.NoError(t, err)
 	require.True(t, decided)
 	require.False(t, reconnect, "a live grant from another sign-in refreshes")
 
 	// A workload subject without workload authentication fails the check.
 	workload := urn.NewWorkloadSubject(uuid.New(), "run")
-	_, decided, err = f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, workload, "jti")
+	reconnect, _, decided, err = f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, workload, "jti")
 	require.ErrorIs(t, err, remotesessions.ErrInvalidAuthorizationRequest)
-	require.False(t, decided)
-	require.False(t, f.service.refreshNeedsUpstreamReconnect(ctx, testenv.NewLogger(t), endpoint, workload, "jti"), "a failed check fails open")
+	require.True(t, decided, "the upstream client choice never decides for an enforcing organization")
+	require.False(t, reconnect)
+	require.False(t, f.service.refreshNeedsUpstreamReconnect(ctx, testenv.NewLogger(t), endpoint, workload, "jti").reconnect(), "a failed check fails open")
 }
 
 func TestResolveAuthClientsBatchesMemberChoices(t *testing.T) {
@@ -1240,7 +1041,7 @@ func TestResolveAuthClientsBatchesMemberChoices(t *testing.T) {
 	}
 	choices := &memberChoices{selector: selector, subject: urn.NewUserSubject("test-user")}
 	before = pool.Stat().AcquireCount()
-	choices.apply(t.Context(), testenv.NewLogger(t), members, true)
+	choices.apply(t.Context(), testenv.NewLogger(t), members)
 	require.EqualValues(t, 2, pool.Stat().AcquireCount()-before, "full application batches choices and headers; the connect permitter performs no database reads")
 	require.Len(t, permitter.asked, len(ids), "every member still checks its client's permit")
 	for _, member := range members {
@@ -1294,7 +1095,7 @@ func TestAuthClientConsentUsesSharedResolver(t *testing.T) {
 		f.service.authClientPermitter = gateway
 		members := []metaMember{{serverID: f.serverID, backend: metaMemberBackendProxied}}
 		choices := &memberChoices{selector: selector, subject: urn.NewUserSubject("user_1")}
-		choices.apply(t.Context(), testenv.NewLogger(t), members, true)
+		choices.apply(t.Context(), testenv.NewLogger(t), members)
 		require.Len(t, gateway.asked, 1)
 		require.Equal(t, validUUID(f.registration), gateway.asked[0].RegistrationID, "a gateway member's fallback is permitted on it too")
 		require.NotNil(t, members[0].authClient)
@@ -1321,7 +1122,7 @@ func TestAuthClientConsentUsesSharedResolver(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, authClientNoAccess, denied.outcome)
 		member := metaMember{serverID: f.serverID}
-		f.service.applyMemberAuthClient(t.Context(), &member, denied, nil)
+		f.service.applyMemberAuthClient(t.Context(), "org", &member, denied, nil)
 		var forbidden *oops.ShareableError
 		require.ErrorAs(t, member.upstreamUnavailable, &forbidden)
 		require.Equal(t, oops.CodeForbidden, forbidden.Code)
@@ -1362,46 +1163,15 @@ func (f *authClientFixture) enforce() {
 	f.service.authEnforcement = authenforcement.NewGate(f.service.db)
 }
 
-func TestAuthClientModeEnforcesOnlyEnabledOrganizations(t *testing.T) {
-	t.Parallel()
-
-	pool, err := TestInfra.CloneTestDatabase(t, "mcp_auth_client_enforcement")
-	require.NoError(t, err)
-	f := newAuthClientFixture(t, pool)
-	ctx := t.Context()
-	flags := new(feature.InMemory)
-	f.service.features = flags
-	f.service.authEnforcement = authenforcement.NewGate(pool)
-	mode := func() feature.AuthClientResolverMode {
-		t.Helper()
-		m, err := f.service.authClientMode(ctx, f.orgID)
-		require.NoError(t, err)
-		return m
-	}
-
-	require.Equal(t, feature.AuthClientResolverOff, mode())
-	flags.SetFlag(feature.FlagAuthClientResolver, f.orgID, true)
-	require.Equal(t, feature.AuthClientResolverShadow, mode(), "the flag alone only shadows")
-
-	flags.SetFlag(feature.FlagAuthClientResolver, f.orgID, false)
-	f.enforce()
-	require.Equal(t, feature.AuthClientResolverEnforced, mode(), "enabled enforcement needs no flag, so a flag change never skips its readiness check")
-
-	_, err = productfeaturesrepo.New(pool).DeleteFeature(ctx, productfeaturesrepo.DeleteFeatureParams{OrganizationID: f.orgID, FeatureName: string(productfeatures.FeatureUpstreamAuthEnforced)})
-	require.NoError(t, err)
-	f.service.authEnforcement = authenforcement.NewGate(pool)
-	require.Equal(t, feature.AuthClientResolverOff, mode(), "disabling enforcement rolls back")
-}
-
-func TestAuthClientModeRefusesWhenEnforcementCannotBeRead(t *testing.T) {
+func TestConsentRefusesWhenEnforcementCannotBeRead(t *testing.T) {
 	t.Parallel()
 
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_auth_client_enforcement_error")
 	require.NoError(t, err)
 	gate := authenforcement.NewGate(pool)
 	pool.Close()
-	_, err = (&Service{authEnforcement: gate}).authClientMode(t.Context(), "org_a")
-	require.Error(t, err, "an unreadable enforcement state is never served as shadow")
+	_, err = (&Service{authEnforcement: gate}).consentAuthChoicesEnforced(t.Context(), "org_a")
+	require.Error(t, err, "consent fails closed on unreadable enrollment")
 }
 
 func TestProfileSelectorReadsOnlyATurnCredentialsOwnProfile(t *testing.T) {
@@ -1409,7 +1179,7 @@ func TestProfileSelectorReadsOnlyATurnCredentialsOwnProfile(t *testing.T) {
 
 	projectID, version := uuid.New(), uuid.New()
 	endpoint := &ResolvedMcpEndpoint{ProjectID: projectID, OrganizationID: "org_a"}
-	s := &Service{}
+	s := &Service{aiCatalog: aivendorstest.NewStore()}
 	credential := func(org string, project uuid.UUID, profile uuid.NullUUID) principalcredential.Credential {
 		return principalcredential.Credential{
 			OrganizationID:            org,
@@ -1431,7 +1201,7 @@ func TestProfileSelectorReadsOnlyATurnCredentialsOwnProfile(t *testing.T) {
 	require.Nil(t, s.profileSelectorFor(t.Context(), endpoint), "a request without a principal credential has none")
 }
 
-func TestRefuseForeignPublicCallerOnlyUnderEnforcement(t *testing.T) {
+func TestRefuseForeignPublicCaller(t *testing.T) {
 	t.Parallel()
 
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_foreign_public_caller")
@@ -1441,9 +1211,8 @@ func TestRefuseForeignPublicCallerOnlyUnderEnforcement(t *testing.T) {
 	foreign := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: "org_other"})
 	own := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: f.orgID})
 
-	require.NoError(t, f.service.refuseForeignCaller(foreign, f.orgID), "before enforcement a foreign caller is served as today")
+	require.NoError(t, f.service.refuseForeignCallerOutsideTypedServing(foreign, f.orgID), "ordinary ungated and hosted policy is unchanged")
 
-	f.enforce()
 	err = f.service.refuseForeignCaller(foreign, f.orgID)
 	var shareable *oops.ShareableError
 	require.ErrorAs(t, err, &shareable)
@@ -1502,5 +1271,109 @@ func TestResolveAuthClientTrustsAdministratorConfiguration(t *testing.T) {
 		id := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
 		f.copyHeader(id, "Authorization", false, true, text("sealed-old"), pgtype.Text{})
 		require.Equal(t, authClientReasonHeadersStale, f.resolve(f.choose(validUUID(id))).reason)
+	})
+}
+
+// Under enforcement the resolver reads an offered client as attached and only
+// auth clients as saying a server has OAuth clients. A server no auth client was
+// ever linked to stays fail-closed: its association may be a credential nobody
+// has recorded yet.
+func TestResolveAuthClientReadsTypedStateUnderEnforcement(t *testing.T) {
+	t.Parallel()
+
+	pool, err := TestInfra.CloneTestDatabase(t, "mcp_auth_client_typed_only")
+	require.NoError(t, err)
+
+	t.Run("an offered client resolves without the association it was copied from", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthClientFixture(t, pool)
+		id := f.client(authClientTypeRemoteSession, validUUID(f.registration), true)
+		selector := f.choose(validUUID(id))
+		require.Equal(t, authClientResolved, f.resolve(selector).outcome, "serving uses the typed offer without enrollment or a legacy link")
+
+		f.enforce()
+		res := f.resolve(selector)
+		require.Equal(t, authClientResolved, res.outcome)
+		require.Equal(t, validUUID(f.registration), res.choice.clientID)
+
+		proposed, err := f.service.resolveAuthClientChoiceForConsent(t.Context(), f.orgID, f.serverID, f.projectID, id, urn.NewUserSubject("user_1"))
+		require.NoError(t, err)
+		require.Equal(t, authClientResolved, proposed.outcome, "consent validates a pick the same way")
+	})
+
+	t.Run("an association with no auth client ever linked keeps no-auth stale", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthClientFixture(t, pool)
+		f.attach()
+		selector := f.choose(uuid.NullUUID{})
+
+		f.enforce()
+		res, err := f.service.resolveEnforcedAuthClient(t.Context(), selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"))
+		require.NoError(t, err)
+		require.Equal(t, authClientGap, res.outcome)
+		require.Equal(t, authClientReasonNoAuthStale, res.reason)
+	})
+
+	t.Run("an association beside a detached auth client leaves no-auth usable", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthClientFixture(t, pool)
+		f.attach()
+		f.client(authClientTypeRemoteSession, validUUID(f.registration), true)
+		require.NoError(t, f.q.SoftDeleteServerAuthClientLinksFixture(t.Context(), f.serverID))
+		selector := f.choose(uuid.NullUUID{})
+
+		f.enforce()
+		res, err := f.service.resolveEnforcedAuthClient(t.Context(), selector, f.serverID, f.projectID, urn.NewUserSubject("user_1"))
+		require.NoError(t, err)
+		require.Equal(t, authClientNoAuth, res.outcome)
+		require.True(t, res.noAuthAllowed)
+	})
+
+	t.Run("an association beside a disabled header client leaves no-auth declared", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthClientFixture(t, pool)
+		f.attach()
+		id := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
+		require.NoError(t, f.q.SetAuthClientEnabledFixture(t.Context(), authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: id}))
+		selector := f.choose(uuid.NullUUID{})
+
+		f.enforce()
+		res := f.resolve(selector)
+		require.Equal(t, authClientLegacy, res.outcome)
+		require.Equal(t, authClientReasonNoAuthDeclared, res.reason, "only auth clients say whether the server has OAuth clients")
+	})
+
+	t.Run("slack_app client is never resolved or forwarded as outbound headers", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthClientFixture(t, pool)
+		id := f.client(authClientTypeSlackApp, uuid.NullUUID{}, true)
+		encrypted, err := f.service.enc.Encrypt([]byte("xoxb-never-forward"))
+		require.NoError(t, err)
+		f.copyHeader(id, "SLACK_BOT_TOKEN", false, true, pgtype.Text{String: encrypted, Valid: true}, pgtype.Text{})
+
+		// Even if a selection row somehow referenced a slack_app client,
+		// decideAuthClient refuses it as unknown_type and sendsClientHeaders is false.
+		res := decideAuthClient(upstreamclientsrepo.GetAuthClientSelectionRow{
+			NoAuth:        false,
+			AuthClientID:  validUUID(id),
+			ClientID:      validUUID(id),
+			ClientType:    pgtype.Text{String: authClientTypeSlackApp, Valid: true},
+			ClientEnabled: pgtype.Bool{Bool: true, Valid: true},
+			ClientDeleted: pgtype.Bool{Bool: false, Valid: true},
+			Associated:    true,
+		})
+		require.Equal(t, authClientGap, res.outcome)
+		require.Equal(t, authClientReasonUnknownType, res.reason)
+		require.False(t, res.sendsClientHeaders())
+
+		// Defense-in-depth: sendsClientHeaders is false even if outcome were forced.
+		forced := res
+		forced.outcome = authClientResolved
+		require.False(t, forced.sendsClientHeaders())
+
+		// Shared SQL seam ListAuthClientHeaders never returns slack_app headers.
+		loaded, err := f.service.loadAuthClientHeaders(t.Context(), f.orgID, []uuid.UUID{id})
+		require.NoError(t, err)
+		require.Empty(t, loaded[id].headers)
 	})
 }

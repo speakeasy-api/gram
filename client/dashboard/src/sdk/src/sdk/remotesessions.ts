@@ -3,6 +3,7 @@
  */
 
 import { remoteSessionsAttachBinding } from "../funcs/remoteSessionsAttachBinding.js";
+import { remoteSessionsAttachServerClientAssociation } from "../funcs/remoteSessionsAttachServerClientAssociation.js";
 import { remoteSessionsBeginBindingRefresh } from "../funcs/remoteSessionsBeginBindingRefresh.js";
 import { remoteSessionsCommitServerIdentityConfiguration } from "../funcs/remoteSessionsCommitServerIdentityConfiguration.js";
 import { remoteSessionsCompleteBindingRefresh } from "../funcs/remoteSessionsCompleteBindingRefresh.js";
@@ -14,7 +15,9 @@ import { remoteSessionsList } from "../funcs/remoteSessionsList.js";
 import { remoteSessionsListBindings } from "../funcs/remoteSessionsListBindings.js";
 import { remoteSessionsListServerClientAssociations } from "../funcs/remoteSessionsListServerClientAssociations.js";
 import { remoteSessionsRevoke } from "../funcs/remoteSessionsRevoke.js";
+import { remoteSessionsTestServerConnection } from "../funcs/remoteSessionsTestServerConnection.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
+import { AttachServerClientAssociationResult } from "../models/components/attachserverclientassociationresult.js";
 import { BindingRefreshAttempt } from "../models/components/bindingrefreshattempt.js";
 import { BindingRefreshResult } from "../models/components/bindingrefreshresult.js";
 import { CommitServerIdentityConfigurationResult } from "../models/components/commitserveridentityconfigurationresult.js";
@@ -22,11 +25,16 @@ import { CountRemoteSessionsResult } from "../models/components/countremotesessi
 import { ListBindingsResponseBody } from "../models/components/listbindingsresponsebody.js";
 import { ListServerClientAssociationsResult } from "../models/components/listserverclientassociationsresult.js";
 import { PrincipalRemoteSessionBinding } from "../models/components/principalremotesessionbinding.js";
+import { ServerConnectionTestResult } from "../models/components/serverconnectiontestresult.js";
 import { ServerIdentityImpactResult } from "../models/components/serveridentityimpactresult.js";
 import {
   AttachBindingRequest,
   AttachBindingSecurity,
 } from "../models/operations/attachbinding.js";
+import {
+  AttachServerClientAssociationRequest,
+  AttachServerClientAssociationSecurity,
+} from "../models/operations/attachserverclientassociation.js";
 import {
   BeginBindingRefreshRequest,
   BeginBindingRefreshSecurity,
@@ -72,6 +80,10 @@ import {
   RevokeRemoteSessionRequest,
   RevokeRemoteSessionSecurity,
 } from "../models/operations/revokeremotesession.js";
+import {
+  TestServerConnectionRequest,
+  TestServerConnectionSecurity,
+} from "../models/operations/testserverconnection.js";
 import { unwrapAsync } from "../types/fp.js";
 import { PageIterator, unwrapResultIterator } from "../types/operations.js";
 
@@ -88,6 +100,25 @@ export class RemoteSessions extends ClientSDK {
     options?: RequestOptions,
   ): Promise<PrincipalRemoteSessionBinding> {
     return unwrapAsync(remoteSessionsAttachBinding(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * attachServerClientAssociation remoteSessions
+   *
+   * @remarks
+   * Associate one MCP server with a reachable upstream OAuth client. The association identifies the server's exact registration without requiring or creating a user session issuer binding. A server may have only one registration, and a per-user client cannot be shared by proxied servers at different upstream addresses. Attaching to a hosted server records that upstream authentication is required. When upstream auth enforcement is on, attaching can restore the derived auth client link removed by a previous detach. Requires mcp:write on the server.
+   */
+  async attachServerClientAssociation(
+    request: AttachServerClientAssociationRequest,
+    security?: AttachServerClientAssociationSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<AttachServerClientAssociationResult> {
+    return unwrapAsync(remoteSessionsAttachServerClientAssociation(
       this,
       request,
       security,
@@ -118,7 +149,7 @@ export class RemoteSessions extends ClientSDK {
    * commitServerIdentityConfiguration remoteSessions
    *
    * @remarks
-   * Atomically configure identity for a Remote MCP-backed MCP server. The complete plan selects or creates a project Remote Identity Provider and links an existing client, creates a manual client, or automatically prefers CIMD over DCR. Existing-client linking requires mcp:write on the target and on every other MCP server sharing its user session issuer, because the client binding is keyed by issuer; creating a provider or client additionally requires project:write. Unsupported automatic registration returns manual_setup_required without changing local state.
+   * Atomically configure identity for a Remote MCP-backed MCP server. The complete plan selects or creates a project Remote Identity Provider and offers an existing client, creates a manual client, or automatically prefers CIMD over DCR. Requires mcp:write on the target and any servers explicitly named for replacement. Creating a provider or client also requires project:write. The commit changes server offers, not issuer-client bindings. Unsupported automatic registration returns manual_setup_required without changing local state.
    */
   async commitServerIdentityConfiguration(
     request: CommitServerIdentityConfigurationRequest,
@@ -194,7 +225,7 @@ export class RemoteSessions extends ClientSDK {
    * detachServerClientAssociation remoteSessions
    *
    * @remarks
-   * Remove one MCP server's association with an upstream OAuth client. The client and its associations with other servers are untouched. When the server is the only consumer of its user session issuer, the association follows the issuer's client binding and is refused here with a conflict: turn off User Identity on the server instead. Requires mcp:write on the server.
+   * Remove one MCP server's association with an upstream OAuth client. The client, its issuer bindings, and its associations with other servers are untouched. Derived auth client links are synchronized; administrator-owned typed links are untouched. A hosted server that requires upstream authentication remains configured to require it and needs a replacement registration before it can use upstream OAuth. Requires mcp:write on the server.
    */
   async detachServerClientAssociation(
     request: DetachServerClientAssociationRequest,
@@ -270,7 +301,7 @@ export class RemoteSessions extends ClientSDK {
    * listServerClientAssociations remoteSessions
    *
    * @remarks
-   * List the upstream OAuth clients an MCP server is associated with. An association is a per-server configuration fact: one client can serve several servers, and server_count reports how many live servers share each client, since editing or rotating a shared client changes every one of them. Associations are recorded ahead of the serving path that will read them; until then the server keeps signing in through its user session issuer's bindings. Requires mcp:read on the server.
+   * List the upstream OAuth clients an MCP server is associated with. An association is a per-server configuration fact: one client can serve several servers, and server_count reports how many live servers share each client, since editing or rotating a shared client changes every one of them. Hosted servers use this placement to select the upstream registration; a downstream sign-in issuer does not select a registration for a hosted server. Requires mcp:read on the server.
    */
   async listServerClientAssociations(
     request: ListServerClientAssociationsRequest,
@@ -297,6 +328,25 @@ export class RemoteSessions extends ClientSDK {
     options?: RequestOptions,
   ): Promise<void> {
     return unwrapAsync(remoteSessionsRevoke(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * testServerConnection remoteSessions
+   *
+   * @remarks
+   * Initialize a directly Remote MCP-backed server and discover all tools using the signed-in user's saved authorization. Never executes tools. A provider tab returning is not evidence of authorization. Requires an ordinary dashboard session and mcp:connect on the exact server; API keys are refused.
+   */
+  async testServerConnection(
+    request: TestServerConnectionRequest,
+    security?: TestServerConnectionSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<ServerConnectionTestResult> {
+    return unwrapAsync(remoteSessionsTestServerConnection(
       this,
       request,
       security,

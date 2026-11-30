@@ -12,7 +12,8 @@ INSERT INTO mcp_servers (
     unproxied_mcp_server_id,
     tool_variations_group_id,
     visibility,
-    network_access_mode
+    network_access_mode,
+    requires_upstream_auth
 )
 VALUES (
     @id,
@@ -27,7 +28,9 @@ VALUES (
     @unproxied_mcp_server_id,
     @tool_variations_group_id,
     @visibility,
-    sqlc.narg('network_access_mode')
+    sqlc.narg('network_access_mode'),
+    CASE WHEN sqlc.narg('toolset_id')::uuid IS NOT NULL
+              AND sqlc.narg('user_session_issuer_id')::uuid IS NULL THEN FALSE END
 )
 RETURNING *;
 
@@ -35,6 +38,22 @@ RETURNING *;
 SELECT *
 FROM mcp_servers
 WHERE id = @id AND project_id = @project_id AND deleted IS FALSE;
+
+-- name: GetServableMCPServerByIDAndProjectID :one
+-- GetMCPServerByIDAndProjectID for an endpoint being served, plus whether the
+-- server offers the feedback tool, so the gateway reads the tool's settings
+-- only for servers that do.
+SELECT
+    sqlc.embed(s),
+    EXISTS (
+        SELECT 1
+        FROM mcp_server_feedback_configs AS feedback
+        WHERE feedback.mcp_server_id = s.id
+          AND feedback.project_id = s.project_id
+          AND feedback.enabled
+    ) AS feedback_tool_enabled
+FROM mcp_servers AS s
+WHERE s.id = @id AND s.project_id = @project_id AND s.deleted IS FALSE;
 
 -- name: GetMCPServerByToolsetID :one
 -- Enabled first, then the canonical wrapper (id = toolset id), then oldest.
@@ -133,11 +152,14 @@ FROM mcp_servers
 WHERE slug = @slug AND project_id = @project_id AND deleted IS FALSE;
 
 -- name: ListMCPServersByProjectID :many
--- A toolset-backed row whose toolset is deleted serves nothing, so it is not listed.
+-- A toolset-backed row whose toolset is deleted serves nothing, so it is not
+-- listed. Neither is a retired approvals server (builtin_backend), which the
+-- gateway answers as not found until a cleanup migration deletes it.
 SELECT ms.*
 FROM mcp_servers ms
 WHERE ms.project_id = @project_id
   AND ms.deleted IS FALSE
+  AND ms.builtin_backend IS NULL
   AND (
     ms.toolset_id IS NULL
     OR EXISTS (
@@ -161,7 +183,9 @@ JOIN projects AS p ON p.id = m.project_id
 WHERE p.organization_id = @organization_id
   AND m.deleted IS FALSE
   AND p.deleted IS FALSE
-  -- Same live-toolset rule as ListMCPServersByProjectID.
+  -- Same retired approvals server and live-toolset rules as
+  -- ListMCPServersByProjectID.
+  AND m.builtin_backend IS NULL
   AND (
     m.toolset_id IS NULL
     OR EXISTS (
@@ -283,6 +307,36 @@ RETURNING *;
 -- READ COMMITTED would otherwise straddle another transaction's commit and
 -- record a transition that never happened.
 SELECT pg_advisory_xact_lock(hashtextextended(@mcp_server_id::text, 0));
+
+-- name: AddMissingMCPServerToolMetadata :many
+-- Records tools the catalog has no live entry for, leaving existing entries
+-- untouched. Used when the proxy discovers tools from the upstream, where
+-- concurrent requests routinely race to record the same tool, so a conflict
+-- means another request got there first rather than a stale caller. RETURNING
+-- yields only the rows actually inserted. See SetMCPServerToolMetadata for why
+-- the payload is unpacked with ->> rather than jsonb_to_recordset.
+INSERT INTO mcp_server_tool_metadata (
+    project_id,
+    mcp_server_id,
+    tool_name,
+    title,
+    read_only_hint,
+    destructive_hint,
+    idempotent_hint,
+    open_world_hint
+)
+SELECT
+    @project_id,
+    @mcp_server_id,
+    elem->>'tool_name',
+    elem->>'title',
+    (elem->>'read_only_hint')::boolean,
+    (elem->>'destructive_hint')::boolean,
+    (elem->>'idempotent_hint')::boolean,
+    (elem->>'open_world_hint')::boolean
+FROM jsonb_array_elements(@tools::jsonb) AS elem
+ON CONFLICT (mcp_server_id, tool_name) WHERE deleted IS FALSE DO NOTHING
+RETURNING *;
 
 -- name: SetMCPServerToolMetadata :many
 -- Authoritative write of an MCP server's tool metadata collection: every tool in
@@ -511,22 +565,6 @@ source_annotations AS (
   JOIN active_deployment ad ON ad.id = f.deployment_id
   WHERE f.project_id = @project_id
     AND f.deleted IS FALSE
-  UNION ALL
-  SELECT
-    e.tool_urn,
-    e.name AS tool_name,
-    e.read_only_hint,
-    e.destructive_hint,
-    e.idempotent_hint,
-    e.open_world_hint
-  FROM latest_toolset_version tv
-  JOIN external_mcp_tool_definitions e ON e.tool_urn = ANY(tv.tool_urns)
-  JOIN external_mcp_attachments a ON a.id = e.external_mcp_attachment_id
-  JOIN active_deployment ad ON ad.id = a.deployment_id
-  WHERE e.deleted IS FALSE
-    AND a.deleted IS FALSE
-    AND e.type <> 'proxy'
-    AND e.name IS NOT NULL
 ),
 varied_annotations AS (
   SELECT
@@ -612,59 +650,62 @@ WHERE project_id = @project_id
 ORDER BY id;
 
 -- name: ResyncMCPServerRemoteSessionIssuers :execrows
--- Recomputes mcp_servers.remote_session_issuer_id from the live client
--- bindings on each named user session issuer. Exactly one distinct remote
--- issuer stamps it; none or several leave it NULL and readers fail closed.
---
--- Best effort: runs post-commit outside the mutating transaction, so it takes
--- no advisory lock and a raced run merely leaves a stale value, which the
--- consent-time lookup degrades on and the next run heals.
---
--- Clients and issuers are only ever soft-deleted, so `deleted IS FALSE` is the
--- removal signal; the column's ON DELETE SET NULL never fires. The filters
--- mirror the serve-time credential resolver: the column must never name an
--- issuer that resolver would refuse.
---
--- Tenancy: the ids arrive from an untenanted join table, so the derivation is
--- pinned to the caller's own project — a foreign id derives no row and writes
--- nothing — and only that project's servers are written. Organization-level
--- clients of the caller's organization count toward the derivation, matching
--- what the attach surface permits.
-WITH resolved AS (
-    SELECT input.user_session_issuer_id,
-           CASE WHEN count(DISTINCT i.id) = 1
-                THEN (array_agg(DISTINCT i.id))[1]
-           END AS remote_session_issuer_id
-    FROM unnest(@user_session_issuer_ids::uuid[]) AS input(user_session_issuer_id)
-    JOIN user_session_issuers AS usi
-      ON usi.id = input.user_session_issuer_id
-     AND (usi.project_id = @project_id::uuid
-          OR (usi.project_id IS NULL AND usi.organization_id = @organization_id::text))
-    LEFT JOIN remote_session_client_user_session_issuers AS link
-           ON link.user_session_issuer_id = input.user_session_issuer_id
-    LEFT JOIN remote_session_clients AS c
-           ON c.id = link.remote_session_client_id
-          AND c.deleted IS FALSE
-          AND (c.project_id = @project_id::uuid
-               OR (c.project_id IS NULL AND c.organization_id = @organization_id::text))
-    LEFT JOIN remote_session_issuers AS i
-           ON i.id = c.remote_session_issuer_id
-          AND i.deleted IS FALSE
-    GROUP BY input.user_session_issuer_id
+-- Stamp exactly one live upstream provider for the server. A typed OAuth
+-- offer is authoritative, including disabled/detached offers; servers without
+-- typed OAuth history may still use direct server associations. Sign-in
+-- issuer links are FK compatibility only and never determine this stamp.
+WITH scoped AS (
+    SELECT server.id, project.id AS project_id, project.organization_id, signin.id AS signin_id
+    FROM mcp_servers AS server
+    JOIN projects AS project ON project.id = server.project_id AND NOT project.deleted
+    JOIN user_session_issuers AS signin ON signin.id = server.user_session_issuer_id
+      AND (signin.project_id = project.id OR (signin.project_id IS NULL AND signin.organization_id = project.organization_id))
+    WHERE signin.id = ANY(@user_session_issuer_ids::uuid[])
+      AND project.id = @project_id::uuid AND project.organization_id = @organization_id::text
+      AND NOT server.deleted
+), typed AS (
+    SELECT server.id, auth_client.remote_session_client_id,
+           NOT offer.deleted AND auth_client.enabled AND NOT auth_client.deleted AS live
+    FROM scoped AS server
+    JOIN mcp_server_auth_clients AS offer ON offer.mcp_server_id = server.id
+      AND offer.project_id = server.project_id AND offer.organization_id = server.organization_id
+    JOIN mcp_auth_clients AS auth_client ON auth_client.id = offer.auth_client_id
+      AND auth_client.organization_id = server.organization_id
+      AND (auth_client.project_id IS NULL OR auth_client.project_id = server.project_id)
+    WHERE auth_client.client_type IN ('remote_session', 'service_account', 'ema')
+), candidates AS (
+    SELECT id, remote_session_client_id FROM typed WHERE live
+    UNION ALL
+    SELECT server.id, association.remote_session_client_id
+    FROM scoped AS server
+    JOIN mcp_server_remote_session_clients AS association ON association.mcp_server_id = server.id
+      AND association.project_id = server.project_id AND association.organization_id = server.organization_id
+      AND NOT association.deleted
+    WHERE NOT EXISTS (SELECT 1 FROM typed WHERE typed.id = server.id)
+), derived AS (
+    SELECT server.id, server.signin_id,
+           CASE WHEN count(DISTINCT provider.id) = 1 THEN (array_agg(DISTINCT provider.id) FILTER (WHERE provider.id IS NOT NULL))[1] END AS remote_session_issuer_id
+    FROM scoped AS server
+    LEFT JOIN candidates ON candidates.id = server.id
+    LEFT JOIN remote_session_clients AS registration ON registration.id = candidates.remote_session_client_id
+      AND NOT registration.deleted
+      AND (registration.project_id = server.project_id OR (registration.project_id IS NULL AND (registration.organization_id IS NULL OR registration.organization_id = server.organization_id)))
+    LEFT JOIN remote_session_issuers AS provider ON provider.id = registration.remote_session_issuer_id
+      AND NOT provider.deleted
+      AND (provider.project_id = server.project_id OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = server.organization_id)))
+    GROUP BY server.id, server.signin_id
 )
-UPDATE mcp_servers AS s
-SET remote_session_issuer_id = resolved.remote_session_issuer_id,
+UPDATE mcp_servers AS server
+SET remote_session_issuer_id = derived.remote_session_issuer_id,
     updated_at = clock_timestamp()
-FROM resolved
-WHERE s.user_session_issuer_id = resolved.user_session_issuer_id
-  AND s.project_id = @project_id::uuid
-  -- Belt and suspenders on the caller's org/project pair agreeing.
-  AND EXISTS (SELECT 1
-              FROM projects AS p
-              WHERE p.id = s.project_id
-                AND p.organization_id = @organization_id::text)
-  AND s.deleted IS FALSE
-  AND s.remote_session_issuer_id IS DISTINCT FROM resolved.remote_session_issuer_id;
+FROM derived
+WHERE server.id = derived.id
+  AND NOT server.deleted
+  AND server.user_session_issuer_id = derived.signin_id
+  AND server.project_id = @project_id::uuid
+  AND EXISTS (SELECT 1 FROM projects AS project
+              WHERE project.id = server.project_id AND project.organization_id = @organization_id::text AND NOT project.deleted)
+  AND server.remote_session_issuer_id IS DISTINCT FROM derived.remote_session_issuer_id;
 
 -- name: ListProjectsSharingOrganizationUserSessionIssuers :many
 -- Projects of the organization with a live MCP server on one of the named
@@ -712,6 +753,8 @@ WHERE mcp_server_id = @mcp_server_id AND project_id = @project_id;
 -- reduce it to one flag would scale with toolset size. Ordered by project then
 -- slug: a derived gateway has no operator-authored order, and slugs are unique
 -- only within a project, so the pair is what makes the listing stable.
+-- association_provider_ids are the distinct live providers of the member's
+-- live client associations.
 SELECT
     s.id AS mcp_server_id,
     s.project_id AS mcp_server_project_id,
@@ -727,6 +770,29 @@ SELECT
     s.environment_id AS mcp_server_environment_id,
     s.tool_variations_group_id AS mcp_server_tool_variations_group_id,
     s.remote_session_issuer_id AS mcp_server_remote_session_issuer_id,
+    EXISTS (
+        SELECT 1
+        FROM mcp_server_feedback_configs AS feedback
+        WHERE feedback.mcp_server_id = s.id
+          AND feedback.project_id = s.project_id
+          AND feedback.enabled
+    ) AS mcp_server_feedback_tool_enabled,
+    ARRAY(
+        SELECT DISTINCT c.remote_session_issuer_id
+        FROM mcp_server_remote_session_clients AS a
+        JOIN remote_session_clients AS c
+          ON c.id = a.remote_session_client_id
+         AND c.deleted IS FALSE
+         AND (c.project_id = a.project_id
+              OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = a.organization_id)))
+        JOIN remote_session_issuers AS provider
+          ON provider.id = c.remote_session_issuer_id
+         AND provider.deleted IS FALSE
+         AND (provider.project_id = a.project_id
+              OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = a.organization_id)))
+        WHERE a.mcp_server_id = s.id
+          AND a.deleted IS FALSE
+    )::uuid[] AS mcp_server_association_provider_ids,
     COALESCE(t.resource_identifier, '')::text AS tunneled_resource_identifier,
     EXISTS (
       SELECT 1 FROM unnest(latest.tool_urns) AS u(urn)
@@ -815,16 +881,6 @@ SELECT
           AND pt.deleted IS FALSE
           AND pt.tool_urn = ANY(lv.tool_urns)
       )
-      + (
-        SELECT COUNT(*)
-        FROM external_mcp_tool_definitions x
-        JOIN external_mcp_attachments e ON e.id = x.external_mcp_attachment_id
-        WHERE e.deployment_id = ad.id
-          AND e.deleted IS FALSE
-          AND x.deleted IS FALSE
-          AND x.tool_urn = ANY(lv.tool_urns)
-          AND x.tool_urn NOT LIKE 'tools:externalmcp:%:proxy'
-      )
     )::bigint AS tool_count
   , ARRAY(
       SELECT DISTINCT u.urn
@@ -832,16 +888,6 @@ SELECT
       WHERE u.urn LIKE 'tools:platform:%'
       ORDER BY u.urn
     )::text[] AS platform_tool_urns
-  , ARRAY(
-      SELECT DISTINCT split_part(u.urn, ':', 3) AS slug
-      FROM unnest(lv.tool_urns) AS u(urn)
-      WHERE u.urn LIKE 'tools:externalmcp:%'
-      ORDER BY slug
-    )::text[] AS external_mcp_slugs
-  , (
-      EXISTS (SELECT 1 FROM unnest(lv.tool_urns) AS u(urn) WHERE u.urn LIKE 'tools:externalmcp:%:proxy')
-      AND NOT EXISTS (SELECT 1 FROM unnest(lv.tool_urns) AS u(urn) WHERE u.urn NOT LIKE 'tools:externalmcp:%:proxy')
-    )::boolean AS external_mcp_proxy_only
   , COALESCE(origin.origin_registry_specifier, '')::text AS registry_specifier
 FROM toolsets t
 LEFT JOIN LATERAL (
@@ -911,32 +957,96 @@ ORDER BY ms.toolset_id, (ms.id = ms.toolset_id) DESC, ms.created_at, ms.id;
 -- name: ListMCPServerConsentConfigurations :many
 -- Hash stored routing configuration in one tenant-scoped read. Header secrets
 -- remain ciphertext; tool definitions are deliberately outside this boundary.
-SELECT m.id, m.project_id,
-       encode(sha256(convert_to(jsonb_build_object(
-           'remote', m.remote_mcp_server_id, 'url', r.url,
-           'transport', r.transport_type,
-           'tunnel', m.tunneled_mcp_server_id, 'resource', t.resource_identifier,
-           'toolset', m.toolset_id, 'environment', m.environment_id,
-           'variation', m.tool_variations_group_id,
-           'issuer', m.remote_session_issuer_id,
-           'visibility', m.visibility, 'network', m.network_access_mode,
-           'requires_auth', m.requires_upstream_auth,
-           'headers', COALESCE((
-               SELECT jsonb_agg(jsonb_build_array(h.name, h.value,
-                          h.value_from_request_header, h.is_required, h.is_secret)
-                                ORDER BY h.name, h.id)
-               FROM remote_mcp_server_headers AS h
-               WHERE h.remote_mcp_server_id = r.id AND h.deleted IS FALSE
-           ), '[]'::jsonb)
-       )::text, 'UTF8')), 'hex')::text AS configuration_hash
+--
+-- configuration_hash takes the upstream issuer from the column and
+-- association_configuration_hash from the server's associations: their one
+-- provider, or null with several or none. jsonb stores its keys sorted, so
+-- adding the issuer to the rest renders the same text as building every key
+-- at once.
+--
+-- The typed hashes are what an approval is compared on where typed auth
+-- clients choose upstream authentication: they leave out a proxied server's
+-- upstream issuer, which decides nothing there, so resynchronizing it changes
+-- nothing an approval covers. A hosted server is still routed by that issuer,
+-- so its typed hashes cover it.
+WITH servers AS (
+    SELECT m.id, m.project_id, m.toolset_id, m.remote_session_issuer_id,
+           jsonb_build_object(
+               'remote', m.remote_mcp_server_id, 'url', r.url,
+               'transport', r.transport_type,
+               'tunnel', m.tunneled_mcp_server_id, 'resource', t.resource_identifier,
+               'toolset', m.toolset_id, 'environment', m.environment_id,
+               'variation', m.tool_variations_group_id,
+               'visibility', m.visibility, 'network', m.network_access_mode,
+               'requires_auth', m.requires_upstream_auth,
+               'headers', COALESCE((
+                   SELECT jsonb_agg(jsonb_build_array(h.name, h.value,
+                              h.value_from_request_header, h.is_required, h.is_secret)
+                                    ORDER BY h.name, h.id)
+                   FROM remote_mcp_server_headers AS h
+                   WHERE h.remote_mcp_server_id = r.id AND h.deleted IS FALSE
+               ), '[]'::jsonb)
+           ) AS base,
+           ARRAY(
+               SELECT DISTINCT c.remote_session_issuer_id
+               FROM mcp_server_remote_session_clients AS a
+               JOIN remote_session_clients AS c
+                 ON c.id = a.remote_session_client_id
+                AND c.deleted IS FALSE
+                AND (c.project_id = a.project_id
+                     OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = a.organization_id)))
+               JOIN remote_session_issuers AS provider
+                 ON provider.id = c.remote_session_issuer_id
+                AND provider.deleted IS FALSE
+                AND (provider.project_id = a.project_id
+                     OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = a.organization_id)))
+               WHERE a.mcp_server_id = m.id
+                 AND a.deleted IS FALSE
+           )::uuid[] AS association_provider_ids
+    FROM mcp_servers AS m
+    JOIN projects AS p ON p.id = m.project_id
+     AND p.organization_id = @organization_id::text AND p.deleted IS FALSE
+    LEFT JOIN remote_mcp_servers AS r ON r.id = m.remote_mcp_server_id
+     AND r.project_id = m.project_id AND r.deleted IS FALSE
+    LEFT JOIN tunneled_mcp_servers AS t ON t.id = m.tunneled_mcp_server_id
+     AND t.project_id = m.project_id AND t.deleted IS FALSE
+    WHERE m.id = ANY(@mcp_server_ids::uuid[]) AND m.deleted IS FALSE
+)
+SELECT id, project_id,
+       encode(sha256(convert_to(
+           (base || jsonb_build_object('issuer', remote_session_issuer_id))::text, 'UTF8')), 'hex')::text AS configuration_hash,
+       encode(sha256(convert_to(
+           (base || jsonb_build_object('issuer',
+               CASE WHEN cardinality(association_provider_ids) = 1 THEN association_provider_ids[1] END))::text, 'UTF8')), 'hex')::text AS association_configuration_hash,
+       encode(sha256(convert_to(
+           (CASE WHEN toolset_id IS NULL THEN base
+                 ELSE base || jsonb_build_object('issuer', remote_session_issuer_id) END)::text, 'UTF8')), 'hex')::text AS typed_configuration_hash,
+       encode(sha256(convert_to(
+           (CASE WHEN toolset_id IS NULL THEN base
+                 ELSE base || jsonb_build_object('issuer',
+                     CASE WHEN cardinality(association_provider_ids) = 1 THEN association_provider_ids[1] END) END)::text, 'UTF8')), 'hex')::text AS typed_association_configuration_hash
+FROM servers;
+
+-- name: ListMCPServerAssociationProviders :one
+-- The distinct live providers an MCP server's live client associations name.
+SELECT ARRAY(
+           SELECT DISTINCT c.remote_session_issuer_id
+           FROM mcp_server_remote_session_clients AS a
+           JOIN remote_session_clients AS c
+             ON c.id = a.remote_session_client_id
+            AND c.deleted IS FALSE
+            AND (c.project_id = a.project_id
+                 OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = a.organization_id)))
+           JOIN remote_session_issuers AS provider
+             ON provider.id = c.remote_session_issuer_id
+            AND provider.deleted IS FALSE
+            AND (provider.project_id = a.project_id
+                 OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = a.organization_id)))
+           WHERE a.mcp_server_id = m.id
+             AND a.deleted IS FALSE
+       )::uuid[] AS association_provider_ids
 FROM mcp_servers AS m
-JOIN projects AS p ON p.id = m.project_id
- AND p.organization_id = @organization_id::text AND p.deleted IS FALSE
-LEFT JOIN remote_mcp_servers AS r ON r.id = m.remote_mcp_server_id
- AND r.project_id = m.project_id AND r.deleted IS FALSE
-LEFT JOIN tunneled_mcp_servers AS t ON t.id = m.tunneled_mcp_server_id
- AND t.project_id = m.project_id AND t.deleted IS FALSE
-WHERE m.id = ANY(@mcp_server_ids::uuid[]) AND m.deleted IS FALSE;
+WHERE m.id = @id AND m.project_id = @project_id AND m.deleted IS FALSE;
 
 -- name: CountEMAClientHeadersFixture :one
 SELECT count(*) FROM mcp_auth_client_headers
@@ -945,3 +1055,115 @@ WHERE auth_client_id = @auth_client_id AND organization_id = @organization_id AN
 -- name: SetEMABindingGatewayIssuerFixture :exec
 UPDATE remote_session_ema_bindings SET user_session_issuer_id = @user_session_issuer_id
 WHERE remote_session_client_id = @remote_session_client_id AND project_id = @project_id;
+
+-- name: UpdateMCPServerNetworkAccessMode :execrows
+UPDATE mcp_servers
+SET network_access_mode = @network_access_mode,
+    updated_at = clock_timestamp()
+WHERE mcp_servers.id = @id
+  AND mcp_servers.project_id = @project_id
+  AND mcp_servers.deleted IS FALSE
+  AND EXISTS (SELECT 1 FROM projects p WHERE p.id = mcp_servers.project_id AND p.deleted IS FALSE);
+
+-- name: LockLiveRemoteMCPSource :one
+SELECT TRUE
+FROM remote_mcp_servers
+WHERE id = @id
+  AND project_id = @project_id
+  AND deleted IS FALSE
+FOR UPDATE;
+
+-- name: LockLiveTunneledMCPSource :one
+SELECT TRUE
+FROM tunneled_mcp_servers
+WHERE id = @id
+  AND project_id = @project_id
+  AND deleted IS FALSE
+FOR UPDATE;
+
+-- name: CountUserSessionIssuerServingServers :one
+-- MCP servers and gateways that authenticate against the issuer, across the
+-- organization. More than one means the issuer is a shared sign-in.
+SELECT (
+  (SELECT count(*) FROM mcp_servers AS ms
+   JOIN projects AS p ON p.id = ms.project_id AND p.organization_id = @organization_id::text AND p.deleted IS FALSE
+   WHERE ms.user_session_issuer_id = @user_session_issuer_id::uuid AND ms.deleted IS FALSE)
+  +
+  (SELECT count(*) FROM meta_mcp_servers AS g
+   WHERE g.user_session_issuer_id = @user_session_issuer_id::uuid
+     AND g.organization_id = @organization_id::text AND g.deleted IS FALSE)
+)::bigint AS server_count;
+
+-- name: SummarizeMCPServerUsage :one
+-- Active sessions able to reach one MCP server: issued by its issuer and either
+-- issuer-scoped (resource IS NULL) or bound to one of its addresses. Custom
+-- domain addresses match by full URL; platform addresses match by path, since
+-- the platform answers under several hosts.
+SELECT count(*)::bigint AS connection_count,
+       count(DISTINCT s.subject_urn)::bigint AS subject_count,
+       count(*) FILTER (WHERE s.resource IS NULL)::bigint AS issuer_scoped_count,
+       max(s.last_used_at)::timestamptz AS last_used_at
+FROM user_sessions AS s
+WHERE s.organization_id = @organization_id::text
+  AND s.user_session_issuer_id = @user_session_issuer_id::uuid
+  AND s.deleted IS FALSE
+  AND s.refresh_expires_at > clock_timestamp()
+  AND (s.resource IS NULL
+       OR s.resource = ANY(@resources::text[])
+       OR substring(s.resource FROM '^https?://[^/]+(/.*)$') = ANY(@platform_paths::text[]));
+
+-- name: ListMCPServerUsageSubjects :many
+-- Per-subject view of SummarizeMCPServerUsage, most recently used first.
+WITH grouped AS (
+  SELECT s.subject_urn::text AS subject_urn,
+         count(*)::bigint AS connection_count,
+         count(*) FILTER (WHERE s.resource IS NULL)::bigint AS issuer_scoped_count,
+         max(s.last_used_at)::timestamptz AS last_used_at,
+         array_remove(array_agg(DISTINCT c.client_name), NULL)::text[] AS client_names
+  FROM user_sessions AS s
+  LEFT JOIN user_session_clients AS c
+    ON c.id = s.user_session_client_id
+    AND c.organization_id = s.organization_id
+    AND c.user_session_issuer_id = s.user_session_issuer_id
+    AND c.deleted IS FALSE
+  WHERE s.organization_id = @organization_id::text
+    AND s.user_session_issuer_id = @user_session_issuer_id::uuid
+    AND s.deleted IS FALSE
+    AND s.refresh_expires_at > clock_timestamp()
+    AND (s.resource IS NULL
+         OR s.resource = ANY(@resources::text[])
+         OR substring(s.resource FROM '^https?://[^/]+(/.*)$') = ANY(@platform_paths::text[]))
+  GROUP BY s.subject_urn
+)
+SELECT g.subject_urn, g.connection_count, g.issuer_scoped_count, g.last_used_at, g.client_names,
+       u.display_name AS user_display_name,
+       u.email AS user_email,
+       u.photo_url AS user_photo_url,
+       k.name AS api_key_name,
+       agent.name AS agent_name
+FROM grouped AS g
+LEFT JOIN users AS u
+  ON g.subject_urn LIKE 'user:%'
+  AND u.id = split_part(g.subject_urn, ':', 2)
+  AND u.deleted_at IS NULL
+LEFT JOIN api_keys AS k
+  ON k.id = CASE WHEN g.subject_urn LIKE 'apikey:%' THEN split_part(g.subject_urn, ':', 2)::uuid END
+  AND k.organization_id = @organization_id::text
+LEFT JOIN agents AS agent
+  ON g.subject_urn = 'agent:' || agent.id::text
+  AND agent.organization_id = @organization_id::text AND agent.deleted IS FALSE
+ORDER BY g.last_used_at DESC NULLS LAST, g.subject_urn
+LIMIT @row_limit::int;
+
+-- name: SetMCPServerSetupGuideCompleted :one
+-- Marking the guide done again keeps the first completion time.
+UPDATE mcp_servers
+SET setup_guide_completed_at = CASE
+      WHEN @completed::boolean THEN COALESCE(setup_guide_completed_at, clock_timestamp())
+      ELSE NULL
+    END,
+    updated_at = clock_timestamp()
+WHERE id = @id
+  AND project_id = @project_id
+  AND deleted IS FALSE
+RETURNING *;

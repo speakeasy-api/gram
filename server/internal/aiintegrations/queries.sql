@@ -39,23 +39,42 @@ ORDER BY created_at ASC, id ASC
 LIMIT 1;
 
 -- name: InsertConfig :one
+-- The API key is stored by SetConfigAPIKey in the same transaction.
 INSERT INTO ai_integration_configs (
     organization_id
   , provider
   , project_id
   , external_organization_id
-  , api_key_encrypted
   , enabled
   , billing_mode
+  , settings
 ) VALUES (
     @organization_id
   , @provider
   , @project_id
   , @external_organization_id
-  , @api_key_encrypted
   , @enabled
   , @billing_mode
+  -- Callers without provider settings pass nil; the column is NOT NULL.
+  , COALESCE(sqlc.narg(settings)::jsonb, '{}'::jsonb)
 )
+RETURNING *;
+
+-- name: SetConfigAPIKey :one
+-- Stores both copies of the API key sealed under the decided transition
+-- generation. No rows means the config is gone or the transition moved;
+-- aiproviderkeys tells the two apart.
+UPDATE ai_integration_configs AS c
+SET api_key_encrypted = sqlc.narg('platform_copy'),
+    api_key_org_encrypted = sqlc.narg('org_copy')
+WHERE c.id = @id
+  AND c.organization_id = @organization_id
+  AND c.deleted IS FALSE
+  AND COALESCE((
+    SELECT t.generation FROM organization_encryption_transitions AS t
+    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-provider-keys'
+    FOR KEY SHARE
+  ), 0) = @decided_generation
 RETURNING *;
 
 -- name: UpdateConfigSettings :one
@@ -64,6 +83,8 @@ SET project_id = @project_id,
     external_organization_id = @external_organization_id,
     enabled = @enabled,
     billing_mode = @billing_mode,
+    -- nil keeps the saved settings.
+    settings = COALESCE(sqlc.narg(settings)::jsonb, settings),
     updated_at = clock_timestamp()
 WHERE organization_id = @organization_id
   AND provider = @provider
@@ -102,6 +123,7 @@ LIMIT 1;
 -- caller's initial watermark (epoch for time-kind schedules, now for
 -- cursor-kind ones). Existing rows are untouched.
 -- name: EnsureProviderSyncSchedules :exec
+-- orgencryption:unfenced writes ai_integration_syncs; it only reads whether a config holds a key.
 INSERT INTO ai_integration_syncs (
     ai_integration_config_id
   , schedule
@@ -114,7 +136,7 @@ FROM ai_integration_configs c
 WHERE c.provider = @provider
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND c.api_key_encrypted IS NOT NULL
+  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
 ON CONFLICT (ai_integration_config_id, schedule) DO NOTHING;
 
 -- name: SoftDeleteConfig :exec
@@ -145,7 +167,7 @@ JOIN ai_integration_syncs s
 WHERE c.provider = @provider
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND c.api_key_encrypted IS NOT NULL
+  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
 ORDER BY c.organization_id, c.provider;
 
 -- name: ResetUsagePollState :exec
@@ -176,9 +198,12 @@ JOIN ai_integration_configs c ON c.id = s.ai_integration_config_id
 JOIN organization_metadata om ON om.id = c.organization_id
 WHERE c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND c.api_key_encrypted IS NOT NULL
+  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
   AND s.auto_paused_at IS NULL
   AND s.disabled_at IS NULL
+  -- A disabled organization's syncs stay due without being selected, so they
+  -- run on the first tick after the organization is re-enabled.
+  AND om.disabled_at IS NULL
   AND s.next_poll_after <= @poll_due_before
 ORDER BY s.next_poll_after ASC, c.organization_id ASC, s.schedule ASC
 LIMIT @limit_count;
@@ -199,12 +224,14 @@ SELECT
   , s.last_cursor_id
   , s.created_at AS sync_created_at
   , s.updated_at AS sync_updated_at
+  , (om.disabled_at IS NOT NULL)::boolean AS organization_disabled
 FROM ai_integration_syncs s
 JOIN ai_integration_configs c ON c.id = s.ai_integration_config_id
+JOIN organization_metadata om ON om.id = c.organization_id
 WHERE s.id = @sync_id
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND c.api_key_encrypted IS NOT NULL;
+  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL);
 
 -- name: GetProviderUsagePollConfigByID :one
 SELECT
@@ -222,14 +249,16 @@ SELECT
   , s.last_cursor_id
   , s.created_at AS sync_created_at
   , s.updated_at AS sync_updated_at
+  , (om.disabled_at IS NOT NULL)::boolean AS organization_disabled
 FROM ai_integration_configs c
 JOIN ai_integration_syncs s
   ON s.ai_integration_config_id = c.id
  AND s.schedule = c.provider
+JOIN organization_metadata om ON om.id = c.organization_id
 WHERE c.id = @ai_integration_config_id
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND c.api_key_encrypted IS NOT NULL
+  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
 LIMIT 1;
 
 -- name: GetUsagePollConfigByID :one
@@ -246,14 +275,16 @@ SELECT
   , s.last_cursor_id
   , s.created_at AS sync_created_at
   , s.updated_at AS sync_updated_at
+  , (om.disabled_at IS NOT NULL)::boolean AS organization_disabled
 FROM ai_integration_configs c
 JOIN ai_integration_syncs s
   ON s.ai_integration_config_id = c.id
  AND s.schedule = @schedule
+JOIN organization_metadata om ON om.id = c.organization_id
 WHERE c.id = @ai_integration_config_id
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND c.api_key_encrypted IS NOT NULL;
+  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL);
 
 -- name: RecordUsagePollSuccess :exec
 UPDATE ai_integration_syncs
@@ -427,9 +458,14 @@ WHERE organization_id = @organization_id
 
 -- The random endpoint identifier is the credential lookup key before signature
 -- verification; it does not itself authorize ingestion.
+-- organization_disabled is returned rather than filtered so the webhook can
+-- answer a disabled organization's signed requests with a fail-closed deny
+-- instead of the not-found response Anthropic may treat as allow.
 -- name: GetAnthropicInferenceConfigByID :one
-SELECT c.* FROM ai_integration_configs c
+SELECT sqlc.embed(c), (om.disabled_at IS NOT NULL)::boolean AS organization_disabled
+FROM ai_integration_configs c
 JOIN projects p ON p.id = c.project_id AND p.organization_id = c.organization_id
+JOIN organization_metadata om ON om.id = c.organization_id
 WHERE c.id = @id AND c.provider = 'anthropic_inference'
   AND c.deleted IS FALSE AND p.deleted IS FALSE;
 
@@ -438,13 +474,22 @@ WHERE c.id = @id AND c.provider = 'anthropic_inference'
 SELECT pg_advisory_xact_lock(hashtextextended('anthropic_inference:' || @organization_id::text, 0));
 
 -- name: UpdateAnthropicInferenceConfig :one
-UPDATE ai_integration_configs
-SET api_key_encrypted = @api_key_encrypted,
+-- Stores both copies of the signing secrets sealed under the decided
+-- transition generation. No rows means the config is gone or the transition
+-- moved; aiproviderkeys tells the two apart.
+UPDATE ai_integration_configs AS c
+SET api_key_encrypted = sqlc.narg('platform_copy'),
+    api_key_org_encrypted = sqlc.narg('org_copy'),
     enabled = @enabled,
     updated_at = clock_timestamp()
-WHERE id = @id AND organization_id = @organization_id
-  AND project_id = @project_id AND provider = 'anthropic_inference'
-  AND deleted IS FALSE
+WHERE c.id = @id AND c.organization_id = @organization_id
+  AND c.project_id = @project_id AND c.provider = 'anthropic_inference'
+  AND c.deleted IS FALSE
+  AND COALESCE((
+    SELECT t.generation FROM organization_encryption_transitions AS t
+    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-provider-keys'
+    FOR KEY SHARE
+  ), 0) = @decided_generation
 RETURNING *;
 
 -- name: DeleteAnthropicInferenceConfig :one

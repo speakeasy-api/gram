@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
 )
 
 func TestNewMetrics(t *testing.T) {
@@ -467,6 +468,62 @@ func collectMetric(t *testing.T, reader *sdkmetric.ManualReader, name string) me
 	return metricdata.Metrics{}
 }
 
+func TestRecordIDJAGExchange_PinsInstrumentAndDimensions(t *testing.T) {
+	t.Parallel()
+
+	reader := sdkmetric.NewManualReader()
+	meter := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test")
+	issuerID := uuid.NewString()
+
+	m := NewMetrics(meter, testenv.NewLogger(t))
+	m.RecordIDJAGExchange(t.Context(), issuerID, IDJAGExchangeRejected, IDJAGRejectionFromValidator(idjag.ReasonNotProvisioned))
+	m.RecordIDJAGExchange(t.Context(), issuerID, IDJAGExchangeAccepted, IDJAGRejectionNone)
+
+	got := collectMetric(t, reader, InstrumentOAuthIDJAGExchange)
+	sum, ok := got.Data.(metricdata.Sum[int64])
+	require.True(t, ok, "exchange instrument must be an int64 counter")
+	require.Len(t, sum.DataPoints, 2)
+	for _, point := range sum.DataPoints {
+		require.Equal(t, int64(1), point.Value)
+		issuer, _ := point.Attributes.Value(attr.UserSessionIssuerIDKey)
+		require.Equal(t, issuerID, issuer.AsString())
+		_, hasClient := point.Attributes.Value(attr.OAuthClientIDKey)
+		require.False(t, hasClient, "client ids are unbounded and never a dimension")
+		outcome, _ := point.Attributes.Value(attr.OAuthIDJAGOutcomeKey)
+		reason, hasReason := point.Attributes.Value(attr.OAuthIDJAGRejectionReasonKey)
+		switch IDJAGExchangeOutcome(outcome.AsString()) {
+		case IDJAGExchangeRejected:
+			require.True(t, hasReason)
+			require.Equal(t, "subject_not_provisioned", reason.AsString())
+		case IDJAGExchangeAccepted:
+			require.False(t, hasReason, "accepted exchanges carry no rejection reason")
+		case IDJAGExchangeError:
+			t.Fatal("no exchange failed")
+		default:
+			t.Fatalf("unexpected outcome %q", outcome.AsString())
+		}
+	}
+}
+
+func TestRecordIDJAGExchange_NilSafe(t *testing.T) {
+	t.Parallel()
+
+	var nilMetrics *Metrics
+	nilMetrics.RecordIDJAGExchange(t.Context(), uuid.NewString(), IDJAGExchangeRejected, IDJAGRejectionInvalidRequest)
+
+	empty := &Metrics{}
+	empty.RecordIDJAGExchange(t.Context(), uuid.NewString(), IDJAGExchangeError, IDJAGRejectionNone)
+}
+
+func TestIDJAGRejectionFromValidator_MapsUnknownReasonsGenerically(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, IDJAGRejectionReason(idjag.ReasonAudienceMismatch), IDJAGRejectionFromValidator(idjag.ReasonAudienceMismatch))
+	require.Equal(t, IDJAGRejectionReason(idjag.ReasonResourceNotIndicated), IDJAGRejectionFromValidator(idjag.ReasonResourceNotIndicated))
+	require.Equal(t, IDJAGRejectionAssertionOther, IDJAGRejectionFromValidator(idjag.Reason("a_reason_added_later")))
+	require.Equal(t, IDJAGRejectionAssertionOther, IDJAGRejectionFromValidator(""))
+}
+
 // TestRecordSkillRead_PinsInstrumentAndDimensions pins the wiring a noop
 // meter cannot see: the instrument name and the three bounded attribute keys.
 func TestRecordSkillRead_PinsInstrumentAndDimensions(t *testing.T) {
@@ -537,4 +594,60 @@ func TestRecordSkillRead_IsNilSafe(t *testing.T) {
 	nilMetrics.RecordSkillRead(t.Context(), SurfaceHosting, SkillOriginDistribution)
 	empty := &Metrics{}
 	empty.RecordSkillRead(t.Context(), SurfacePlatform, SkillOriginEmbedded)
+}
+
+func TestRecordGatewayAdmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		admitted      bool
+		refusalReason string
+		wantOutcome   string
+	}{
+		{name: "refused", refusalReason: "project_scope_mismatch", wantOutcome: "refused"},
+		{name: "admitted", admitted: true, wantOutcome: "admitted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reader := sdkmetric.NewManualReader()
+			meter := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test")
+			m := NewMetrics(meter, testenv.NewLogger(t))
+			m.RecordGatewayAdmission(t.Context(), "workload", "project", tc.admitted, tc.refusalReason)
+			got := collectMetric(t, reader, InstrumentMCPGatewayAdmission)
+			sum, ok := got.Data.(metricdata.Sum[int64])
+			require.True(t, ok)
+			require.Len(t, sum.DataPoints, 1)
+			require.EqualValues(t, 1, sum.DataPoints[0].Value)
+			metricdatatest.AssertHasAttributes(t, got,
+				attr.McpGatewayCallerKind("workload"),
+				attr.McpGatewayType("project"),
+				attr.Outcome(tc.wantOutcome),
+			)
+			if tc.admitted {
+				_, hasRefusalReason := sum.DataPoints[0].Attributes.Value(attr.McpGatewayRefusalReason("").Key)
+				require.False(t, hasRefusalReason)
+			} else {
+				metricdatatest.AssertHasAttributes(t, got,
+					attr.McpGatewayRefusalReason(tc.refusalReason),
+				)
+			}
+		})
+	}
+}
+
+func TestRecordAgentGatewayRequest(t *testing.T) {
+	t.Parallel()
+	reader := sdkmetric.NewManualReader()
+	meter := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test")
+	m := NewMetrics(meter, testenv.NewLogger(t))
+	m.RecordAgentGatewayRequest(t.Context(), "org_test", "00000000-0000-0000-0000-000000000001")
+	got := collectMetric(t, reader, InstrumentMCPAgentGatewayRequest)
+	sum, ok := got.Data.(metricdata.Sum[int64])
+	require.True(t, ok)
+	require.Len(t, sum.DataPoints, 1)
+	require.EqualValues(t, 1, sum.DataPoints[0].Value)
+	metricdatatest.AssertHasAttributes(t, got,
+		attr.OrganizationID("org_test"),
+		attr.AgentID("00000000-0000-0000-0000-000000000001"),
+	)
 }

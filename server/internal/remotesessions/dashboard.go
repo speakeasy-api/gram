@@ -30,7 +30,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/registration"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urls"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -58,9 +60,14 @@ type serverIdentityRequest struct {
 	existingClientID    uuid.UUID
 	clientMode          string
 	clientConfiguration *gen.ServerIdentityClientConfiguration
+	// templateClientID, in manual mode, is the stored client whose upstream
+	// registration the new client reuses.
+	templateClientID uuid.NullUUID
 	// registrationMethod is "dcr" when auto mode must skip CIMD; otherwise it
 	// is empty or "cimd", both of which prefer CIMD.
 	registrationMethod string
+	// replacement is the explicit choice to replace the provider's bound client.
+	replacement *ClientReplacement
 }
 
 func (s *Service) CommitServerIdentityConfiguration(ctx context.Context, payload *gen.CommitServerIdentityConfigurationPayload) (*gen.CommitServerIdentityConfigurationResult, error) {
@@ -77,6 +84,11 @@ func (s *Service) CommitServerIdentityConfiguration(ctx context.Context, payload
 	target, err := s.authorizeServerIdentityTarget(ctx, logger, authCtx, req)
 	if err != nil {
 		return nil, err
+	}
+	if payload.TargetServerOnly != nil && *payload.TargetServerOnly {
+		if err := requireSingleServerIssuer(ctx, s.db, authCtx.ActiveOrganizationID, target); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.checkServerIdentityRequest(ctx, logger, authCtx, &req, target); err != nil {
 		return nil, err
@@ -118,6 +130,11 @@ func (s *Service) CommitServerIdentityConfiguration(ctx context.Context, payload
 	if err := commit.Lock(ctx, tx); err != nil {
 		return nil, identityOopsError(err, "lock identity configuration").LogError(ctx, logger)
 	}
+	if payload.TargetServerOnly != nil && *payload.TargetServerOnly {
+		if err := requireSingleServerIssuer(ctx, tx.DB(), authCtx.ActiveOrganizationID, target); err != nil {
+			return nil, err
+		}
+	}
 	if err := commit.Bind(ctx, tx, reg); err != nil {
 		return nil, identityOopsError(err, "bind identity client").LogError(ctx, logger)
 	}
@@ -132,8 +149,9 @@ func (s *Service) CommitServerIdentityConfiguration(ctx context.Context, payload
 	return result, nil
 }
 
-// authorizeServerIdentityTarget loads the MCP server and requires write access
-// to it and to every server sharing its user session issuer.
+// authorizeServerIdentityTarget requires write access to the target and any
+// servers explicitly named for replacement. Sharing sign-in does not confer
+// ownership of, or imply a write to, a sibling's offers.
 func (s *Service) authorizeServerIdentityTarget(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, req serverIdentityRequest) (mcpserversrepo.McpServer, error) {
 	mcpRepo := mcpserversrepo.New(s.db)
 	target, err := mcpRepo.GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
@@ -147,27 +165,14 @@ func (s *Service) authorizeServerIdentityTarget(ctx context.Context, logger *slo
 		return mcpserversrepo.McpServer{}, oops.E(oops.CodeUnexpected, err, "get MCP server").LogError(ctx, logger)
 	}
 
-	checks := []authz.Check{authz.MCPCheck(authz.ScopeMCPWrite, target.ID.String(), target.ProjectID.String())}
+	checks := []authz.Check{authz.MCPServer(authz.MCPServerIDOf(target.ID), authz.ProjectIDOf(target.ProjectID)).Write()}
 	if req.createProvider != nil || req.clientMode != serverIdentityClientModeExisting {
-		checks = append(checks, authz.Check{Scope: authz.ScopeProjectWrite, ResourceKind: "", ResourceID: authCtx.ProjectID.String(), Dimensions: nil})
+		checks = append(checks, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write())
 	}
-	// A user session issuer is not unique to one MCP server. The client binding
-	// this commit rewrites is keyed by issuer, and ResyncMCPServerRemoteSessionIssuers
-	// re-stamps every server carrying that issuer, so write access to the named
-	// target alone would let a caller repoint its siblings.
-	if target.UserSessionIssuerID.Valid {
-		sharing, err := mcpRepo.ListMCPServerIDsByUserSessionIssuerID(ctx, mcpserversrepo.ListMCPServerIDsByUserSessionIssuerIDParams{
-			ProjectID:           *authCtx.ProjectID,
-			UserSessionIssuerID: target.UserSessionIssuerID,
-		})
-		if err != nil {
-			return mcpserversrepo.McpServer{}, oops.E(oops.CodeUnexpected, err, "list MCP servers sharing the user session issuer").LogError(ctx, logger)
-		}
-		for _, id := range sharing {
-			if id == target.ID {
-				continue
-			}
-			checks = append(checks, authz.MCPCheck(authz.ScopeMCPWrite, id.String(), target.ProjectID.String()))
+	// An explicit replacement mutates only the named, confirmed servers.
+	if req.replacement != nil {
+		for _, id := range req.replacement.ServerIDs {
+			checks = append(checks, authz.MCPServer(authz.MCPServerIDOf(id), authz.ProjectIDOf(target.ProjectID)).Write())
 		}
 	}
 	if err := s.authz.Require(ctx, checks...); err != nil {
@@ -181,11 +186,11 @@ func (s *Service) authorizeServerIdentityTarget(ctx context.Context, logger *slo
 // project-level commit change bindings every project on an organization-level
 // user session issuer shares.
 func (s *Service) actorIsOrganizationAdmin(ctx context.Context, organizationID string) (bool, error) {
-	admin, err := s.authz.Evaluate(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: authz.ResourceKindOrg, ResourceID: organizationID, Dimensions: nil})
+	decision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.Org(authz.OrgIDFrom(organizationID)).Admin())
 	if err != nil {
 		return false, fmt.Errorf("evaluate organization admin: %w", err)
 	}
-	return admin, nil
+	return decision.AllAllowed, nil
 }
 
 // checkServerIdentityRequest checks what only this flow knows about: the MCP
@@ -247,9 +252,10 @@ func (s *Service) registrationResource(ctx context.Context, logger *slog.Logger,
 	return &out
 }
 
-// plan describes the request as an identity plan: the server's current
-// clients are replaced by the requested one. registrationResource is what a
-// registered client without scopes will discover at login.
+// plan describes the request as an identity plan: this server moves to the
+// requested client, and no client another server uses is unbound.
+// registrationResource is what a registered client without scopes will discover
+// at login.
 func (r serverIdentityRequest) plan(authCtx *contextvalues.AuthContext, orgAdmin bool, target mcpserversrepo.McpServer, registrationResource *ResourceScopes) IdentityPlan {
 	provider := UseProvider(r.providerID)
 	if r.createProvider != nil {
@@ -270,6 +276,7 @@ func (r serverIdentityRequest) plan(authCtx *contextvalues.AuthContext, orgAdmin
 			TokenEndpointAuthMethod: r.clientConfiguration.TokenEndpointAuthMethod,
 			Scope:                   r.clientConfiguration.Scope,
 			Audience:                r.clientConfiguration.Audience,
+			TemplateClientID:        r.templateClientID,
 		})
 	default:
 		client = RegisterClient(RegistrationPolicy{
@@ -296,6 +303,7 @@ func (r serverIdentityRequest) plan(authCtx *contextvalues.AuthContext, orgAdmin
 		Provider:            provider,
 		Client:              client,
 		Bound:               ReplaceBound,
+		Replacement:         r.replacement,
 		ResourceDisplay:     nil,
 	}
 }
@@ -343,6 +351,14 @@ func recheckServerIdentityTarget(ctx context.Context, tx pgx.Tx, projectID uuid.
 func identityOopsError(err error, message string) *oops.ShareableError {
 	var refusal *IdentityError
 	if !errors.As(err, &refusal) {
+		switch {
+		case errors.Is(err, clientsecrets.ErrUnattributed):
+			return oops.E(oops.CodeFailedPrecondition, err, "this client was stored without its organization, so its secret cannot be stored while the organization moves to its own encryption key; backfill the client's organization first")
+		case orgencryption.IsKeyProblem(err):
+			return oops.E(oops.CodeUnavailable, err, "the organization's encryption key is unavailable, so the client secret could not be stored; try again shortly")
+		case orgencryption.IsUnreadable(err):
+			return oops.E(oops.CodeConflict, err, "the source client's stored secret could not be read; enter a client_secret instead")
+		}
 		return oops.E(oops.CodeUnexpected, err, "%s", message)
 	}
 	code := oops.CodeUnexpected
@@ -368,8 +384,10 @@ func (s *Service) serverIdentityResultView(res IdentityResult, clientMode string
 	}
 	providerTier := scopeOf(res.Provider).String()
 	clientTier := conv.Ternary(res.Client.ProjectID.Valid, "project-specific", "organization-level")
-	status := conv.Ternary(clientMode == serverIdentityClientModeExisting, serverIdentityStatusLinked, serverIdentityStatusRegistered)
-	method := string(res.Method)
+	status := conv.Ternary(clientMode == serverIdentityClientModeExisting || res.Reused, serverIdentityStatusLinked, serverIdentityStatusRegistered)
+	// Reusing the provider's bound client links a stored client, as far as the
+	// caller can tell.
+	method := conv.Ternary(res.Reused, string(RegistrationLinked), string(res.Method))
 	providerPath := serverIdentityProviderPath(res.Provider.ID)
 	clientPath := serverIdentityClientPath(res.Provider.ID, res.Client.ID)
 	return &gen.CommitServerIdentityConfigurationResult{
@@ -395,12 +413,33 @@ func parseServerIdentityRequest(payload *gen.CommitServerIdentityConfigurationPa
 		existingClientID:    uuid.Nil,
 		clientMode:          payload.ClientMode,
 		clientConfiguration: payload.ClientConfiguration,
+		templateClientID:    uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 		registrationMethod:  conv.PtrValOr(payload.RegistrationMethod, ""),
+		replacement:         nil,
+	}
+	if conv.PtrValOr(payload.ReplaceClient, false) {
+		serverIDs := make([]uuid.UUID, 0, len(payload.ReplaceClientServerIds))
+		for _, raw := range payload.ReplaceClientServerIds {
+			serverID, err := uuid.Parse(raw)
+			if err != nil {
+				return serverIdentityRequest{}, fmt.Errorf("parse replace_client_server_ids: %w", err)
+			}
+			if serverID == uuid.Nil {
+				return serverIdentityRequest{}, errors.New("replace_client_server_ids must not contain the nil id")
+			}
+			serverIDs = append(serverIDs, serverID)
+		}
+		req.replacement = &ClientReplacement{ServerIDs: serverIDs}
+	} else if len(payload.ReplaceClientServerIds) > 0 {
+		return serverIdentityRequest{}, errors.New("replace_client_server_ids requires replace_client")
 	}
 	var err error
 	req.mcpServerID, err = uuid.Parse(payload.McpServerID)
 	if err != nil {
 		return serverIdentityRequest{}, fmt.Errorf("parse mcp_server_id: %w", err)
+	}
+	if req.mcpServerID == uuid.Nil {
+		return serverIdentityRequest{}, errors.New("mcp_server_id must not be the nil id")
 	}
 	if (payload.ProviderID == nil) == (payload.CreateProvider == nil) {
 		return serverIdentityRequest{}, errors.New("exactly one of provider_id or create_provider is required")
@@ -436,8 +475,8 @@ func parseServerIdentityRequest(payload *gen.CommitServerIdentityConfigurationPa
 		if payload.ExistingClientID != nil || payload.ClientConfiguration == nil {
 			return serverIdentityRequest{}, errors.New("auto client mode requires client_configuration and forbids existing_client_id")
 		}
-		if payload.ClientConfiguration.ClientID != nil || payload.ClientConfiguration.ClientSecret != nil {
-			return serverIdentityRequest{}, errors.New("auto client mode forbids client_id and client_secret")
+		if payload.ClientConfiguration.ClientID != nil || payload.ClientConfiguration.ClientSecret != nil || payload.ClientConfiguration.TemplateClientID != nil {
+			return serverIdentityRequest{}, errors.New("auto client mode forbids client_id, client_secret and template_client_id")
 		}
 	case serverIdentityClientModeManual:
 		if payload.ExistingClientID != nil || payload.ClientConfiguration == nil {
@@ -447,9 +486,20 @@ func parseServerIdentityRequest(payload *gen.CommitServerIdentityConfigurationPa
 		if clientID == "" {
 			return serverIdentityRequest{}, errors.New("manual client mode requires client_id")
 		}
+		if payload.ClientConfiguration.TemplateClientID != nil {
+			if payload.CreateProvider != nil {
+				return serverIdentityRequest{}, errors.New("template_client_id requires an existing provider")
+			}
+			templateID, err := uuid.Parse(*payload.ClientConfiguration.TemplateClientID)
+			if err != nil {
+				return serverIdentityRequest{}, fmt.Errorf("parse template_client_id: %w", err)
+			}
+			req.templateClientID = uuid.NullUUID{UUID: templateID, Valid: true}
+		}
 		secret := conv.PtrValOr(payload.ClientConfiguration.ClientSecret, "")
 		method := conv.PtrValOr(payload.ClientConfiguration.TokenEndpointAuthMethod, "")
-		if (method == string(TokenEndpointAuthMethodBasic) || method == string(TokenEndpointAuthMethodPost)) && secret == "" {
+		// A template may supply the secret; the commit checks that it does.
+		if (method == string(TokenEndpointAuthMethodBasic) || method == string(TokenEndpointAuthMethodPost)) && secret == "" && !req.templateClientID.Valid {
 			return serverIdentityRequest{}, fmt.Errorf("%s requires client_secret", method)
 		}
 	default:
@@ -604,4 +654,21 @@ func serverIdentityProviderPath(providerID uuid.UUID) string {
 
 func serverIdentityClientPath(providerID, clientID uuid.UUID) string {
 	return serverIdentityProviderPath(providerID) + "/clients/" + clientID.String()
+}
+
+// requireSingleServerIssuer fails before registration and again under the
+// issuer lock. A setup save must never repoint sibling servers, even when the
+// caller has permission to change them all.
+func requireSingleServerIssuer(ctx context.Context, db repo.DBTX, organizationID string, target mcpserversrepo.McpServer) error {
+	if !target.UserSessionIssuerID.Valid {
+		return nil
+	}
+	servers, err := repo.New(db).ListOrganizationMCPServersForUserSessionIssuer(ctx, repo.ListOrganizationMCPServersForUserSessionIssuerParams{OrganizationID: organizationID, UserSessionIssuerID: target.UserSessionIssuerID})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "Could not check shared sign-in configuration.")
+	}
+	if len(servers) != 1 || servers[0].ID != target.ID {
+		return oops.E(oops.CodeConflict, nil, "This server shares its sign-in configuration. Assign a dedicated User Identity issuer in server settings before saving setup credentials.")
+	}
+	return nil
 }

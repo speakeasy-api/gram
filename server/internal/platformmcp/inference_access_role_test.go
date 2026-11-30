@@ -41,6 +41,14 @@ func TestInferenceAccessRoleGrantIsNarrowAndDistinctFromMCP(t *testing.T) {
 	require.NotEqual(t, inferenceHash, mcpHash)
 }
 
+func TestInferenceAccessRoleOutputReportsSensitiveScopesAdded(t *testing.T) {
+	t.Parallel()
+	output := ConfigureInferenceAccessRoleOutput{Role: AccessRoleMutationSummary{Name: "Operators", Reference: "opaque-role", Version: "opaque-version", MCPAccess: MCPConnectSummary{DispositionRules: []string{}, BlockedDispositionRules: []string{}}}, ProjectID: uuid.NewString(), Scope: string(authz.ScopeInferenceExecute), Receipt: RiskMutationToolReceipt{ID: uuid.NewString()}}
+	require.NotContains(t, decodeKeys(t, output), "sensitive_scopes_added", "absent when the write added nothing sensitive")
+	output.SensitiveScopesAdded = []string{string(authz.ScopeLogRead)}
+	require.Contains(t, decodeKeys(t, output), "sensitive_scopes_added")
+}
+
 func TestExplicitAllProjectsInferenceGrantIsNotMCPAccess(t *testing.T) {
 	t.Parallel()
 	project := uuid.NewString()
@@ -57,7 +65,7 @@ func TestExplicitAllProjectsInferenceGrantIsNotMCPAccess(t *testing.T) {
 	allowed, err := authz.GrantsAuthorize(grants, authz.InferenceExecuteCheck(project))
 	require.NoError(t, err)
 	require.True(t, allowed, "an explicit all-projects grant authorizes inference in this project")
-	allowed, err = authz.GrantsAuthorize(grants, authz.MCPCheck(authz.ScopeMCPConnect, uuid.NewString(), project))
+	allowed, err = authz.GrantsAuthorize(grants, authz.MCPServer(authz.MCPServerIDFrom(uuid.NewString()), authz.ProjectIDFrom(project)).Connect())
 	require.NoError(t, err)
 	require.False(t, allowed, "inference grants cannot cause MCP role delivery or exposure approval")
 }

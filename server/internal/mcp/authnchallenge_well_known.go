@@ -3,9 +3,7 @@
 // metadata. Both routes resolve mcp_endpoints → mcp_servers first and
 // dispatch on mcp_servers.user_session_issuer_id — issuer-gated servers get
 // the new metadata shape keyed on the endpoint the request arrived at.
-// Servers without an mcp_endpoints row fall back to the legacy
-// toolsets.mcp_slug lookup, where the canonical server's issuer gates the
-// shape and toolsets without one fall through to wellknown.Resolve*.
+// A slug no endpoint holds is not found.
 
 package mcp
 
@@ -26,9 +24,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	"github.com/speakeasy-api/gram/server/internal/httpcache"
-	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcpendpoints"
 	mcpendpoints_repo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
@@ -116,13 +112,8 @@ type oauthAuthorizationServerMetadata struct {
 // — the only path a spec-compliant client constructs from a resource URL of
 // `<base>/mcp/{slug}`.
 //
-// Resolution mirrors ServePublic: try mcp_endpoints → mcp_servers first and,
-// on 404, fall back to the legacy toolsets.mcp_slug lookup. The resolved
-// path delegates to the shared per-backend dispatch
-// (ServeWellKnownProtectedResourceForServer); the fallback handles
-// toolset-backed servers that have no mcp_servers row yet (pre the
-// toolsets→mcp_servers migration) and preserves loadToolset's
-// custom-domain/platform-URL asymmetry.
+// Resolution mirrors ServePublic: mcp_endpoints → mcp_servers, delegating to
+// the shared per-backend dispatch (ServeWellKnownProtectedResourceForServer).
 func (s *Service) HandleGetProtectedResource(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	mcpSlug := chi.URLParam(r, "mcpSlug")
@@ -132,52 +123,27 @@ func (s *Service) HandleGetProtectedResource(w http.ResponseWriter, r *http.Requ
 
 	logger := s.logger.With(attr.SlogToolsetMCPSlug(mcpSlug))
 
-	mcpEndpoint, mcpServer, metaServer, err := s.ResolveMCPEndpointAndServer(ctx, logger, mcpSlug)
+	resolved, err := s.ResolveMCPEndpointAndServer(ctx, logger, mcpSlug)
+	mcpEndpoint, mcpServer, metaServer := resolved.Endpoint, resolved.Server, resolved.MetaServer
 	switch {
 	case err == nil:
 		if metaServer != nil {
 			return s.ServeWellKnownProtectedResourceForMetaServer(ctx, w, r, logger, mcpEndpoint, metaServer, mcproute.MCP)
 		}
 		return s.ServeWellKnownProtectedResourceForServer(w, r, logger, mcpEndpoint, mcpServer, mcproute.MCP)
-	case mcpendpoints.IsAddressMiss(err):
-		// Address miss: fall through to the legacy toolset lookup.
+	case mcpendpoints.IsAddressMiss(err), mcpendpoints.IsPolicyDenied(err):
+		// A denial must answer exactly as a miss, or it reveals the endpoint.
+		return oops.E(oops.CodeNotFound, err, publicMCPNotFoundMessage)
 	default:
 		return err
 	}
-
-	var customDomainID uuid.NullUUID
-	if domainCtx := customdomains.FromContext(ctx); domainCtx != nil {
-		customDomainID = uuid.NullUUID{UUID: domainCtx.DomainID, Valid: true}
-	}
-	toolset, hosting, alias, wrapperID, err := s.loadToolset(ctx, mcpSlug, customDomainID, false)
-	switch {
-	case errors.Is(err, errToolsetNotFound):
-		return oops.E(oops.CodeNotFound, err, "mcp server not found")
-	case err != nil:
-		return oops.E(oops.CodeUnexpected, err, "failed to load MCP server").LogError(ctx, s.logger)
-	}
-	s.recordToolsetSlugFallback(ctx, s.logger, mcpmetrics.LegacyFallbackWellKnownProtectedResource, mcpSlug, toolset, alias, wrapperID)
-
-	if hosting.UserSessionIssuerID.Valid {
-		endpoint := newResolvedMcpEndpointFromToolset(toolset, hosting, alias, mcproute.MCP)
-		if err := s.RequireUserSessionIssuer(ctx, endpoint); err != nil {
-			return err
-		}
-		return s.ServeGetProtectedResource(w, r, endpoint)
-	}
-
-	resourceURL, err := url.JoinPath(s.BaseURLForRequest(r), mcproute.MCP.String(), mcpSlug)
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "build legacy resource URL").LogError(ctx, s.logger)
-	}
-	return s.serveLegacyToolsetProtectedResource(ctx, w, r, logger, toolset, resourceURL)
 }
 
 // HandleGetAuthorizationServer serves RFC 8414 authorization-server metadata
 // at the canonical RFC path
 // `/.well-known/oauth-authorization-server/mcp/{mcpSlug}` — the only path a
 // spec-compliant client constructs from an issuer URL of `<base>/mcp/{slug}`.
-// Same resolve-first-then-fallback model as HandleGetProtectedResource.
+// Same resolution model as HandleGetProtectedResource.
 func (s *Service) HandleGetAuthorizationServer(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	mcpSlug := chi.URLParam(r, "mcpSlug")
@@ -187,49 +153,20 @@ func (s *Service) HandleGetAuthorizationServer(w http.ResponseWriter, r *http.Re
 
 	logger := s.logger.With(attr.SlogToolsetMCPSlug(mcpSlug))
 
-	mcpEndpoint, mcpServer, metaServer, err := s.ResolveMCPEndpointAndServer(ctx, logger, mcpSlug)
+	resolved, err := s.ResolveMCPEndpointAndServer(ctx, logger, mcpSlug)
+	mcpEndpoint, mcpServer, metaServer := resolved.Endpoint, resolved.Server, resolved.MetaServer
 	switch {
 	case err == nil:
 		if metaServer != nil {
 			return s.ServeWellKnownAuthorizationServerForMetaServer(ctx, w, r, logger, mcpEndpoint, metaServer, mcproute.MCP)
 		}
 		return s.ServeWellKnownAuthorizationServerForServer(w, r, logger, mcpEndpoint, mcpServer, mcproute.MCP)
-	case mcpendpoints.IsAddressMiss(err):
-		// Address miss: fall through to the legacy toolset lookup.
+	case mcpendpoints.IsAddressMiss(err), mcpendpoints.IsPolicyDenied(err):
+		// A denial must answer exactly as a miss, or it reveals the endpoint.
+		return oops.E(oops.CodeNotFound, err, publicMCPNotFoundMessage)
 	default:
 		return err
 	}
-
-	var customDomainID uuid.NullUUID
-	if domainCtx := customdomains.FromContext(ctx); domainCtx != nil {
-		customDomainID = uuid.NullUUID{UUID: domainCtx.DomainID, Valid: true}
-	}
-	toolset, hosting, alias, wrapperID, err := s.loadToolset(ctx, mcpSlug, customDomainID, false)
-	switch {
-	case errors.Is(err, errToolsetNotFound):
-		return oops.E(oops.CodeNotFound, err, "mcp server not found")
-	case err != nil:
-		return oops.E(oops.CodeUnexpected, err, "failed to load MCP server").LogError(ctx, s.logger)
-	}
-	s.recordToolsetSlugFallback(ctx, s.logger, mcpmetrics.LegacyFallbackWellKnownAuthorizationServer, mcpSlug, toolset, alias, wrapperID)
-
-	if hosting.UserSessionIssuerID.Valid {
-		endpoint := newResolvedMcpEndpointFromToolset(toolset, hosting, alias, mcproute.MCP)
-		if err := s.RequireUserSessionIssuer(ctx, endpoint); err != nil {
-			return err
-		}
-		return s.ServeGetAuthorizationServer(w, r, endpoint)
-	}
-
-	// The legacy /mcp OAuth machinery is keyed on the toolset's mcp_slug,
-	// which equals the requested slug on this fallback path. The resource URL
-	// mirrors HandleGetProtectedResource so the served issuer matches the
-	// protected-resource metadata's authorization_servers entry.
-	resourceURL, err := url.JoinPath(s.BaseURLForRequest(r), mcproute.MCP.String(), mcpSlug)
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "build legacy resource URL").LogError(ctx, s.logger)
-	}
-	return s.serveLegacyToolsetAuthorizationServer(ctx, w, r, logger, toolset, mcpSlug, resourceURL)
 }
 
 // ServeWellKnownProtectedResourceForServer serves RFC 9728 protected-resource
@@ -324,7 +261,7 @@ func (s *Service) ServeWellKnownAuthorizationServerForServer(
 		}
 		// The OAuth slug and the resource URL are both keyed on the endpoint
 		// the request arrived at, so a hosted server can carry several
-		// endpoints and none of them has to equal toolsets.mcp_slug. The
+		// endpoints. The
 		// resource URL mirrors ServeWellKnownProtectedResourceForServer so the
 		// served issuer matches the protected-resource metadata's
 		// authorization_servers entry.
@@ -402,9 +339,7 @@ func (s *Service) serveLegacyToolsetAuthorizationServer(ctx context.Context, w h
 
 // ServeGetProtectedResource is the post-resolution entry point for the
 // RFC 9728 protected-resource metadata response, called by
-// HandleGetProtectedResource after slug resolution. Emits the issuer-gated metadata shape; the
-// legacy non-issuer-gated fallback stays in HandleGetProtectedResource
-// because it depends on the toolsets row directly.
+// HandleGetProtectedResource after slug resolution. Emits the issuer-gated metadata shape.
 func (s *Service) ServeGetProtectedResource(w http.ResponseWriter, r *http.Request, endpoint *ResolvedMcpEndpoint) error {
 	ctx := r.Context()
 	baseURL := s.BaseURLForRequest(r)
@@ -427,11 +362,13 @@ func (s *Service) ServeGetProtectedResource(w http.ResponseWriter, r *http.Reque
 // ServeGetAuthorizationServer is the post-resolution entry point for the
 // RFC 8414 authorization-server metadata response, called by
 // HandleGetAuthorizationServer after slug resolution. Emits the issuer-gated
-// metadata shape; the legacy non-issuer-gated fallback stays in
-// HandleGetAuthorizationServer.
+// metadata shape.
 func (s *Service) ServeGetAuthorizationServer(w http.ResponseWriter, r *http.Request, endpoint *ResolvedMcpEndpoint) error {
 	ctx := r.Context()
 	baseURL := s.BaseURLForRequest(r)
+	if s.servesMCPHostIssuer(ctx, endpoint, baseURL) {
+		return s.serveMCPHostIssuerMetadata(w, r, endpoint, baseURL)
+	}
 	if !s.arrivedAtAuthorizationServer(ctx, endpoint, baseURL) {
 		return oops.E(oops.CodeNotFound, nil, "authorization server metadata is served on the issuer's host")
 	}
@@ -447,7 +384,15 @@ func (s *Service) ServeGetAuthorizationServer(w http.ResponseWriter, r *http.Req
 		grantTypes = append(grantTypes, "client_credentials")
 	}
 	var grantProfiles []string
+	idJAGAdvertised := false
 	if endpoint.idJAGConfigured {
+		// Fails closed: clients cache metadata, so omitting the grant on a transient error would outlive it.
+		idJAGAdvertised, err = s.idJAGAdvertised(ctx, endpoint.LogWith(s.logger), endpoint.OrganizationID, endpoint.UserSessionIssuerID, endpoint.CIMDAdmissionModeRaw)
+		if err != nil {
+			return oops.E(oops.CodeUnexpected, err, "load authorization server capabilities").LogError(ctx, s.logger)
+		}
+	}
+	if idJAGAdvertised {
 		grantTypes = append(grantTypes, oauthwire.GrantTypeJWTBearer)
 		grantProfiles = []string{oauthwire.GrantProfileIDJAG}
 	}
@@ -455,6 +400,52 @@ func (s *Service) ServeGetAuthorizationServer(w http.ResponseWriter, r *http.Req
 		grantTypes = append(grantTypes, oauthwire.GrantTypeJWTBearer)
 	}
 	return writeJSONMetadata(ctx, w, r, s.logger, s.authorizationServerMetadata(ctx, urls, endpoint.CIMDAdmissionModeRaw, grantTypes, grantProfiles))
+}
+
+// serveMCPHostIssuerMetadata serves, on the MCP host, the RFC 8414 document of
+// an endpoint whose issuer announces the authentication host, under the issuer
+// the MCP host announced before the issuer opted in: the endpoint's root on the
+// MCP host. Clients that signed in before then recorded that issuer, and
+// rediscover it to refresh, so without this document they cannot refresh or
+// tell that they must sign in again. RFC 8414 §3.3 requires the document's
+// issuer to match the URL it was retrieved from, so it is the MCP host root.
+// Its token and revocation endpoints are on the MCP host because only there
+// do client assertions signed for that issuer authenticate. Registration is
+// served there too, and authorization moves the browser to the authentication
+// host.
+//
+// It advertises only the authorization code and refresh token grants. The
+// assertion grants (JWT bearer, ID-JAG and client credentials) check their
+// audience against the authentication host issuer, so a client signing for
+// this document's issuer would be refused.
+//
+// An authorization a client starts from this document finishes on the
+// authentication host, whose authorization response carries the authentication
+// host issuer. A client enforcing RFC 9207 refuses that response as a mix-up,
+// so such a client can refresh through this document but cannot sign in again
+// through it. The authorization endpoint is still advertised because common
+// MCP clients refuse a document without one, which would leave them unable to
+// refresh at all.
+//
+// Every issuer that turns on use_authentication_host, and every MCP server
+// moved onto one, leaves clients holding the MCP host issuer, so this document
+// is needed for as long as issuers can still turn it on. Once every issuer has
+// it on and request logs show clients no longer use the MCP host issuer for
+// these servers (fetching this document, refreshing or revoking at the MCP
+// host token and revocation endpoints, or signing assertions for the issuer
+// alias), it and the alias can be removed. Clients can cache this document,
+// so its fetches alone do not show that.
+func (s *Service) serveMCPHostIssuerMetadata(w http.ResponseWriter, r *http.Request, endpoint *ResolvedMcpEndpoint, baseURL string) error {
+	ctx := r.Context()
+	urls, err := endpoint.AuthorizationServerURLs(baseURL)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "build OAuth server URLs").LogError(ctx, s.logger)
+	}
+	grantTypes := []string{
+		oauthwire.GrantTypeAuthorizationCode,
+		oauthwire.GrantTypeRefreshToken,
+	}
+	return writeJSONMetadata(ctx, w, r, s.logger, s.authorizationServerMetadata(ctx, urls, endpoint.CIMDAdmissionModeRaw, grantTypes, nil))
 }
 
 // authorizationServerMetadata builds an RFC 8414 metadata document for an

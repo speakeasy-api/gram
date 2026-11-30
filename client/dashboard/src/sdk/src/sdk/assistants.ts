@@ -7,15 +7,20 @@ import { assistantsDelete } from "../funcs/assistantsDelete.js";
 import { assistantsEnsureManaged } from "../funcs/assistantsEnsureManaged.js";
 import { assistantsGet } from "../funcs/assistantsGet.js";
 import { assistantsGetManaged } from "../funcs/assistantsGetManaged.js";
+import { assistantsInferIntent } from "../funcs/assistantsInferIntent.js";
 import { assistantsInterruptTurn } from "../funcs/assistantsInterruptTurn.js";
 import { assistantsList } from "../funcs/assistantsList.js";
+import { assistantsListExecutionProfiles } from "../funcs/assistantsListExecutionProfiles.js";
 import { assistantsSendMessage } from "../funcs/assistantsSendMessage.js";
+import { assistantsSetExecutionProfileChoice } from "../funcs/assistantsSetExecutionProfileChoice.js";
 import { assistantsUpdate } from "../funcs/assistantsUpdate.js";
-import { assistantsUpgradeIdentity } from "../funcs/assistantsUpgradeIdentity.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { Assistant } from "../models/components/assistant.js";
+import { AssistantExecutionProfile } from "../models/components/assistantexecutionprofile.js";
+import { AssistantIntent } from "../models/components/assistantintent.js";
 import { InterruptTurnResult } from "../models/components/interruptturnresult.js";
 import { ListAssistantsResult } from "../models/components/listassistantsresult.js";
+import { ListExecutionProfilesResult } from "../models/components/listexecutionprofilesresult.js";
 import { SendMessageResult } from "../models/components/sendmessageresult.js";
 import {
   CreateAssistantRequest,
@@ -38,9 +43,17 @@ import {
   GetManagedAssistantSecurity,
 } from "../models/operations/getmanagedassistant.js";
 import {
+  InferAssistantIntentRequest,
+  InferAssistantIntentSecurity,
+} from "../models/operations/inferassistantintent.js";
+import {
   InterruptAssistantTurnRequest,
   InterruptAssistantTurnSecurity,
 } from "../models/operations/interruptassistantturn.js";
+import {
+  ListAssistantExecutionProfilesRequest,
+  ListAssistantExecutionProfilesSecurity,
+} from "../models/operations/listassistantexecutionprofiles.js";
 import {
   ListAssistantsRequest,
   ListAssistantsSecurity,
@@ -50,13 +63,13 @@ import {
   SendAssistantMessageSecurity,
 } from "../models/operations/sendassistantmessage.js";
 import {
+  SetAssistantExecutionProfileChoiceRequest,
+  SetAssistantExecutionProfileChoiceSecurity,
+} from "../models/operations/setassistantexecutionprofilechoice.js";
+import {
   UpdateAssistantRequest,
   UpdateAssistantSecurity,
 } from "../models/operations/updateassistant.js";
-import {
-  UpgradeAssistantIdentityRequest,
-  UpgradeAssistantIdentitySecurity,
-} from "../models/operations/upgradeassistantidentity.js";
 import { unwrapAsync } from "../types/fp.js";
 
 export class Assistants extends ClientSDK {
@@ -156,6 +169,25 @@ export class Assistants extends ClientSDK {
   }
 
   /**
+   * inferIntent assistants
+   *
+   * @remarks
+   * Infer what the calling user is trying to do from their recent dashboard activity, so the Project Assistant can open with a specific offer of help instead of an empty prompt. The activity journal is sent by the dashboard and is not stored. Returns no goal when the activity is too thin to infer a task.
+   */
+  async inferIntent(
+    request: InferAssistantIntentRequest,
+    security?: InferAssistantIntentSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<AssistantIntent> {
+    return unwrapAsync(assistantsInferIntent(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
    * interruptTurn assistants
    *
    * @remarks
@@ -194,6 +226,25 @@ export class Assistants extends ClientSDK {
   }
 
   /**
+   * listExecutionProfiles assistants
+   *
+   * @remarks
+   * List the upstream credentials an assistant's turns use on each MCP server it reaches, per root trigger and per whether the turn acts for a user. Each server shows its current choice, or why it has none, and the credentials that can be chosen. Requires assistant read access.
+   */
+  async listExecutionProfiles(
+    request: ListAssistantExecutionProfilesRequest,
+    security?: ListAssistantExecutionProfilesSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<ListExecutionProfilesResult> {
+    return unwrapAsync(assistantsListExecutionProfiles(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
    * sendMessage assistants
    *
    * @remarks
@@ -213,6 +264,25 @@ export class Assistants extends ClientSDK {
   }
 
   /**
+   * setExecutionProfileChoice assistants
+   *
+   * @remarks
+   * Choose the upstream credential an assistant's turns use on one MCP server, for one root trigger and execution context: an auth client, no upstream authentication, or back to the choice the next turn makes on its own. Turns already running keep their choice; later turns use the new one. Turns that act for nobody can use shared credentials only. Choosing grants nothing: each request checks the turn may use the credential. Requires assistant write access.
+   */
+  async setExecutionProfileChoice(
+    request: SetAssistantExecutionProfileChoiceRequest,
+    security?: SetAssistantExecutionProfileChoiceSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<AssistantExecutionProfile> {
+    return unwrapAsync(assistantsSetExecutionProfileChoice(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
    * updateAssistant assistants
    *
    * @remarks
@@ -224,25 +294,6 @@ export class Assistants extends ClientSDK {
     options?: RequestOptions,
   ): Promise<Assistant> {
     return unwrapAsync(assistantsUpdate(
-      this,
-      request,
-      security,
-      options,
-    ));
-  }
-
-  /**
-   * upgradeAssistantIdentity assistants
-   *
-   * @remarks
-   * Give an existing assistant an agent and per-trigger workload identities. By default a new agent is created with access to every MCP server and skill in the project and to administering this assistant. Passing agent_id points the assistant at an existing agent of the project instead; that agent keeps its policy and gains administration of this assistant. Either way the agent is managed like any other agent afterwards. Existing assistants are never upgraded implicitly; repeating the upgrade is safe.
-   */
-  async upgradeIdentity(
-    request: UpgradeAssistantIdentityRequest,
-    security?: UpgradeAssistantIdentitySecurity | undefined,
-    options?: RequestOptions,
-  ): Promise<Assistant> {
-    return unwrapAsync(assistantsUpgradeIdentity(
       this,
       request,
       security,

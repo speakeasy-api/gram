@@ -16,8 +16,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcpaccess"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpidentity"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -28,12 +30,51 @@ import (
 type consentMemberOutcome struct {
 	// Slug identifies the source independently of its display name.
 	Slug string `json:"slug"`
+	// ServerID identifies the source across slug changes. Empty in captures
+	// made before it was recorded.
+	ServerID uuid.UUID `json:"server_id,omitzero"`
 	// Name is the source's display name.
 	Name string `json:"name"`
 	// Status distinguishes verified access, sign-in issues, and outages.
 	Status gatewayServerStatus `json:"status"`
-	// Label is shared by the server list and the tool picker.
+	// Label is the stored status text, generic for a listing failure; the live server list names the cause.
 	Label string `json:"label"`
+
+	// address is an address Speakeasy did not dial that stopped the source.
+	address guardian.AddressFailure
+
+	// signInAddress says that address is its sign-in provider's.
+	signInAddress bool
+
+	// cause is the listing failure's code; host names the upstream only when it failed.
+	cause mcpconnectionattempts.Code
+	host  string
+}
+
+// listingFailureStatus is a member's status after its listing failed with lost; configured is what its cards say.
+func listingFailureStatus(lost error, configured gatewayServerStatus) gatewayServerStatus {
+	if refusedSignIn(lost) {
+		// The service's card explains why company sign-in refused this account.
+		return gatewayServerChainPending
+	}
+	if _, credential := errors.AsType[memberCredentialError](lost); credential {
+		switch configured {
+		case gatewayServerConnected, gatewayServerReconnect:
+			return gatewayServerReconnect
+		case gatewayServerNoSignIn, gatewayServerNotSetUp:
+			return gatewayServerNotSetUp
+		case gatewayServerNotConnected:
+			return gatewayServerNotConnected
+		case gatewayServerChained, gatewayServerChainPending:
+			return gatewayServerChainPending
+		case gatewayServerUnavailable, gatewayServerNoAccess:
+		}
+		return gatewayServerUnavailable
+	}
+	if denied, ok := errors.AsType[*oops.ShareableError](lost); ok && (denied.Code == oops.CodeForbidden || denied.Code == oops.CodeNotFound) {
+		return gatewayServerNoAccess
+	}
+	return gatewayServerUnavailable
 }
 
 // captureGatewayConsentInventory captures one complete attempt before rendering
@@ -46,7 +87,9 @@ type consentMemberOutcome struct {
 func (s *Service) captureGatewayConsentInventory(r *http.Request, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, view *gatewayConsentView) (string, error) {
 	ctx := r.Context()
 	reservation := consentToolInventory{
-		CompletedAt: time.Time{}, BackendHash: "", StateID: state.ID, Attempt: uuid.NewString(), Resource: endpointToolSelectionResource(endpoint), Tools: []consentInventoryTool{}, ExpectedCursor: "", Complete: false, McpSessionID: "", MemberOutcomes: nil, MemberBindings: nil,
+		TypedGateway:     true,
+		DirectAuthClient: nil,
+		CompletedAt:      time.Time{}, BackendHash: "", StateID: state.ID, Attempt: uuid.NewString(), Resource: endpointToolSelectionResource(endpoint), Tools: []consentInventoryTool{}, ExpectedCursor: "", Complete: false, McpSessionID: "", MemberOutcomes: nil, MemberBindings: nil,
 	}
 	if err := s.consentToolInventoryCache.Store(ctx, reservation); err != nil {
 		return "", fmt.Errorf("%w: reserve gateway capture: %w", errConsentInventoryUnavailable, err)
@@ -134,15 +177,19 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 	// when it reaches at least one member, as its token exchange requires.
 	if s.authz != nil && private && !organizationGateway {
 		connectResourceID := endpoint.connectResourceID()
-		if err := s.authz.Require(ctx, authz.MCPCheck(authz.ScopeMCPConnect, connectResourceID.String(), endpoint.ProjectID.String())); err != nil {
+		if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(connectResourceID), authz.ProjectIDOf(endpoint.ProjectID)).Connect()); err != nil {
 			return nil, nil, nil, fmt.Errorf("authorize consent inventory access: %w", mcpaccess.ServerPermissionDenied(err, s.requestAccessURL(ctx, connectResourceID.String(), endpoint.Slug)))
 		}
 	}
 
 	gate := &metaGateContext{
-		projectID:    endpoint.ProjectID,
-		metaServerID: endpoint.MetaMcpServerID.UUID,
-		// Agent gateways reach no consent page.
+		caller:           emptyGatewayCaller(),
+		fromRequest:      mcpconnectionattempts.FromRequest(r),
+		skippedUpstreams: nil,
+		request:          nil,
+		projectID:        endpoint.ProjectID,
+		metaServerID:     endpoint.MetaMcpServerID.UUID,
+		// This consent inventory has no machine caller.
 		agentID:             uuid.Nil,
 		organizationGateway: organizationGateway,
 		organizationID:      endpoint.OrganizationID,
@@ -154,10 +201,12 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 		chainUpstream:       nil,
 		catalog:             nil,
 		consentDiagnostics:  nil,
+		catalogRecoveryOnly: false,
 		catalogRef:          nil,
 		authentication:      nil,
 		unapprovedMembers:   nil,
 		hiddenMembers:       nil,
+		deniedMembers:       nil,
 		execute:             false,
 		discoveryMode:       "",
 		authenticated:       subject.Kind != urn.SessionSubjectKindAnonymous,
@@ -168,6 +217,9 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 		apiKeyID:            "",
 		protocolVersion:     mcpversions.Resolution{Declared: "", InEffect: mcpversions.DefaultInEffect},
 		connectURL:          "",
+		agentFix:            nil,
+		skillsOverMCP:       nil,
+		servedCredentials:   nil,
 	}
 	switch subject.Kind {
 	case urn.SessionSubjectKindUser:
@@ -182,7 +234,6 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 	if organizationGateway && len(members) == 0 {
 		return nil, nil, nil, fmt.Errorf("authorize consent inventory access: %w", mcpaccess.ServerPermissionDenied(oops.E(oops.CodeForbidden, authz.ErrDenied, "subject cannot access any gateway members"), ""))
 	}
-	picks := chooseConsentUpstreamClientPicks(endpoint, members, view.cards)
 	memberAuth, err := s.gatewayConsentAuthChoices(ctx, r, endpoint, subject, members, view.cards)
 	if err != nil {
 		return nil, nil, nil, oops.E(oops.CodeUnavailable, err, "read gateway credential choices").LogError(ctx, logger)
@@ -193,26 +244,14 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 		if member.backend != metaMemberBackendProxied {
 			continue
 		}
-		if memberAuth != nil {
-			res, resolveErr := s.resolveMemberAuthChoice(ctx, endpoint, *member, memberAuth[member.serverID], subject)
-			s.applyMemberAuthClient(ctx, member, res, resolveErr)
-			// As at runtime, a resolved client was checked against the member,
-			// which authorizes its registration without a sign-in link.
-			member.typedAuthClient = member.upstreamUnavailable == nil && res.outcome == authClientResolved && member.chosenClientID.Valid
-			continue
-		}
-		clientID, chosen := picks[member.serverID]
-		res, resolveErr := s.resolveAuthClientForConsent(ctx, endpoint.OrganizationID, member.serverID, member.projectID, uuid.NullUUID{UUID: clientID, Valid: chosen}, subject)
-		s.applyMemberAuthClient(ctx, member, res, resolveErr)
+		res, resolveErr := s.resolveMemberAuthChoice(ctx, endpoint, *member, memberAuth[member.serverID], subject)
+		s.applyMemberAuthClient(ctx, endpoint.OrganizationID, member, res, resolveErr)
 	}
-	gate.memberChoices = &memberChoices{selector: nil, enforced: false, subject: subject, profile: false, metaServerID: endpoint.MetaMcpServerID, onlyChosen: false, chosen: nil, resolve: func(ctx context.Context, member metaMember) (map[uuid.UUID]remotesessions.UpstreamToken, error) {
-		if member.typedAuthClient {
-			return s.remoteChallengeMgr.ResolveAuthClientAccessTokens(ctx, remotesessions.AuthClientTokenRequest{
-				ProjectID: member.projectID, OrganizationID: endpoint.OrganizationID, UserSessionIssuerID: endpoint.UserSessionIssuerID,
-				Subject: subject, RegistrationID: member.chosenClientID.UUID, SkipUnusable: true,
-			})
-		}
-		return s.remoteChallengeMgr.ResolveClientAccessTokens(ctx, member.projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject, member.chosenClientID.UUID, true)
+	gate.memberChoices = &memberChoices{selector: nil, consentPreview: true, subject: subject, profile: false, unchosen: false, metaServerID: endpoint.MetaMcpServerID, onlyChosen: false, readOnly: false, chosen: nil, resolve: func(ctx context.Context, member metaMember) (map[uuid.UUID]remotesessions.UpstreamToken, error) {
+		return s.remoteChallengeMgr.ResolveAuthClientAccessTokens(ctx, remotesessions.AuthClientTokenRequest{
+			ProjectID: member.projectID, OrganizationID: endpoint.OrganizationID, UserSessionIssuerID: endpoint.UserSessionIssuerID,
+			Subject: subject, RegistrationID: member.chosenClientID.UUID, SkipUnusable: true, Attribution: consentRefreshAttribution(s.aiCatalog.SnapshotFor(ctx), r, endpoint, challengeState),
+		})
 	}, mu: sync.Mutex{}, byServer: map[uuid.UUID]*memberTokens{}}
 	var signInID uuid.UUID
 	if challengeState.SignInID != nil {
@@ -223,13 +262,14 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 	for _, member := range members {
 		ids = append(ids, member.serverID)
 	}
-	backendHashes, err := s.catalogMemberConfigurations(ctx, endpoint.OrganizationID, ids)
+	backendHashes, _, err := s.catalogMemberConfigurations(ctx, endpoint.OrganizationID, ids)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	unavailableMembers := []unavailableMember{}
 	captured := map[string]*memberCatalog{}
-	inventory, err := s.collectGatewayTools(ctx, logger, gate, members, &unavailableMembers, captured)
+	// Listing every member's tools for the consent page names none of them,
+	// so it records no authorization check for any.
+	inventory, unavailableMembers, err := s.collectGatewayTools(authz.WithoutChallenges(ctx), logger, gate, members, true, captured)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -255,25 +295,24 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 			}
 		} else if member.authClient != nil && member.authClient.reason == authClientReasonAmbiguous {
 			status = gatewayServerNotSetUp
-		} else if failure := failures[member.slug]; failure != nil {
-			if _, credential := errors.AsType[memberCredentialError](failure); credential {
-				switch configuredStatus[member.slug] {
-				case gatewayServerConnected, gatewayServerReconnect:
-					status = gatewayServerReconnect
-				case gatewayServerNoSignIn, gatewayServerNotSetUp:
-					status = gatewayServerNotSetUp
-				case gatewayServerNotConnected:
-					status = gatewayServerNotConnected
-				case gatewayServerChained, gatewayServerChainPending:
-					status = gatewayServerChainPending
-				default:
-					status = gatewayServerUnavailable
-				}
-			} else if denied, ok := errors.AsType[*oops.ShareableError](failure); ok && (denied.Code == oops.CodeForbidden || denied.Code == oops.CodeNotFound) {
-				status = gatewayServerNoAccess
+		} else if lost := failures[member.slug]; lost != nil {
+			status = listingFailureStatus(lost, configuredStatus[member.slug])
+		}
+		address, signInAddress := guardian.AddressFine, false
+		cause, host := mcpconnectionattempts.Code{}, ""
+		if lost := failures[member.slug]; status == gatewayServerUnavailable {
+			address, signInAddress = memberAddressCause(lost)
+			listed, recorded := gate.listingFailureHappened(member, lost)
+			if code, rejected := adminCredentialRejected(lost); rejected {
+				listed, recorded = code, true
+			}
+			if lost != nil && recorded {
+				cause, host = listed, memberUpstreamHost(lost)
 			}
 		}
-		outcomes = append(outcomes, consentMemberOutcome{Slug: member.slug, Name: conv.Default(member.name, member.slug), Status: status, Label: (gatewayServer{Slug: member.slug, Name: member.name, Status: status, ConnectClientID: "", ServerID: "", Hidden: false, cardIDs: nil, Auth: nil}).StatusLabel()})
+		// Stored for later readers, so it names no cause that may have passed.
+		label := (gatewayServer{Slug: member.slug, Name: member.name, Status: status, ConnectClientID: "", ServerID: "", Hidden: false, cardIDs: nil, providerOutage: false, connectionDown: false, address: address, signInAddress: signInAddress, cause: mcpconnectionattempts.Code{}, upstreamHost: "", Auth: nil}).StatusLabel()
+		outcomes = append(outcomes, consentMemberOutcome{Slug: member.slug, ServerID: member.serverID, Name: conv.Default(member.name, member.slug), Status: status, Label: label, address: address, signInAddress: signInAddress, cause: cause, host: host})
 	}
 	tools := make([]consentInventoryTool, 0, len(inventory))
 	toolMembers := map[string]connectionCatalogMember{}
@@ -290,9 +329,14 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 			}
 			authBinding = &connectionCatalogAuth{ClientID: clientID, RegistrationID: member.chosenClientID}
 		}
-		toolMembers[member.slug] = connectionCatalogMember{ServerID: member.serverID, ProjectID: member.projectID, BackendHash: backendHashes[member.serverID], Auth: authBinding}
+		toolMembers[member.slug] = connectionCatalogMember{ServerID: member.serverID, ProjectID: member.projectID, BackendHash: backendHashes[member.serverID].hash, TypedBackendHash: backendHashes[member.serverID].typedHash, TypedApproval: false, Auth: authBinding}
 	}
 	for _, tool := range inventory {
+		// Local tools are not approved one by one: access to them follows
+		// access to the member, so they are never part of what is consented.
+		if tool.local {
+			continue
+		}
 		var hints []string
 		if a := tool.entry.Annotations; a != nil {
 			hints = trueAnnotationValues(&types.ToolAnnotations{Title: nil, ReadOnlyHint: a.ReadOnlyHint, DestructiveHint: a.DestructiveHint, IdempotentHint: a.IdempotentHint, OpenWorldHint: a.OpenWorldHint})
@@ -306,4 +350,10 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 		})
 	}
 	return tools, toolMembers, outcomes, nil
+}
+
+// refusedSignIn reports a member whose company sign-in Speakeasy refused to vouch for.
+func refusedSignIn(err error) bool {
+	failure, ok := errors.AsType[memberConnectionError](err)
+	return ok && (failure.code == mcpconnectionattempts.CodeUnmanagedAccount || failure.code == mcpconnectionattempts.CodeIneligibleIdentity)
 }

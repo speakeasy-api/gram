@@ -23,7 +23,7 @@ type sessionTokenRevoker interface {
 	RevokeToken(context.Context, string) error
 }
 type agentSessionRevoker interface {
-	SoftDeleteAgentSubjectSessions(context.Context, remoterepo.DBTX, urn.SessionSubject, uuid.UUID, uuid.UUID, string, pgtype.Timestamptz, bool) ([]remotesessions.RevokedCredentials, error)
+	SoftDeleteAgentSubjectSessions(context.Context, remoterepo.DBTX, urn.SessionSubject, uuid.UUID, uuid.UUID, string, uuid.UUID, pgtype.Timestamptz, bool) ([]remotesessions.RevokedCredentials, error)
 	RevokeAllDetached(context.Context, []remotesessions.RevokedCredentials)
 }
 
@@ -54,6 +54,7 @@ func (s *Service) ListSessions(ctx context.Context, payload *gen.ListSessionsPay
 	rows, err := repo.New(s.db).ListManagedAgentSessions(ctx, repo.ListManagedAgentSessionsParams{
 		OrganizationID: human.Auth.ActiveOrganizationID,
 		AgentSubject:   urn.NewAgentSubject(agent.ID).String(),
+		AgentID:        agent.ID,
 		Cursor:         cursor, LimitValue: int32(limit + 1),
 	})
 	if err != nil {
@@ -70,7 +71,16 @@ func (s *Service) ListSessions(ctx context.Context, payload *gen.ListSessionsPay
 			ID: row.ID.String(), IssuerID: row.UserSessionIssuerID.String(), IssuerSlug: row.IssuerSlug,
 			CreatedAt: row.CreatedAt.Time.Format(time.RFC3339Nano), ExpiresAt: row.ExpiresAt.Time.Format(time.RFC3339Nano),
 			RefreshExpiresAt: row.RefreshExpiresAt.Time.Format(time.RFC3339Nano),
-			ProjectID:        nil, ClientName: nil, AuthorizerUserID: nil, LastUsedAt: nil,
+			SubjectKind:      "agent",
+			ProjectID:        nil, ClientName: nil, AuthorizerUserID: nil, LastUsedAt: nil, WorkloadSubject: nil,
+		}
+		// The query returns the agent's own sessions and its workloads' sessions;
+		// a workload one says which workload signed in.
+		if row.SubjectUrn.Kind == urn.SessionSubjectKindWorkload {
+			if _, external, err := row.SubjectUrn.Workload(); err == nil {
+				item.SubjectKind = "workload"
+				item.WorkloadSubject = &external
+			}
 		}
 		if row.ProjectID.Valid {
 			value := row.ProjectID.UUID.String()
@@ -139,7 +149,7 @@ func (s *Service) RevokeSession(ctx context.Context, payload *gen.RevokeSessionP
 	if row.IssuerProjectID.Valid {
 		issuerProjectID = row.IssuerProjectID.UUID
 	}
-	upstream, err := s.sessionRevoker.SoftDeleteAgentSubjectSessions(ctx, tx, subject, row.UserSessionIssuerID, issuerProjectID, human.Auth.ActiveOrganizationID, row.DeletedAt, row.AlreadyRevoked)
+	upstream, err := s.sessionRevoker.SoftDeleteAgentSubjectSessions(ctx, tx, subject, row.UserSessionIssuerID, issuerProjectID, human.Auth.ActiveOrganizationID, row.ID, row.DeletedAt, row.AlreadyRevoked)
 	if err != nil {
 		return fmt.Errorf("revoke agent upstream sessions: %w", err)
 	}

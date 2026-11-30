@@ -3,6 +3,7 @@ package assistants
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -21,26 +22,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-func TestLegacyTurnUserID(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, source, payload, creator, want string
-	}{
-		{name: "dashboard sender", source: sourceKindDashboard, payload: `{"user_id":"sender"}`, creator: "owner", want: "sender"},
-		{name: "dashboard without sender", source: sourceKindDashboard, payload: `{}`, creator: "owner", want: "owner"},
-		{name: "slack", source: sourceKindSlack, payload: `{"team_id":"T","user_id":"U"}`, creator: "owner", want: "owner"},
-		{name: "wake with captured requester", source: sourceKindWake, payload: `{"identity_version":1,"requester_user_id":"requester"}`, creator: "owner", want: "owner"},
-		{name: "no creator", source: sourceKindCron, payload: `{}`, creator: "", want: ""},
-		{name: "OAuth continuation", source: sourceKindDashboard, payload: `{"gram_event_kind":"assistant_mcp_auth","_gram_resume_user_id":"initiator"}`, creator: "owner", want: "owner"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := legacyTurnUserID(assistantRecord{CreatedByUserID: tc.creator}, assistantThreadRecord{SourceKind: tc.source}, assistantThreadEventRecord{NormalizedPayloadJSON: []byte(tc.payload)})
-			require.Equal(t, tc.want, got)
-		})
-	}
-}
-
 func TestSelectTurnUser(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -51,6 +32,10 @@ func TestSelectTurnUser(t *testing.T) {
 		{name: "mapped Slack", source: sourceKindSlack, payload: `{"team_id":"workspace-a","user_id":"slack-sender"}`, mapped: "sender", owner: "owner", want: "sender"},
 		{name: "unmapped Slack", source: sourceKindSlack, payload: `{"team_id":"workspace-a","user_id":"slack-sender"}`, owner: "owner", want: "owner"},
 		{name: "mapping unavailable", source: sourceKindSlack, payload: `{"team_id":"workspace-a","user_id":"slack-sender"}`, lookupErr: errors.New("unavailable"), owner: "owner", want: "owner"},
+		{name: "mapped Speakeasy Slack app", source: sourceKindSpeakeasySlack, payload: `{"team_id":"workspace-a","user_id":"slack-sender"}`, mapped: "sender", owner: "owner", want: "sender"},
+		{name: "unmapped Speakeasy Slack app never acts as owner", source: sourceKindSpeakeasySlack, payload: `{"team_id":"workspace-a","user_id":"slack-sender"}`, owner: "owner", wantErr: true},
+		{name: "Speakeasy Slack app mapping unavailable", source: sourceKindSpeakeasySlack, payload: `{"team_id":"workspace-a","user_id":"slack-sender"}`, lookupErr: errors.New("unavailable"), owner: "owner", wantErr: true},
+		{name: "Speakeasy Slack app without sender", source: sourceKindSpeakeasySlack, payload: `{}`, owner: "owner", wantErr: true},
 		{name: "dashboard sender", source: sourceKindDashboard, payload: `{"user_id":"sender"}`, owner: "owner", want: "sender"},
 		{name: "ordinary trigger", source: sourceKindCron, payload: `{}`, owner: "owner", want: "owner"},
 		{name: "wake requester", source: sourceKindWake, payload: `{"identity_version":1,"requester_user_id":"requester"}`, owner: "owner", want: "requester"},
@@ -95,17 +80,29 @@ func seedProjectRead(t *testing.T, db *pgxpool.Pool, user string, project uuid.U
 	require.NoError(t, err)
 }
 
-func TestTurnUserIDLegacyAssistantRunsWithoutCreator(t *testing.T) {
+func TestProcessThreadEventsFailsUnconfiguredAssistantTerminally(t *testing.T) {
 	t.Parallel()
-	db, err := assistantsInfra.CloneTestDatabase(t, "turn_identity_legacy")
+	conn, err := assistantsInfra.CloneTestDatabase(t, "turn_identity_unconfigured_terminal")
 	require.NoError(t, err)
-	project, assistantID, _, _ := insertAssistantFixture(t, db)
-	core := newProvisioningCore(t, db)
-	assistant := assistantRecord{ID: assistantID, ProjectID: project, OrganizationID: "org-test", CreatedByUserID: ""}
-	identity, err := core.resolveTurnIdentity(t.Context(), assistant, assistantThreadRecord{SourceKind: sourceKindWake}, assistantThreadEventRecord{NormalizedPayloadJSON: []byte(`{"identity_version":1,"requester_user_id":"not-a-member"}`)})
+	projectID, assistantID, _, threadID := insertAssistantFixture(t, conn)
+	logger := testenv.NewLogger(t)
+	var dispatched atomic.Pointer[string]
+	core := NewServiceCore(logger, testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), conn, nil, nil, testRuntimeBackend{backend: runtimeBackendGKE, runTurnToken: &dispatched}, nil, nil, nil, telemetry.NewStub(logger), nil, newTestAuditLogger(), testIdentityService, newTestAuthzEngine(t, conn))
+
+	_, err = core.AdmitPendingThreads(t.Context(), assistantID)
 	require.NoError(t, err)
-	require.Empty(t, identity.UserID)
-	require.False(t, identity.AgentBacked)
+	result, err := core.ProcessThreadEvents(t.Context(), projectID, threadID)
+	require.NoError(t, err)
+	require.True(t, result.RetryAdmission)
+	require.False(t, result.ProcessedAnyEvent)
+	require.Nil(t, dispatched.Load(), "a turn without an agent identity must fail before dispatching to the runtime")
+
+	event, err := assistantsrepo.New(conn).GetLatestAssistantThreadEventByThreadID(t.Context(), assistantsrepo.GetLatestAssistantThreadEventByThreadIDParams{AssistantThreadID: threadID, ProjectID: projectID})
+	require.NoError(t, err)
+	require.Equal(t, eventStatusFailed, event.Status)
+	require.EqualValues(t, 1, event.Attempts)
+	require.True(t, event.LastError.Valid)
+	require.Contains(t, event.LastError.String, "not configured")
 }
 
 func TestTurnUserIDAgentBackedRequiresMembershipAndProjectAccess(t *testing.T) {
@@ -114,7 +111,7 @@ func TestTurnUserIDAgentBackedRequiresMembershipAndProjectAccess(t *testing.T) {
 	require.NoError(t, err)
 	project := newProvisioningProject(t, db, "turn-identity-active")
 	core := newProvisioningCore(t, db)
-	record, err := core.CreateAssistant(t.Context(), "org-test", project, "user-1", "Turn identity", "openai/gpt-4o-mini", "", nil, nil, 300, 1, StatusActive, true, nil)
+	record, err := core.CreateAssistant(t.Context(), "org-test", project, "user-1", "Turn identity", "openai/gpt-4o-mini", "", nil, nil, 300, 1, StatusActive, true, nil, nil)
 	require.NoError(t, err)
 	thread := assistantThreadRecord{SourceKind: sourceKindWake}
 	wake := func(requester string) assistantThreadEventRecord {
@@ -141,7 +138,7 @@ func TestProcessThreadEventsFailsRejectedIdentityTerminally(t *testing.T) {
 	projectID, assistantID, _, threadID := insertAssistantFixture(t, conn)
 	logger := testenv.NewLogger(t)
 	core := NewServiceCore(logger, testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), conn, nil, nil, testRuntimeBackend{backend: runtimeBackendGKE}, nil, nil, nil, telemetry.NewStub(logger), nil, newTestAuditLogger(), testIdentityService, newTestAuthzEngine(t, conn))
-	upgraded, err := core.UpgradeAssistantIdentity(t.Context(), assistantidentity.ProvisionParams{OrganizationID: "org-test", ProjectID: projectID, AssistantID: assistantID, ActorUserID: "user-1", AgentID: uuid.Nil, AgentName: ""})
+	upgraded, err := core.UpgradeAssistantIdentity(t.Context(), assistantidentity.ProvisionParams{OrganizationID: "org-test", ProjectID: projectID, AssistantID: assistantID, ActorUserID: "user-1", Staff: nil})
 	require.NoError(t, err)
 	_, err = agentrepo.New(conn).SuspendAgent(t.Context(), agentrepo.SuspendAgentParams{OrganizationID: "org-test", ID: uuid.MustParse(*upgraded.AgentID)})
 	require.NoError(t, err)
@@ -184,7 +181,7 @@ func TestIngressPayloadCannotPoseAsWakeRequester(t *testing.T) {
 	require.NoError(t, err)
 	project := newProvisioningProject(t, db, "turn-identity-spoof")
 	core := newProvisioningCore(t, db)
-	record, err := core.CreateAssistant(t.Context(), "org-test", project, "user-1", "Spoof target", "openai/gpt-4o-mini", "", nil, nil, 300, 1, StatusActive, true, nil)
+	record, err := core.CreateAssistant(t.Context(), "org-test", project, "user-1", "Spoof target", "openai/gpt-4o-mini", "", nil, nil, 300, 1, StatusActive, true, nil, nil)
 	require.NoError(t, err)
 	seedProjectRead(t, db, "user-1", project)
 	seedProjectRead(t, db, "user-2", project)

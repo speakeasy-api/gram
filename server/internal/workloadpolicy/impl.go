@@ -36,12 +36,14 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/agentmanagement"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/audit/securityevent"
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	"github.com/speakeasy-api/gram/server/internal/issuerurl"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/mv"
@@ -56,7 +58,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/workloadpolicy/repo"
 )
 
-// Tier names in audit snapshots. A subject can be admitted at both tiers
+// Tier names in audit snapshots and the withdraw response. A subject can be admitted at both tiers
 // independently and withdrawing one leaves the other in force, so an entry that
 // does not say which tier it describes cannot be acted on.
 const (
@@ -145,7 +147,7 @@ type tenancy struct {
 	actorEmail     *string
 }
 
-func (s *Service) resolve(ctx context.Context, scope authz.Scope, explicitProject *string) (tenancy, error) {
+func (s *Service) resolve(ctx context.Context, permission func(authz.WorkloadCollection) authz.Check, explicitProject *string) (tenancy, error) {
 	selectedProject := explicitProject != nil
 	if selectedProject {
 		if strings.TrimSpace(*explicitProject) == "" {
@@ -178,12 +180,7 @@ func (s *Service) resolve(ctx context.Context, scope authz.Scope, explicitProjec
 	// organization is the resource the check names. There is no per-workload
 	// resource a grant could narrow to, which is why the dashboard treats this
 	// scope as unrestricted.
-	if err := s.authz.Require(ctx, authz.Check{
-		Scope:        scope,
-		ResourceKind: "",
-		ResourceID:   authCtx.ActiveOrganizationID,
-		Dimensions:   nil,
-	}); err != nil {
+	if err := s.authz.Require(ctx, permission(authz.Workloads(authz.OrgIDFrom(authCtx.ActiveOrganizationID)))); err != nil {
 		return tenancy{}, err
 	}
 
@@ -255,7 +252,7 @@ func (s *Service) loadPolicy(ctx context.Context, dbtx repo.DBTX, t tenancy) (*g
 }
 
 func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.WorkloadIdentityPolicy, error) {
-	t, err := s.resolve(ctx, authz.ScopeWorkloadRead, payload.ProjectSlugInput)
+	t, err := s.resolve(ctx, authz.WorkloadCollection.Read, payload.ProjectSlugInput)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +261,7 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.Work
 }
 
 func (s *Service) ListPlatforms(ctx context.Context, payload *gen.ListPlatformsPayload) (*gen.WorkloadPlatformCatalog, error) {
-	if _, err := s.resolve(ctx, authz.ScopeWorkloadRead, payload.ProjectSlugInput); err != nil {
+	if _, err := s.resolve(ctx, authz.WorkloadCollection.Read, payload.ProjectSlugInput); err != nil {
 		return nil, err
 	}
 
@@ -277,7 +274,7 @@ func (s *Service) ListPlatforms(ctx context.Context, payload *gen.ListPlatformsP
 }
 
 func (s *Service) GetCustomFlows(ctx context.Context, payload *gen.GetCustomFlowsPayload) (*gen.WorkloadCustomFlows, error) {
-	if _, err := s.resolve(ctx, authz.ScopeWorkloadRead, payload.ProjectSlugInput); err != nil {
+	if _, err := s.resolve(ctx, authz.WorkloadCollection.Read, payload.ProjectSlugInput); err != nil {
 		return nil, err
 	}
 
@@ -290,7 +287,7 @@ func (s *Service) GetCustomFlows(ctx context.Context, payload *gen.GetCustomFlow
 }
 
 func (s *Service) ListTokenEndpoints(ctx context.Context, payload *gen.ListTokenEndpointsPayload) (*types.WorkloadTokenEndpoints, error) {
-	t, err := s.resolve(ctx, authz.ScopeWorkloadRead, payload.ProjectSlugInput)
+	t, err := s.resolve(ctx, authz.WorkloadCollection.Read, payload.ProjectSlugInput)
 	if err != nil {
 		return nil, err
 	}
@@ -306,10 +303,16 @@ func (s *Service) ListTokenEndpoints(ctx context.Context, payload *gen.ListToken
 	}
 
 	// MCP servers are served on the server URL's host, whichever host their
-	// issuer's authorization server is on.
+	// issuer's authorization server is on, unless the organization pins MCP
+	// traffic to its custom domain with an IP allowlist: the platform host then
+	// refuses it, so the domain is the host a platform must call.
 	serverURL, err := url.Parse(s.sharedHosts.ServerURL)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to read the server URL").LogError(ctx, s.logger)
+	}
+	mcpHost, err := s.mcpHost(ctx, t.organizationID, serverURL.Host)
+	if err != nil {
+		return nil, err
 	}
 
 	items := make([]*types.WorkloadTokenEndpoint, 0, len(rows))
@@ -325,10 +328,24 @@ func (s *Service) ListTokenEndpoints(ctx context.Context, payload *gen.ListToken
 		case err != nil:
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to build token endpoint").LogError(ctx, s.logger)
 		}
-		items = append(items, mv.BuildWorkloadTokenEndpointView(issuer, row.ProjectName.String, authorizationServer.IssuerURL, authorizationServer.TokenEndpoint, serverURL.Host))
+		items = append(items, mv.BuildWorkloadTokenEndpointView(issuer, row.ProjectName.String, authorizationServer.IssuerURL, authorizationServer.TokenEndpoint, mcpHost))
 	}
 
 	return &types.WorkloadTokenEndpoints{Items: items}, nil
+}
+
+// mcpHost is the host an organization's MCP servers are reached on: its
+// custom domain when that domain carries an IP allowlist and is serving, since
+// the allowlist locks the platform host out, and platformHost otherwise.
+func (s *Service) mcpHost(ctx context.Context, organizationID string, platformHost string) (string, error) {
+	lockdown, err := customdomains.OrganizationLockdown(ctx, s.db, organizationID)
+	if err != nil {
+		return "", oops.E(oops.CodeUnexpected, err, "failed to read the organization's custom domain").LogError(ctx, s.logger)
+	}
+	if lockdown.ServingHost == "" {
+		return platformHost, nil
+	}
+	return lockdown.ServingHost, nil
 }
 
 // requireTrustDomain enforces the WIMSE identifier draft's guidance that a trust
@@ -471,7 +488,7 @@ func AdmissionSnapshot(row repo.WorkloadIdentityAdmission, issuer repo.WorkloadI
 }
 
 func (s *Service) RegisterIssuer(ctx context.Context, payload *gen.RegisterIssuerPayload) (*gen.WorkloadIdentityPolicy, error) {
-	t, err := s.resolve(ctx, authz.ScopeWorkloadWrite, payload.ProjectSlugInput)
+	t, err := s.resolve(ctx, authz.WorkloadCollection.Write, payload.ProjectSlugInput)
 	if err != nil {
 		return nil, err
 	}
@@ -557,6 +574,7 @@ func (s *Service) RegisterIssuer(ctx context.Context, payload *gen.RegisterIssue
 		IssuerURN:           urn.NewWorkloadIssuer(row.ID),
 		IssuerName:          row.Name,
 		IssuerSnapshotAfter: IssuerSnapshot(row),
+		Metadata:            nil,
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error recording workload issuer registration").LogError(ctx, s.logger)
 	}
@@ -574,7 +592,7 @@ func (s *Service) RegisterIssuer(ctx context.Context, payload *gen.RegisterIssue
 }
 
 func (s *Service) UpdateIssuer(ctx context.Context, payload *gen.UpdateIssuerPayload) (*gen.WorkloadIdentityPolicy, error) {
-	t, err := s.resolve(ctx, authz.ScopeWorkloadWrite, payload.ProjectSlugInput)
+	t, err := s.resolve(ctx, authz.WorkloadCollection.Write, payload.ProjectSlugInput)
 	if err != nil {
 		return nil, err
 	}
@@ -726,7 +744,7 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *gen.UpdateIssuerPay
 }
 
 func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssuerPayload) (*gen.WorkloadIdentityPolicy, error) {
-	t, err := s.resolve(ctx, authz.ScopeWorkloadWrite, payload.ProjectSlugInput)
+	t, err := s.resolve(ctx, authz.WorkloadCollection.Write, payload.ProjectSlugInput)
 	if err != nil {
 		return nil, err
 	}
@@ -793,6 +811,20 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 		agentBySubject[assignment.MatchKind+"\x00"+assignment.Subject] = assignment.AgentID
 	}
 
+	// An admission whose admit is in the security log has its history there, so
+	// its cascaded withdrawal goes there too. Kit runtimes no longer audit their
+	// own admits, so their newer admissions have no history and are withdrawn in
+	// the configuration log with the issuer. The issuer withdrawal below is a
+	// configuration change either way.
+	admissionIDs := make([]uuid.UUID, 0, len(admissions))
+	for _, admission := range admissions {
+		admissionIDs = append(admissionIDs, admission.ID)
+	}
+	runtimeAdmitted, err := securityevent.RuntimeAdmittedSubjects(ctx, dbtx, t.organizationID, admissionIDs)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "error classifying cascaded workload withdrawals").LogError(ctx, s.logger)
+	}
+
 	// One entry per affected row, cause before effect: a single event on the
 	// issuer would not let the log answer when a given subject stopped being
 	// admitted.
@@ -802,7 +834,7 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 			assignedAgent = agentID.String()
 		}
 
-		if err := s.audit.LogWorkloadAdmissionWithdraw(ctx, dbtx, audit.LogWorkloadAdmissionWithdrawEvent{
+		withdrawal := audit.LogWorkloadAdmissionWithdrawEvent{
 			OrganizationID:          t.organizationID,
 			ProjectID:               admission.ProjectID,
 			Actor:                   t.actor,
@@ -811,7 +843,13 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 			AdmissionURN:            urn.NewWorkloadAdmission(admission.ID),
 			AdmissionDisplayName:    admission.Subject,
 			AdmissionSnapshotBefore: AdmissionSnapshot(admission, existing, assignedAgent),
-		}); err != nil {
+		}
+		if runtimeAdmitted[admission.ID] {
+			err = securityevent.LogWorkloadAdmissionWithdraw(ctx, dbtx, withdrawal)
+		} else {
+			err = s.audit.LogWorkloadAdmissionWithdraw(ctx, dbtx, withdrawal)
+		}
+		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "error recording cascaded workload withdrawal").LogError(ctx, s.logger)
 		}
 	}
@@ -854,12 +892,7 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 // using live membership, ownership, and grants for human assignment requests.
 func (s *Service) requireSubjectAgentAuthorization(ctx context.Context, dbtx pgx.Tx, agentID uuid.UUID) error {
 	if _, byKey := contextvalues.APIKeyAuthorization(ctx); byKey {
-		return s.authz.Require(ctx, authz.Check{
-			Scope:        authz.ScopeAgentAuthorize,
-			ResourceKind: authz.ResourceKindAgent,
-			ResourceID:   agentID.String(),
-			Dimensions:   nil,
-		})
+		return s.authz.Require(ctx, authz.Agent(authz.AgentIDOf(agentID)).Authorize())
 	}
 	_, _, err := agentmanagement.NewAuthorizer(s.authz).RequireAgentForUpdate(ctx, dbtx, agentID, agentmanagement.OwnedAgentAuthorize)
 	if err != nil {
@@ -869,7 +902,7 @@ func (s *Service) requireSubjectAgentAuthorization(ctx context.Context, dbtx pgx
 }
 
 func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPayload) (*gen.WorkloadIdentityPolicy, error) {
-	t, err := s.resolve(ctx, authz.ScopeWorkloadWrite, payload.ProjectSlugInput)
+	t, err := s.resolve(ctx, authz.WorkloadCollection.Write, payload.ProjectSlugInput)
 	if err != nil {
 		return nil, err
 	}
@@ -952,7 +985,7 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 	// The early, legible refusal. The issuer's permission is re-checked on every
 	// lookup, which is what makes clearing it revoke rules already written.
 	if err := workloadidentity.ValidateSubjectRule(matchKind, payload.Subject, issuerRow.AllowWildcardAdmission); err != nil {
-		return nil, oops.E(oops.CodeInvalid, err, "subject rule refused")
+		return nil, oops.E(oops.CodeInvalid, err, "subject rule refused: %s", err.Error())
 	}
 
 	// Tenancy-scoped for the same reason as the issuer: another organization's
@@ -1000,7 +1033,7 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 		return nil, oops.E(oops.CodeUnexpected, err, "error reading workload issuer").LogError(ctx, s.logger)
 	}
 	if err := workloadidentity.ValidateSubjectRule(matchKind, payload.Subject, issuerRow.AllowWildcardAdmission); err != nil {
-		return nil, oops.E(oops.CodeInvalid, err, "subject rule refused")
+		return nil, oops.E(oops.CodeInvalid, err, "subject rule refused: %s", err.Error())
 	}
 
 	admission, err := q.CreateWorkloadAdmission(ctx, repo.CreateWorkloadAdmissionParams{
@@ -1058,7 +1091,7 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 }
 
 func (s *Service) UpdateSubject(ctx context.Context, payload *gen.UpdateSubjectPayload) (*gen.WorkloadIdentityPolicy, error) {
-	t, err := s.resolve(ctx, authz.ScopeWorkloadWrite, payload.ProjectSlugInput)
+	t, err := s.resolve(ctx, authz.WorkloadCollection.Write, payload.ProjectSlugInput)
 	if err != nil {
 		return nil, err
 	}
@@ -1256,8 +1289,8 @@ func (s *Service) UpdateSubject(ctx context.Context, payload *gen.UpdateSubjectP
 	return policy, nil
 }
 
-func (s *Service) WithdrawSubject(ctx context.Context, payload *gen.WithdrawSubjectPayload) (*gen.WorkloadIdentityPolicy, error) {
-	t, err := s.resolve(ctx, authz.ScopeWorkloadWrite, payload.ProjectSlugInput)
+func (s *Service) WithdrawSubject(ctx context.Context, payload *gen.WithdrawSubjectPayload) (*gen.WithdrawnWorkloadSubjectPolicy, error) {
+	t, err := s.resolve(ctx, authz.WorkloadCollection.Write, payload.ProjectSlugInput)
 	if err != nil {
 		return nil, err
 	}
@@ -1400,7 +1433,11 @@ func (s *Service) WithdrawSubject(ctx context.Context, payload *gen.WithdrawSubj
 		return nil, oops.E(oops.CodeUnexpected, err, "error committing transaction").LogError(ctx, s.logger)
 	}
 
-	return policy, nil
+	return &gen.WithdrawnWorkloadSubjectPolicy{
+		WithdrawnTier: tier(withdrawn.ProjectID),
+		Issuers:       policy.Issuers,
+		Admissions:    policy.Admissions,
+	}, nil
 }
 
 // isUniqueViolation reports a partial unique index rejecting a duplicate, which

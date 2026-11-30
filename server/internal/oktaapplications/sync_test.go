@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections"
@@ -18,6 +19,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oktaapplications"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/okta"
 )
@@ -85,18 +88,16 @@ func newBasicConnection(t *testing.T, ctx context.Context) *basicConnection {
 	})
 	require.NoError(t, err)
 
-	enc := testenv.NewEncryptionClient(t)
-	encrypted, err := enc.Encrypt([]byte(clientSecret))
-	require.NoError(t, err)
-
 	_, err = q.SetManagedClientID(ctx, idprepo.SetManagedClientIDParams{
 		ClientID:                     "0oabasicclient000001",
-		ClientSecretEncrypted:        conv.ToPGText(encrypted),
 		ID:                           client.ClientRowID,
 		OrganizationID:               conv.ToPGText(orgID),
 		IdentityProviderConnectionID: conv.ToNullUUID(connectionID),
 		PlaceholderClientID:          client.ClientID,
 	})
+	require.NoError(t, err)
+	enc := testenv.NewEncryptionClient(t)
+	_, err = clientsecretstest.New(t, conn, enc).Set(ctx, conn, client.ClientRowID, clientsecrets.OwnerOf(conv.ToPGText(orgID), uuid.NullUUID{UUID: uuid.Nil, Valid: false}), []byte(clientSecret), pgtype.Timestamptz{})
 	require.NoError(t, err)
 
 	_, err = q.UpdateIdentityProviderConnectionVerification(ctx, idprepo.UpdateIdentityProviderConnectionVerificationParams{
@@ -128,9 +129,9 @@ func TestSyncerRunsClientSecretBasicConnection(t *testing.T) {
 
 	bc := newBasicConnection(t, ctx)
 	fakes := basicFakes()
-	fakes.Fake(basicOrgURL).RequireClientSecret(clientSecret, bc.enc)
+	fakes.Fake(basicOrgURL).RequireClientSecret(clientSecret)
 
-	syncer := oktaapplications.NewSyncer(testenv.NewLogger(t), testenv.NewMeterProvider(t), bc.conn, fakes)
+	syncer := oktaapplications.NewSyncer(testenv.NewLogger(t), testenv.NewMeterProvider(t), bc.conn, fakes, clientsecretstest.New(t, bc.conn, bc.enc))
 	require.NoError(t, syncer.Run(ctx, bc.connectionID, false))
 
 	run, err := oktaapplications.LatestRun(ctx, bc.conn, bc.orgID, bc.connectionID)
@@ -150,9 +151,9 @@ func TestSyncerRecordsRejectedClientSecret(t *testing.T) {
 
 	bc := newBasicConnection(t, ctx)
 	fakes := basicFakes()
-	fakes.Fake(basicOrgURL).RequireClientSecret("a-different-secret", bc.enc)
+	fakes.Fake(basicOrgURL).RequireClientSecret("a-different-secret")
 
-	syncer := oktaapplications.NewSyncer(testenv.NewLogger(t), testenv.NewMeterProvider(t), bc.conn, fakes)
+	syncer := oktaapplications.NewSyncer(testenv.NewLogger(t), testenv.NewMeterProvider(t), bc.conn, fakes, clientsecretstest.New(t, bc.conn, bc.enc))
 	require.NoError(t, syncer.Run(ctx, bc.connectionID, false))
 
 	run, err := oktaapplications.LatestRun(ctx, bc.conn, bc.orgID, bc.connectionID)
@@ -160,4 +161,44 @@ func TestSyncerRecordsRejectedClientSecret(t *testing.T) {
 	require.NotNil(t, run)
 	require.Equal(t, "failed", run.Status)
 	require.Equal(t, "credential_rejected", run.Error.String)
+}
+
+// A disabled organization's connection is neither selected nor synced, opens
+// no run, and syncs once the organization is re-enabled.
+func TestSyncerSkipsDisabledOrganization(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	bc := newBasicConnection(t, ctx)
+	fakes := basicFakes()
+	fakes.Fake(basicOrgURL).RequireClientSecret(clientSecret)
+	syncer := oktaapplications.NewSyncer(testenv.NewLogger(t), testenv.NewMeterProvider(t), bc.conn, fakes, clientsecretstest.New(t, bc.conn, bc.enc))
+	listed := func() bool {
+		candidates, err := syncer.ListCandidates(ctx, 100, []uuid.UUID{})
+		require.NoError(t, err)
+		for _, candidate := range candidates {
+			if candidate.ConnectionID == bc.connectionID {
+				return true
+			}
+		}
+		return false
+	}
+	require.True(t, listed(), "the never-synced connection is a candidate while the organization is enabled")
+
+	_, err := adminrepo.New(bc.conn).AdminDisableOrganization(ctx, bc.orgID)
+	require.NoError(t, err)
+	require.False(t, listed(), "a disabled organization's connection is not a candidate")
+	// A run that raced the disable is skipped at run time.
+	require.NoError(t, syncer.Run(ctx, bc.connectionID, false))
+	run, err := oktaapplications.LatestRun(ctx, bc.conn, bc.orgID, bc.connectionID)
+	require.NoError(t, err)
+	require.Nil(t, run, "the skip opens no run")
+
+	_, err = adminrepo.New(bc.conn).AdminEnableOrganization(ctx, bc.orgID)
+	require.NoError(t, err)
+	require.NoError(t, syncer.Run(ctx, bc.connectionID, false))
+	run, err = oktaapplications.LatestRun(ctx, bc.conn, bc.orgID, bc.connectionID)
+	require.NoError(t, err)
+	require.NotNil(t, run)
+	require.Equal(t, "succeeded", run.Status)
 }

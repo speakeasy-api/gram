@@ -25,7 +25,6 @@ import (
 )
 
 const staffAccessLifetime = time.Hour
-const staffRefreshLifetime = 24 * time.Hour
 
 // StaffOAuthTokens exchanges one-use codes and rotates refresh tokens. No HTTP
 // handler in this package accepts an admin browser cookie as a token credential.
@@ -213,6 +212,7 @@ func (s *StaffOAuthTokens) refresh(w http.ResponseWriter, ctx context.Context, c
 		staffTokenError(w, err)
 		return
 	}
+	connection.AuthorizedTil = now.Add(staffInactivityTimeout)
 	access, refresh, session, err := s.mintPair(connection, clientID, now)
 	if err != nil {
 		staffOAuthError(w, http.StatusInternalServerError, "server_error", "could not mint staff token")
@@ -237,7 +237,7 @@ func (s *StaffOAuthTokens) verifyConnection(ctx context.Context, connection staf
 	if err != nil || sessionID == "" {
 		return errStaffGrant
 	}
-	verified, err := s.verifier.Authorize(ctx, sessionID, &security.APIKeyScheme{Name: constants.AdminAuthSecurityScheme}) //nolint:exhaustruct // Only name is used.
+	verified, err := s.verifier.Authorize(ctx, sessionID, &security.APIKeyScheme{Name: constants.AdminAuthSecurityScheme}) //nolint:exhaustruct_v5 // Only name is used.
 	if err != nil {
 		if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && (shareable.Code == oops.CodeUnauthorized || shareable.Code == oops.CodeForbidden) {
 			return errStaffGrant
@@ -265,7 +265,7 @@ func (s *StaffOAuthTokens) mintPair(connection staffTokenConnection, clientID st
 		return "", "", staffIssuedSession{}, err
 	}
 	accessExpiry := minStaffTime(now.Add(staffAccessLifetime), connection.AuthorizedTil)
-	refreshExpiry := minStaffTime(now.Add(staffRefreshLifetime), connection.AuthorizedTil)
+	refreshExpiry := connection.AuthorizedTil
 	access, _, err := s.signer.Mint(sessiontokens.MintParams{Subject: subject, Audience: s.resource, Issuer: s.issuer, Lifetime: 0, ExpiresAt: &accessExpiry, ClientID: clientID, JTI: jti})
 	if err != nil {
 		return "", "", staffIssuedSession{}, fmt.Errorf("mint staff access token: %w", err)

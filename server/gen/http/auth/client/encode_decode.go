@@ -319,6 +319,24 @@ func EncodeLoginRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.
 		if p.SupportHandoff != nil {
 			values.Add("support_handoff", *p.SupportHandoff)
 		}
+		if p.UtmSource != nil {
+			values.Add("utm_source", *p.UtmSource)
+		}
+		if p.UtmMedium != nil {
+			values.Add("utm_medium", *p.UtmMedium)
+		}
+		if p.UtmCampaign != nil {
+			values.Add("utm_campaign", *p.UtmCampaign)
+		}
+		if p.UtmTerm != nil {
+			values.Add("utm_term", *p.UtmTerm)
+		}
+		if p.UtmContent != nil {
+			values.Add("utm_content", *p.UtmContent)
+		}
+		if p.AnalyticsSessionID != nil {
+			values.Add("analytics_session_id", *p.AnalyticsSessionID)
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}
@@ -2498,6 +2516,21 @@ func unmarshalTrialResponseBodyToAuthTrial(v *TrialResponseBody) *auth.Trial {
 	res := &auth.Trial{
 		StartedAt: *v.StartedAt,
 		EndsAt:    *v.EndsAt,
+	}
+
+	return res
+}
+
+// unmarshalTrialCardRejectionResponseBodyToAuthTrialCardRejection builds a
+// value of type *auth.TrialCardRejection from a value of type
+// *TrialCardRejectionResponseBody.
+func unmarshalTrialCardRejectionResponseBodyToAuthTrialCardRejection(v *TrialCardRejectionResponseBody) *auth.TrialCardRejection {
+	if v == nil {
+		return nil
+	}
+	res := &auth.TrialCardRejection{
+		Reason:     *v.Reason,
+		RejectedAt: *v.RejectedAt,
 	}
 
 	return res

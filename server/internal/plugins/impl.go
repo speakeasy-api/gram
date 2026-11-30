@@ -45,8 +45,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
+	"github.com/speakeasy-api/gram/server/internal/hooksrollout"
 	"github.com/speakeasy-api/gram/server/internal/hostedmcp"
-	"github.com/speakeasy-api/gram/server/internal/hostedmcp/legacyalias"
+	"github.com/speakeasy-api/gram/server/internal/keys"
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/marketplace"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/visibility"
@@ -56,11 +57,13 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	pluginassignments "github.com/speakeasy-api/gram/server/internal/plugins/assignments"
 	"github.com/speakeasy-api/gram/server/internal/plugins/installmode"
+	"github.com/speakeasy-api/gram/server/internal/plugins/marketplacetokens"
 	"github.com/speakeasy-api/gram/server/internal/plugins/naming"
 	"github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
+	"github.com/speakeasy-api/gram/server/internal/staff"
 	ghclient "github.com/speakeasy-api/gram/server/internal/thirdparty/github"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -168,13 +171,16 @@ type Service struct {
 	github    *GitHubConfig
 	serverURL string
 	keyPrefix string
-	// features drives the phased hooks rollout gate applied to every publish (see
-	// publishProject). Both the automated publisher (NewPublisher) and the
-	// dashboard service (NewService) set it, so interactive publishes are gated
-	// too. A nil provider fails CLOSED — non-canary orgs are treated as not
-	// eligible and carry their existing hooks — so a missing provider can never
-	// force-advance an org.
-	features feature.Provider
+	// hooksPins and features drive the phased hooks rollout gate applied to
+	// every publish (see publishProject): the admin-managed pins decide, and the
+	// legacy FlagHooksRollout payload covers orgs no pin applies to yet. Both
+	// the automated publisher (NewPublisher) and the dashboard service
+	// (NewService) set them, so interactive publishes are gated too. Either one
+	// failing or missing fails CLOSED — non-canary orgs are treated as not
+	// eligible and carry their existing hooks — so it can never force-advance
+	// an org.
+	hooksPins hooksrollout.PinReader
+	features  feature.Provider
 	// publisher enqueues the republish that propagates a plugin change to the
 	// project's marketplace repo. Nil on the automated publisher (which is
 	// itself the thing doing the publishing) and in tests; signalPublish is a
@@ -187,6 +193,14 @@ type Service struct {
 	// host, which generated plugins use for server routes and MCP addresses.
 	// Nil, or an organization without a stored platform host, uses serverURL.
 	orgHosts *orghost.Resolver
+
+	// staffOrg is the deployment's Speakeasy staff organization, which always
+	// receives the current hooksGeneratorVersion immediately.
+	staffOrg staff.Organization
+
+	// marketplaceTokens mints a connection's marketplace token on its first
+	// publish and opens it to show the marketplace URL again.
+	marketplaceTokens *marketplacetokens.Tokens
 }
 
 var (
@@ -207,6 +221,8 @@ func NewService(
 	serverURL string,
 	features feature.Provider,
 	publisher PluginPublishSignaler,
+	staffOrg staff.Organization,
+	marketplaceTokens *marketplacetokens.Tokens,
 ) *Service {
 	logger = logger.With(attr.SlogComponent("plugins"))
 
@@ -222,15 +238,18 @@ func NewService(
 		github:    github,
 		serverURL: serverURL,
 		keyPrefix: auth.APIKeyPrefix(env),
-		// features gates human/dashboard-initiated hook-output changes (marketplace
-		// rename via UpdateMarketplaceSettings, browser-login toggle via
-		// productfeatures) on the phased hooks rollout, mirroring the automated
-		// publisher. Fail-closed when nil: non-canary orgs defer those changes.
+		// hooksPins and features gate human/dashboard-initiated hook-output
+		// changes (marketplace rename via UpdateMarketplaceSettings,
+		// browser-login toggle via productfeatures) on the phased hooks rollout,
+		// mirroring the automated publisher.
+		hooksPins:             hooksrollout.NewStore(db),
 		features:              features,
 		publisher:             publisher,
 		publicationRequests:   PublicationRequests{Enabled: false},
 		distributionAdmission: admission.NewGuard(),
 		orgHosts:              nil,
+		staffOrg:              staffOrg,
+		marketplaceTokens:     marketplaceTokens,
 	}
 }
 
@@ -247,6 +266,8 @@ func NewPublisher(
 	env string,
 	serverURL string,
 	features feature.Provider,
+	staffOrg staff.Organization,
+	marketplaceTokens *marketplacetokens.Tokens,
 ) *Service {
 	logger = logger.With(attr.SlogComponent("plugins"))
 
@@ -262,12 +283,15 @@ func NewPublisher(
 		github:    github,
 		serverURL: serverURL,
 		keyPrefix: auth.APIKeyPrefix(env),
+		hooksPins: hooksrollout.NewStore(db),
 		features:  features,
 		// The publisher runs the publish workflow itself; it never signals one.
 		publisher:             nil,
 		publicationRequests:   PublicationRequests{Enabled: false},
 		distributionAdmission: admission.NewGuard(),
 		orgHosts:              nil,
+		staffOrg:              staffOrg,
+		marketplaceTokens:     marketplaceTokens,
 	}
 }
 
@@ -360,6 +384,8 @@ func (s *Service) ListPlugins(ctx context.Context, payload *gen.ListPluginsPaylo
 			Description:              conv.FromPGText[string](r.Description),
 			IsDefault:                conv.FromPGBool[bool](r.IsDefault),
 			AutoCreated:              r.AutoCreated,
+			AutoSyncEnabled:          PluginAutoSyncEnabled(r.AutoSyncEnabled),
+			AutoAddServersEnabled:    r.AutoAddServersEnabled,
 			ServerCount:              &r.ServerCount,
 			SkillCount:               &r.SkillCount,
 			AssignmentCount:          &r.AssignmentCount,
@@ -383,11 +409,11 @@ func (s *Service) ListPlugins(ctx context.Context, payload *gen.ListPluginsPaylo
 // implying organization scopes. An existing organization reader retains read
 // access even if plugin writes are explicitly excluded.
 func (s *Service) requirePluginRead(ctx context.Context, ac *contextvalues.AuthContext) error {
-	reader, err := s.authz.Evaluate(ctx, authz.Check{Scope: authz.ScopeOrgRead, ResourceKind: authz.ResourceKindOrg, ResourceID: ac.ActiveOrganizationID, Dimensions: nil})
+	decision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Read())
 	if err != nil {
 		return fmt.Errorf("evaluate plugin read access: %w", err)
 	}
-	if reader {
+	if decision.AllAllowed {
 		return nil
 	}
 	if err := s.authz.RequirePluginWrite(ctx, ac.ActiveOrganizationID, ac.ProjectID.String()); err != nil {
@@ -399,11 +425,11 @@ func (s *Service) requirePluginRead(ctx context.Context, ac *contextvalues.AuthC
 // filterPluginAudience keeps recipient identities and counts on the same
 // admin-only boundary as the assignment management API, including mutations.
 func (s *Service) filterPluginAudience(ctx context.Context, ac *contextvalues.AuthContext, plugin *gen.Plugin) (*gen.Plugin, error) {
-	admin, err := s.authz.Evaluate(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: authz.ResourceKindOrg, ResourceID: ac.ActiveOrganizationID, Dimensions: nil})
+	decision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin())
 	if err != nil {
 		return nil, fmt.Errorf("evaluate plugin administrator access: %w", err)
 	}
-	if !admin {
+	if !decision.AllAllowed {
 		plugin.Assignments = nil
 		plugin.AssignmentCount = nil
 	}
@@ -436,14 +462,15 @@ func (s *Service) ensureDefaultPlugin(ctx context.Context, ac *contextvalues.Aut
 	}
 
 	if err := s.audit.LogPluginCreate(ctx, tx, audit.LogPluginCreateEvent{
-		OrganizationID:   ac.ActiveOrganizationID,
-		ProjectID:        *ac.ProjectID,
-		Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, ac.UserID),
-		ActorDisplayName: ac.Email,
-		ActorSlug:        nil,
-		PluginID:         ensured.Plugin.ID,
-		PluginName:       ensured.Plugin.Name,
-		PluginSlug:       ensured.Plugin.Slug,
+		OrganizationID:      ac.ActiveOrganizationID,
+		ProjectID:           *ac.ProjectID,
+		Actor:               urn.NewPrincipal(urn.PrincipalTypeUser, ac.UserID),
+		ActorDisplayName:    ac.Email,
+		ActorSlug:           nil,
+		PluginID:            ensured.Plugin.ID,
+		PluginName:          ensured.Plugin.Name,
+		PluginSlug:          ensured.Plugin.Slug,
+		PluginSnapshotAfter: PluginAuditSnapshot(ensured.Plugin),
 	}); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "audit log default plugin create").LogError(ctx, s.logger)
 	}
@@ -534,12 +561,14 @@ func (s *Service) CreatePlugin(ctx context.Context, payload *gen.CreatePluginPay
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
 	created, err := NewPluginMetadataCore(s.audit, s.publicationRequests).CreateInTransaction(ctx, tx, CreatePluginMutation{
-		OrganizationID: ac.ActiveOrganizationID,
-		ProjectID:      *ac.ProjectID,
-		Name:           payload.Name,
-		Slug:           payload.Slug,
-		Description:    payload.Description,
-		Actor:          PluginMetadataActor{UserID: ac.UserID, DisplayName: ac.Email},
+		OrganizationID:        ac.ActiveOrganizationID,
+		ProjectID:             *ac.ProjectID,
+		Name:                  payload.Name,
+		Slug:                  payload.Slug,
+		Description:           payload.Description,
+		AutoSyncEnabled:       payload.AutoSyncEnabled,
+		AutoAddServersEnabled: payload.AutoAddServersEnabled,
+		Actor:                 PluginMetadataActor{UserID: ac.UserID, DisplayName: ac.Email},
 	})
 	if err != nil {
 		return nil, s.pluginMetadataError(ctx, err, "create plugin")
@@ -560,10 +589,12 @@ func (s *Service) CreatePlugin(ctx context.Context, payload *gen.CreatePluginPay
 // errors the management API returns for them.
 func (s *Service) pluginMetadataError(ctx context.Context, err error, operation string) error {
 	switch {
-	case errors.Is(err, ErrPluginSlugInvalid), errors.Is(err, ErrPluginSlugTooLong), errors.Is(err, ErrPluginNameWithoutSlug), errors.Is(err, ErrPluginNameEmpty):
+	case errors.Is(err, ErrPluginSlugInvalid), errors.Is(err, ErrPluginSlugTooLong), errors.Is(err, ErrPluginSlugUnavailable), errors.Is(err, ErrPluginNameWithoutSlug), errors.Is(err, ErrPluginNameEmpty):
 		return oops.E(oops.CodeBadRequest, nil, "%s", err.Error())
 	case errors.Is(err, ErrPluginSlugConflict):
 		return oops.E(oops.CodeConflict, nil, "%s", err.Error())
+	case errors.Is(err, ErrPluginSlugLockedWhileAutoSyncOff):
+		return oops.E(oops.CodeFailedPrecondition, nil, "%s", err.Error())
 	case errors.Is(err, ErrPluginMetadataTargetNotFound):
 		return oops.C(oops.CodeNotFound)
 	default:
@@ -592,23 +623,51 @@ func (s *Service) UpdatePlugin(ctx context.Context, payload *gen.UpdatePluginPay
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
-	updated, err := NewPluginMetadataCore(s.audit, s.publicationRequests).UpdateInTransaction(ctx, tx, UpdatePluginMutation{
-		OrganizationID:  ac.ActiveOrganizationID,
-		ProjectID:       *ac.ProjectID,
-		PluginID:        pluginID,
-		Name:            payload.Name,
-		Slug:            &payload.Slug,
-		Description:     payload.Description,
-		KeepDescription: false,
-		Actor:           PluginMetadataActor{UserID: ac.UserID, DisplayName: ac.Email},
+	if payload.AutoSyncEnabled != nil && !*payload.AutoSyncEnabled {
+		if err := s.requireAutoSyncCanTurnOff(ctx, tx, ac.ActiveOrganizationID, *ac.ProjectID, pluginID, payload); err != nil {
+			return nil, err
+		}
+	}
+
+	// Turning on automatic server adding fills the plugin from its role
+	// audiences. Like adding a server by hand, an organization administrator's
+	// own change is recorded as the Shadow MCP approval it stands for.
+	updateCtx := ctx
+	if payload.AutoAddServersEnabled != nil && *payload.AutoAddServersEnabled {
+		admissionCtx, admissionErr := admission.AdministratorWriteContext(ctx, s.authz, ac.ActiveOrganizationID)
+		if admissionErr != nil {
+			return nil, oops.E(oops.CodeUnavailable, admissionErr, "distribution approval could not be verified safely").LogError(ctx, s.logger)
+		}
+		updateCtx = admissionCtx
+	}
+
+	updated, err := NewPluginMetadataCore(s.audit, s.publicationRequests).UpdateInTransaction(updateCtx, tx, UpdatePluginMutation{
+		OrganizationID:        ac.ActiveOrganizationID,
+		ProjectID:             *ac.ProjectID,
+		PluginID:              pluginID,
+		Name:                  &payload.Name,
+		Slug:                  &payload.Slug,
+		Description:           payload.Description,
+		KeepDescription:       false,
+		AutoSyncEnabled:       payload.AutoSyncEnabled,
+		AutoAddServersEnabled: payload.AutoAddServersEnabled,
+		DeliveryGuard:         s.distributionAdmission,
+		Actor:                 PluginMetadataActor{UserID: ac.UserID, DisplayName: ac.Email},
 	})
 	if err != nil {
+		// Turning on automatic server adding fills the plugin from its role
+		// audiences, which the Shadow MCP admission guard can refuse.
+		if errors.Is(err, admission.ErrApprovalRequired) || errors.Is(err, admission.ErrPrivateGatewayAudience) || errors.Is(err, admission.ErrUnavailable) {
+			return nil, mapDistributionAdmissionError(err)
+		}
 		return nil, s.pluginMetadataError(ctx, err, "update plugin")
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, s.logger)
 	}
 
+	// Also covers turning auto sync back on: the publish this signals sends
+	// the changes that were held while it was off.
 	s.signalPublish(ctx, *ac.ProjectID, ac.UserID)
 	plugin := updated.Plugin
 
@@ -631,6 +690,91 @@ func (s *Service) UpdatePlugin(ctx context.Context, payload *gen.UpdatePluginPay
 		return nil, oops.E(oops.CodeUnexpected, err, "list plugin servers").LogError(ctx, s.logger)
 	}
 	return s.filterPluginAudience(ctx, ac, pluginToGen(plugin, servers, wrappers, assignments, compatibility[plugin.Slug]))
+}
+
+// requireAutoSyncCanTurnOff refuses an update that turns a plugin's auto sync
+// off while the plugin has changes that haven't been synced, or while the same
+// update edits the plugin: from then on automatic publishes keep the plugin as
+// it was last published, so anything unsynced would be stranded. It also
+// refuses while one of the plugin's package directories is also another
+// package's, which no automatic publish could keep apart. Turning it off when
+// it already is off needs no check. A nil payload is an update that changes
+// nothing but auto sync.
+//
+// It runs in tx, the transaction that writes the setting, and its locks hold
+// until that transaction ends. A change to the plugin's content that commits
+// before the write is then always one the check saw: every such change requests
+// a publication, which takes the project's package content lock shared, and
+// the check takes it exclusively before reading the live state. One that
+// commits after the write is held like any change made while auto sync is off.
+// The locks go in the order the metadata write and most content changes take
+// theirs (the project's admission lock, then the plugin row) with the package
+// content lock last, because content changes take it last too: one holding it
+// shared never waits on a lock held here, so neither side can deadlock.
+func (s *Service) requireAutoSyncCanTurnOff(ctx context.Context, tx pgx.Tx, organizationID string, projectID, pluginID uuid.UUID, payload *gen.UpdatePluginPayload) error {
+	if err := admission.LockProject(ctx, tx, projectID); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "lock plugin selection").LogError(ctx, s.logger)
+	}
+	current, err := s.repo.WithTx(tx).GetPluginForUpdate(ctx, repo.GetPluginForUpdateParams{
+		ID:             pluginID,
+		OrganizationID: organizationID,
+		ProjectID:      projectID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return oops.C(oops.CodeNotFound)
+	}
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "get plugin").LogError(ctx, s.logger)
+	}
+	if !PluginAutoSyncEnabled(current.AutoSyncEnabled) {
+		return nil
+	}
+	if payload != nil && (payload.Name != current.Name ||
+		payload.Slug != current.Slug ||
+		conv.PtrValOr(payload.Description, "") != conv.FromPGTextOrEmpty[string](current.Description)) {
+		return oops.E(oops.CodeFailedPrecondition, nil, "%s", autoSyncOffWithOtherChangesMessage)
+	}
+	return s.requirePluginSyncedForPause(ctx, tx, current, true)
+}
+
+// RequireAutoSyncCanTurnOffInTransaction is the check UpdatePlugin makes before
+// turning a plugin's auto sync off, for a caller that changes nothing else
+// about the plugin, such as the Platform MCP. Run it in the transaction that
+// writes the setting, before the write: the locks it takes there are what keep
+// a change to the plugin from committing unseen in between. A refusal because
+// the plugin has changes that haven't been synced matches
+// ErrPluginHasUnsyncedChanges, and one because a package directory is shared
+// carries a PluginPackagesSharedError naming it. The caller must already have
+// authorized plugin write for the project.
+func (s *Service) RequireAutoSyncCanTurnOffInTransaction(ctx context.Context, tx pgx.Tx, organizationID string, projectID, pluginID uuid.UUID) error {
+	return s.requireAutoSyncCanTurnOff(ctx, tx, organizationID, projectID, pluginID, nil)
+}
+
+// RequireAutoSyncCanTurnOff is RequireAutoSyncCanTurnOffInTransaction without
+// the plugin row and package content locks, for refusing early before any
+// write begins. Passing it doesn't make the write safe: the write must still
+// run the locked check.
+func (s *Service) RequireAutoSyncCanTurnOff(ctx context.Context, organizationID string, projectID, pluginID uuid.UUID) error {
+	current, err := s.repo.GetPlugin(ctx, repo.GetPluginParams{
+		ID:             pluginID,
+		OrganizationID: organizationID,
+		ProjectID:      projectID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return oops.C(oops.CodeNotFound)
+	}
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "get plugin").LogError(ctx, s.logger)
+	}
+	if !PluginAutoSyncEnabled(current.AutoSyncEnabled) {
+		return nil
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, s.logger)
+	}
+	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+	return s.requirePluginSyncedForPause(ctx, tx, current, false)
 }
 
 func (s *Service) DeletePlugin(ctx context.Context, payload *gen.DeletePluginPayload) error {
@@ -844,13 +988,8 @@ func (s *Service) AddPluginServer(ctx context.Context, payload *gen.AddPluginSer
 		if wErr != nil {
 			return nil, oops.E(oops.CodeUnexpected, wErr, "verify toolset mcp server").LogError(ctx, s.logger)
 		}
-		alias, aErr := legacyalias.Get(ctx, s.db, *ac.ProjectID, toolset.ID)
-		if aErr != nil {
-			return nil, oops.E(oops.CodeUnexpected, aErr, "verify toolset mcp server").LogError(ctx, s.logger)
-		}
-		hosted := hosting.Enabled && alias.Slug.Valid && alias.Slug.String != ""
-		if wrapper != nil && hosting.Enabled && !hosted {
-			// Without the legacy slug alias the server needs an endpoint of its own.
+		hosted := false
+		if wrapper != nil && hosting.Enabled {
 			server, mcpErr := s.repo.GetMcpServerForPluginServer(ctx, repo.GetMcpServerForPluginServerParams{McpServerID: wrapper.ID, ProjectID: *ac.ProjectID})
 			if mcpErr != nil && !errors.Is(mcpErr, pgx.ErrNoRows) {
 				return nil, oops.E(oops.CodeUnexpected, mcpErr, "verify toolset mcp server").LogError(ctx, s.logger)
@@ -1245,7 +1384,7 @@ func (s *Service) ListAudiences(ctx context.Context, payload *gen.ListAudiencesP
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -1272,7 +1411,7 @@ func (s *Service) SetPluginAssignments(ctx context.Context, payload *gen.SetPlug
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -1329,6 +1468,10 @@ func (s *Service) SetPluginAssignments(ctx context.Context, payload *gen.SetPlug
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, s.logger)
+	}
+
+	if result.ContentChanged {
+		s.signalPublish(ctx, *ac.ProjectID, ac.UserID)
 	}
 
 	assignments := make([]*gen.PluginAssignment, 0, len(result.Assignments))
@@ -1418,7 +1561,7 @@ func (s *Service) DownloadObservabilityPlugin(ctx context.Context, payload *gen.
 		return nil, nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, nil, err
 	}
 
@@ -1439,21 +1582,34 @@ func (s *Service) DownloadObservabilityPlugin(ctx context.Context, payload *gen.
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "read published marketplace name").LogError(ctx, s.logger)
 	}
 
+	cfg := s.generateConfig(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug, *ac.ProjectSlug, *ac.ProjectID, s.projectServerURL(ctx, *ac.ProjectID), publishedHooksConfig)
+
+	// For vibe, check the gate before minting anything: a pinned release
+	// without the provider, or an org name that breaks the AP1.0 name schema,
+	// is a failed precondition, not a 500 — and must not store a hooks key.
+	if payload.Platform == "vibe" && !VibeObservabilityPluginAvailable(cfg) {
+		if !vibeProviderReleased() {
+			return nil, nil, oops.E(oops.CodeFailedPrecondition, nil, "the pinned speakeasy-hooks release ("+hooksBinaryVersion+") does not carry the vibe provider; it opens when a release with hooks/relay/vibe.go is pinned")
+		}
+		return nil, nil, oops.E(oops.CodeFailedPrecondition, nil, "the organization name produces a plugin name that does not satisfy the Agent Plugins 1.0 name schema (max 64 characters, starting with a letter or digit)")
+	}
+
 	candidate, err := s.buildPluginAPIKeyCandidate(auth.APIKeyScopeHooks, "hooks-download")
 	if err != nil {
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "build hooks api key").LogError(ctx, s.logger)
 	}
-
-	if err := s.persistDownloadAPIKey(ctx, ac, candidate); err != nil {
-		return nil, nil, oops.E(oops.CodeUnexpected, err, "persist hooks api key").LogError(ctx, s.logger)
-	}
-
-	cfg := s.generateConfig(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug, *ac.ProjectSlug, *ac.ProjectID, s.projectServerURL(ctx, *ac.ProjectID), publishedHooksConfig)
 	cfg.HooksAPIKey = candidate.fullKey
+	cfg.InstallRoute = InstallRouteDownload
 
+	// Generate first, persist the key only on success: a failed generation
+	// (e.g. an org name the schema rejects) must not leave a stored hooks key
+	// behind — each attempt used to mint one.
 	archive, err := ObservabilityPluginZip(cfg, payload.Platform)
 	if err != nil {
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "generate observability plugin package").LogError(ctx, s.logger)
+	}
+	if err := s.persistDownloadAPIKey(ctx, ac, candidate); err != nil {
+		return nil, nil, oops.E(oops.CodeUnexpected, err, "persist hooks api key").LogError(ctx, s.logger)
 	}
 
 	filename := "observability"
@@ -1470,6 +1626,8 @@ func (s *Service) DownloadObservabilityPlugin(ctx context.Context, payload *gen.
 		filename = "observability-openclaw"
 	case "pi":
 		filename = "observability-pi"
+	case "vibe":
+		filename = "observability-vibe"
 	}
 	return &gen.DownloadObservabilityPluginResult{
 		ContentType:        "application/zip",
@@ -1483,7 +1641,7 @@ func (s *Service) DownloadCodexInstallScript(ctx context.Context, payload *gen.D
 		return nil, nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, nil, err
 	}
 
@@ -1496,7 +1654,7 @@ func (s *Service) DownloadCodexInstallScript(ctx context.Context, payload *gen.D
 		return nil, nil, oops.E(oops.CodeBadRequest, nil, "no published marketplace found; publish plugins first")
 	}
 
-	if !conn.MarketplaceToken.Valid || s.serverURL == "" {
+	if !marketplacetokens.FromConnection(conn).Has() || s.serverURL == "" {
 		return nil, nil, oops.E(oops.CodeBadRequest, nil, "marketplace URL not available; publish plugins first")
 	}
 
@@ -1508,7 +1666,11 @@ func (s *Service) DownloadCodexInstallScript(ctx context.Context, payload *gen.D
 		return nil, nil, oops.E(oops.CodeBadRequest, nil, "observability plugin is disabled for this project")
 	}
 
-	marketplaceURL := fmt.Sprintf("%s%s%s.git", s.serverURL, marketplace.RoutePrefix, conn.MarketplaceToken.String)
+	token, err := s.marketplaceTokens.Open(ctx, s.db, marketplacetokens.FromConnection(conn))
+	if err != nil {
+		return nil, nil, marketplacetokens.OpenError(ctx, s.logger, err, ac.ActiveOrganizationID)
+	}
+	marketplaceURL := fmt.Sprintf("%s%s%s.git", s.serverURL, marketplace.RoutePrefix, token)
 
 	candidate, err := s.buildPluginAPIKeyCandidate(auth.APIKeyScopeHooks, "hooks-download")
 	if err != nil {
@@ -1636,25 +1798,29 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 		return nil, err
 	}
 
-	admin, err := s.authz.Evaluate(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: authz.ResourceKindOrg, ResourceID: ac.ActiveOrganizationID, Dimensions: nil})
+	decision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin())
 	if err != nil {
 		return nil, fmt.Errorf("evaluate plugin administrator access: %w", err)
 	}
 
 	result := &gen.PublishStatusResult{
-		Configured:                s.github != nil,
-		Connected:                 false,
-		RepoOwner:                 nil,
-		RepoName:                  nil,
-		RepoURL:                   nil,
-		MarketplaceURL:            nil,
-		ClaudeObservabilityPlugin: nil,
-		CodexObservabilityPlugin:  nil,
-		CursorObservabilityPlugin: nil,
-		HasCollaborators:          nil,
-		UpToDate:                  nil,
-		LastPublishedAt:           nil,
-		LiveVersion:               nil,
+		Configured:                 s.github != nil,
+		Connected:                  false,
+		RepoOwner:                  nil,
+		RepoName:                   nil,
+		RepoURL:                    nil,
+		MarketplaceURL:             nil,
+		ClaudeObservabilityPlugin:  nil,
+		CodexObservabilityPlugin:   nil,
+		CursorObservabilityPlugin:  nil,
+		VibeObservabilityPlugin:    nil,
+		VibeObservabilityAvailable: nil,
+		HasCollaborators:           nil,
+		UpToDate:                   nil,
+		AutomaticSyncPending:       nil,
+		Plugins:                    nil,
+		LastPublishedAt:            nil,
+		LiveVersion:                nil,
 	}
 
 	if s.github != nil {
@@ -1687,6 +1853,7 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 				MarketplaceName:  "",
 				HooksOrgName:     naming.PublishedHooksOrgName(conn.PublishedHooksConfig),
 				BrowserLogin:     false,
+				InstallRoute:     InstallRouteMarketplace,
 				InstallFailOpen:  false,
 			}
 			observabilityEnabled, err := s.projectObservabilityEnabled(ctx, *ac.ProjectID)
@@ -1697,10 +1864,27 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 				result.ClaudeObservabilityPlugin = conv.PtrEmpty(ClaudeObservabilitySlug(slugCfg))
 				result.CodexObservabilityPlugin = conv.PtrEmpty(CodexObservabilitySlug(slugCfg))
 				result.CursorObservabilityPlugin = conv.PtrEmpty(CursorObservabilitySlug(slugCfg))
+				// The ZIP download depends only on the pin and the org name,
+				// not on the marketplace repo, so availability is reported
+				// on VibeObservabilityPluginAvailable alone. The slug is
+				// reported from what was actually published: the stored
+				// published hooks version matching the current generator —
+				// a first publish skips the rollout gate and writes the
+				// current hooks subtree, so rollout eligibility is the wrong
+				// signal here.
+				vibeStatus := VibeObservabilityStatusFor(slugCfg, conv.FromPGTextOrEmpty[string](conn.PublishedHooksVersion))
+				result.VibeObservabilityAvailable = &vibeStatus.Available
+				if vibeStatus.Published {
+					result.VibeObservabilityPlugin = conv.PtrEmpty(vibeStatus.Plugin)
+				}
 			}
 			// The marketplace URL contains a bearer token, not just a package location.
-			if admin && conn.MarketplaceToken.Valid && s.serverURL != "" {
-				marketplaceURL := fmt.Sprintf("%s%s%s.git", s.serverURL, marketplace.RoutePrefix, conn.MarketplaceToken.String)
+			if stored := marketplacetokens.FromConnection(conn); decision.AllAllowed && stored.Has() && s.serverURL != "" {
+				token, err := s.marketplaceTokens.Open(ctx, s.db, stored)
+				if err != nil {
+					return nil, marketplacetokens.OpenError(ctx, s.logger, err, ac.ActiveOrganizationID)
+				}
+				marketplaceURL := fmt.Sprintf("%s%s%s.git", s.serverURL, marketplace.RoutePrefix, token)
 				result.MarketplaceURL = &marketplaceURL
 			}
 			// Only a successful publish moves updated_at (recording or dropping
@@ -1710,10 +1894,14 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 				lastPublishedAt := formatTime(conn.UpdatedAt)
 				result.LastPublishedAt = &lastPublishedAt
 			}
-			result.UpToDate = s.publishUpToDate(ctx, ac, conn)
+			if freshness := s.publishFreshness(ctx, ac, conn, observabilityEnabled); freshness != nil {
+				result.UpToDate = new(freshness.UpToDate())
+				result.AutomaticSyncPending = new(freshness.AutomaticPublishPending)
+				result.Plugins = publishStatusPlugins(*freshness)
+			}
 			result.LiveVersion = s.cachedLiveManifestVersion(ctx, ac, conn)
 
-			if admin {
+			if decision.AllAllowed {
 				hasCollaborators, err := s.cachedHasDirectCollaborator(ctx, conn.RepoOwner, conn.RepoName)
 				if err != nil {
 					// Degrade rather than fail the whole status read — the
@@ -1835,17 +2023,26 @@ func (s *Service) cachedLiveManifestVersion(ctx context.Context, ac *contextvalu
 
 // liveManifestVersion reads the version stamped into the live repo's Claude
 // plugin.json, trying each of the project's current plugin slugs until one
-// resolves — a plugin created after the last publish has no file yet, but all
-// manifests in a publish share one version, so any live one answers for the
-// project. ok is false when the read failed transiently (GitHub error,
-// malformed manifest), so the caller skips negative caching; a clean "no live
-// manifest" returns ("", true).
+// resolves — a plugin created after the last publish has no file yet, but the
+// manifests a publish generates share one version, so any live one answers for
+// the project. Plugins whose auto sync is off are tried last: an automatic
+// publish copies their manifests unchanged, so theirs can be older. ok is false
+// when the read failed transiently (GitHub error, malformed manifest), so the
+// caller skips negative caching; a clean "no live manifest" returns ("", true).
 func (s *Service) liveManifestVersion(ctx context.Context, ac *contextvalues.AuthContext, conn repo.PluginGithubConnection) (version string, ok bool) {
 	pluginInfos, _, err := s.resolvePluginInfos(ctx, *ac.ProjectID)
 	if err != nil {
 		// resolvePluginInfos already logged the underlying error.
 		return "", false
 	}
+	pausedSlugs, err := s.repo.ListAutoSyncPausedPluginSlugs(ctx, *ac.ProjectID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "live version: list plugins with auto sync off", attr.SlogError(err))
+		return "", false
+	}
+	sort.SliceStable(pluginInfos, func(i, j int) bool {
+		return !slices.Contains(pausedSlugs, pluginInfos[i].Slug) && slices.Contains(pausedSlugs, pluginInfos[j].Slug)
+	})
 
 	for _, p := range pluginInfos {
 		content, err := s.github.Client.GetFileContent(ctx, s.github.InstallationID, conn.RepoOwner, conn.RepoName, "main", p.Slug+"/.claude-plugin/plugin.json")
@@ -1872,15 +2069,11 @@ func (s *Service) liveManifestVersion(ctx context.Context, ac *contextvalues.Aut
 	return "", true
 }
 
-// publishUpToDate reports whether the project's current plugin state matches
-// what a publish would produce for this org, by recomputing the live MCP
-// fingerprint the same way publishProject does and — only when the org is
-// cleared for the current hooks version by the phased rollout — comparing the
-// hooks generator version and config to what the connection last recorded. It
-// returns nil ("unknown") when freshness can't be determined — the connection
-// predates the hooks/MCP split, or recomputing the fingerprint fails — so a
-// transient compute error degrades the status read rather than failing it.
-func (s *Service) publishUpToDate(ctx context.Context, ac *contextvalues.AuthContext, conn repo.PluginGithubConnection) *bool {
+// publishFreshness compares the project's current plugin state with what was
+// last published, project-wide and per plugin. Nil means unknown: the
+// connection predates fingerprints, or a transient compute error degraded the
+// status read rather than failing it.
+func (s *Service) publishFreshness(ctx context.Context, ac *contextvalues.AuthContext, conn repo.PluginGithubConnection, observabilityEnabled bool) *marketplaceFreshness {
 	// Connections published before the hooks/MCP split carry no stored MCP
 	// fingerprints, so there's nothing to compare against.
 	if len(conn.PublishedMcpFingerprints) == 0 {
@@ -1905,46 +2098,25 @@ func (s *Service) publishUpToDate(ctx context.Context, ac *contextvalues.AuthCon
 		return nil
 	}
 
-	cfg := s.generateConfig(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug, projectSlug, *ac.ProjectID, serverURL, conn.PublishedHooksConfig)
-	publishedMCPFingerprints := decodeMCPFingerprints(conn.PublishedMcpFingerprints)
-
-	observabilityEnabled, err := s.projectObservabilityEnabled(ctx, *ac.ProjectID)
+	// The eligibility inputs for the hooks component mirror the dashboard
+	// publish path (PublishPlugins), which passes the same auth-context org id
+	// and slug.
+	freshness, err := s.resolveMarketplaceFreshness(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug, projectSlug, *ac.ProjectID, pluginInfos, serverURL, conn, observabilityEnabled)
 	if err != nil {
-		s.logger.WarnContext(ctx, "publish freshness: read observability plugin setting", attr.SlogError(err))
+		s.logger.WarnContext(ctx, "publish freshness: compare with the published marketplace", attr.SlogError(err))
 		return nil
 	}
-	fingerprints, err := MCPFingerprints(pluginInfos, cfg, observabilityEnabled)
-	if err != nil {
-		s.logger.WarnContext(ctx, "publish freshness: compute mcp fingerprints", attr.SlogError(err))
-		return nil
-	}
-	// The hooks component counts against freshness only when the org is cleared
-	// for the current generator version. publishProject applies the same
-	// eligibility gate and carries a gated org's published hooks subtree
-	// verbatim, so for a gated org the published hooks ARE its target: comparing
-	// them against the current constant would read "stale" on every generator
-	// bump, and no publish could ever clear it. A hook-affecting config change
-	// while gated (hooksConfigDeferred) is likewise not actionable — it applies
-	// automatically once the rollout pin advances — so it must not read as stale
-	// either. The eligibility inputs mirror the dashboard publish path
-	// (PublishPlugins), which passes the same auth-context org id and slug.
-	// A project that disabled observability is current when no hooks subtree
-	// remains published; leftover hooks from before the toggle still read stale.
-	hooksCurrent := true
-	if !observabilityEnabled {
-		hooksCurrent = conv.FromPGTextOrEmpty[string](conn.PublishedHooksVersion) == ""
-	} else if s.hooksRolloutEligible(ctx, ac.ActiveOrganizationID, ac.OrganizationSlug) {
-		hooksCurrent = conv.FromPGTextOrEmpty[string](conn.PublishedHooksVersion) == hooksGeneratorVersion &&
-			storedHooksConfigHash(conn.PublishedHooksConfig) == hooksConfigHash(hooksConfigSnapshot(cfg))
-	}
+	return &freshness
+}
 
-	// Up to date only when both components match what was last published: the
-	// MCP per-plugin fingerprints, and (for rollout-cleared orgs) the hooks
-	// generator version plus the hook-affecting config (so a marketplace rename
-	// or browser-login toggle that hasn't propagated to the hooks subtree yet
-	// reads as stale rather than current).
-	upToDate := maps.Equal(fingerprints, publishedMCPFingerprints) && hooksCurrent
-	return &upToDate
+// publishStatusPlugins lists each plugin's freshness for the status result,
+// in slug order.
+func publishStatusPlugins(freshness marketplaceFreshness) []*gen.PluginPublishStatus {
+	out := make([]*gen.PluginPublishStatus, 0, len(freshness.Plugins))
+	for _, slug := range slices.Sorted(maps.Keys(freshness.Plugins)) {
+		out = append(out, &gen.PluginPublishStatus{Slug: slug, UpToDate: freshness.Plugins[slug], AwaitingManualSync: freshness.AwaitingManualSync(slug)})
+	}
+	return out
 }
 
 // decodeMCPFingerprints parses the JSON per-plugin fingerprint map stored on a
@@ -2006,9 +2178,12 @@ func (s *Service) PublishPlugins(ctx context.Context, payload *gen.PublishPlugin
 		// bumps and installed copies refresh. The hooks component is still gated
 		// by the rollout inside publishProject — clicking Publish cannot force a
 		// hooks upgrade onto an org the rollout hasn't cleared.
-		SkipIfUnchanged:   false,
-		RotateHooksKey:    false,
-		HooksKeyCandidate: nil,
+		SkipIfUnchanged: false,
+		// The manual sync is the one publish that sends the pending changes of
+		// plugins whose auto sync is off.
+		IncludePausedPlugins: true,
+		RotateHooksKey:       false,
+		HooksKeyCandidate:    nil,
 	})
 	if err != nil {
 		return nil, err
@@ -2029,9 +2204,14 @@ type PublishProjectInput struct {
 	// There is deliberately NO flag to opt a publish into (or out of) hooks-
 	// version gating: every publish path is gated unconditionally inside
 	// publishProject, so no caller can force a hooks upgrade onto an org the
-	// rollout hasn't cleared. The only lever to advance hooks is the
-	// FlagHooksRollout payload pin in PostHog (plus the hardcoded canary).
+	// rollout hasn't cleared. The only lever to advance hooks is the org's
+	// rollout pin in the admin dashboard (plus the staff organization canary, and the
+	// legacy hooks-rollout flag for orgs no pin covers yet).
 	SkipIfUnchanged bool
+	// IncludePausedPlugins makes this a manual sync, like the dashboard's
+	// PublishPlugins: it also publishes the pending changes of plugins whose
+	// auto sync is off. Set only for a sync someone asked for.
+	IncludePausedPlugins bool
 }
 
 type PublishProjectResult struct {
@@ -2076,6 +2256,11 @@ func requirePluginAPIKeyCreator(ctx context.Context, db usersrepo.DBTX, organiza
 // the same publish cannot change that.
 var ErrPluginAPIKeyCreatorNotMember = errors.New("no organization member is available as the plugin publish actor")
 
+// ErrOrganizationDisabled reports that the project's organization is disabled,
+// so nothing is published for it: no GitHub commit and no new plugin API keys.
+// Retrying is refused the same way until the organization is re-enabled.
+var ErrOrganizationDisabled = errors.New("organization is disabled")
+
 // resolvePublishActor picks the users.id the publish's API keys are attributed
 // to (see ResolvePluginPublishActor). The user who made the change wins while
 // they are a member of the organization; a Speakeasy admin editing another
@@ -2119,11 +2304,12 @@ func (s *Service) PublishProject(ctx context.Context, input PublishProjectInput)
 			Slug:            nil,
 			CreatedByUserID: input.CreatedByUserID,
 		},
-		GitHubUsernames:   nil,
-		CommitMessage:     conv.Default(input.CommitMessage, "Update plugin packages"),
-		SkipIfUnchanged:   input.SkipIfUnchanged,
-		RotateHooksKey:    false,
-		HooksKeyCandidate: nil,
+		GitHubUsernames:      nil,
+		CommitMessage:        conv.Default(input.CommitMessage, "Update plugin packages"),
+		SkipIfUnchanged:      input.SkipIfUnchanged,
+		IncludePausedPlugins: input.IncludePausedPlugins,
+		RotateHooksKey:       false,
+		HooksKeyCandidate:    nil,
 	})
 	if err != nil {
 		return nil, err
@@ -2149,6 +2335,12 @@ type publishProjectInput struct {
 	GitHubUsernames  []string
 	CommitMessage    string
 	SkipIfUnchanged  bool
+	// IncludePausedPlugins publishes the pending changes of plugins whose auto
+	// sync is off. Only a manual sync sets it: the dashboard's PublishPlugins,
+	// or a PublishProject someone asked for. Every other publish is automatic
+	// and keeps each such plugin as it was last published, or leaves it out if
+	// it was never published.
+	IncludePausedPlugins bool
 	// RotateHooksKey makes this a hooks-only publish: the hooks subtree
 	// regenerates so HooksKeyCandidate is baked into the published observability
 	// plugin, and the MCP component is carried untouched so the consumer key
@@ -2160,29 +2352,62 @@ type publishProjectInput struct {
 	HooksKeyCandidate *pluginAPIKeyCandidate
 }
 
-// publishOutcome is the internal result of publishProject. Skipped is true when
-// SkipIfUnchanged was set and the fingerprint matched, in which case no GitHub
-// commit was made and RepoURL points at the existing repo (or is empty if the
-// project has no connection yet).
-// canaryHooksOrgSlugs always receive the current hooksGeneratorVersion
-// immediately, bypassing the FlagHooksRollout payload. This is a code-side
-// allowlist rather than PostHog group targeting on purpose: the provider
-// returns no payload when PostHog is disabled or unreachable, and we never want
-// such an outage to strand our own team on a stale hooks version.
-var canaryHooksOrgSlugs = map[string]bool{
-	"speakeasy-team": true,
+// CurrentHooksGeneratorVersion reports hooksGeneratorVersion as a number: the
+// hooks version this build publishes to an organization once its rollout pin
+// reaches it.
+func CurrentHooksGeneratorVersion() (int, error) {
+	current, err := strconv.Atoi(hooksGeneratorVersion)
+	if err != nil {
+		return 0, fmt.Errorf("parse hooks generator version: %w", err)
+	}
+	return current, nil
 }
 
 // hooksRolloutEligible reports whether the org is cleared to receive the current
-// hooksGeneratorVersion. Canary orgs always are. Otherwise the FlagHooksRollout
-// payload — JSON {"version": N} naming the highest hooks version cleared for the
-// org — must reach the current version. It fails closed: a missing provider,
-// payload, parse error, or resolve error all mean "not eligible", so the org
-// keeps its published hooks rather than rolling forward on an incomplete signal.
+// hooksGeneratorVersion. The staff organization, the canary, always is: that is
+// configuration rather than a pin so a missing or mistaken pin can never strand
+// our own team on a stale hooks version. Otherwise the org's effective
+// rollout pin — its override, or else the platform-wide default, both set from
+// the admin dashboard — must reach the current version. Until a default pin
+// exists, an org without an override falls back to the legacy FlagHooksRollout
+// payload. It fails closed: a pin read error, a missing provider or payload, or
+// a parse error all mean "not eligible", so the org keeps its published hooks
+// rather than rolling forward on an incomplete signal.
 func (s *Service) hooksRolloutEligible(ctx context.Context, orgID, orgSlug string) bool {
-	if canaryHooksOrgSlugs[orgSlug] {
+	if s.staffOrg.Is(orgID) {
 		return true
 	}
+
+	// hooksGeneratorVersion is a compile-time numeric constant; a non-numeric
+	// value would be a programming error, so treat it as "no one is eligible"
+	// rather than silently rolling everyone forward.
+	current, err := CurrentHooksGeneratorVersion()
+	if err != nil {
+		return false
+	}
+
+	if s.hooksPins == nil {
+		return false
+	}
+	pins, err := s.hooksPins.OrganizationPins(ctx, orgID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "read hooks rollout pins; carrying current hooks",
+			attr.SlogOrganizationID(orgID),
+			attr.SlogError(err),
+		)
+		return false
+	}
+	if pin, _ := pins.Effective(orgID); pin != nil {
+		return pin.Version >= current
+	}
+
+	return s.legacyHooksRolloutFlagEligible(ctx, orgID, orgSlug, current)
+}
+
+// legacyHooksRolloutFlagEligible reads the FlagHooksRollout payload — JSON
+// {"version": N} naming the highest hooks version cleared for the org — for
+// orgs no admin pin covers yet.
+func (s *Service) legacyHooksRolloutFlagEligible(ctx context.Context, orgID, orgSlug string, current int) bool {
 	if s.features == nil {
 		return false
 	}
@@ -2207,14 +2432,6 @@ func (s *Service) hooksRolloutEligible(ctx context.Context, orgID, orgSlug strin
 			attr.SlogOrganizationID(orgID),
 			attr.SlogError(err),
 		)
-		return false
-	}
-
-	// hooksGeneratorVersion is a compile-time numeric constant; a non-numeric
-	// value would be a programming error, so treat it as "no one is eligible"
-	// rather than silently rolling everyone forward.
-	current, err := strconv.Atoi(hooksGeneratorVersion)
-	if err != nil {
 		return false
 	}
 
@@ -2244,6 +2461,16 @@ type publishOutcome struct {
 }
 
 func (s *Service) publishProject(ctx context.Context, input publishProjectInput) (*publishOutcome, error) {
+	// Every publish path ends here, including background publishes that were
+	// queued before the organization was disabled.
+	disabled, err := s.repo.IsOrganizationDisabled(ctx, input.OrganizationID)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "check organization status").LogError(ctx, s.logger)
+	}
+	if disabled {
+		return nil, oops.E(oops.CodeForbidden, ErrOrganizationDisabled, "organization is disabled")
+	}
+
 	actorID, err := s.resolvePublishActor(ctx, input.ProjectID, input.OrganizationID, input.Actor.CreatedByUserID)
 	if err != nil {
 		return nil, err
@@ -2294,10 +2521,6 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "read observability plugin setting").LogError(ctx, s.logger)
 	}
-	mcpFingerprints, err := MCPFingerprints(pluginInfos, cfg, observabilityEnabled)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "compute mcp fingerprints").LogError(ctx, s.logger)
-	}
 	// rotateHooks is decided below, once the rollout gate has resolved the hooks
 	// version this org may receive; a rotation the gate holds back must not
 	// change what this publish does at all.
@@ -2321,8 +2544,9 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// UNCONDITIONAL — it is not an opt-in per call site — so no publish path (the
 	// automated rollout, a dashboard publish, a marketplace rename, an
 	// browser-login toggle) can force a hooks change onto an org that the
-	// rollout hasn't cleared. The single lever to advance an org is the
-	// FlagHooksRollout payload pin in PostHog (plus the hardcoded canary); see
+	// rollout hasn't cleared. The single lever to advance an org is its rollout
+	// pin in the admin dashboard (plus the staff organization canary, and the legacy
+	// hooks-rollout flag for orgs no pin covers yet); see
 	// hooksRolloutEligible. When an org isn't eligible we carry its already-
 	// published hooks verbatim (both version AND config), because regenerating
 	// always lands on the current generator version and would advance it past the
@@ -2332,7 +2556,13 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	targetHooksConfigJSON := currentHooksConfigJSON
 	targetHooksConfigHash := currentHooksConfigHash
 	hooksConfigDeferred := false
-	if !firstPublish && !s.hooksRolloutEligible(ctx, input.OrganizationID, input.OrganizationSlug) {
+	// An organization rename must not move hooks over an existing plugin's
+	// package. Keep the published hooks until those slugs no longer conflict.
+	hooksCollision := observabilityEnabled && hooksPackagesCollide(pluginInfos, cfg.OrgName)
+	if hooksCollision && (firstPublish || naming.PublishedHooksOrgName(existing.PublishedHooksConfig) == "" || hooksPackagesCollide(pluginInfos, naming.PublishedHooksOrgName(existing.PublishedHooksConfig))) {
+		return nil, oops.E(oops.CodeFailedPrecondition, nil, "Observability package directories conflict with a plugin. Resolve the plugin slug conflict before publishing.")
+	}
+	if !firstPublish && (hooksCollision || !s.hooksRolloutEligible(ctx, input.OrganizationID, input.OrganizationSlug)) {
 		targetHooksVersion = conv.FromPGTextOrEmpty[string](existing.PublishedHooksVersion)
 		targetHooksConfigJSON = existing.PublishedHooksConfig
 		targetHooksConfigHash = publishedHooksConfigHash
@@ -2365,7 +2595,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// otherwise push an uncleared version onto the org. A held-back rotation
 	// leaves the published credential in place and is reported as deferred.
 	if input.RotateHooksKey {
-		if observabilityEnabled && targetHooksVersion == hooksGeneratorVersion {
+		if observabilityEnabled && !hooksCollision && targetHooksVersion == hooksGeneratorVersion {
 			rotateHooks = true
 		} else {
 			// Publish nothing. This call exists only to carry a new credential
@@ -2386,6 +2616,29 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 		}
 	}
 
+	// Plugins whose auto sync is off keep what was last published on every
+	// publish except the manual sync: held ones are copied from the repo with
+	// their stored fingerprint, never-published ones are left out. Every
+	// decision below works from this plan, so a held plugin's pending changes
+	// neither trigger nor ride along with an automatic publish.
+	hooksChanged := firstPublish ||
+		rotateHooks ||
+		conv.FromPGTextOrEmpty[string](existing.PublishedHooksVersion) != targetHooksVersion ||
+		publishedHooksConfigHash != targetHooksConfigHash
+	carryHooks := observabilityEnabled && !hooksChanged
+	carryHooksOrgName, hooksPrefixes := hooksCarryPrefixes(targetHooksConfigJSON, cfg.OrgName)
+	planCfg := cfg
+	if carryHooks {
+		planCfg.HooksOrgName = carryHooksOrgName
+	}
+	plan := allPluginsActive(pluginInfos)
+	if !input.IncludePausedPlugins {
+		plan, err = s.planPausedPlugins(ctx, input.ProjectID, repoOwner, repoName, pluginInfos, publishedMCPFingerprints, planCfg, observabilityEnabled)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Decide which components to (re)generate. A human publish refreshes customer
 	// MCP packages so installed copies pick up a new manifest version. A
 	// Platform-only transition deliberately carries those customer packages
@@ -2393,14 +2646,23 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// output-affecting config. A credential rotation is hooks-only: it never
 	// treats MCP as changed, so the consumer packages customers installed -- and
 	// the consumer key baked into them -- are carried untouched.
+
+	// A carried hooks subtree keeps the directory names it was published under,
+	// which diverge from cfg.OrgName after an org rename, and the shared
+	// manifests point their observability entries at those directories.
+	// Fingerprint the manifests as this publish will push them, or every
+	// automatic publish after such a rename would read them as changed.
+	fingerprintCfg := cfg
+	if carryHooks {
+		fingerprintCfg.HooksOrgName = carryHooksOrgName
+	}
+	mcpFingerprints, err := publishMCPFingerprints(plan.Active, plan.Held, fingerprintCfg, observabilityEnabled)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "compute mcp fingerprints").LogError(ctx, s.logger)
+	}
 	mcpChanged := !rotateHooks && (firstPublish ||
 		!input.SkipIfUnchanged ||
 		!maps.Equal(mcpFingerprints, publishedMCPFingerprints))
-
-	hooksChanged := firstPublish ||
-		rotateHooks ||
-		conv.FromPGTextOrEmpty[string](existing.PublishedHooksVersion) != targetHooksVersion ||
-		publishedHooksConfigHash != targetHooksConfigHash
 
 	if input.SkipIfUnchanged && !mcpChanged && !hooksChanged {
 		// The shared MCP fingerprint hashes the marketplace manifests, so a match
@@ -2439,14 +2701,11 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// needs no fetch.
 	var mcpPaths []string
 	if !mcpChanged {
-		mcpPaths, err = mcpFilePaths(pluginInfos, cfg)
+		mcpPaths, err = mcpFilePaths(plan.Active, cfg)
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "enumerate mcp files").LogError(ctx, s.logger)
 		}
 	}
-	carryHooks := observabilityEnabled && !hooksChanged
-	_, hooksPrefixes := hooksCarryPrefixes(targetHooksConfigJSON, cfg.OrgName)
-
 	var existingFiles map[string][]byte
 	if !firstPublish && (!mcpChanged || carryHooks) {
 		mcpPathSet := make(map[string]struct{}, len(mcpPaths))
@@ -2492,6 +2751,13 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	}
 
 	files := make(map[string][]byte)
+	// Held plugins keep the files they were last published with, including the
+	// consumer key baked into them: publishing never revokes an older consumer
+	// key, so those packages keep working. They go in first, so on any path
+	// collision the files generated or carried below win.
+	for _, held := range plan.Held {
+		maps.Copy(files, held.Files)
+	}
 	var candidates []pluginAPIKeyCandidate
 	var hooksCandidate *pluginAPIKeyCandidate
 	if rotateHooks && input.HooksKeyCandidate != nil {
@@ -2518,7 +2784,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 			return nil, oops.E(oops.CodeUnexpected, err, "build plugin mcp api key").LogError(ctx, s.logger)
 		}
 		cfg.APIKey = mcpCandidate.fullKey
-		mcpFiles, err := generateMCPFiles(pluginInfos, cfg)
+		mcpFiles, err := generateMCPFiles(plan.Active, cfg)
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "generate mcp files").LogError(ctx, s.logger)
 		}
@@ -2532,9 +2798,11 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// CURRENT generator's paths would fail against an older published layout
 	// and silently regenerate past the rollout gate.
 	carriedHooks := false
-	carriedHooksOrgName := ""
 	if carryHooks {
-		carriedHooksOrgName, carriedHooks = carryHooksSubtree(files, existingFiles, targetHooksConfigJSON, cfg.OrgName)
+		_, carriedHooks = carryHooksSubtree(files, existingFiles, targetHooksConfigJSON, cfg.OrgName)
+		if hooksCollision && !carriedHooks {
+			return nil, oops.E(oops.CodeFailedPrecondition, nil, "Cannot preserve observability packages during a slug conflict because their published files are unavailable. Resolve the plugin slug conflict before publishing.")
+		}
 	}
 	if observabilityEnabled && !carriedHooks {
 		if hooksCandidate == nil {
@@ -2589,12 +2857,12 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	if observabilityEnabled {
 		sharedCfg.HooksAPIKey = fingerprintHooksKeySentinel
 	}
-	// A carried subtree keeps the directory names it was published under, which
-	// diverge from cfg.OrgName after an org rename; point the regenerated
-	// manifests' observability entries at the carried directories so they stay
-	// resolvable.
-	sharedCfg.HooksOrgName = carriedHooksOrgName
-	sharedFiles, err := generateSharedFiles(pluginInfos, sharedCfg)
+	// Point the observability entries at a carried subtree's directories, as
+	// the fingerprint did, so they stay resolvable.
+	if carriedHooks {
+		sharedCfg.HooksOrgName = carryHooksOrgName
+	}
+	sharedFiles, err := generateSharedFilesFromEntries(sharedPublishEntries(plan.Active, plan.Held, sharedCfg), sharedCfg)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "generate shared files").LogError(ctx, s.logger)
 	}
@@ -2641,10 +2909,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 		}
 	}
 
-	pluginSlugs := make([]string, 0, len(pluginInfos))
-	for _, p := range pluginInfos {
-		pluginSlugs = append(pluginSlugs, p.Slug)
-	}
+	pluginSlugs := plan.Slugs()
 
 	// Persist the fingerprints of what the repo now actually holds. When the MCP
 	// component was carried verbatim, that is still the previously published set
@@ -2664,7 +2929,12 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// credentials when GitHub fails. If this transaction itself fails, the
 	// published repo contains key strings with no DB records — re-publish
 	// overwrites them with fresh valid keys.
-	if err := s.persistPluginAPIKeys(ctx, input, candidates, projectName, repoOwner, repoName, pluginSlugs, mcpFingerprintsJSON, targetHooksVersion, persistedHooksConfigJSON); err != nil {
+	// The MCP files a fresh consumer key is baked into are the active plugins'.
+	activeSlugs := make([]string, 0, len(plan.Active))
+	for _, info := range plan.Active {
+		activeSlugs = append(activeSlugs, info.Slug)
+	}
+	if err := s.persistPluginAPIKeys(ctx, input, candidates, activeSlugs, projectName, repoOwner, repoName, pluginSlugs, mcpFingerprintsJSON, targetHooksVersion, persistedHooksConfigJSON); err != nil {
 		if errors.Is(err, ErrGitHubRepoConflict) {
 			return nil, oops.E(oops.CodeConflict, err, "persist plugin api keys").LogWarn(ctx, s.logger)
 		}
@@ -2695,7 +2965,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 // (required and optional) carryHooksSubtree reads under it.
 func hooksCarryPrefixes(publishedConfig []byte, currentOrgName string) (string, []string) {
 	orgName := conv.Default(naming.PublishedHooksOrgName(publishedConfig), currentOrgName)
-	return orgName, slices.Concat(hooksSubtreePrefixes(orgName), hooksOptionalSubtreePrefixes(orgName))
+	return orgName, allHooksSubtreePrefixes(orgName)
 }
 
 // carryHooksSubtree copies the published hooks (observability) subtree
@@ -2746,7 +3016,7 @@ func (s *Service) GetMarketplaceSettings(ctx context.Context, payload *gen.GetMa
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgRead, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Read()); err != nil {
 		return nil, err
 	}
 
@@ -2783,7 +3053,7 @@ func (s *Service) UpdateMarketplaceSettings(ctx context.Context, payload *gen.Up
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: ac.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -2910,9 +3180,12 @@ func (s *Service) UpdateMarketplaceSettings(ctx context.Context, payload *gen.Up
 				// which still republishes real drift (an org rename changes the
 				// manifests' owner name without touching these settings) but
 				// spares the marketplace a commit for a no-op save.
-				SkipIfUnchanged:   !settingsChanged,
-				RotateHooksKey:    false,
-				HooksKeyCandidate: nil,
+				SkipIfUnchanged: !settingsChanged,
+				// A settings change is not a sync: plugins whose auto sync is
+				// off keep what was last published.
+				IncludePausedPlugins: false,
+				RotateHooksKey:       false,
+				HooksKeyCandidate:    nil,
 			})
 			if err != nil {
 				return nil, err
@@ -3048,6 +3321,58 @@ func (s *Service) resolveOrganizationName(ctx context.Context, orgID, orgSlug st
 	return orgName
 }
 
+// pluginMCPKeyPolicy is the policy a plugin's consumer key is minted with, so
+// the key reaches what it is published for without waiting for a default auth
+// permission run: mcp:connect on each server the plugins named by slugs
+// present the key to, and mcp:auth on the project's shared auth clients. The
+// servers are the ones a publish distributes, read as it reads them, less
+// those the generated config never sends the key to: public, OAuth and
+// unproxied servers, and gateways, which sign in through OAuth. A key
+// represents no user, so it never holds personal or identity chaining clients.
+func pluginMCPKeyPolicy(ctx context.Context, dbtx repo.DBTX, projectID uuid.UUID, slugs []string) ([]*authz.RoleGrant, error) {
+	project := projectID.String()
+	shared := &authz.RoleGrant{Scope: string(authz.ScopeMCPAuth), Selectors: []authz.Selector{
+		authz.AuthClientTypeSelector(authz.AuthClientTypeServiceAccount, project),
+		authz.AuthClientTypeSelector(authz.AuthClientTypeStaticCredential, project),
+		authz.AuthClientTypeSelector(authz.AuthClientTypePassThrough, project),
+	}}
+	policy := []*authz.RoleGrant{shared}
+
+	rows, err := repo.New(dbtx).ListPluginsWithMcpServersForProject(ctx, repo.ListPluginsWithMcpServersForProjectParams{ProjectID: projectID, PluginIds: nil})
+	if err != nil {
+		return nil, fmt.Errorf("list plugin servers: %w", err)
+	}
+	// mcp:connect is checked on the server's id on every path a plugin's
+	// address reaches: a toolset served at its own address is the wrapper
+	// whose id is the toolset's.
+	var resources []string
+	for _, row := range rows {
+		if !slices.Contains(slugs, row.PluginSlug) || row.McpServerIsPublic || row.McpServerIsOauth || row.UnproxiedUrl.Valid || !row.McpServerID.Valid {
+			continue
+		}
+		resources = append(resources, row.McpServerID.UUID.String())
+	}
+	slices.Sort(resources)
+	resources = slices.Compact(resources)
+	if len(resources) > 0 {
+		connect := &authz.RoleGrant{Scope: string(authz.ScopeMCPConnect), Selectors: make([]authz.Selector, 0, len(resources))}
+		for _, id := range resources {
+			selector := authz.NewSelector(authz.ScopeMCPConnect, id)
+			selector[authz.SelectorKeyProjectID] = project
+			connect.Selectors = append(connect.Selectors, selector)
+		}
+		policy = append(policy, connect)
+	}
+	for _, grant := range policy {
+		for _, selector := range grant.Selectors {
+			if err := authz.ValidateAPIKeyPolicyGrant(authz.Scope(grant.Scope), selector); err != nil {
+				return nil, fmt.Errorf("validate plugin key policy: %w", err)
+			}
+		}
+	}
+	return policy, nil
+}
+
 // pluginAPIKeyCandidate is the in-memory shape of a generated plugin API key
 // that has not yet been persisted to the database. It is built before GitHub
 // publishing so the key can be embedded in the published files, and only
@@ -3164,11 +3489,13 @@ func (s *Service) upsertGitHubConnection(ctx context.Context, tx pgx.Tx, params 
 // persistPluginAPIKeys atomically writes one or more API keys, their audit
 // log entries, the plugin publish audit log entry, and the GitHub
 // connection record in a single transaction. All-or-nothing: if any
-// candidate fails to insert, none are persisted.
+// candidate fails to insert, none are persisted. A consumer key is written
+// with its own policy, pluginMCPKeyPolicy over the plugins in mcpKeySlugs.
 func (s *Service) persistPluginAPIKeys(
 	ctx context.Context,
 	input publishProjectInput,
 	candidates []pluginAPIKeyCandidate,
+	mcpKeySlugs []string,
 	projectName string,
 	repoOwner, repoName string,
 	pluginSlugs []string,
@@ -3204,6 +3531,21 @@ func (s *Service) persistPluginAPIKeys(
 			return fmt.Errorf("create api key %s: %w", candidate.keyName, err)
 		}
 
+		var policy []*authz.RoleGrant
+		if candidate.scope == auth.APIKeyScopeConsumer {
+			policy, err = pluginMCPKeyPolicy(ctx, tx, input.ProjectID, mcpKeySlugs)
+			if err != nil {
+				return fmt.Errorf("plan api key %s policy: %w", candidate.keyName, err)
+			}
+			if err := authz.PatchPrincipalGrants(ctx, tx, input.OrganizationID, urn.NewAPIKeyPrincipal(createdKey.ID), policy, nil); err != nil {
+				return fmt.Errorf("grant api key %s policy: %w", candidate.keyName, err)
+			}
+		}
+		policyAudit, err := keys.PolicyAuditPayload(policy)
+		if err != nil {
+			return fmt.Errorf("audit api key %s policy: %w", candidate.keyName, err)
+		}
+
 		if err := s.audit.LogKeyCreate(ctx, tx, audit.LogKeyCreateEvent{
 			OrganizationID:   input.OrganizationID,
 			ProjectID:        projectID,
@@ -3214,31 +3556,32 @@ func (s *Service) persistPluginAPIKeys(
 			KeyName:          candidate.keyName,
 			Scopes:           scopes,
 			AgentCredential:  nil,
-			PolicyGrants:     nil,
+			PolicyGrants:     policyAudit,
 		}); err != nil {
 			return fmt.Errorf("audit log key creation %s: %w", candidate.keyName, err)
 		}
 	}
 
-	// Mint a candidate marketplace token for first-time publishes. The upsert
-	// preserves any existing token via COALESCE, so passing a fresh value on
-	// every publish never overwrites a token that's already minted — token
-	// rotation goes through a dedicated path.
-	candidateToken, err := generateMarketplaceToken()
-	if err != nil {
-		return fmt.Errorf("generate marketplace token: %w", err)
-	}
-	if _, err := s.upsertGitHubConnection(ctx, tx, repo.UpsertGitHubConnectionParams{
+	conn, err := s.upsertGitHubConnection(ctx, tx, repo.UpsertGitHubConnectionParams{
 		ProjectID:                input.ProjectID,
+		OrganizationID:           conv.ToPGText(input.OrganizationID),
 		InstallationID:           s.github.InstallationID,
 		RepoOwner:                repoOwner,
 		RepoName:                 repoName,
-		MarketplaceToken:         pgtype.Text{String: candidateToken, Valid: true},
 		PublishedMcpFingerprints: mcpFingerprintsJSON,
 		PublishedHooksVersion:    conv.ToPGText(hooksVersion),
 		PublishedHooksConfig:     hooksConfigJSON,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
+	}
+
+	// A first publish mints the connection's marketplace token. The upsert
+	// holds the row's lock until commit, so a concurrent publish cannot mint a
+	// second one, and a connection that already holds a token keeps it: token
+	// rotation goes through a dedicated path.
+	if err := s.marketplaceTokens.Ensure(ctx, tx, conn); err != nil {
+		return fmt.Errorf("ensure marketplace token: %w", err)
 	}
 
 	if err := s.audit.LogPluginPublish(ctx, tx, audit.LogPluginPublishEvent{
@@ -3282,42 +3625,52 @@ func (s *Service) resolvePluginInfos(ctx context.Context, projectID uuid.UUID, p
 		return nil, "", oops.E(oops.CodeUnexpected, err, "begin gateway distribution check").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+	infos, err := s.resolvePluginInfosInTx(ctx, tx, project.ID, projectID, serverURL, pluginIDs...)
+	if err != nil {
+		return nil, "", err
+	}
+	return infos, serverURL, nil
+}
+
+// resolvePluginInfosInTx is resolvePluginInfos inside the caller's transaction,
+// which it takes the project's admission lock in.
+func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, organizationID string, projectID uuid.UUID, serverURL string, pluginIDs ...uuid.UUID) ([]PluginInfo, error) {
 	if err := admission.LockProject(ctx, tx, projectID); err != nil {
-		return nil, "", oops.E(oops.CodeUnavailable, err, "lock gateway distribution check").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnavailable, err, "lock gateway distribution check").LogError(ctx, s.logger)
 	}
 	lockedRepo := s.repo.WithTx(tx)
 	plugins, err := lockedRepo.ListActivePluginsForProject(ctx, repo.ListActivePluginsForProjectParams{ProjectID: projectID, PluginIds: pluginIDs})
 	if err != nil {
-		return nil, "", oops.E(oops.CodeUnexpected, err, "list active plugins").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list active plugins").LogError(ctx, s.logger)
 	}
-	mcpRows, err := listPluginMCPServers(ctx, tx, repo.ListPluginsWithMcpServersForProjectParams{ProjectID: projectID, PluginIds: pluginIDs})
+	mcpRows, err := lockedRepo.ListPluginsWithMcpServersForProject(ctx, repo.ListPluginsWithMcpServersForProjectParams{ProjectID: projectID, PluginIds: pluginIDs})
 	if err != nil {
-		return nil, "", oops.E(oops.CodeUnexpected, err, "list plugins with mcp servers").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list plugins with mcp servers").LogError(ctx, s.logger)
 	}
 	gatewayRows, err := lockedRepo.ListPluginsWithGatewaysForProject(ctx, repo.ListPluginsWithGatewaysForProjectParams{ProjectID: projectID, PluginIds: pluginIDs})
 	if err != nil {
-		return nil, "", oops.E(oops.CodeUnavailable, err, "list live plugin gateways").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnavailable, err, "list live plugin gateways").LogError(ctx, s.logger)
 	}
 	if len(gatewayRows) > 0 && s.distributionAdmission == nil {
-		return nil, "", mapDistributionAdmissionError(admission.ErrUnavailable)
+		return nil, mapDistributionAdmissionError(admission.ErrUnavailable)
 	}
 	for _, gateway := range gatewayRows {
-		if err := s.distributionAdmission.CheckGatewayAttachment(ctx, tx, project.ID, projectID, gateway.PluginID, gateway.GatewayID); err != nil {
-			return nil, "", mapDistributionAdmissionError(err)
+		if err := s.distributionAdmission.CheckGatewayAttachment(ctx, tx, organizationID, projectID, gateway.PluginID, gateway.GatewayID); err != nil {
+			return nil, mapDistributionAdmissionError(err)
 		}
 	}
 
 	skillRows, err := lockedRepo.ListPluginSkillsForProject(ctx, repo.ListPluginSkillsForProjectParams{ProjectID: projectID, PluginIds: pluginIDs})
 	if err != nil {
-		return nil, "", oops.E(oops.CodeUnexpected, err, "list plugin skills").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list plugin skills").LogError(ctx, s.logger)
 	}
 	envRows, err := lockedRepo.ListPluginEnvironmentConfigsForProject(ctx, repo.ListPluginEnvironmentConfigsForProjectParams{ProjectID: projectID, PluginIds: pluginIDs})
 	if err != nil {
-		return nil, "", oops.E(oops.CodeUnexpected, err, "list plugin environment configs").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list plugin environment configs").LogError(ctx, s.logger)
 	}
 	compatibilityIssues, err := lockedRepo.ListAgentPluginCompatibilityIssuesForProject(ctx, repo.ListAgentPluginCompatibilityIssuesForProjectParams{ProjectID: projectID, PluginIds: pluginIDs})
 	if err != nil {
-		return nil, "", oops.E(oops.CodeUnexpected, err, "list Agent Plugins compatibility issues").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "list Agent Plugins compatibility issues").LogError(ctx, s.logger)
 	}
 
 	// serverBuild carries the row's sort_order so the merged server and
@@ -3370,7 +3723,7 @@ func (s *Service) resolvePluginInfos(ctx context.Context, projectID uuid.UUID, p
 
 		mcpURL, isUnproxied, err := remoteServerURL(serverURL, m)
 		if err != nil {
-			return nil, "", oops.E(oops.CodeUnexpected, err, "resolve MCP plugin address").LogError(ctx, s.logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "resolve MCP plugin address").LogError(ctx, s.logger)
 		}
 
 		var serverEnv []ServerEnvConfig
@@ -3396,7 +3749,7 @@ func (s *Service) resolvePluginInfos(ctx context.Context, projectID uuid.UUID, p
 
 	for _, gateway := range gatewayRows {
 		if !gateway.GatewayIsOauth {
-			return nil, "", oops.E(oops.CodeUnavailable, nil, "gateway plugin member has no OAuth issuer").LogError(ctx, s.logger)
+			return nil, oops.E(oops.CodeUnavailable, nil, "gateway plugin member has no OAuth issuer").LogError(ctx, s.logger)
 		}
 		pb := ensurePlugin(gateway.PluginID, gateway.PluginName, gateway.PluginSlug, gateway.PluginDescription)
 		mcpBase := serverURL
@@ -3405,7 +3758,7 @@ func (s *Service) resolvePluginInfos(ctx context.Context, projectID uuid.UUID, p
 		}
 		mcpURL, err := packageMCPURL(gateway.NetworkAccessMode, mcpBase, gateway.EndpointSlug, gateway.PrivateDnsName.String, gateway.PrivateEndpointSlug)
 		if err != nil {
-			return nil, "", oops.E(oops.CodeUnexpected, err, "resolve gateway plugin address").LogError(ctx, s.logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "resolve gateway plugin address").LogError(ctx, s.logger)
 		}
 		if gateway.EndpointIsDomainRoot && gateway.EndpointCustomDomain.Valid && gateway.NetworkAccessMode.String != "private_only" {
 			mcpURL = mcpBase
@@ -3461,7 +3814,7 @@ func (s *Service) resolvePluginInfos(ctx context.Context, projectID uuid.UUID, p
 	sort.Slice(pluginInfos, func(i, j int) bool {
 		return pluginInfos[i].Slug < pluginInfos[j].Slug
 	})
-	return pluginInfos, serverURL, nil
+	return pluginInfos, nil
 }
 
 func (s *Service) resolveAgentPluginCompatibility(ctx context.Context, projectID uuid.UUID, pluginIDs ...uuid.UUID) (map[string]bool, error) {
@@ -3501,6 +3854,7 @@ func (s *Service) generateConfig(ctx context.Context, orgID, orgSlug, projectSlu
 		HooksOrgName:     "",
 		IsDefaultProject: s.isDefaultProject(ctx, projectID),
 		BrowserLogin:     false,
+		InstallRoute:     InstallRouteMarketplace,
 		InstallFailOpen:  false,
 	}
 	orgName, err := s.repo.GetOrganizationName(ctx, orgID)
@@ -3613,6 +3967,8 @@ func pluginToGen(p repo.Plugin, servers []repo.PluginServer, wrappers map[uuid.U
 		Description:              conv.FromPGText[string](p.Description),
 		IsDefault:                conv.FromPGBool[bool](p.IsDefault),
 		AutoCreated:              p.AutoCreated,
+		AutoSyncEnabled:          PluginAutoSyncEnabled(p.AutoSyncEnabled),
+		AutoAddServersEnabled:    p.AutoAddServersEnabled,
 		ServerCount:              nil,
 		SkillCount:               nil,
 		AssignmentCount:          nil,

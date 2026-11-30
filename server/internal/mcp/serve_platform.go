@@ -6,21 +6,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/speakeasy-api/gram/server/internal/constants"
+	"github.com/speakeasy-api/gram/server/internal/urn"
+	"goa.design/goa/v3/security"
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/gateway"
 	"github.com/speakeasy-api/gram/server/internal/mcp/httpheaders"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
@@ -44,8 +49,8 @@ const PlatformToolsetRoute = "/platform/mcp/{toolsetSlug}"
 const platformToolsetMaxBodyBytes = 1 << 20
 
 // ServePlatformToolset is the runtime-only entrypoint for platform toolsets:
-// only the assistant token is accepted, so user OAuth/API keys/chat sessions
-// are intentionally not honored here.
+// accepts runtime-bound assistant credentials, resource-bound workloads, and
+// principal-mode agent API keys. User OAuth, ordinary user API keys, and chat sessions are not accepted.
 func (s *Service) ServePlatformToolset(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -77,11 +82,37 @@ func (s *Service) ServePlatformToolset(w http.ResponseWriter, r *http.Request) e
 		return oops.C(oops.CodeUnauthorized)
 	}
 
-	authedCtx, _, err := s.assistantTokens.AuthorizeRuntime(ctx, token)
+	var authedCtx context.Context
+	workloadPlatform := false
+	if principalcredential.IsToken(token) {
+		// Turn credentials must retain their live assistant/thread binding.
+		// Generic principal authentication would discard that runtime fence.
+		authedCtx, _, err = s.assistantTokens.AuthorizeRuntime(ctx, token)
+	} else if strings.HasPrefix(token, "gram_") {
+		authedCtx, err = s.auth.AuthorizeWithPostAuthenticationCheck(ctx, token, &security.APIKeyScheme{Name: constants.KeySecurityScheme, Scopes: nil, RequiredScopes: []string{"consumer"}}, func(ctx context.Context) error {
+			actor, ok := contextvalues.AuthenticatedActor(ctx)
+			mode, principalKey := contextvalues.APIKeyAuthorization(ctx)
+			if !ok || actor.Type != urn.PrincipalTypeAgent || !principalKey || mode != contextvalues.APIKeyAuthorizationModePrincipal {
+				return oops.C(oops.CodeUnauthorized)
+			}
+			return nil
+		})
+	} else {
+		authedCtx, workloadPlatform, err = s.authorizeWorkloadPlatform(ctx, token, platformtools.PlatformToolsetURL(s.serverURL, slug))
+		if !workloadPlatform && err == nil {
+			err = oops.C(oops.CodeUnauthorized)
+		}
+	}
 	if err != nil {
-		return oops.E(oops.CodeUnauthorized, err, "failed to authorize platform toolset request").LogError(ctx, s.logger)
+		return fmt.Errorf("authorize platform agent: %w", err)
 	}
 	ctx = authedCtx
+	if project := r.Header.Get("Gram-Project"); project != "" && !workloadPlatform {
+		ctx, err = s.auth.Authorize(ctx, project, &security.APIKeyScheme{Name: constants.ProjectSlugSecuritySchema, Scopes: nil, RequiredScopes: nil})
+		if err != nil {
+			return err
+		}
+	}
 
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
@@ -123,10 +154,10 @@ func (s *Service) ServePlatformToolset(w http.ResponseWriter, r *http.Request) e
 }
 
 // authorizePlatformToolset gates entry to a platform toolset before any work
-// runs. The managed-assistant toolset carries the dashboard egress tool and is
-// reserved for a project's managed assistant; any other assistant token for the
-// project is rejected as if the toolset did not exist, rather than relying on
-// downstream tools to refuse the call.
+// runs. The managed-only toolsets (Platform MCP read, Speakeasy Slack) stay
+// restricted to the managed assistant for runtime-bound credentials. Ordinary
+// agent credentials instead use live agent policy and per-tool authorization;
+// neither runtime variant requires a managed-assistant row for those callers.
 func (s *Service) authorizePlatformToolset(ctx context.Context, slug string, authCtx *contextvalues.AuthContext) error {
 	switch slug {
 	case platformtools.ResearchToolsetSlug:
@@ -138,62 +169,48 @@ func (s *Service) authorizePlatformToolset(ctx context.Context, slug string, aut
 		// quietly grant them. If the runner is ever moved onto the assistant
 		// runtime, this is where its principal is checked.
 		return oops.E(oops.CodeNotFound, nil, "platform toolset not found")
-	case platformtools.ManagedAssistantPlatformToolsetSlug, platformtools.PlatformMCPReadToolsetSlug:
+	case platformtools.PlatformMCPReadToolsetSlug, platformtools.SpeakeasySlackPlatformToolsetSlug:
+	case platformtools.AssistantSlackPlatformToolsetSlug:
+		// Assistant Slack requires an explicit mcp:connect grant on its stable
+		// PlatformToolsetID, matching Project Gateway semantics so assistants
+		// without Slack configured cannot probe the direct route either.
+		if authCtx.ProjectID == nil {
+			return oops.E(oops.CodeNotFound, nil, "platform toolset not found")
+		}
+		decision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.MCPServer(authz.MCPServerIDOf(platformtools.PlatformToolsetID(slug)), authz.ProjectIDOf(*authCtx.ProjectID)).Connect())
+		if err != nil {
+			return oops.E(oops.CodeUnexpected, err, "authorize assistant-slack platform toolset").LogError(ctx, s.logger)
+		}
+		if !decision.AllAllowed {
+			return oops.E(oops.CodeNotFound, nil, "platform toolset not found")
+		}
+		return nil
 	default:
 		return nil
 	}
 
-	principal, ok := contextvalues.GetAssistantPrincipal(ctx)
-	if !ok {
-		return oops.E(oops.CodeNotFound, nil, "platform toolset not found")
-	}
-
-	managed, err := assistantrepo.New(s.db).GetManagedAssistantByProject(ctx, *authCtx.ProjectID)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return oops.E(oops.CodeNotFound, nil, "platform toolset not found")
-	case err != nil:
-		return oops.E(oops.CodeUnexpected, err, "resolve managed assistant").LogError(ctx, s.logger)
-	}
-
-	if managed.ID != principal.AssistantID {
-		return oops.E(oops.CodeNotFound, nil, "platform toolset not found")
-	}
-
-	// The two managed-only toolsets are rollout variants of each other: an org
-	// reaches exactly one, never both. The attachment decision in the
-	// assistants service resolves the same variant, but the assistant token
-	// lives inside the runner VM, so the serve path re-resolves rather than
-	// trusting attachment. A variant that cannot be resolved falls back to
-	// legacy, matching attachment, so an outage never leaves the managed
-	// assistant with no toolset at all.
-	variant := feature.VariantAssistantToolsLegacy
-	if s.features != nil {
-		resolved, err := feature.FlagVariant(ctx, s.features, feature.FlagAssistantPlatformMCP,
-			authCtx.ActiveOrganizationID, feature.OrgProjectGroups(authCtx.OrganizationSlug, ""))
-		if err != nil {
-			s.logger.WarnContext(ctx, "resolve assistant platform mcp variant", attr.SlogError(err))
-		} else {
-			variant = feature.AssistantToolsVariant(resolved)
+	actor, agent := contextvalues.AuthenticatedActor(ctx)
+	principal, runtimeBound := contextvalues.GetAssistantPrincipal(ctx)
+	if runtimeBound || !agent || (actor.Type != urn.PrincipalTypeAgent && actor.Type != urn.PrincipalTypeWorkload) {
+		if !runtimeBound {
+			return oops.E(oops.CodeNotFound, nil, "platform toolset not found")
 		}
-	}
 
-	if slug != wantedToolsetSlug(variant) {
-		return oops.E(oops.CodeNotFound, nil, "platform toolset not found")
+		managed, err := assistantrepo.New(s.db).GetManagedAssistantByProject(ctx, *authCtx.ProjectID)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return oops.E(oops.CodeNotFound, nil, "platform toolset not found")
+		case err != nil:
+			return oops.E(oops.CodeUnexpected, err, "resolve managed assistant").LogError(ctx, s.logger)
+		}
+
+		if managed.ID != principal.AssistantID {
+			return oops.E(oops.CodeNotFound, nil, "platform toolset not found")
+		}
+
 	}
 
 	return nil
-}
-
-// wantedToolsetSlug maps a resolved rollout variant to the single managed-only
-// platform toolset that variant serves. Keep in lockstep with
-// assistantPlatformSlugs in the assistants service — the two must agree or a
-// toolset is attached at bootstrap and then 404s on every request.
-func wantedToolsetSlug(variant feature.Variant) string {
-	if variant == feature.VariantAssistantToolsPlatformMCP {
-		return platformtools.PlatformMCPReadToolsetSlug
-	}
-	return platformtools.ManagedAssistantPlatformToolsetSlug
 }
 
 func (s *Service) handlePlatformToolsetRequest(
@@ -237,10 +254,25 @@ func (s *Service) handlePlatformToolsetRequest(
 		return handlePlatformInitialize(ctx, s.logger, s.metrics, req, protocolVersion, s.platformSkillsEnabled(ctx, authCtx))
 	case mcpversions.MethodNotificationsInitialized, mcpversions.MethodNotificationsCancelled:
 		return nil, nil
-	case mcpversions.MethodToolsList:
-		return s.listPlatformToolsetTools(ctx, authCtx, toolset, req)
-	case mcpversions.MethodToolsCall:
-		return s.callPlatformToolsetTool(ctx, authCtx, toolset, req, chatIDHeader)
+	case mcpversions.MethodToolsList, mcpversions.MethodToolsCall:
+		// Listing and calling run in the same acting context, so the tools a
+		// caller is offered are exactly the ones it may call.
+		if toolset.ActingContext != nil {
+			acting, err := toolset.ActingContext(ctx)
+			if err != nil {
+				return nil, oops.E(oops.CodeUnexpected, err, "prepare platform toolset request").LogError(ctx, s.logger)
+			}
+			ctx = acting
+		}
+		if req.Method == mcpversions.MethodToolsList {
+			return s.listPlatformToolsetTools(ctx, authCtx, toolset, req)
+		}
+		return s.callPlatformToolsetTool(ctx, authCtx, toolset, req, chatIDHeader, platformToolCallOptions{
+			metaServerID:   uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+			serverID:       uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+			serverIdentity: serverInfoPlatformToolset,
+			attempt:        nil,
+		})
 	case mcpversions.MethodResourcesList:
 		// The platform toolset has resources only while it declares the
 		// Skills extension, and even then lists none: skills are listed
@@ -335,7 +367,7 @@ func (s *Service) listPlatformToolsetTools(
 		if extra.RequiredScope != "" && !grantedScopes[extra.RequiredScope] {
 			continue
 		}
-		entry := toolToListEntry(extra.Executor.Descriptor().ToTool(*authCtx.ProjectID))
+		entry := toolToListEntry(platformtools.DescriptorForContext(ctx, extra.Executor.Descriptor()).ToTool(*authCtx.ProjectID))
 		if entry != nil {
 			tools = append(tools, entry)
 		}
@@ -355,13 +387,25 @@ func (s *Service) listPlatformToolsetTools(
 	return bs, nil
 }
 
+type platformToolCallOptions struct {
+	metaServerID   uuid.NullUUID
+	serverID       uuid.NullUUID
+	serverIdentity serverInfo
+	attempt        *metaToolCallAttempt
+}
+
 func (s *Service) callPlatformToolsetTool(
 	ctx context.Context,
 	authCtx *contextvalues.AuthContext,
 	toolset platformtools.Toolset,
 	req *rawRequest,
 	chatIDHeader string,
+	opts platformToolCallOptions,
 ) (json.RawMessage, error) {
+	serverIdentity := opts.serverIdentity
+	if serverIdentity.Name == "" {
+		serverIdentity = serverInfoPlatformToolset
+	}
 	var params toolsCallParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "failed to parse tool call request").LogError(ctx, s.logger)
@@ -392,7 +436,7 @@ func (s *Service) callPlatformToolsetTool(
 		return nil, oops.E(oops.CodeNotFound, nil, "tool not found").LogWarn(ctx, s.logger)
 	}
 
-	desc := matched.Executor.Descriptor()
+	desc := platformtools.DescriptorForContext(ctx, matched.Executor.Descriptor())
 	descriptor := &gateway.ToolDescriptor{
 		ID:               desc.SyntheticID(),
 		Name:             desc.Name,
@@ -412,7 +456,7 @@ func (s *Service) callPlatformToolsetTool(
 		InputSchema: desc.InputSchema,
 		// The toolset slice is authoritative; the runtime's URN registry can
 		// hold a differently scoped variant of the same tool.
-		Executor: matched.Executor,
+		Executor: platformtools.WithThreadFallback(matched.Executor, s.resolvePlatformThreadContext),
 	})
 
 	ctx, logger := o11y.EnrichToolCallContext(ctx, s.logger, descriptor.OrganizationSlug, descriptor.ProjectSlug)
@@ -427,13 +471,14 @@ func (s *Service) callPlatformToolsetTool(
 
 	gramEmail := conv.PtrValOrEmpty(authCtx.Email, "")
 	toolCallEnv := toolconfig.ToolCallEnv{
-		UserConfig: toolconfig.NewCaseInsensitiveEnv(),
-		SystemEnv:  toolconfig.NewCaseInsensitiveEnv(),
-		OAuthToken: "",
-		GramEmail:  gramEmail,
-		GramChatID: chatIDHeader,
+		SystemEnv:   toolconfig.NewCaseInsensitiveEnv(),
+		SavedConfig: toolconfig.NewCaseInsensitiveEnv(),
+		UserConfig:  toolconfig.NewCaseInsensitiveEnv(),
+		GramEmail:   gramEmail,
+		GramChatID:  chatIDHeader,
 		// Platform toolsets serve Speakeasy's own tools, never customer functions.
-		MCPClient: toolconfig.MCPClientIdentity{Name: "", Version: "", OAuthClientID: ""},
+		MCPClient:   toolconfig.MCPClientIdentity{Name: "", Version: "", OAuthClientID: ""},
+		Credentials: nil,
 	}
 
 	var mcpURL string
@@ -447,20 +492,25 @@ func (s *Service) callPlatformToolsetTool(
 	}
 
 	requestBodyBytes := params.Arguments
+	// Resolve selection once so execution and audit use the same target. This
+	// does not change caller identity; retain the original bytes for validation.
+	ctx, toolCallEnv, _, err := platformtools.PrepareThreadContext(ctx, desc, toolCallEnv, bytes.NewReader(requestBodyBytes), s.resolvePlatformThreadContext)
+	if err != nil {
+		return nil, platformToolCallError(ctx, logger, err, attr.SlogToolName(params.Name))
+	}
 	requestBytes := int64(len(requestBodyBytes))
 	var outputBytes int64
 	platformToolsetSlug := toolset.Slug
-	chatID := chatIDHeader
+	chatID := toolCallEnv.GramChatID
 	if chatID == "" {
-		if principal, ok := contextvalues.GetAssistantPrincipal(ctx); ok {
+		if principal, ok := contextvalues.GetAssistantToolTarget(ctx); ok {
 			chatID = principal.ThreadID.String()
 		}
 	}
 
-	// Platform toolsets are runtime-only, so every call here is assistant-
-	// initiated; record the durable audit trail entry on dispatch, regardless
-	// of how the tool execution turns out.
-	if principal, ok := contextvalues.GetAssistantPrincipal(ctx); ok {
+	// Record dispatch for automatic or explicitly selected assistant targets,
+	// retaining the authenticated caller as actor regardless of tool outcome.
+	if principal, ok := contextvalues.GetAssistantToolTarget(ctx); ok {
 		recordAssistantToolCallAudit(ctx, logger, s.auditLogger, s.db, assistantToolCallAudit{
 			organizationID: authCtx.ActiveOrganizationID,
 			projectID:      *authCtx.ProjectID,
@@ -471,6 +521,21 @@ func (s *Service) callPlatformToolsetTool(
 			toolURN:        descriptor.URN,
 			params:         params.Arguments,
 		})
+	}
+
+	if opts.attempt != nil {
+		opts.attempt.descriptor = descriptor
+		opts.attempt.logged = true
+	}
+
+	var billingMCPServerID, billingMetaServerID *string
+	if opts.serverID.Valid {
+		id := opts.serverID.UUID.String()
+		billingMCPServerID = &id
+	}
+	if opts.metaServerID.Valid {
+		id := opts.metaServerID.UUID.String()
+		billingMetaServerID = &id
 	}
 
 	logAttrs := tm.HTTPLogAttributes{}
@@ -489,9 +554,9 @@ func (s *Service) callPlatformToolsetTool(
 			ResponseStatusCode:    rw.statusCode,
 			MCPURL:                &mcpURL,
 			MCPSessionID:          nil,
-			MCPServerID:           nil,
+			MCPServerID:           billingMCPServerID,
 			MCPEndpointID:         nil,
-			MetaMCPServerID:       nil,
+			MetaMCPServerID:       billingMetaServerID,
 			ChatID:                conv.PtrEmpty(chatID),
 			Type:                  plan.BillingType,
 			ResourceURI:           "",
@@ -513,6 +578,12 @@ func (s *Service) callPlatformToolsetTool(
 		if chatID != "" {
 			logAttrs[attr.GenAIConversationIDKey] = chatID
 		}
+		if opts.metaServerID.Valid {
+			logAttrs[attr.MetaMcpServerIDKey] = opts.metaServerID.UUID.String()
+		}
+		if opts.serverID.Valid {
+			logAttrs[attr.McpServerIDKey] = opts.serverID.UUID.String()
+		}
 		logAttrs.RecordToolsetSlug(platformToolsetSlug)
 		logAttrs.RecordMCPURL(mcpURL)
 		s.telemLogger.Log(ctx, tm.LogParams{
@@ -531,13 +602,17 @@ func (s *Service) callPlatformToolsetTool(
 		})
 	}()
 
+	scanMetaServerID := ""
+	if opts.metaServerID.Valid {
+		scanMetaServerID = opts.metaServerID.UUID.String()
+	}
 	requestSubject := mcpriskscan.NewRequest(ctx, mcpriskscan.Event{
 		Surface:         mcpriskscan.SurfacePlatformMCP,
 		Method:          mcpriskscan.MethodToolsCall,
 		OrganizationID:  descriptor.OrganizationID,
 		ProjectID:       descriptor.ProjectID,
 		ServerID:        platformtools.PlatformToolsetID(toolset.Slug).String(),
-		MetaServerID:    "",
+		MetaServerID:    scanMetaServerID,
 		ToolsetID:       "",
 		ToolName:        descriptor.Name,
 		ResourceURI:     "",
@@ -550,7 +625,7 @@ func (s *Service) callPlatformToolsetTool(
 		// A held call is an instruction, not a refusal: the agent reads the
 		// tool result, requests approval and retries.
 		rw.resultIsError = true
-		return marshalToolErrorResult(ctx, logger, req.ID, decision.UserMessage, serverInfoPlatformToolset)
+		return marshalToolErrorResult(ctx, logger, req.ID, decision.UserMessage, serverIdentity)
 	}
 	if decision.Denied() {
 		failure := oops.E(oops.CodeForbidden, nil, "%s", decision.UserMessage)
@@ -580,14 +655,19 @@ func (s *Service) callPlatformToolsetTool(
 		return nil, failure
 	}
 
+	isError := rw.statusCode < 200 || rw.statusCode >= 300
+	if opts.attempt != nil && !isError {
+		opts.attempt.succeeded = true
+	}
+
 	bs, err := json.Marshal(result[toolCallResult]{
 		ID: req.ID,
 		Result: toolCallResult{
 			Content:           responseContent,
 			StructuredContent: structured,
-			IsError:           rw.statusCode < 200 || rw.statusCode >= 300,
+			IsError:           isError,
 		},
-		serverIdentity: serverInfoPlatformToolset,
+		serverIdentity: serverIdentity,
 		cacheHints:     nil,
 	})
 	if err != nil {
@@ -609,7 +689,7 @@ func platformToolCallError(ctx context.Context, logger *slog.Logger, err error, 
 }
 
 // grantedPlatformToolScopes reports which of the tools' required scopes the
-// caller holds on the active project. One FindMatched call covers the batch,
+// caller holds on the active project. One Decide call covers the batch,
 // so a hidden tool leaves a filter record for diagnosis without recording a
 // denied requirement: a tool the caller cannot use is simply not offered.
 // Any failure hides every scope-gated tool.
@@ -625,18 +705,18 @@ func (s *Service) grantedPlatformToolScopes(ctx context.Context, authCtx *contex
 			continue
 		}
 		scopes = append(scopes, tool.RequiredScope)
-		checks = append(checks, authz.Check{Scope: authz.Scope(tool.RequiredScope), ResourceKind: "", ResourceID: authCtx.ProjectID.String(), Dimensions: nil})
+		checks = append(checks, authz.Check{Scope: authz.Scope(tool.RequiredScope), ResourceKind: "", ResourceID: authCtx.ProjectID.String(), Dimensions: nil}) //nolint:glint // norawauthzchecks: a platform tool declares its project scope as data
 	}
 	if len(checks) == 0 {
 		return granted
 	}
-	matched, err := s.authz.FindMatched(ctx, checks)
+	decisions, err := s.authz.Decide(ctx, checks...)
 	if err != nil {
 		s.logger.WarnContext(ctx, "match platform tool scopes; hiding scope-gated tools", attr.SlogError(err))
 		return granted
 	}
 	for i, scope := range scopes {
-		granted[scope] = matched[i]
+		granted[scope] = decisions.Each[i].Allowed
 	}
 	return granted
 }

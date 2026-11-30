@@ -5,9 +5,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -17,17 +18,16 @@ func TestCatalogNoAuthRejectsCredentialBearingProposals(t *testing.T) {
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name                                                   string
-		requires                                               pgtype.Bool
 		headerClient, uncovered, registration, oauth, accepted bool
 		tunneled                                               bool
 	}{
 		{name: "plain no auth", accepted: true},
 
-		{name: "required header credentials", tunneled: true, requires: pgtype.Bool{Bool: true, Valid: true}, headerClient: true},
-		{name: "undecided header credentials", headerClient: true},
-		{name: "uncovered header credentials", requires: pgtype.Bool{Bool: false, Valid: true}, headerClient: true, uncovered: true},
-		{name: "captured registration", requires: pgtype.Bool{Bool: false, Valid: true}, headerClient: true, registration: true},
-		{name: "oauth required", requires: pgtype.Bool{Bool: true, Valid: true}, oauth: true},
+		{name: "tunneled header credentials", tunneled: true, headerClient: true},
+		{name: "header credentials", headerClient: true},
+		{name: "uncovered header credentials", headerClient: true, uncovered: true},
+		{name: "captured registration", headerClient: true, registration: true},
+		{name: "oauth required", oauth: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -35,7 +35,6 @@ func TestCatalogNoAuthRejectsCredentialBearingProposals(t *testing.T) {
 			if tc.tunneled {
 				f.tunneled()
 			}
-			require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(t.Context(), authclientbackfill.SetRequiresUpstreamAuthFixtureParams{RequiresUpstreamAuth: tc.requires, ID: f.serverID}))
 			if tc.headerClient {
 				f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
 			}
@@ -55,7 +54,7 @@ func TestCatalogNoAuthRejectsCredentialBearingProposals(t *testing.T) {
 			if tc.registration {
 				member.Auth.RegistrationID = validUUID(f.registration)
 			}
-			err := f.service.validateCatalogMemberAuth(t.Context(), &ResolvedMcpEndpoint{OrganizationID: f.orgID}, urn.NewUserSubject("user_1"), member, nil, true)
+			err := f.service.validateCatalogMemberAuth(t.Context(), &ResolvedMcpEndpoint{OrganizationID: f.orgID}, urn.NewUserSubject("user_1"), member)
 			if tc.accepted {
 				require.NoError(t, err)
 			} else {
@@ -81,9 +80,35 @@ func TestDirectConsentPickDoesNotBuildCardsForInapplicableEndpoints(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			// No card-building dependencies: the caller supplies its already-built cards.
-			picks, err := (&Service{}).consentDirectAuthClientPick(t.Context(), &tc.endpoint, tc.state, "", nil, nil)
+			picks, err := (&Service{aiCatalog: aivendorstest.NewStore()}).consentDirectAuthClientPick(t.Context(), &tc.endpoint, tc.state, "", nil, nil)
 			require.NoError(t, err)
 			require.Nil(t, picks)
 		})
 	}
+}
+
+// A connection the upstream refused stays refused during an outage, so consent neither defaults to it nor offers it.
+func TestConsentSkipsARefusedConnectionInAnOutage(t *testing.T) {
+	t.Parallel()
+	for name, refused := range map[string]remoteSessionCard{
+		"rejected":           {Connected: true, Unavailable: true, Rejected: true},
+		"inactive":           {Connected: true, Unavailable: true, Inactive: true},
+		"identity reconnect": {Connected: true, Unavailable: true, IdentityReconnect: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			refusedID := uuid.New()
+			refused.ClientID = refusedID.String()
+			state, _ := personalReadiness(authz.AuthClientTypeRemoteSession, validUUID(refusedID), []remoteSessionCard{refused})
+			require.NotEqual(t, consentClientReady, state)
+		})
+	}
+}
+
+func TestConsentKeepsAHealthyConnectionInAnOutage(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	outage := remoteSessionCard{ClientID: id.String(), Connected: true, Unavailable: true}
+	state, _ := personalReadiness(authz.AuthClientTypeRemoteSession, validUUID(id), []remoteSessionCard{outage})
+	require.Equal(t, consentClientReady, state)
 }

@@ -176,18 +176,33 @@ WHERE t.organization_id = $1::text AND t.project_id = $2::uuid
   AND a.id = $3::uuid
   AND ag.project_id = $2::uuid AND ag.owner_user_id = $4::text
   AND ag.suspended_at IS NULL AND ag.revoked_at IS NULL
-  AND i.issuer = 'https://platform.example.invalid' AND i.jwks_uri = 'https://platform.example.invalid/.well-known/jwks.json' AND i.allow_wildcard_admission IS FALSE
+  AND i.issuer = $5::text AND i.jwks_uri = $6::text AND i.allow_wildcard_admission IS FALSE
   AND r.definition_slug = 'dashboard' AND r.target_kind = 'assistant' AND r.target_ref = a.id::text
   AND t.subject = 'assistant-trigger:' || r.id::text
   AND (SELECT count(*) FROM principal_grants g
-    WHERE g.organization_id = $1::text AND g.principal_urn = 'agent:' || ag.id::text) = 4
+    WHERE g.organization_id = $1::text AND g.principal_urn = 'agent:' || ag.id::text) = 5
+  AND EXISTS (
+    SELECT 1 FROM principal_grants g
+    WHERE g.organization_id = $1::text
+      AND g.principal_urn = 'agent:' || ag.id::text
+      AND g.scope = 'mcp:connect'
+      AND g.expires_at IS NULL
+      AND g.selectors = jsonb_build_object(
+        'resource_kind', 'mcp',
+        'resource_id', $7::text,
+        'project_id', $2::text
+      )
+  )
 `
 
 type PostflightIDBoundAssistantRootParams struct {
-	OrgID       string
-	ProjectID   uuid.UUID
-	AssistantID uuid.UUID
-	OwnerUserID string
+	OrgID               string
+	ProjectID           uuid.UUID
+	AssistantID         uuid.UUID
+	OwnerUserID         string
+	Issuer              string
+	JwksUri             string
+	AssistantsBuiltinID string
 }
 
 func (q *Queries) PostflightIDBoundAssistantRoot(ctx context.Context, arg PostflightIDBoundAssistantRootParams) (int64, error) {
@@ -196,6 +211,9 @@ func (q *Queries) PostflightIDBoundAssistantRoot(ctx context.Context, arg Postfl
 		arg.ProjectID,
 		arg.AssistantID,
 		arg.OwnerUserID,
+		arg.Issuer,
+		arg.JwksUri,
+		arg.AssistantsBuiltinID,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -324,6 +342,55 @@ func (q *Queries) PostflightIDEMACredentials(ctx context.Context, orgID string) 
 	return count, err
 }
 
+const postflightIDExecutionProfileChoices = `-- name: PostflightIDExecutionProfileChoices :one
+SELECT count(*)
+FROM upstream_client_selections u
+JOIN execution_selection_profile_versions v
+  ON v.id = u.credential_id
+ AND v.version = (
+   SELECT max(latest.version)
+   FROM execution_selection_profile_versions latest
+   WHERE latest.profile_id = v.profile_id
+ )
+JOIN execution_selection_profiles p
+  ON p.id = v.profile_id AND p.deleted IS FALSE
+JOIN mcp_auth_clients ac
+  ON ac.id = u.auth_client_id AND ac.organization_id = u.organization_id
+ AND ac.deleted IS FALSE AND ac.enabled
+JOIN mcp_server_auth_clients l
+  ON l.auth_client_id = ac.id AND l.mcp_server_id = u.mcp_server_id
+ AND l.project_id = $1::uuid AND l.deleted IS FALSE
+WHERE u.project_id = $1::uuid AND u.deleted IS FALSE
+  AND u.credential_kind = 'execution_profile_version'
+  AND u.source = 'admin'
+  AND p.assistant_id = $2::uuid
+  AND p.execution_context IN ('user_backed', 'userless')
+  AND u.mcp_server_id = $3::uuid
+  AND u.auth_client_id = $4::uuid
+`
+
+type PostflightIDExecutionProfileChoicesParams struct {
+	ProjectID      uuid.UUID
+	AssistantID    uuid.UUID
+	LinearServerID uuid.UUID
+	AuthClientID   uuid.UUID
+}
+
+// The identity-bound assistant's person-backed and userless turns use the
+// shared token on the Example OAuth server, by an administrator's choice in each profile's
+// latest version, and the token is still enabled and offered there.
+func (q *Queries) PostflightIDExecutionProfileChoices(ctx context.Context, arg PostflightIDExecutionProfileChoicesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDExecutionProfileChoices,
+		arg.ProjectID,
+		arg.AssistantID,
+		arg.LinearServerID,
+		arg.AuthClientID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const postflightIDExternalOAuthMetadata = `-- name: PostflightIDExternalOAuthMetadata :one
 SELECT count(*) FROM external_oauth_server_metadata
 WHERE project_id = $1::uuid AND deleted IS FALSE
@@ -376,17 +443,27 @@ func (q *Queries) PostflightIDGitHubCheckAccessGrants(ctx context.Context, arg P
 	return count, err
 }
 
-const postflightIDInertUpstreamSessions = `-- name: PostflightIDInertUpstreamSessions :one
-SELECT count(*) FROM remote_sessions
-WHERE remote_session_client_id = $1::uuid
-  AND deleted IS FALSE
-  AND access_token_encrypted = 'DEMO-NOT-VALID-CIPHERTEXT' AND refresh_token_encrypted IS NULL
-  AND (validation_status IS NULL
-       OR validation_status IN ('valid', 'rejected_by_member', 'inactive', 'unknown'))
+const postflightIDHealthUpstreamClientChoices = `-- name: PostflightIDHealthUpstreamClientChoices :one
+SELECT count(*)
+FROM upstream_client_selections u
+JOIN user_sessions s ON s.id = u.credential_id AND s.project_id = u.project_id AND s.deleted IS FALSE
+JOIN mcp_servers m ON m.id = u.mcp_server_id AND m.project_id = u.project_id
+WHERE u.project_id = $1::uuid AND u.deleted IS FALSE
+  AND u.credential_kind = 'user_session'
+  AND s.user_session_issuer_id = $2::uuid
+  AND m.user_session_issuer_id = $2::uuid
+  AND u.no_auth AND u.remote_session_client_id IS NULL
 `
 
-func (q *Queries) PostflightIDInertUpstreamSessions(ctx context.Context, remoteSessionClientID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, postflightIDInertUpstreamSessions, remoteSessionClientID)
+type PostflightIDHealthUpstreamClientChoicesParams struct {
+	ProjectID      uuid.UUID
+	HealthIssuerID uuid.UUID
+}
+
+// The connection health provider's held sign-ins each record no upstream
+// sign-in on every server of the provider.
+func (q *Queries) PostflightIDHealthUpstreamClientChoices(ctx context.Context, arg PostflightIDHealthUpstreamClientChoicesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDHealthUpstreamClientChoices, arg.ProjectID, arg.HealthIssuerID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -491,6 +568,11 @@ WHERE CASE match_kind
   -- the author wanted a wildcard and instead stored a literal matching
   -- nothing at all.
   WHEN 'exact' THEN subject LIKE '%*%'
+    -- A wimse:// or spiffe:// subject needs a trust domain, no user
+    -- information, port, query or fragment, and well-formed percent escapes.
+    OR (subject ~* '^(wimse|spiffe):' AND (
+      subject !~* '^(wimse|spiffe)://[^/?#@:]+(/[^?#]*)?$'
+      OR subject ~ '%(?![0-9A-Fa-f]{2})'))
   WHEN 'wildcard' THEN
     -- Enforced on read, so clearing the issuer flag is a kill switch. A rule
     -- written under an issuer that forbids wildcards is already inert.
@@ -501,6 +583,13 @@ WHERE CASE match_kind
     OR subject NOT LIKE '%*'
     OR left(subject, length(subject) - 1) = ''
     OR left(subject, length(subject) - 1) LIKE '%*%'
+    -- Whitespace before the "*" is part of the stem, so the rule matches
+    -- nothing while looking correct.
+    OR right(left(subject, length(subject) - 1), 1) IN (' ', E'\t', E'\r', E'\n')
+    -- The same identifier syntax, checked on the stem as far as it goes.
+    OR (left(subject, length(subject) - 1) ~* '^(wimse|spiffe):' AND (
+      left(subject, length(subject) - 1) !~* '^(wimse|spiffe)://[^/?#@:]+(/[^?#]*)?$'
+      OR left(subject, length(subject) - 1) ~ '%(?![0-9A-Fa-f]{2})'))
   ELSE TRUE
 END
 `
@@ -524,14 +613,63 @@ func (q *Queries) PostflightIDInvalidSubjectRules(ctx context.Context, orgID str
 	return i, err
 }
 
-const postflightIDJamfClientIssuerBindings = `-- name: PostflightIDJamfClientIssuerBindings :one
-SELECT count(*) FROM remote_session_client_user_session_issuers
-WHERE remote_session_client_id = $1::uuid
+const postflightIDIssuanceProfileChoices = `-- name: PostflightIDIssuanceProfileChoices :one
+SELECT count(*)
+FROM upstream_client_selections u
+JOIN issuance_selection_profiles p
+  ON p.id = u.credential_id AND p.organization_id = u.organization_id
+ AND p.deleted IS FALSE
+JOIN mcp_auth_clients ac
+  ON ac.id = u.auth_client_id AND ac.organization_id = u.organization_id
+ AND ac.deleted IS FALSE AND ac.enabled
+JOIN mcp_server_auth_clients l
+  ON l.auth_client_id = ac.id AND l.mcp_server_id = u.mcp_server_id
+ AND l.project_id = $1::uuid AND l.deleted IS FALSE
+WHERE u.project_id = $1::uuid AND u.deleted IS FALSE
+  AND u.credential_kind = 'issuance_profile'
+  AND p.user_session_client_id = $2::uuid
+  AND u.mcp_server_id = $3::uuid
+  AND u.auth_client_id = $4::uuid
 `
 
-// Nobody connects a self client, and no MCP server uses this one.
-func (q *Queries) PostflightIDJamfClientIssuerBindings(ctx context.Context, jamfClient uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, postflightIDJamfClientIssuerBindings, jamfClient)
+type PostflightIDIssuanceProfileChoicesParams struct {
+	ProjectID      uuid.UUID
+	ClientID       uuid.UUID
+	LinearServerID uuid.UUID
+	AuthClientID   uuid.UUID
+}
+
+// The headless app's one profile, choosing the shared token on the Example OAuth server,
+// which is still enabled and offered there.
+func (q *Queries) PostflightIDIssuanceProfileChoices(ctx context.Context, arg PostflightIDIssuanceProfileChoicesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDIssuanceProfileChoices,
+		arg.ProjectID,
+		arg.ClientID,
+		arg.LinearServerID,
+		arg.AuthClientID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const postflightIDJamfClientOffers = `-- name: PostflightIDJamfClientOffers :one
+SELECT count(*) FROM mcp_server_auth_clients offer
+JOIN mcp_auth_clients client ON client.id = offer.auth_client_id AND client.organization_id = offer.organization_id
+WHERE client.remote_session_client_id = $1::uuid
+  AND offer.organization_id = $2::text AND offer.project_id = $3::uuid
+  AND client.deleted IS FALSE AND offer.deleted IS FALSE
+`
+
+type PostflightIDJamfClientOffersParams struct {
+	JamfClient uuid.UUID
+	OrgID      string
+	ProjectID  uuid.UUID
+}
+
+// Nobody connects a self client, and no MCP server offers this one.
+func (q *Queries) PostflightIDJamfClientOffers(ctx context.Context, arg PostflightIDJamfClientOffersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDJamfClientOffers, arg.JamfClient, arg.OrgID, arg.ProjectID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -615,40 +753,60 @@ func (q *Queries) PostflightIDJamfSelfClient(ctx context.Context, arg Postflight
 	return count, err
 }
 
-const postflightIDLinearIssuerStamp = `-- name: PostflightIDLinearIssuerStamp :one
-SELECT count(*)
-FROM remote_session_client_user_session_issuers link
-JOIN remote_session_clients c ON c.id = link.remote_session_client_id
-WHERE link.user_session_issuer_id = $1::uuid
-  AND c.deleted IS FALSE
-HAVING bool_and(c.remote_session_issuer_id = $2::uuid)
+const postflightIDLinearPersonalOffer = `-- name: PostflightIDLinearPersonalOffer :one
+SELECT CASE WHEN bool_and(registration.remote_session_issuer_id = $1::uuid)
+            THEN count(*) ELSE 0 END::bigint
+FROM mcp_server_auth_clients AS offer
+JOIN mcp_auth_clients AS auth_client
+  ON auth_client.id = offer.auth_client_id
+ AND auth_client.organization_id = offer.organization_id
+JOIN remote_session_clients AS registration ON registration.id = auth_client.remote_session_client_id
+WHERE offer.mcp_server_id = $2::uuid
+  AND offer.project_id = $3::uuid
+  AND offer.organization_id = $4::text
+  AND offer.deleted IS FALSE
+  AND auth_client.deleted IS FALSE AND auth_client.enabled
+  AND auth_client.client_type = 'remote_session'
+  AND registration.deleted IS FALSE
+  AND registration.credential_owner = 'subject'
 `
 
-type PostflightIDLinearIssuerStampParams struct {
-	LinearIssuer       uuid.UUID
+type PostflightIDLinearPersonalOfferParams struct {
 	LinearRemoteIssuer uuid.UUID
+	LinearServer       uuid.UUID
+	ProjectID          uuid.UUID
+	OrgID              string
 }
 
-// The stamp has to be what ResyncMCPServerRemoteSessionIssuers would derive:
-// every live client bound to Linear's user session issuer names one remote
-// issuer, and it is the stamped one. Returns no row (pgx.ErrNoRows) when the
-// HAVING fails, including when no live client is bound at all.
-func (q *Queries) PostflightIDLinearIssuerStamp(ctx context.Context, arg PostflightIDLinearIssuerStampParams) (int64, error) {
-	row := q.db.QueryRow(ctx, postflightIDLinearIssuerStamp, arg.LinearIssuer, arg.LinearRemoteIssuer)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+// The Example OAuth server offers one personal registration, owned by its stamped provider.
+func (q *Queries) PostflightIDLinearPersonalOffer(ctx context.Context, arg PostflightIDLinearPersonalOfferParams) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDLinearPersonalOffer,
+		arg.LinearRemoteIssuer,
+		arg.LinearServer,
+		arg.ProjectID,
+		arg.OrgID,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const postflightIDLinearProtectedResource = `-- name: PostflightIDLinearProtectedResource :one
 SELECT count(*) FROM remote_protected_resources
 WHERE project_id = $1::uuid AND deleted IS FALSE
-  AND resource_identifier = 'https://mcp.linear.app/mcp'
-  AND scope_override = ARRAY['read']
+  AND resource_identifier = $2::text
+  AND scope_override = ARRAY['notes:read', 'notes:write']
 `
 
-func (q *Queries) PostflightIDLinearProtectedResource(ctx context.Context, projectID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, postflightIDLinearProtectedResource, projectID)
+type PostflightIDLinearProtectedResourceParams struct {
+	ProjectID uuid.UUID
+	Resource  string
+}
+
+// The fixture servers phase moves it to the hosted fixture and pins both
+// of the fixture's scopes, so a new sign-in can read and write notes.
+func (q *Queries) PostflightIDLinearProtectedResource(ctx context.Context, arg PostflightIDLinearProtectedResourceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDLinearProtectedResource, arg.ProjectID, arg.Resource)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -672,6 +830,20 @@ func (q *Queries) PostflightIDLinearStampedServers(ctx context.Context, arg Post
 	return count, err
 }
 
+const postflightIDLinkedAITools = `-- name: PostflightIDLinkedAITools :one
+SELECT count(*) FROM ai_scan_targets t
+JOIN ai_products p ON p.id = t.ai_product_id
+WHERE t.organization_id = $1::text AND t.ai_product_id = t.id
+  AND t.id IN ('claude-code', 'codex', 'hermes-agent', 'zed', 'goose')
+`
+
+func (q *Queries) PostflightIDLinkedAITools(ctx context.Context, orgID string) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDLinkedAITools, orgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const postflightIDMessageParticipants = `-- name: PostflightIDMessageParticipants :one
 SELECT count(*) FROM chat_message_participants WHERE project_id = $1::uuid
 `
@@ -687,40 +859,66 @@ const postflightIDMisassignedUpstreamClientChoices = `-- name: PostflightIDMisas
 SELECT count(*)
 FROM upstream_client_selections u
 WHERE u.project_id = $1::uuid AND u.deleted IS FALSE
+  AND u.credential_kind = 'user_session'
   AND NOT (
-    EXISTS (SELECT 1 FROM user_sessions s WHERE s.id = u.credential_id AND s.deleted IS FALSE)
+    EXISTS (SELECT 1 FROM user_sessions hs
+            JOIN mcp_servers hm ON hm.id = u.mcp_server_id AND hm.project_id = u.project_id
+            WHERE hs.id = u.credential_id AND hs.deleted IS FALSE
+              AND hs.user_session_issuer_id = $2::uuid
+              AND hm.user_session_issuer_id = $2::uuid)
+    AND u.no_auth AND u.remote_session_client_id IS NULL
+  )
+  AND NOT (
+    EXISTS (SELECT 1 FROM user_sessions s WHERE s.id = u.credential_id AND s.deleted IS FALSE
+            AND s.user_session_issuer_id IS DISTINCT FROM $2::uuid)
     AND (
-      (u.mcp_server_id = $2::uuid AND u.remote_session_client_id = $3::uuid)
-      OR (u.mcp_server_id = $4::uuid AND u.no_auth)
-      OR (u.credential_id = ANY($5::uuid[])
-          AND u.mcp_server_id = ANY($6::uuid[]) AND u.no_auth)
-      OR (u.credential_id = ANY($5::uuid[]) AND NOT u.no_auth
-          AND EXISTS (SELECT 1 FROM mcp_server_remote_session_clients a
-                      WHERE a.mcp_server_id = u.mcp_server_id
-                        AND a.remote_session_client_id = u.remote_session_client_id
-                        AND a.deleted IS FALSE))
+      (u.mcp_server_id = $3::uuid AND u.remote_session_client_id = $4::uuid)
+      OR (u.mcp_server_id = $5::uuid AND u.auth_client_id = $6::uuid AND NOT u.no_auth)
+      OR (u.credential_id = ANY($7::uuid[])
+          AND u.mcp_server_id = ANY($8::uuid[]) AND u.no_auth)
+      OR (u.credential_id = ANY($7::uuid[]) AND NOT u.no_auth
+          AND EXISTS (SELECT 1 FROM mcp_server_auth_clients offer
+                      JOIN mcp_auth_clients client
+                        ON client.id = offer.auth_client_id
+                       AND client.organization_id = offer.organization_id
+                      JOIN remote_session_clients registration ON registration.id = client.remote_session_client_id AND registration.deleted IS FALSE
+                      JOIN remote_session_issuers issuer ON issuer.id = registration.remote_session_issuer_id AND issuer.deleted IS FALSE
+                      WHERE offer.mcp_server_id = u.mcp_server_id
+                        AND offer.project_id = u.project_id
+                        AND offer.organization_id = u.organization_id
+                        AND offer.deleted IS FALSE
+                        AND client.id = u.auth_client_id
+                        AND client.remote_session_client_id = u.remote_session_client_id
+                        AND client.client_type IN ('remote_session', 'ema')
+                        AND client.deleted IS FALSE AND client.enabled))
     )
   )
 `
 
 type PostflightIDMisassignedUpstreamClientChoicesParams struct {
 	ProjectID          uuid.UUID
+	HealthIssuerID     uuid.UUID
 	LinearServerID     uuid.UUID
 	LinearClientID     uuid.UUID
 	SlackServerID      uuid.UUID
+	SlackAuthClientID  uuid.UUID
 	OrgSessionIds      []uuid.UUID
 	OrgNoAuthServerIds []uuid.UUID
 }
 
-// Count live choices outside the intended set: Linear through its main client,
-// Slack with no upstream authentication, and the organization gateway's GitHub
-// and tunneled inventory choices, each on a seeded session.
+// Count live choices outside the intended set: the Example OAuth server
+// through its main client, the Example Shared Credential server with no
+// upstream authentication, and the organization gateway's choices of each
+// server's associated client, each on a seeded session. Connection health
+// sign-ins may only choose no upstream sign-in on the provider's own servers.
 func (q *Queries) PostflightIDMisassignedUpstreamClientChoices(ctx context.Context, arg PostflightIDMisassignedUpstreamClientChoicesParams) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightIDMisassignedUpstreamClientChoices,
 		arg.ProjectID,
+		arg.HealthIssuerID,
 		arg.LinearServerID,
 		arg.LinearClientID,
 		arg.SlackServerID,
+		arg.SlackAuthClientID,
 		arg.OrgSessionIds,
 		arg.OrgNoAuthServerIds,
 	)
@@ -753,6 +951,24 @@ func (q *Queries) PostflightIDPendingDirectoryReviewItems(ctx context.Context, o
 	return count, err
 }
 
+const postflightIDPerUserUpstreamSessions = `-- name: PostflightIDPerUserUpstreamSessions :one
+SELECT count(*) FROM remote_sessions
+WHERE remote_session_client_id = $1::uuid
+  AND deleted IS FALSE
+  AND access_token_encrypted <> ''
+  AND (validation_status IS NULL
+       OR validation_status IN ('valid', 'rejected_by_member', 'inactive', 'unknown'))
+`
+
+// The Example OAuth server's sign-ins. The live ones hold MCP fixture
+// tokens (fixture_servers.go); the expired ones keep the dummy token.
+func (q *Queries) PostflightIDPerUserUpstreamSessions(ctx context.Context, remoteSessionClientID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDPerUserUpstreamSessions, remoteSessionClientID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const postflightIDProjectAgentSessions = `-- name: PostflightIDProjectAgentSessions :one
 SELECT count(*) FROM user_sessions
 WHERE project_id = $1::uuid AND deleted IS FALSE
@@ -773,8 +989,8 @@ SELECT count(*) FROM remote_session_issuers
 WHERE project_id = $1::uuid AND deleted IS FALSE
 `
 
-// Linear's remote identity provider, the identity chaining example, Jamf
-// Pro, and the two EMA services' authorization servers.
+// The Example OAuth server's remote identity provider, the identity chaining example, Jamf
+// Pro, Acme Wiki's authorization server, Linear and Notion.
 func (q *Queries) PostflightIDProjectRemoteSessionIssuers(ctx context.Context, projectID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightIDProjectRemoteSessionIssuers, projectID)
 	var count int64
@@ -791,9 +1007,8 @@ WHERE project_id = $1::uuid AND deleted IS FALSE
 // credential kind, plus the pre-column row. A rerun that dropped or
 // duplicated any of them would leave the badges telling a different story
 // than the one they were seeded to tell.
-// Two upstream MCP issuers, two independent gateway issuers, one
-// Connections issuer, and the approvals server's issuer; GitHub uses the
-// organization workforce issuer.
+// Two upstream MCP issuers, two independent gateway issuers, and one
+// Connections issuer.
 func (q *Queries) PostflightIDProjectUserSessionIssuers(ctx context.Context, projectID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightIDProjectUserSessionIssuers, projectID)
 	var count int64
@@ -814,20 +1029,6 @@ type PostflightIDReadyEMABindingsParams struct {
 
 func (q *Queries) PostflightIDReadyEMABindings(ctx context.Context, arg PostflightIDReadyEMABindingsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightIDReadyEMABindings, arg.OrgID, arg.ProjectID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const postflightIDRemoteIdentityBindings = `-- name: PostflightIDRemoteIdentityBindings :one
-SELECT count(*)
-FROM remote_session_client_user_session_issuers link
-JOIN user_session_issuers usi ON usi.id = link.user_session_issuer_id
-WHERE usi.project_id = $1::uuid
-`
-
-func (q *Queries) PostflightIDRemoteIdentityBindings(ctx context.Context, projectID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, postflightIDRemoteIdentityBindings, projectID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -947,9 +1148,6 @@ FROM principal_remote_session_bindings b
 JOIN agents a ON a.id = b.principal_id AND a.organization_id = b.organization_id
 JOIN remote_sessions rs ON rs.id = b.remote_session_id
 JOIN user_sessions us ON us.id = $1::uuid
-JOIN remote_session_client_user_session_issuers link
-  ON link.remote_session_client_id = rs.remote_session_client_id
- AND link.user_session_issuer_id = us.user_session_issuer_id
 WHERE b.organization_id = $2::text AND b.project_id = $3::uuid
   AND b.revoked_at IS NULL AND a.suspended_at IS NULL AND a.revoked_at IS NULL
   AND b.remote_session_id = ANY($4::uuid[])
@@ -957,8 +1155,7 @@ WHERE b.organization_id = $2::text AND b.project_id = $3::uuid
   AND b.user_session_issuer_id = us.user_session_issuer_id
   AND rs.subject_urn = b.attached_by_subject_id
   AND b.attached_by_subject_id = rs.subject_urn
-  AND rs.access_token_encrypted = 'DEMO-NOT-VALID-CIPHERTEXT'
-  AND rs.refresh_token_encrypted IS NULL AND rs.auto_refresh IS FALSE
+  AND rs.access_token_encrypted <> ''
 `
 
 type PostflightIDSessionAttachmentsParams struct {
@@ -1207,6 +1404,23 @@ func (q *Queries) PostflightIDSlackIdentityMappings(ctx context.Context, orgID s
 	return count, err
 }
 
+const postflightIDSlackbotSession = `-- name: PostflightIDSlackbotSession :one
+SELECT count(*) FROM assistant_threads t
+JOIN chats c ON c.id = t.chat_id AND c.project_id = t.project_id
+WHERE t.project_id = $1::uuid
+  AND t.source_kind = 'speakeasy_slack'
+  AND t.deleted IS FALSE
+  AND c.deleted IS FALSE
+  AND c.session_surface = 'speakeasy-slack'
+`
+
+func (q *Queries) PostflightIDSlackbotSession(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDSlackbotSession, projectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const postflightIDTriggerInstances = `-- name: PostflightIDTriggerInstances :one
 SELECT count(*) FROM trigger_instances
 WHERE organization_id = $1::text AND project_id = $2::uuid AND deleted IS FALSE
@@ -1286,41 +1500,56 @@ func (q *Queries) PostflightIDUnregisteredConnections(ctx context.Context, proje
 
 const postflightIDUpstreamClientChoices = `-- name: PostflightIDUpstreamClientChoices :one
 WITH live AS (
-  SELECT id, project_id, organization_id, credential_kind, credential_id, mcp_server_id, remote_session_client_id, client_attachment_scope, no_auth, source, auth_client_id, auth_client_attachment_scope, created_at, updated_at, deleted_at, deleted FROM upstream_client_selections
-  WHERE project_id = $8::uuid AND deleted IS FALSE
+  SELECT choice.id, choice.project_id, choice.organization_id, choice.credential_kind, choice.credential_id, choice.mcp_server_id, choice.remote_session_client_id, choice.client_attachment_scope, choice.no_auth, choice.source, choice.auth_client_id, choice.auth_client_attachment_scope, choice.created_at, choice.updated_at, choice.deleted_at, choice.deleted, EXISTS (
+    SELECT 1 FROM mcp_server_auth_clients offer
+    JOIN mcp_auth_clients client
+      ON client.id = offer.auth_client_id
+     AND client.organization_id = offer.organization_id
+    JOIN remote_session_clients registration ON registration.id = client.remote_session_client_id AND registration.deleted IS FALSE
+    JOIN remote_session_issuers issuer ON issuer.id = registration.remote_session_issuer_id AND issuer.deleted IS FALSE
+    WHERE offer.mcp_server_id = choice.mcp_server_id
+      AND offer.project_id = choice.project_id
+      AND offer.organization_id = choice.organization_id
+      AND offer.deleted IS FALSE
+      AND client.id = choice.auth_client_id
+      AND client.remote_session_client_id = choice.remote_session_client_id
+      AND client.client_type IN ('remote_session', 'ema')
+      AND client.deleted IS FALSE AND client.enabled
+  ) AS personal_offer
+  FROM upstream_client_selections choice
+  WHERE choice.project_id = $9::uuid AND choice.deleted IS FALSE
+    AND choice.credential_kind = 'user_session'
+    AND NOT EXISTS (
+      SELECT 1 FROM user_sessions s
+      WHERE s.id = choice.credential_id AND s.project_id = choice.project_id
+        AND s.user_session_issuer_id = $10::uuid
+    )
 )
 SELECT count(*) FROM live
-WHERE (SELECT count(*) FROM live) = 26
+WHERE (SELECT count(*) FROM live) = 41
   AND credential_kind = 'user_session'
   AND (
     (credential_id = ANY($1::uuid[])
      AND mcp_server_id = $2::uuid
      AND remote_session_client_id = $3::uuid
-     AND no_auth IS FALSE)
+     AND no_auth IS FALSE
+     AND personal_offer)
     OR
     (credential_id = ANY($4::uuid[])
      AND mcp_server_id = $5::uuid
      AND remote_session_client_id IS NULL
-     AND client_attachment_scope IS NULL
-     AND no_auth IS TRUE)
+     AND auth_client_id = $6::uuid
+     AND no_auth IS FALSE)
     OR
-    (credential_id = ANY($6::uuid[])
-     AND mcp_server_id = ANY($7::uuid[])
+    (credential_id = ANY($7::uuid[])
+     AND mcp_server_id = ANY($8::uuid[])
      AND remote_session_client_id IS NULL
      AND client_attachment_scope IS NULL
      AND no_auth IS TRUE)
     OR
-    (credential_id = ANY($6::uuid[])
+    (credential_id = ANY($7::uuid[])
      AND no_auth IS FALSE
-     AND EXISTS (SELECT 1 FROM mcp_server_remote_session_clients a
-                 JOIN remote_session_clients c ON c.id = a.remote_session_client_id AND c.deleted IS FALSE
-                 JOIN user_sessions us ON us.id = live.credential_id
-                 JOIN remote_session_client_user_session_issuers binding
-                   ON binding.remote_session_client_id = c.id
-                  AND binding.user_session_issuer_id = us.user_session_issuer_id
-                 WHERE a.mcp_server_id = live.mcp_server_id
-                   AND a.remote_session_client_id = live.remote_session_client_id
-                   AND a.deleted IS FALSE))
+     AND personal_offer)
   )
 `
 
@@ -1330,13 +1559,15 @@ type PostflightIDUpstreamClientChoicesParams struct {
 	LinearClientID     uuid.UUID
 	SlackSessionIds    []uuid.UUID
 	SlackServerID      uuid.UUID
+	SlackAuthClientID  uuid.UUID
 	OrgSessionIds      []uuid.UUID
 	OrgNoAuthServerIds []uuid.UUID
 	ProjectID          uuid.UUID
+	HealthIssuerID     uuid.UUID
 }
 
 // Check both the total and the expected credential/server/client tuples so
-// twenty-six misassigned choices cannot satisfy postflight.
+// forty-one misassigned choices cannot satisfy postflight.
 func (q *Queries) PostflightIDUpstreamClientChoices(ctx context.Context, arg PostflightIDUpstreamClientChoicesParams) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightIDUpstreamClientChoices,
 		arg.LinearSessionIds,
@@ -1344,9 +1575,11 @@ func (q *Queries) PostflightIDUpstreamClientChoices(ctx context.Context, arg Pos
 		arg.LinearClientID,
 		arg.SlackSessionIds,
 		arg.SlackServerID,
+		arg.SlackAuthClientID,
 		arg.OrgSessionIds,
 		arg.OrgNoAuthServerIds,
 		arg.ProjectID,
+		arg.HealthIssuerID,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -1430,6 +1663,30 @@ func (q *Queries) PostflightIDWildcardAssignmentsToInactiveAgents(ctx context.Co
 	return count, err
 }
 
+const postflightIDWorkforceInboundEMATrust = `-- name: PostflightIDWorkforceInboundEMATrust :one
+SELECT count(*) FROM user_session_issuers
+WHERE id = $1::uuid
+  AND organization_id = $2::text
+  AND trusted_remote_session_issuer_id = $3::uuid
+  AND trusted_remote_session_client_id IS NULL
+`
+
+type PostflightIDWorkforceInboundEMATrustParams struct {
+	WorkforceIssuer uuid.UUID
+	OrgID           string
+	EmaProvider     uuid.UUID
+}
+
+// EMA: one ready binding, no cached credentials, and no saved provider
+// order. The workforce issuer accepts ID-JAGs from the fictional provider
+// without federating interactive sign-in through it.
+func (q *Queries) PostflightIDWorkforceInboundEMATrust(ctx context.Context, arg PostflightIDWorkforceInboundEMATrustParams) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDWorkforceInboundEMATrust, arg.WorkforceIssuer, arg.OrgID, arg.EmaProvider)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const postflightIDWorkforceIssuer = `-- name: PostflightIDWorkforceIssuer :one
 SELECT count(*) FROM user_session_issuers
 WHERE id = $1::uuid
@@ -1446,28 +1703,6 @@ type PostflightIDWorkforceIssuerParams struct {
 // The workforce issuer shows a shared authorization server.
 func (q *Queries) PostflightIDWorkforceIssuer(ctx context.Context, arg PostflightIDWorkforceIssuerParams) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightIDWorkforceIssuer, arg.WorkforceIssuer, arg.OrgID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const postflightIDWorkforceTrustsEMAProvider = `-- name: PostflightIDWorkforceTrustsEMAProvider :one
-SELECT count(*) FROM user_session_issuers
-WHERE id = $1::uuid
-  AND organization_id = $2::text
-  AND trusted_remote_session_issuer_id = $3::uuid
-`
-
-type PostflightIDWorkforceTrustsEMAProviderParams struct {
-	WorkforceIssuer uuid.UUID
-	OrgID           string
-	EmaProvider     uuid.UUID
-}
-
-// EMA: two ready bindings, no cached credentials, and one saved provider
-// order. The workforce sign-in must not trust the fictional provider.
-func (q *Queries) PostflightIDWorkforceTrustsEMAProvider(ctx context.Context, arg PostflightIDWorkforceTrustsEMAProviderParams) (int64, error) {
-	row := q.db.QueryRow(ctx, postflightIDWorkforceTrustsEMAProvider, arg.WorkforceIssuer, arg.OrgID, arg.EmaProvider)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

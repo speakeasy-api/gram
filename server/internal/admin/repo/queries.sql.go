@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 const adminAcquireStripeSubscriptionLock = `-- name: AdminAcquireStripeSubscriptionLock :exec
@@ -42,22 +43,112 @@ func (q *Queries) AdminAuditProjectBelongsToOrganization(ctx context.Context, ar
 	return exists, err
 }
 
-const adminBackfillMCPAuthFromConnect = `-- name: AdminBackfillMCPAuthFromConnect :execrows
-INSERT INTO principal_grants (organization_id, principal_urn, scope, selectors)
-SELECT DISTINCT g.organization_id, g.principal_urn, 'mcp:auth', '{"resource_kind":"mcp_auth_client","resource_id":"*"}'::jsonb
-FROM principal_grants AS g
-WHERE g.scope = 'mcp:connect'
-ON CONFLICT (organization_id, principal_urn, scope, selectors) DO NOTHING
+const adminBackdateUserSessionFixture = `-- name: AdminBackdateUserSessionFixture :exec
+UPDATE user_sessions SET created_at = $1 WHERE id = $2
 `
 
-// Grants unrestricted mcp:auth to every principal holding any mcp:connect
-// grant, whatever its selectors.
-func (q *Queries) AdminBackfillMCPAuthFromConnect(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, adminBackfillMCPAuthFromConnect)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+type AdminBackdateUserSessionFixtureParams struct {
+	CreatedAt pgtype.Timestamptz
+	ID        uuid.UUID
+}
+
+// Test fixture: no writer backdates a session.
+func (q *Queries) AdminBackdateUserSessionFixture(ctx context.Context, arg AdminBackdateUserSessionFixtureParams) error {
+	_, err := q.db.Exec(ctx, adminBackdateUserSessionFixture, arg.CreatedAt, arg.ID)
+	return err
+}
+
+const adminBackfillMCPConnectFromReadWrite = `-- name: AdminBackfillMCPConnectFromReadWrite :one
+WITH locked AS (
+  SELECT g.organization_id, g.principal_urn, g.selectors, g.expires_at
+  FROM principal_grants AS g
+  WHERE g.scope IN ('mcp:read', 'mcp:write')
+    AND (g.expires_at IS NULL OR g.expires_at > clock_timestamp())
+    AND ($1::timestamptz IS NULL OR g.created_at < $1::timestamptz)
+  FOR SHARE
+),
+sources AS (
+  SELECT
+    l.organization_id,
+    l.principal_urn,
+    l.selectors,
+    CASE WHEN bool_or(l.expires_at IS NULL) THEN NULL ELSE max(l.expires_at) END AS expires_at
+  FROM locked AS l
+  GROUP BY l.organization_id, l.principal_urn, l.selectors
+),
+written AS (
+  INSERT INTO principal_grants (organization_id, principal_urn, scope, selectors, expires_at)
+  SELECT s.organization_id, s.principal_urn, 'mcp:connect', s.selectors, s.expires_at
+  FROM sources AS s
+  ON CONFLICT (organization_id, principal_urn, scope, selectors) DO UPDATE
+  SET expires_at = EXCLUDED.expires_at, updated_at = clock_timestamp()
+  WHERE principal_grants.expires_at IS NOT NULL
+    AND (EXCLUDED.expires_at IS NULL OR EXCLUDED.expires_at > principal_grants.expires_at)
+  RETURNING (xmax = 0) AS inserted
+),
+taken_over AS (
+  UPDATE auth_permission_provisions AS p
+  SET taken_over_at = clock_timestamp(), updated_at = clock_timestamp()
+  FROM sources AS s
+  WHERE p.organization_id = s.organization_id
+    AND p.principal_urn = s.principal_urn
+    AND p.scope = 'mcp:connect'
+    AND p.selectors = s.selectors
+    AND p.taken_over_at IS NULL
+    AND (
+      s.expires_at IS NULL
+      OR NOT EXISTS (
+        SELECT 1
+        FROM principal_grants AS c
+        WHERE c.organization_id = s.organization_id
+          AND c.principal_urn = s.principal_urn
+          AND c.scope = 'mcp:connect'
+          AND c.selectors = s.selectors
+          AND c.expires_at IS NULL
+      )
+    )
+  RETURNING p.id
+)
+SELECT
+  (SELECT count(*) FROM written WHERE inserted)::bigint AS inserted,
+  (SELECT count(*) FROM written WHERE NOT inserted)::bigint AS extended,
+  (SELECT count(*) FROM taken_over)::bigint AS taken_over
+`
+
+type AdminBackfillMCPConnectFromReadWriteRow struct {
+	Inserted  int64
+	Extended  int64
+	TakenOver int64
+}
+
+// Makes the connect access that mcp:read and mcp:write imply explicit, ahead
+// of removing that implication. Every unexpired mcp:read or mcp:write grant
+// gets an mcp:connect grant for the same principal and selectors, every
+// dimension included. Effect is ignored, as grant loading ignores it.
+//
+// The copy lasts as long as the access it mirrors: the latest expiry among the
+// grants it is copied from, or permanent when any of them is. An existing
+// connect grant on the same selectors is kept, and only extended when it would
+// otherwise end before the access it mirrors.
+//
+// A connect grant still provisioned by the default auth permission backfill is
+// inferred and never outranks an inherited block, while the read or write
+// grant it now stands in for does. Taking it over, as an explicit grant write
+// does, keeps that precedence. It is not taken over when a temporary grant
+// would make a permanent connect grant explicit for good.
+//
+// created_before, when set, limits the copy to grants written before it, so a
+// rerun after the implication is removed leaves view-only grants alone.
+// Writes nothing that is already in place, so it is safe to run again.
+//
+// The source rows are locked FOR SHARE, so a revocation racing the backfill
+// either commits first, and its grant is skipped, or waits until the backfill
+// commits, as if it had run after it. A revoked grant is never copied.
+func (q *Queries) AdminBackfillMCPConnectFromReadWrite(ctx context.Context, createdBefore pgtype.Timestamptz) (AdminBackfillMCPConnectFromReadWriteRow, error) {
+	row := q.db.QueryRow(ctx, adminBackfillMCPConnectFromReadWrite, createdBefore)
+	var i AdminBackfillMCPConnectFromReadWriteRow
+	err := row.Scan(&i.Inserted, &i.Extended, &i.TakenOver)
+	return i, err
 }
 
 const adminBulkUpdateAccountType = `-- name: AdminBulkUpdateAccountType :many
@@ -89,6 +180,55 @@ func (q *Queries) AdminBulkUpdateAccountType(ctx context.Context, arg AdminBulkU
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminCountOrganizationEncryptionTransitionStates = `-- name: AdminCountOrganizationEncryptionTransitionStates :many
+SELECT
+  COALESCE(t.state, 'platform_key')::text AS state,
+  count(*) AS organizations
+FROM organization_metadata om
+LEFT JOIN organization_encryption_transitions t
+  ON t.organization_id = om.id
+  AND t.use_case = $1
+WHERE NOT $2::boolean
+   OR om.id = ANY($3::text[])
+GROUP BY 1
+ORDER BY 1
+`
+
+type AdminCountOrganizationEncryptionTransitionStatesParams struct {
+	UseCase              string
+	WithValuesOnly       bool
+	ValueOrganizationIds []string
+}
+
+type AdminCountOrganizationEncryptionTransitionStatesRow struct {
+	State         string
+	Organizations int64
+}
+
+// How many organizations are in each transition state for one use case,
+// counting organizations without a row as platform_key. with_values_only
+// counts just the organizations in value_organization_ids, as
+// AdminListOrganizationEncryptionTransitions lists them.
+func (q *Queries) AdminCountOrganizationEncryptionTransitionStates(ctx context.Context, arg AdminCountOrganizationEncryptionTransitionStatesParams) ([]AdminCountOrganizationEncryptionTransitionStatesRow, error) {
+	rows, err := q.db.Query(ctx, adminCountOrganizationEncryptionTransitionStates, arg.UseCase, arg.WithValuesOnly, arg.ValueOrganizationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminCountOrganizationEncryptionTransitionStatesRow
+	for rows.Next() {
+		var i AdminCountOrganizationEncryptionTransitionStatesRow
+		if err := rows.Scan(&i.State, &i.Organizations); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -147,6 +287,7 @@ filtered AS (
             OR ($8::text = 'active' AND om.disabled_at IS NULL)
             OR ($8::text = 'disabled' AND om.disabled_at IS NOT NULL)
         )
+        AND ($9::boolean IS NULL OR om.whitelisted = $9::boolean)
 )
 SELECT count(*)::bigint FROM filtered
 WHERE coalesce(cardinality($1::text[]), 0) = 0 OR trial_state = ANY($1::text[])
@@ -161,6 +302,7 @@ type AdminCountOrganizationsParams struct {
 	CreatedAtGte   pgtype.Timestamptz
 	CreatedAtLt    pgtype.Timestamptz
 	DisabledStatus string
+	Whitelisted    pgtype.Bool
 }
 
 // The count cannot ride on the page query. That query carries the cursor
@@ -184,10 +326,44 @@ func (q *Queries) AdminCountOrganizations(ctx context.Context, arg AdminCountOrg
 		arg.CreatedAtGte,
 		arg.CreatedAtLt,
 		arg.DisabledStatus,
+		arg.Whitelisted,
 	)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const adminCountToolsetExternalReferences = `-- name: AdminCountToolsetExternalReferences :one
+SELECT (
+    (SELECT count(*) FROM assistant_mcp_servers ams
+     JOIN assistants a ON a.id = ams.assistant_id AND a.deleted IS FALSE
+     WHERE ams.mcp_server_id = $1 AND ams.project_id = $2)
+    + (SELECT count(*) FROM plugin_servers ps
+       WHERE ps.mcp_server_id = $1 AND ps.deleted IS FALSE)
+    + (SELECT count(*) FROM meta_mcp_server_members m
+       WHERE m.mcp_server_id = $1 AND m.project_id = $2 AND m.deleted IS FALSE)
+    + (SELECT count(*) FROM slack_app_toolsets sat
+       JOIN slack_apps sa ON sa.id = sat.slack_app_id AND sa.deleted IS FALSE
+       WHERE sat.toolset_id = $3)
+    + (SELECT count(*) FROM mcp_server_auth_clients msac
+       WHERE msac.mcp_server_id = $1 AND msac.project_id = $2 AND msac.deleted IS FALSE)
+)::bigint AS ref_count
+`
+
+type AdminCountToolsetExternalReferencesParams struct {
+	McpServerID uuid.UUID
+	ProjectID   uuid.UUID
+	ToolsetID   uuid.UUID
+}
+
+// Counts live references to a hosted toolset / MCP server across assistants,
+// plugins, meta MCP servers, Slack apps, and offered auth clients so migration
+// only soft-deletes toolsets that nothing else uses.
+func (q *Queries) AdminCountToolsetExternalReferences(ctx context.Context, arg AdminCountToolsetExternalReferencesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, adminCountToolsetExternalReferences, arg.McpServerID, arg.ProjectID, arg.ToolsetID)
+	var ref_count int64
+	err := row.Scan(&ref_count)
+	return ref_count, err
 }
 
 const adminCountUserOrganizations = `-- name: AdminCountUserOrganizations :one
@@ -242,6 +418,27 @@ func (q *Queries) AdminCountUsers(ctx context.Context, arg AdminCountUsersParams
 	return count, err
 }
 
+const adminDetachAssistantMCPServer = `-- name: AdminDetachAssistantMCPServer :execrows
+DELETE FROM assistant_mcp_servers
+WHERE assistant_id = $1
+  AND mcp_server_id = $2
+  AND project_id = $3
+`
+
+type AdminDetachAssistantMCPServerParams struct {
+	AssistantID uuid.UUID
+	McpServerID uuid.UUID
+	ProjectID   uuid.UUID
+}
+
+func (q *Queries) AdminDetachAssistantMCPServer(ctx context.Context, arg AdminDetachAssistantMCPServerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminDetachAssistantMCPServer, arg.AssistantID, arg.McpServerID, arg.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminDisableOrganization = `-- name: AdminDisableOrganization :execrows
 UPDATE organization_metadata
 SET disabled_at = COALESCE(disabled_at, clock_timestamp()),
@@ -279,6 +476,64 @@ func (q *Queries) AdminEnableOrganization(ctx context.Context, id string) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const adminFindAgentSlackAuthClient = `-- name: AdminFindAgentSlackAuthClient :one
+SELECT ac.id
+FROM mcp_auth_clients ac
+JOIN principal_grants pg
+  ON pg.organization_id = ac.organization_id
+ AND pg.principal_urn = concat('agent:', $1::uuid)
+ AND pg.scope = 'mcp:auth'
+ AND pg.selectors->>'resource_kind' = 'mcp_auth_client'
+ AND pg.selectors->>'resource_id' = ac.id::text
+ AND (pg.expires_at IS NULL OR pg.expires_at > clock_timestamp())
+WHERE ac.organization_id = $2
+  AND (ac.project_id = $3 OR ac.project_id IS NULL)
+  AND ac.client_type = 'slack_app'
+  AND ac.enabled IS TRUE
+  AND ac.deleted IS FALSE
+ORDER BY ac.created_at, ac.id
+LIMIT 1
+`
+
+type AdminFindAgentSlackAuthClientParams struct {
+	AgentID        uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.NullUUID
+}
+
+// Finds an existing live, enabled slack_app auth client in the assistant's
+// project (or org-shared) that the assistant's backing agent already holds
+// mcp:auth on.
+func (q *Queries) AdminFindAgentSlackAuthClient(ctx context.Context, arg AdminFindAgentSlackAuthClientParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, adminFindAgentSlackAuthClient, arg.AgentID, arg.OrganizationID, arg.ProjectID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const adminGetConnectGrantExpiryFixture = `-- name: AdminGetConnectGrantExpiryFixture :one
+SELECT expires_at
+FROM principal_grants
+WHERE organization_id = $1
+  AND principal_urn = $2
+  AND scope = 'mcp:connect'
+  AND selectors = $3
+`
+
+type AdminGetConnectGrantExpiryFixtureParams struct {
+	OrganizationID string
+	PrincipalUrn   urn.Principal
+	Selectors      []byte
+}
+
+// Test fixture: reads the expiry of one principal's connect grant.
+func (q *Queries) AdminGetConnectGrantExpiryFixture(ctx context.Context, arg AdminGetConnectGrantExpiryFixtureParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, adminGetConnectGrantExpiryFixture, arg.OrganizationID, arg.PrincipalUrn, arg.Selectors)
+	var expires_at pgtype.Timestamptz
+	err := row.Scan(&expires_at)
+	return expires_at, err
 }
 
 const adminGetEnterpriseTrialRetryOperationIDs = `-- name: AdminGetEnterpriseTrialRetryOperationIDs :one
@@ -343,6 +598,28 @@ func (q *Queries) AdminGetEnterpriseTrialRetryOperationIDs(ctx context.Context, 
 	return i, err
 }
 
+const adminGetEnvironmentIDBySlug = `-- name: AdminGetEnvironmentIDBySlug :one
+SELECT e.id
+FROM environments e
+WHERE e.organization_id = $1
+  AND e.project_id = $2
+  AND e.slug = $3
+  AND e.deleted IS FALSE
+`
+
+type AdminGetEnvironmentIDBySlugParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	Slug           string
+}
+
+func (q *Queries) AdminGetEnvironmentIDBySlug(ctx context.Context, arg AdminGetEnvironmentIDBySlugParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, adminGetEnvironmentIDBySlug, arg.OrganizationID, arg.ProjectID, arg.Slug)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const adminGetIssuerFixture = `-- name: AdminGetIssuerFixture :one
 SELECT id, issuer
 FROM remote_session_issuers
@@ -359,6 +636,36 @@ func (q *Queries) AdminGetIssuerFixture(ctx context.Context, id uuid.UUID) (Admi
 	row := q.db.QueryRow(ctx, adminGetIssuerFixture, id)
 	var i AdminGetIssuerFixtureRow
 	err := row.Scan(&i.ID, &i.Issuer)
+	return i, err
+}
+
+const adminGetMCPServerSourceToolset = `-- name: AdminGetMCPServerSourceToolset :one
+SELECT t.slug, COALESCE(s.tool_variations_group_id, t.tool_variations_group_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS variations_group_id
+FROM mcp_servers s
+JOIN projects p ON p.id = s.project_id AND p.deleted IS FALSE
+JOIN organization_metadata o ON o.id = p.organization_id AND o.disabled_at IS NULL
+LEFT JOIN toolsets t ON t.id = s.toolset_id AND t.project_id = p.id
+    AND t.organization_id = o.id AND t.deleted IS FALSE
+WHERE s.id = $1 AND s.project_id = $2
+    AND o.id = $3 AND s.deleted IS FALSE
+    AND (s.toolset_id IS NULL OR t.id IS NOT NULL)
+`
+
+type AdminGetMCPServerSourceToolsetParams struct {
+	ServerID       uuid.UUID
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+type AdminGetMCPServerSourceToolsetRow struct {
+	Slug              pgtype.Text
+	VariationsGroupID uuid.UUID
+}
+
+func (q *Queries) AdminGetMCPServerSourceToolset(ctx context.Context, arg AdminGetMCPServerSourceToolsetParams) (AdminGetMCPServerSourceToolsetRow, error) {
+	row := q.db.QueryRow(ctx, adminGetMCPServerSourceToolset, arg.ServerID, arg.ProjectID, arg.OrganizationID)
+	var i AdminGetMCPServerSourceToolsetRow
+	err := row.Scan(&i.Slug, &i.VariationsGroupID)
 	return i, err
 }
 
@@ -431,8 +738,7 @@ type AdminGetMcpServerAuthRow struct {
 // outright: it counts as one, and any other wrapper of that toolset as two.
 // url_slug is the slug in the /mcp/<slug> path clients call: the primary live
 // endpoint's (custom domain first, as endpointaddr.PrimaryEndpoint ranks them;
-// a domain root has no such path), else the server's own slug; the caller falls
-// back to the toolset's legacy alias when no other wrapper shares that toolset.
+// a domain root has no such path), else the server's own slug.
 func (q *Queries) AdminGetMcpServerAuth(ctx context.Context, arg AdminGetMcpServerAuthParams) (AdminGetMcpServerAuthRow, error) {
 	row := q.db.QueryRow(ctx, adminGetMcpServerAuth, arg.ID, arg.ProjectID)
 	var i AdminGetMcpServerAuthRow
@@ -477,6 +783,8 @@ SELECT
     t.ends_at AS trial_ends_at,
     t.converted_at AS trial_converted_at,
     t.demoted_at AS trial_demoted_at,
+    tpm.updated_at AS trial_card_added_at,
+    tpm.rejection_reason AS trial_card_rejection_reason,
     om.creation_source,
     om.adoption_dashboard_url,
     om.created_at,
@@ -489,6 +797,7 @@ SELECT
     )::bigint AS member_count
 FROM organization_metadata om
 LEFT JOIN trials t ON t.organization_id = om.id
+LEFT JOIN trial_payment_methods tpm ON tpm.organization_id = om.id
 LEFT JOIN billing_metadata bm ON bm.organization_id = om.id
 WHERE om.id = $1::text
    OR ($2::boolean AND om.slug = $1::text)
@@ -502,25 +811,27 @@ type AdminGetOrganizationParams struct {
 }
 
 type AdminGetOrganizationRow struct {
-	ID                   string
-	Name                 string
-	Slug                 string
-	AccountType          string
-	WorkosID             pgtype.Text
-	StripeCustomerID     pgtype.Text
-	StripeSubscriptionID pgtype.Text
-	Whitelisted          bool
-	DisabledAt           pgtype.Timestamptz
-	TrialState           string
-	TrialTier            pgtype.Text
-	TrialEndsAt          pgtype.Timestamptz
-	TrialConvertedAt     pgtype.Timestamptz
-	TrialDemotedAt       pgtype.Timestamptz
-	CreationSource       pgtype.Text
-	AdoptionDashboardUrl pgtype.Text
-	CreatedAt            pgtype.Timestamptz
-	UpdatedAt            pgtype.Timestamptz
-	MemberCount          int64
+	ID                       string
+	Name                     string
+	Slug                     string
+	AccountType              string
+	WorkosID                 pgtype.Text
+	StripeCustomerID         pgtype.Text
+	StripeSubscriptionID     pgtype.Text
+	Whitelisted              bool
+	DisabledAt               pgtype.Timestamptz
+	TrialState               string
+	TrialTier                pgtype.Text
+	TrialEndsAt              pgtype.Timestamptz
+	TrialConvertedAt         pgtype.Timestamptz
+	TrialDemotedAt           pgtype.Timestamptz
+	TrialCardAddedAt         pgtype.Timestamptz
+	TrialCardRejectionReason pgtype.Text
+	CreationSource           pgtype.Text
+	AdoptionDashboardUrl     pgtype.Text
+	CreatedAt                pgtype.Timestamptz
+	UpdatedAt                pgtype.Timestamptz
+	MemberCount              int64
 }
 
 // Resolving a slug is opt-in because every admin write is keyed on id alone.
@@ -550,6 +861,8 @@ func (q *Queries) AdminGetOrganization(ctx context.Context, arg AdminGetOrganiza
 		&i.TrialEndsAt,
 		&i.TrialConvertedAt,
 		&i.TrialDemotedAt,
+		&i.TrialCardAddedAt,
+		&i.TrialCardRejectionReason,
 		&i.CreationSource,
 		&i.AdoptionDashboardUrl,
 		&i.CreatedAt,
@@ -707,6 +1020,26 @@ func (q *Queries) AdminGetProjectDetailByID(ctx context.Context, id uuid.UUID) (
 	return i, err
 }
 
+const adminGetTailscaleOAuthMigrationOrganization = `-- name: AdminGetTailscaleOAuthMigrationOrganization :one
+SELECT o.id, o.name, o.slug
+FROM organization_metadata AS o
+WHERE o.id = $1
+`
+
+type AdminGetTailscaleOAuthMigrationOrganizationRow struct {
+	ID   string
+	Name string
+	Slug string
+}
+
+// The organization a Tailscale OAuth client migration step targets.
+func (q *Queries) AdminGetTailscaleOAuthMigrationOrganization(ctx context.Context, id string) (AdminGetTailscaleOAuthMigrationOrganizationRow, error) {
+	row := q.db.QueryRow(ctx, adminGetTailscaleOAuthMigrationOrganization, id)
+	var i AdminGetTailscaleOAuthMigrationOrganizationRow
+	err := row.Scan(&i.ID, &i.Name, &i.Slug)
+	return i, err
+}
+
 const adminGetUserSessionIssuer = `-- name: AdminGetUserSessionIssuer :one
 SELECT
     i.id,
@@ -774,6 +1107,647 @@ func (q *Queries) AdminGetUserSessionIssuer(ctx context.Context, arg AdminGetUse
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const adminInsertAuthPermissionProvisionFixture = `-- name: AdminInsertAuthPermissionProvisionFixture :exec
+INSERT INTO auth_permission_provisions (organization_id, principal_urn, scope, selectors, kind)
+VALUES ($1, $2, $3, $4, 'attachment')
+`
+
+type AdminInsertAuthPermissionProvisionFixtureParams struct {
+	OrganizationID string
+	PrincipalUrn   string
+	Scope          string
+	Selectors      []byte
+}
+
+// Test fixture: records a grant as provisioned by the default auth
+// permission backfill.
+func (q *Queries) AdminInsertAuthPermissionProvisionFixture(ctx context.Context, arg AdminInsertAuthPermissionProvisionFixtureParams) error {
+	_, err := q.db.Exec(ctx, adminInsertAuthPermissionProvisionFixture,
+		arg.OrganizationID,
+		arg.PrincipalUrn,
+		arg.Scope,
+		arg.Selectors,
+	)
+	return err
+}
+
+const adminInsertPlatformMCPFeedbackFixture = `-- name: AdminInsertPlatformMCPFeedbackFixture :exec
+INSERT INTO platform_mcp_feedback (organization_id, subject_urn, category, rating, tool_name, note, idempotency_key, input_hash, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 'fixture', $8, $9)
+`
+
+type AdminInsertPlatformMCPFeedbackFixtureParams struct {
+	OrganizationID string
+	SubjectUrn     string
+	Category       string
+	Rating         pgtype.Int4
+	ToolName       pgtype.Text
+	Note           pgtype.Text
+	IdempotencyKey string
+	CreatedAt      pgtype.Timestamptz
+	ExpiresAt      pgtype.Timestamptz
+}
+
+// Test fixture: the Platform MCP writer sets its own timestamps and rate limits.
+func (q *Queries) AdminInsertPlatformMCPFeedbackFixture(ctx context.Context, arg AdminInsertPlatformMCPFeedbackFixtureParams) error {
+	_, err := q.db.Exec(ctx, adminInsertPlatformMCPFeedbackFixture,
+		arg.OrganizationID,
+		arg.SubjectUrn,
+		arg.Category,
+		arg.Rating,
+		arg.ToolName,
+		arg.Note,
+		arg.IdempotencyKey,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
+const adminInsertPrincipalGrantFixture = `-- name: AdminInsertPrincipalGrantFixture :exec
+INSERT INTO principal_grants (organization_id, principal_urn, scope, selectors, expires_at, created_at)
+VALUES (
+  $1,
+  $2,
+  $3,
+  $4,
+  $5::timestamptz,
+  COALESCE($6::timestamptz, clock_timestamp())
+)
+`
+
+type AdminInsertPrincipalGrantFixtureParams struct {
+	OrganizationID string
+	PrincipalUrn   urn.Principal
+	Scope          string
+	Selectors      []byte
+	ExpiresAt      pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+}
+
+// Test fixture: writes a grant row as stored, including temporary, expired
+// and backdated rows no single writer produces together.
+func (q *Queries) AdminInsertPrincipalGrantFixture(ctx context.Context, arg AdminInsertPrincipalGrantFixtureParams) error {
+	_, err := q.db.Exec(ctx, adminInsertPrincipalGrantFixture,
+		arg.OrganizationID,
+		arg.PrincipalUrn,
+		arg.Scope,
+		arg.Selectors,
+		arg.ExpiresAt,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const adminListAgentSlackAuthClientGrants = `-- name: AdminListAgentSlackAuthClientGrants :many
+SELECT
+    pg.id AS grant_id,
+    ac.id AS auth_client_id
+FROM principal_grants pg
+JOIN mcp_auth_clients ac
+  ON ac.organization_id = pg.organization_id
+ AND ac.id::text = pg.selectors->>'resource_id'
+ AND ac.client_type = 'slack_app'
+WHERE pg.organization_id = $1
+  AND pg.principal_urn = concat('agent:', $2::uuid)
+  AND pg.scope = 'mcp:auth'
+  AND pg.selectors->>'resource_kind' = 'mcp_auth_client'
+ORDER BY pg.id
+`
+
+type AdminListAgentSlackAuthClientGrantsParams struct {
+	OrganizationID string
+	AgentID        uuid.UUID
+}
+
+type AdminListAgentSlackAuthClientGrantsRow struct {
+	GrantID      uuid.UUID
+	AuthClientID uuid.UUID
+}
+
+// Lists all mcp:auth policy grants held by an agent targeting slack_app auth
+// clients in the organization so migration can consolidate onto one client.
+func (q *Queries) AdminListAgentSlackAuthClientGrants(ctx context.Context, arg AdminListAgentSlackAuthClientGrantsParams) ([]AdminListAgentSlackAuthClientGrantsRow, error) {
+	rows, err := q.db.Query(ctx, adminListAgentSlackAuthClientGrants, arg.OrganizationID, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListAgentSlackAuthClientGrantsRow
+	for rows.Next() {
+		var i AdminListAgentSlackAuthClientGrantsRow
+		if err := rows.Scan(&i.GrantID, &i.AuthClientID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListAssistantAgentNames = `-- name: AdminListAssistantAgentNames :many
+WITH bound AS (
+ SELECT a.id AS assistant_id, a.project_id, a.name, g.id AS agent_id, g.name AS agent_name,
+ g.owner_user_id, g.owner_reassignment_required_at, g.owner_reassignment_reason,
+ CASE WHEN g.revoked_at IS NOT NULL THEN 'revoked' WHEN g.suspended_at IS NOT NULL THEN 'suspended' ELSE 'active' END::text AS lifecycle
+ FROM assistants a
+ JOIN projects p ON p.id = a.project_id AND p.organization_id = a.organization_id AND p.deleted IS FALSE
+ JOIN assistant_agent_bindings b ON b.assistant_id = a.id AND b.project_id = a.project_id AND b.organization_id = a.organization_id AND b.deleted IS FALSE
+ JOIN agents g ON g.id = b.agent_id AND g.organization_id = a.organization_id AND g.project_id = a.project_id AND g.deleted IS FALSE
+ WHERE a.organization_id = $1 AND a.deleted IS FALSE
+)
+SELECT bound.assistant_id, bound.project_id, bound.name, bound.agent_id, bound.agent_name, bound.owner_user_id, bound.owner_reassignment_required_at, bound.owner_reassignment_reason, bound.lifecycle, CASE
+ WHEN agent_name <> 'Assistant ' || assistant_id::text OR agent_name = name THEN 'not_needed'
+ WHEN EXISTS (SELECT 1 FROM agents other WHERE other.organization_id = $1 AND other.deleted IS FALSE AND other.id <> bound.agent_id AND lower(other.name) = lower(bound.name))
+ OR EXISTS (SELECT 1 FROM bound other WHERE other.agent_id <> bound.agent_id AND other.agent_name = 'Assistant ' || other.assistant_id::text AND lower(other.name) = lower(bound.name)) THEN 'conflict'
+ ELSE 'pending' END::text AS repair_state
+FROM bound ORDER BY assistant_id
+`
+
+type AdminListAssistantAgentNamesRow struct {
+	AssistantID                 uuid.UUID
+	ProjectID                   uuid.UUID
+	Name                        string
+	AgentID                     uuid.UUID
+	AgentName                   string
+	OwnerUserID                 string
+	OwnerReassignmentRequiredAt pgtype.Timestamptz
+	OwnerReassignmentReason     pgtype.Text
+	Lifecycle                   string
+	RepairState                 string
+}
+
+func (q *Queries) AdminListAssistantAgentNames(ctx context.Context, organizationID string) ([]AdminListAssistantAgentNamesRow, error) {
+	rows, err := q.db.Query(ctx, adminListAssistantAgentNames, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListAssistantAgentNamesRow
+	for rows.Next() {
+		var i AdminListAssistantAgentNamesRow
+		if err := rows.Scan(
+			&i.AssistantID,
+			&i.ProjectID,
+			&i.Name,
+			&i.AgentID,
+			&i.AgentName,
+			&i.OwnerUserID,
+			&i.OwnerReassignmentRequiredAt,
+			&i.OwnerReassignmentReason,
+			&i.Lifecycle,
+			&i.RepairState,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListAssistantBuiltinGrantTargets = `-- name: AdminListAssistantBuiltinGrantTargets :many
+SELECT
+    a.id AS assistant_id,
+    a.project_id,
+    a.name,
+    g.id AS agent_id,
+    g.name AS agent_name,
+    EXISTS (
+        SELECT 1
+        FROM project_managed_assistants pma
+        WHERE pma.project_id = a.project_id
+          AND pma.assistant_id = a.id
+    )::boolean AS is_managed,
+    COALESCE(
+        (
+            SELECT array_agg(DISTINCT ti.auth_client_id ORDER BY ti.auth_client_id)
+            FROM trigger_instances ti
+            WHERE ti.project_id = a.project_id
+              AND ti.definition_slug = 'slack'
+              AND ti.target_kind = 'assistant'
+              AND ti.target_ref = a.id::text
+              AND ti.auth_client_id IS NOT NULL
+              AND ti.deleted IS FALSE
+        ),
+        ARRAY[]::uuid[]
+    )::uuid[] AS slack_auth_client_ids
+FROM assistants a
+JOIN projects p ON p.id = a.project_id AND p.organization_id = a.organization_id AND p.deleted IS FALSE
+JOIN assistant_agent_bindings b ON b.assistant_id = a.id AND b.project_id = a.project_id AND b.organization_id = a.organization_id AND b.deleted IS FALSE
+JOIN agents g ON g.id = b.agent_id AND g.organization_id = a.organization_id AND g.project_id = a.project_id AND g.deleted IS FALSE
+WHERE a.organization_id = $1
+  AND a.deleted IS FALSE
+ORDER BY a.id
+FOR UPDATE OF a, b, g
+`
+
+type AdminListAssistantBuiltinGrantTargetsRow struct {
+	AssistantID        uuid.UUID
+	ProjectID          uuid.UUID
+	Name               string
+	AgentID            uuid.UUID
+	AgentName          string
+	IsManaged          bool
+	SlackAuthClientIds []uuid.UUID
+}
+
+// Every live assistant of an organization with a live bound dedicated agent,
+// plus whether it is the project's managed assistant. Locked in assistant ID
+// order so concurrent backfills serialize cleanly.
+func (q *Queries) AdminListAssistantBuiltinGrantTargets(ctx context.Context, organizationID string) ([]AdminListAssistantBuiltinGrantTargetsRow, error) {
+	rows, err := q.db.Query(ctx, adminListAssistantBuiltinGrantTargets, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListAssistantBuiltinGrantTargetsRow
+	for rows.Next() {
+		var i AdminListAssistantBuiltinGrantTargetsRow
+		if err := rows.Scan(
+			&i.AssistantID,
+			&i.ProjectID,
+			&i.Name,
+			&i.AgentID,
+			&i.AgentName,
+			&i.IsManaged,
+			&i.SlackAuthClientIds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListAssistantOrganizations = `-- name: AdminListAssistantOrganizations :many
+SELECT o.id, o.name, o.slug, count(*)::bigint AS assistants
+FROM organization_metadata o
+JOIN projects p ON p.organization_id = o.id AND p.deleted IS FALSE
+JOIN assistants a ON a.organization_id = o.id AND a.project_id = p.id AND a.deleted IS FALSE
+GROUP BY o.id, o.name, o.slug
+ORDER BY lower(o.name), o.id
+`
+
+type AdminListAssistantOrganizationsRow struct {
+	ID         string
+	Name       string
+	Slug       string
+	Assistants int64
+}
+
+func (q *Queries) AdminListAssistantOrganizations(ctx context.Context) ([]AdminListAssistantOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, adminListAssistantOrganizations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListAssistantOrganizationsRow
+	for rows.Next() {
+		var i AdminListAssistantOrganizationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.Assistants,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListAssistantSlackMigrationTargets = `-- name: AdminListAssistantSlackMigrationTargets :many
+SELECT
+    a.id AS assistant_id,
+    a.project_id,
+    a.name,
+    g.id AS agent_id
+FROM assistants a
+JOIN projects p
+  ON p.id = a.project_id
+ AND p.organization_id = a.organization_id
+ AND p.deleted IS FALSE
+LEFT JOIN assistant_agent_bindings b
+  ON b.assistant_id = a.id
+ AND b.project_id = a.project_id
+ AND b.organization_id = a.organization_id
+ AND b.deleted IS FALSE
+LEFT JOIN agents g
+  ON g.id = b.agent_id
+ AND g.organization_id = a.organization_id
+ AND g.project_id = a.project_id
+ AND g.deleted IS FALSE
+WHERE a.organization_id = $1
+  AND a.deleted IS FALSE
+ORDER BY a.id
+FOR UPDATE OF a
+`
+
+type AdminListAssistantSlackMigrationTargetsRow struct {
+	AssistantID uuid.UUID
+	ProjectID   uuid.UUID
+	Name        string
+	AgentID     uuid.NullUUID
+}
+
+// Every live assistant in live projects of an organization, with its live bound
+// dedicated agent ID when present. Locked in assistant ID order so concurrent
+// Slack migrations serialize cleanly.
+func (q *Queries) AdminListAssistantSlackMigrationTargets(ctx context.Context, organizationID string) ([]AdminListAssistantSlackMigrationTargetsRow, error) {
+	rows, err := q.db.Query(ctx, adminListAssistantSlackMigrationTargets, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListAssistantSlackMigrationTargetsRow
+	for rows.Next() {
+		var i AdminListAssistantSlackMigrationTargetsRow
+		if err := rows.Scan(
+			&i.AssistantID,
+			&i.ProjectID,
+			&i.Name,
+			&i.AgentID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListAssistantSlackToolsets = `-- name: AdminListAssistantSlackToolsets :many
+SELECT
+    ams.mcp_server_id,
+    ams.environment_id AS attachment_environment_id,
+    ts.id AS toolset_id,
+    ts.name AS toolset_name,
+    ts.slug AS toolset_slug,
+    ts.default_environment_slug,
+    latest.tool_urns::text[] AS tool_urns
+FROM assistant_mcp_servers ams
+JOIN mcp_servers ms
+  ON ms.id = ams.mcp_server_id
+ AND ms.project_id = ams.project_id
+ AND ms.deleted IS FALSE
+JOIN toolsets ts
+  ON ts.id = ms.toolset_id
+ AND ts.project_id = ams.project_id
+ AND ts.organization_id = $1
+ AND ts.deleted IS FALSE
+JOIN LATERAL (
+    SELECT tv.tool_urns
+    FROM toolset_versions tv
+    WHERE tv.toolset_id = ts.id
+      AND tv.deleted IS FALSE
+    ORDER BY tv.version DESC
+    LIMIT 1
+) latest ON TRUE
+WHERE ams.assistant_id = $2
+  AND ams.project_id = $3
+  AND EXISTS (
+      SELECT 1
+      FROM unnest(latest.tool_urns) AS u(tool_urn)
+      WHERE u.tool_urn LIKE 'tools:platform:slack:%'
+  )
+ORDER BY ts.id
+`
+
+type AdminListAssistantSlackToolsetsParams struct {
+	OrganizationID string
+	AssistantID    uuid.UUID
+	ProjectID      uuid.UUID
+}
+
+type AdminListAssistantSlackToolsetsRow struct {
+	McpServerID             uuid.UUID
+	AttachmentEnvironmentID uuid.NullUUID
+	ToolsetID               uuid.UUID
+	ToolsetName             string
+	ToolsetSlug             string
+	DefaultEnvironmentSlug  pgtype.Text
+	ToolUrns                []string
+}
+
+// Every hosted toolset attached to one assistant whose latest version includes
+// at least one tools:platform:slack:* tool URN.
+func (q *Queries) AdminListAssistantSlackToolsets(ctx context.Context, arg AdminListAssistantSlackToolsetsParams) ([]AdminListAssistantSlackToolsetsRow, error) {
+	rows, err := q.db.Query(ctx, adminListAssistantSlackToolsets, arg.OrganizationID, arg.AssistantID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListAssistantSlackToolsetsRow
+	for rows.Next() {
+		var i AdminListAssistantSlackToolsetsRow
+		if err := rows.Scan(
+			&i.McpServerID,
+			&i.AttachmentEnvironmentID,
+			&i.ToolsetID,
+			&i.ToolsetName,
+			&i.ToolsetSlug,
+			&i.DefaultEnvironmentSlug,
+			&i.ToolUrns,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListAssistantSlackTriggers = `-- name: AdminListAssistantSlackTriggers :many
+SELECT
+    ti.id,
+    ti.organization_id,
+    ti.project_id,
+    ti.definition_slug,
+    ti.name,
+    ti.environment_id,
+    ti.auth_client_id,
+    ti.target_kind,
+    ti.target_ref,
+    ti.target_display,
+    ti.config_json,
+    ti.status,
+    ti.created_at,
+    ti.updated_at
+FROM trigger_instances ti
+WHERE ti.organization_id = $1
+  AND ti.project_id = $2
+  AND ti.definition_slug = 'slack'
+  AND ti.target_kind = 'assistant'
+  AND ti.target_ref = $3::text
+  AND ti.deleted IS FALSE
+ORDER BY ti.created_at, ti.id
+FOR UPDATE OF ti
+`
+
+type AdminListAssistantSlackTriggersParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	AssistantID    string
+}
+
+type AdminListAssistantSlackTriggersRow struct {
+	ID             uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.UUID
+	DefinitionSlug string
+	Name           string
+	EnvironmentID  uuid.NullUUID
+	AuthClientID   uuid.NullUUID
+	TargetKind     string
+	TargetRef      string
+	TargetDisplay  string
+	ConfigJson     []byte
+	Status         string
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
+// Every live Slack trigger instance targeting one assistant in a project.
+func (q *Queries) AdminListAssistantSlackTriggers(ctx context.Context, arg AdminListAssistantSlackTriggersParams) ([]AdminListAssistantSlackTriggersRow, error) {
+	rows, err := q.db.Query(ctx, adminListAssistantSlackTriggers, arg.OrganizationID, arg.ProjectID, arg.AssistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListAssistantSlackTriggersRow
+	for rows.Next() {
+		var i AdminListAssistantSlackTriggersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.DefinitionSlug,
+			&i.Name,
+			&i.EnvironmentID,
+			&i.AuthClientID,
+			&i.TargetKind,
+			&i.TargetRef,
+			&i.TargetDisplay,
+			&i.ConfigJson,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListCustomDomains = `-- name: AdminListCustomDomains :many
+SELECT
+    d.id,
+    d.organization_id,
+    om.name AS organization_name,
+    om.slug AS organization_slug,
+    d.domain,
+    d.verified,
+    d.activated,
+    d.dns_target_token,
+    d.dns_routing_method,
+    d.dns_configuration_status,
+    d.dns_checked_at,
+    d.health_status,
+    d.health_issue,
+    d.health_checked_at,
+    d.created_at
+FROM custom_domains d
+JOIN organization_metadata om ON om.id = d.organization_id
+WHERE d.deleted IS FALSE
+  AND ($1::text IS NULL OR d.organization_id = $1::text)
+  AND (
+    $2::text IS NULL
+    OR COALESCE(d.dns_routing_method, 'unknown') = $2::text
+  )
+ORDER BY d.domain, d.id
+`
+
+type AdminListCustomDomainsParams struct {
+	OrganizationID   pgtype.Text
+	DnsRoutingMethod pgtype.Text
+}
+
+type AdminListCustomDomainsRow struct {
+	ID                     uuid.UUID
+	OrganizationID         string
+	OrganizationName       string
+	OrganizationSlug       string
+	Domain                 string
+	Verified               bool
+	Activated              bool
+	DnsTargetToken         pgtype.Text
+	DnsRoutingMethod       pgtype.Text
+	DnsConfigurationStatus pgtype.Text
+	DnsCheckedAt           pgtype.Timestamptz
+	HealthStatus           pgtype.Text
+	HealthIssue            pgtype.Text
+	HealthCheckedAt        pgtype.Timestamptz
+	CreatedAt              pgtype.Timestamptz
+}
+
+// Staff-wide read across organizations. A domain with no observed routing
+// method matches the unknown filter, since no supported method was observed.
+func (q *Queries) AdminListCustomDomains(ctx context.Context, arg AdminListCustomDomainsParams) ([]AdminListCustomDomainsRow, error) {
+	rows, err := q.db.Query(ctx, adminListCustomDomains, arg.OrganizationID, arg.DnsRoutingMethod)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListCustomDomainsRow
+	for rows.Next() {
+		var i AdminListCustomDomainsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.OrganizationName,
+			&i.OrganizationSlug,
+			&i.Domain,
+			&i.Verified,
+			&i.Activated,
+			&i.DnsTargetToken,
+			&i.DnsRoutingMethod,
+			&i.DnsConfigurationStatus,
+			&i.DnsCheckedAt,
+			&i.HealthStatus,
+			&i.HealthIssue,
+			&i.HealthCheckedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const adminListCustomerUsageOrganizations = `-- name: AdminListCustomerUsageOrganizations :many
@@ -849,6 +1823,91 @@ func (q *Queries) AdminListCustomerUsageOrganizations(ctx context.Context) ([]Ad
 	return items, nil
 }
 
+const adminListEnvironmentSlackEntries = `-- name: AdminListEnvironmentSlackEntries :many
+SELECT
+    ee.name,
+    ee.value
+FROM environment_entries ee
+JOIN environments e
+  ON e.id = ee.environment_id
+ AND e.organization_id = $1
+ AND e.project_id = $2
+ AND e.deleted IS FALSE
+WHERE ee.environment_id = $3
+  AND upper(ee.name) IN ('SLACK_BOT_TOKEN', 'SLACK_USER_TOKEN', 'SLACK_SIGNING_SECRET', 'SLACK_TOKEN')
+ORDER BY ee.name
+`
+
+type AdminListEnvironmentSlackEntriesParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	EnvironmentID  uuid.UUID
+}
+
+type AdminListEnvironmentSlackEntriesRow struct {
+	Name  string
+	Value string
+}
+
+// Reads encrypted Slack environment entries for one environment in a project.
+func (q *Queries) AdminListEnvironmentSlackEntries(ctx context.Context, arg AdminListEnvironmentSlackEntriesParams) ([]AdminListEnvironmentSlackEntriesRow, error) {
+	rows, err := q.db.Query(ctx, adminListEnvironmentSlackEntries, arg.OrganizationID, arg.ProjectID, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListEnvironmentSlackEntriesRow
+	for rows.Next() {
+		var i AdminListEnvironmentSlackEntriesRow
+		if err := rows.Scan(&i.Name, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListHooksPublishState = `-- name: AdminListHooksPublishState :many
+SELECT
+    p.organization_id,
+    o.slug AS organization_slug,
+    COALESCE(c.published_hooks_version, '')::text AS published_hooks_version
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+JOIN organization_metadata o ON o.id = p.organization_id
+`
+
+type AdminListHooksPublishStateRow struct {
+	OrganizationID        string
+	OrganizationSlug      string
+	PublishedHooksVersion string
+}
+
+// One row per marketplace repository: its organization and the hooks generator
+// version it last published. Feeds the hooks release progress counts.
+func (q *Queries) AdminListHooksPublishState(ctx context.Context) ([]AdminListHooksPublishStateRow, error) {
+	rows, err := q.db.Query(ctx, adminListHooksPublishState)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListHooksPublishStateRow
+	for rows.Next() {
+		var i AdminListHooksPublishStateRow
+		if err := rows.Scan(&i.OrganizationID, &i.OrganizationSlug, &i.PublishedHooksVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListIssuerRemoteSessionClients = `-- name: AdminListIssuerRemoteSessionClients :many
 SELECT
     c.id,
@@ -875,12 +1934,26 @@ SELECT
     r.metadata_fetched_at AS issuer_metadata_fetched_at,
     r.metadata_last_error_at AS issuer_metadata_last_error_at,
     r.jwks_last_error_at AS issuer_jwks_last_error_at
-FROM remote_session_client_user_session_issuers a
-JOIN remote_session_clients c ON c.id = a.remote_session_client_id AND c.deleted IS FALSE
+FROM user_session_issuers AS usi
+JOIN remote_session_clients AS c ON c.deleted IS FALSE AND (
+  c.id = usi.trusted_remote_session_client_id OR EXISTS (
+    SELECT 1 FROM remote_sessions AS s
+    WHERE s.remote_session_client_id = c.id AND s.user_session_issuer_id = usi.id
+      AND s.deleted IS FALSE
+  )
+)
 JOIN remote_session_issuers r ON r.id = c.remote_session_issuer_id AND r.deleted IS FALSE
-WHERE a.user_session_issuer_id = $1
+WHERE usi.id = $1
+  AND (c.project_id = $2::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $3::text)))
+  AND (r.project_id = $2::uuid OR (r.project_id IS NULL AND (r.organization_id IS NULL OR r.organization_id = $3::text)))
 ORDER BY c.created_at, c.id
 `
+
+type AdminListIssuerRemoteSessionClientsParams struct {
+	UserSessionIssuerID uuid.UUID
+	ProjectID           uuid.UUID
+	OrganizationID      string
+}
 
 type AdminListIssuerRemoteSessionClientsRow struct {
 	ID                                  uuid.UUID
@@ -909,11 +1982,11 @@ type AdminListIssuerRemoteSessionClientsRow struct {
 	IssuerJwksLastErrorAt               pgtype.Timestamptz
 }
 
-// Live remote session clients attached to the issuer, with their upstream
-// issuer. Only the columns the health report exposes: no secrets, JWKS bodies
-// or error text.
-func (q *Queries) AdminListIssuerRemoteSessionClients(ctx context.Context, userSessionIssuerID uuid.UUID) ([]AdminListIssuerRemoteSessionClientsRow, error) {
-	rows, err := q.db.Query(ctx, adminListIssuerRemoteSessionClients, userSessionIssuerID)
+// Live registrations with consent provenance under this downstream issuer,
+// or used directly for its trusted login. Offered clients are reported by the
+// separate upstream authentication section. Never expose secrets or errors.
+func (q *Queries) AdminListIssuerRemoteSessionClients(ctx context.Context, arg AdminListIssuerRemoteSessionClientsParams) ([]AdminListIssuerRemoteSessionClientsRow, error) {
+	rows, err := q.db.Query(ctx, adminListIssuerRemoteSessionClients, arg.UserSessionIssuerID, arg.ProjectID, arg.OrganizationID)
 	if err != nil {
 		return nil, err
 	}
@@ -946,6 +2019,54 @@ func (q *Queries) AdminListIssuerRemoteSessionClients(ctx context.Context, userS
 			&i.IssuerMetadataFetchedAt,
 			&i.IssuerMetadataLastErrorAt,
 			&i.IssuerJwksLastErrorAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListMCPServerOpenAPISources = `-- name: AdminListMCPServerOpenAPISources :many
+SELECT DISTINCT a.id, a.name, a.url, a.content_type
+FROM http_tool_definitions h
+JOIN deployments_openapiv3_assets d ON d.id = h.openapiv3_document_id
+JOIN assets a ON a.id = d.asset_id
+WHERE h.id = ANY($1::uuid[]) AND h.project_id = $2
+    AND a.project_id = $2 AND a.deleted IS FALSE
+    AND h.deleted IS FALSE
+ORDER BY a.name, a.id
+`
+
+type AdminListMCPServerOpenAPISourcesParams struct {
+	ToolIds   []uuid.UUID
+	ProjectID uuid.UUID
+}
+
+type AdminListMCPServerOpenAPISourcesRow struct {
+	ID          uuid.UUID
+	Name        string
+	Url         string
+	ContentType string
+}
+
+func (q *Queries) AdminListMCPServerOpenAPISources(ctx context.Context, arg AdminListMCPServerOpenAPISourcesParams) ([]AdminListMCPServerOpenAPISourcesRow, error) {
+	rows, err := q.db.Query(ctx, adminListMCPServerOpenAPISources, arg.ToolIds, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListMCPServerOpenAPISourcesRow
+	for rows.Next() {
+		var i AdminListMCPServerOpenAPISourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Url,
+			&i.ContentType,
 		); err != nil {
 			return nil, err
 		}
@@ -1017,6 +2138,209 @@ func (q *Queries) AdminListObservedOktaApplicationNames(ctx context.Context, arg
 			&i.Organizations,
 			&i.Labels,
 			&i.SignOnModes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListOrganizationAssistants = `-- name: AdminListOrganizationAssistants :many
+SELECT
+    a.id,
+    a.project_id,
+    p.slug AS project_slug,
+    p.name AS project_name,
+    a.name,
+    a.status,
+    a.runtime_version,
+    a.created_by_user_id,
+    u.email AS created_by_user_email,
+    (u.id IS NOT NULL AND u.deleted_at IS NULL AND EXISTS (
+        SELECT 1 FROM organization_user_relationships r
+        WHERE r.organization_id = a.organization_id
+          AND r.user_id = a.created_by_user_id
+          AND r.deleted_at IS NULL
+    ))::boolean AS creator_active,
+    a.created_at
+FROM assistants a
+JOIN projects p ON p.id = a.project_id AND p.organization_id = a.organization_id AND p.deleted IS FALSE
+LEFT JOIN users u ON u.id = a.created_by_user_id
+WHERE a.organization_id = $1
+  AND a.deleted IS FALSE
+ORDER BY p.name, a.name, a.id
+`
+
+type AdminListOrganizationAssistantsRow struct {
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	ProjectSlug        string
+	ProjectName        string
+	Name               string
+	Status             string
+	RuntimeVersion     int16
+	CreatedByUserID    pgtype.Text
+	CreatedByUserEmail pgtype.Text
+	CreatorActive      bool
+	CreatedAt          pgtype.Timestamptz
+}
+
+// Every live assistant of an organization with its creator's membership, for
+// the staff identity and runtime migrations. Identity state is read
+// separately through assistantidentity.States, its single definition.
+func (q *Queries) AdminListOrganizationAssistants(ctx context.Context, organizationID string) ([]AdminListOrganizationAssistantsRow, error) {
+	rows, err := q.db.Query(ctx, adminListOrganizationAssistants, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListOrganizationAssistantsRow
+	for rows.Next() {
+		var i AdminListOrganizationAssistantsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.ProjectSlug,
+			&i.ProjectName,
+			&i.Name,
+			&i.Status,
+			&i.RuntimeVersion,
+			&i.CreatedByUserID,
+			&i.CreatedByUserEmail,
+			&i.CreatorActive,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListOrganizationEncryptionTransitions = `-- name: AdminListOrganizationEncryptionTransitions :many
+WITH organizations_with_values AS (
+  SELECT v.organization_id, v.value_count, v.last_written_at
+  FROM ROWS FROM (
+    unnest($7::text[]),
+    unnest($8::bigint[]),
+    unnest($9::timestamptz[])
+  ) AS v(organization_id, value_count, last_written_at)
+)
+SELECT
+  om.id AS organization_id,
+  om.name,
+  om.slug,
+  (om.disabled_at IS NOT NULL)::boolean AS disabled,
+  COALESCE(t.state, 'platform_key')::text AS state,
+  t.state_changed_at,
+  t.platform_copies_cleared_at,
+  t.last_backfill_started_at,
+  t.last_backfill_completed_at,
+  t.last_backfill_remaining_count,
+  t.last_backfill_unreadable_count,
+  t.last_backfill_error,
+  t.last_verified_at,
+  COALESCE(v.value_count, 0)::bigint AS value_count,
+  v.last_written_at::timestamptz AS last_written_at
+FROM organization_metadata om
+LEFT JOIN organization_encryption_transitions t
+  ON t.organization_id = om.id
+  AND t.use_case = $1
+LEFT JOIN organizations_with_values v ON v.organization_id = om.id
+WHERE (NOT $2::boolean OR v.organization_id IS NOT NULL)
+  AND (
+    $3::text IS NULL
+    OR COALESCE(t.state, 'platform_key') = $3::text
+  )
+ORDER BY
+  CASE WHEN $4::boolean THEN v.last_written_at END DESC NULLS LAST,
+  om.created_at,
+  om.id
+LIMIT $6
+OFFSET $5
+`
+
+type AdminListOrganizationEncryptionTransitionsParams struct {
+	UseCase              string
+	WithValuesOnly       bool
+	State                pgtype.Text
+	SortByLastWritten    bool
+	OffsetValue          int32
+	LimitValue           int32
+	ValueOrganizationIds []string
+	ValueCounts          []int64
+	ValueLastWrittenAt   []pgtype.Timestamptz
+}
+
+type AdminListOrganizationEncryptionTransitionsRow struct {
+	OrganizationID              string
+	Name                        string
+	Slug                        string
+	Disabled                    bool
+	State                       string
+	StateChangedAt              pgtype.Timestamptz
+	PlatformCopiesClearedAt     pgtype.Timestamptz
+	LastBackfillStartedAt       pgtype.Timestamptz
+	LastBackfillCompletedAt     pgtype.Timestamptz
+	LastBackfillRemainingCount  pgtype.Int8
+	LastBackfillUnreadableCount pgtype.Int8
+	LastBackfillError           pgtype.Text
+	LastVerifiedAt              pgtype.Timestamptz
+	ValueCount                  int64
+	LastWrittenAt               pgtype.Timestamptz
+}
+
+// Every organization with its transition state for one use case. An
+// organization without a transition row for the use case is in platform_key,
+// so the LEFT JOIN reports it there and the state filter matches it.
+//
+// The caller reads which organizations have values from the use case's copy
+// stores and passes them as three parallel arrays. with_values_only keeps just
+// those organizations; sort_by_last_written lists the most recently written
+// first, then every other organization oldest first. Pages with LIMIT and
+// OFFSET: the list is staff-only and small.
+func (q *Queries) AdminListOrganizationEncryptionTransitions(ctx context.Context, arg AdminListOrganizationEncryptionTransitionsParams) ([]AdminListOrganizationEncryptionTransitionsRow, error) {
+	rows, err := q.db.Query(ctx, adminListOrganizationEncryptionTransitions,
+		arg.UseCase,
+		arg.WithValuesOnly,
+		arg.State,
+		arg.SortByLastWritten,
+		arg.OffsetValue,
+		arg.LimitValue,
+		arg.ValueOrganizationIds,
+		arg.ValueCounts,
+		arg.ValueLastWrittenAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListOrganizationEncryptionTransitionsRow
+	for rows.Next() {
+		var i AdminListOrganizationEncryptionTransitionsRow
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.Name,
+			&i.Slug,
+			&i.Disabled,
+			&i.State,
+			&i.StateChangedAt,
+			&i.PlatformCopiesClearedAt,
+			&i.LastBackfillStartedAt,
+			&i.LastBackfillCompletedAt,
+			&i.LastBackfillRemainingCount,
+			&i.LastBackfillUnreadableCount,
+			&i.LastBackfillError,
+			&i.LastVerifiedAt,
+			&i.ValueCount,
+			&i.LastWrittenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1251,15 +2575,16 @@ filtered AS (
             OR ($9::text = 'active' AND om.disabled_at IS NULL)
             OR ($9::text = 'disabled' AND om.disabled_at IS NOT NULL)
         )
+        AND ($10::boolean IS NULL OR om.whitelisted = $10::boolean)
         -- Keep ID-shaped cursors compatible, but seek in the default creation
         -- order, not ID order. Resolve the anchor outside the filters so changes
         -- to its account/disabled state do not break an existing cursor. A
         -- deleted or unknown anchor exhausts the walk rather than restarting it.
         AND (
-            $10::text IS NULL
+            $11::text IS NULL
             OR EXISTS (
                 SELECT 1 FROM organization_metadata anchor
-                WHERE anchor.id = $10::text
+                WHERE anchor.id = $11::text
                   AND (om.created_at < anchor.created_at
                        OR (om.created_at = anchor.created_at AND om.id > anchor.id))
             )
@@ -1267,7 +2592,7 @@ filtered AS (
 ),
 paged AS MATERIALIZED (
 SELECT id, name, slug, account_type, account_tier, workos_id, stripe_customer_id, stripe_subscription_id, whitelisted, disabled_at, trial_state, trial_ends_at, created_at, updated_at, member_count FROM filtered
-WHERE coalesce(cardinality($11::text[]), 0) = 0 OR trial_state = ANY($11::text[])
+WHERE coalesce(cardinality($12::text[]), 0) = 0 OR trial_state = ANY($12::text[])
 ORDER BY
     CASE WHEN $1::text = 'name' AND $2::text = 'asc' THEN name END ASC NULLS LAST,
     CASE WHEN $1::text = 'name' AND $2::text = 'desc' THEN name END DESC NULLS LAST,
@@ -1287,8 +2612,8 @@ ORDER BY
     CASE WHEN $1::text = 'trial_ends_at' AND $2::text = 'desc' THEN trial_ends_at END DESC NULLS LAST,
     -- Without this tiebreaker rows that tie on the sort key can swap between calls, which drops or repeats rows across a page boundary.
     id ASC
-LIMIT $13::int
-OFFSET $12::bigint
+LIMIT $14::int
+OFFSET $13::bigint
 )
 SELECT
     id, name, slug, account_type, workos_id, stripe_customer_id,
@@ -1332,6 +2657,7 @@ type AdminListOrganizationsParams struct {
 	CreatedAtGte   pgtype.Timestamptz
 	CreatedAtLt    pgtype.Timestamptz
 	DisabledStatus string
+	Whitelisted    pgtype.Bool
 	AfterID        pgtype.Text
 	TrialStates    []string
 	PageOffset     int64
@@ -1377,6 +2703,7 @@ func (q *Queries) AdminListOrganizations(ctx context.Context, arg AdminListOrgan
 		arg.CreatedAtGte,
 		arg.CreatedAtLt,
 		arg.DisabledStatus,
+		arg.Whitelisted,
 		arg.AfterID,
 		arg.TrialStates,
 		arg.PageOffset,
@@ -1459,12 +2786,96 @@ func (q *Queries) AdminListOtherServersUsingIssuer(ctx context.Context, arg Admi
 	return items, nil
 }
 
+const adminListPlatformMCPFeedback = `-- name: AdminListPlatformMCPFeedback :many
+SELECT
+    f.id,
+    f.organization_id,
+    om.name AS organization_name,
+    om.slug AS organization_slug,
+    f.subject_urn,
+    u.email AS user_email,
+    f.category,
+    f.rating,
+    f.success,
+    f.tool_name,
+    f.failure_category,
+    f.note,
+    f.delivery_state,
+    f.created_at,
+    f.expires_at
+FROM platform_mcp_feedback AS f
+LEFT JOIN organization_metadata AS om ON om.id = f.organization_id
+LEFT JOIN users AS u ON 'user:' || u.id = f.subject_urn
+    AND u.deleted_at IS NULL
+    AND u.workos_deleted_at IS NULL
+WHERE f.expires_at > clock_timestamp()
+ORDER BY f.created_at DESC, f.id DESC
+LIMIT $1
+`
+
+type AdminListPlatformMCPFeedbackRow struct {
+	ID               uuid.UUID
+	OrganizationID   string
+	OrganizationName pgtype.Text
+	OrganizationSlug pgtype.Text
+	SubjectUrn       string
+	UserEmail        pgtype.Text
+	Category         string
+	Rating           pgtype.Int4
+	Success          pgtype.Bool
+	ToolName         pgtype.Text
+	FailureCategory  pgtype.Text
+	Note             pgtype.Text
+	DeliveryState    string
+	CreatedAt        pgtype.Timestamptz
+	ExpiresAt        pgtype.Timestamptz
+}
+
+// Expired rows wait for the next submission in their organization to delete
+// them, so this read hides them itself.
+func (q *Queries) AdminListPlatformMCPFeedback(ctx context.Context, rowLimit int32) ([]AdminListPlatformMCPFeedbackRow, error) {
+	rows, err := q.db.Query(ctx, adminListPlatformMCPFeedback, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListPlatformMCPFeedbackRow
+	for rows.Next() {
+		var i AdminListPlatformMCPFeedbackRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.OrganizationName,
+			&i.OrganizationSlug,
+			&i.SubjectUrn,
+			&i.UserEmail,
+			&i.Category,
+			&i.Rating,
+			&i.Success,
+			&i.ToolName,
+			&i.FailureCategory,
+			&i.Note,
+			&i.DeliveryState,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListProjectMcpServerRows = `-- name: AdminListProjectMcpServerRows :many
 SELECT
     m.id,
     m.name,
     m.slug,
     t.name AS toolset_name,
+    r.url AS upstream_url,
     m.visibility,
     m.toolset_id,
     m.remote_mcp_server_id,
@@ -1479,6 +2890,7 @@ SELECT
 FROM mcp_servers m
 JOIN projects p ON p.id = m.project_id
 LEFT JOIN toolsets t ON t.id = m.toolset_id
+LEFT JOIN remote_mcp_servers r ON r.id = m.remote_mcp_server_id AND r.project_id = m.project_id AND r.deleted IS FALSE
 LEFT JOIN mcp_endpoints e ON e.mcp_server_id = m.id AND e.deleted IS FALSE
 LEFT JOIN custom_domains d ON d.id = e.custom_domain_id AND d.deleted IS FALSE
     AND d.organization_id = p.organization_id
@@ -1493,6 +2905,7 @@ type AdminListProjectMcpServerRowsRow struct {
 	Name                   pgtype.Text
 	Slug                   pgtype.Text
 	ToolsetName            pgtype.Text
+	UpstreamUrl            pgtype.Text
 	Visibility             string
 	ToolsetID              uuid.NullUUID
 	RemoteMcpServerID      uuid.NullUUID
@@ -1523,6 +2936,7 @@ func (q *Queries) AdminListProjectMcpServerRows(ctx context.Context, projectID u
 			&i.Name,
 			&i.Slug,
 			&i.ToolsetName,
+			&i.UpstreamUrl,
 			&i.Visibility,
 			&i.ToolsetID,
 			&i.RemoteMcpServerID,
@@ -1664,6 +3078,44 @@ func (q *Queries) AdminListRegistryOktaMappings(ctx context.Context) ([]AdminLis
 	for rows.Next() {
 		var i AdminListRegistryOktaMappingsRow
 		if err := rows.Scan(&i.RegistryEntryID, &i.EntryName, &i.OinName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListTailscaleOAuthMigrationOrganizations = `-- name: AdminListTailscaleOAuthMigrationOrganizations :many
+SELECT DISTINCT o.id, o.name, o.slug
+FROM network_ingresses AS n
+JOIN organization_metadata AS o ON o.id = n.organization_id
+WHERE n.credentials_encrypted IS NOT NULL
+   OR n.credentials_org_encrypted IS NOT NULL
+ORDER BY o.name, o.id
+`
+
+type AdminListTailscaleOAuthMigrationOrganizationsRow struct {
+	ID   string
+	Name string
+	Slug string
+}
+
+// Organizations with saved network ingress credentials in either copy,
+// soft-deleted ingresses included, for the temporary Tailscale OAuth client
+// move to organization keys.
+func (q *Queries) AdminListTailscaleOAuthMigrationOrganizations(ctx context.Context) ([]AdminListTailscaleOAuthMigrationOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, adminListTailscaleOAuthMigrationOrganizations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListTailscaleOAuthMigrationOrganizationsRow
+	for rows.Next() {
+		var i AdminListTailscaleOAuthMigrationOrganizationsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Slug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1927,6 +3379,20 @@ func (q *Queries) AdminListUsersOrganizationPreviews(ctx context.Context, userId
 	return items, nil
 }
 
+const adminLockAssistantAgentNames = `-- name: AdminLockAssistantAgentNames :exec
+SELECT a.id FROM assistants a
+JOIN projects p ON p.id = a.project_id AND p.organization_id = a.organization_id AND p.deleted IS FALSE
+JOIN assistant_agent_bindings b ON b.assistant_id = a.id AND b.project_id = a.project_id AND b.organization_id = a.organization_id AND b.deleted IS FALSE
+JOIN agents g ON g.id = b.agent_id AND g.organization_id = a.organization_id AND g.project_id = a.project_id AND g.deleted IS FALSE
+WHERE a.organization_id = $1 AND a.deleted IS FALSE
+ORDER BY a.id FOR UPDATE OF a, p, b, g
+`
+
+func (q *Queries) AdminLockAssistantAgentNames(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, adminLockAssistantAgentNames, organizationID)
+	return err
+}
+
 const adminProjectBelongsToOrganization = `-- name: AdminProjectBelongsToOrganization :one
 SELECT EXISTS (
     SELECT 1 FROM projects
@@ -1954,8 +3420,14 @@ SELECT
     min(created_at)::timestamptz AS first_linked_at
 FROM remote_sessions
 WHERE remote_session_client_id = ANY($1::uuid[])
+  AND user_session_issuer_id = $2
 GROUP BY remote_session_client_id
 `
+
+type AdminRemoteSessionStatsParams struct {
+	RemoteSessionClientIds []uuid.UUID
+	UserSessionIssuerID    uuid.UUID
+}
 
 type AdminRemoteSessionStatsRow struct {
 	RemoteSessionClientID uuid.UUID
@@ -1965,11 +3437,10 @@ type AdminRemoteSessionStatsRow struct {
 }
 
 // Per client: distinct users with a live upstream session, fresh
-// authorizations beyond each session's first, and the first link. Keyed on
-// the client alone: a session is one per (subject, client), and its
-// user_session_issuer_id records only which issuer first linked it.
-func (q *Queries) AdminRemoteSessionStats(ctx context.Context, remoteSessionClientIds []uuid.UUID) ([]AdminRemoteSessionStatsRow, error) {
-	rows, err := q.db.Query(ctx, adminRemoteSessionStats, remoteSessionClientIds)
+// authorizations beyond each session's first, and the first link. Scope
+// the stats to this downstream issuer's recorded consent provenance.
+func (q *Queries) AdminRemoteSessionStats(ctx context.Context, arg AdminRemoteSessionStatsParams) ([]AdminRemoteSessionStatsRow, error) {
+	rows, err := q.db.Query(ctx, adminRemoteSessionStats, arg.RemoteSessionClientIds, arg.UserSessionIssuerID)
 	if err != nil {
 		return nil, err
 	}
@@ -2000,10 +3471,16 @@ SELECT
     count(*)::bigint AS sessions
 FROM remote_sessions
 WHERE remote_session_client_id = ANY($1::uuid[])
+  AND user_session_issuer_id = $2
   AND deleted IS FALSE
   AND validation_status IS NOT NULL
 GROUP BY remote_session_client_id, validation_status
 `
+
+type AdminRemoteSessionValidationCountsParams struct {
+	RemoteSessionClientIds []uuid.UUID
+	UserSessionIssuerID    uuid.UUID
+}
 
 type AdminRemoteSessionValidationCountsRow struct {
 	RemoteSessionClientID uuid.UUID
@@ -2012,10 +3489,10 @@ type AdminRemoteSessionValidationCountsRow struct {
 }
 
 // Live sessions per client and last validation status. Sessions never
-// validated have a NULL status and are left out. Keyed on the client alone,
-// as AdminRemoteSessionStats is.
-func (q *Queries) AdminRemoteSessionValidationCounts(ctx context.Context, remoteSessionClientIds []uuid.UUID) ([]AdminRemoteSessionValidationCountsRow, error) {
-	rows, err := q.db.Query(ctx, adminRemoteSessionValidationCounts, remoteSessionClientIds)
+// validated have a NULL status and are left out. Use the same provenance
+// scope as AdminRemoteSessionStats.
+func (q *Queries) AdminRemoteSessionValidationCounts(ctx context.Context, arg AdminRemoteSessionValidationCountsParams) ([]AdminRemoteSessionValidationCountsRow, error) {
+	rows, err := q.db.Query(ctx, adminRemoteSessionValidationCounts, arg.RemoteSessionClientIds, arg.UserSessionIssuerID)
 	if err != nil {
 		return nil, err
 	}
@@ -2032,6 +3509,112 @@ func (q *Queries) AdminRemoteSessionValidationCounts(ctx context.Context, remote
 		return nil, err
 	}
 	return items, nil
+}
+
+const adminRepairAssistantAgentName = `-- name: AdminRepairAssistantAgentName :execrows
+UPDATE agents SET name = $1, updated_at = clock_timestamp()
+WHERE id = $2 AND organization_id = $3 AND project_id = $4
+AND deleted IS FALSE AND name = $5
+`
+
+type AdminRepairAssistantAgentNameParams struct {
+	Name           string
+	AgentID        uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.NullUUID
+	OldName        string
+}
+
+func (q *Queries) AdminRepairAssistantAgentName(ctx context.Context, arg AdminRepairAssistantAgentNameParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRepairAssistantAgentName,
+		arg.Name,
+		arg.AgentID,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.OldName,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminRepointSlackTriggerToAuthClient = `-- name: AdminRepointSlackTriggerToAuthClient :one
+UPDATE trigger_instances
+SET
+    auth_client_id = $1,
+    environment_id = NULL,
+    updated_at = clock_timestamp()
+WHERE id = $2
+  AND organization_id = $3
+  AND project_id = $4
+  AND deleted IS FALSE
+RETURNING
+    id,
+    organization_id,
+    project_id,
+    definition_slug,
+    name,
+    environment_id,
+    auth_client_id,
+    target_kind,
+    target_ref,
+    target_display,
+    config_json,
+    status,
+    created_at,
+    updated_at
+`
+
+type AdminRepointSlackTriggerToAuthClientParams struct {
+	AuthClientID   uuid.NullUUID
+	ID             uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.UUID
+}
+
+type AdminRepointSlackTriggerToAuthClientRow struct {
+	ID             uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.UUID
+	DefinitionSlug string
+	Name           string
+	EnvironmentID  uuid.NullUUID
+	AuthClientID   uuid.NullUUID
+	TargetKind     string
+	TargetRef      string
+	TargetDisplay  string
+	ConfigJson     []byte
+	Status         string
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
+func (q *Queries) AdminRepointSlackTriggerToAuthClient(ctx context.Context, arg AdminRepointSlackTriggerToAuthClientParams) (AdminRepointSlackTriggerToAuthClientRow, error) {
+	row := q.db.QueryRow(ctx, adminRepointSlackTriggerToAuthClient,
+		arg.AuthClientID,
+		arg.ID,
+		arg.OrganizationID,
+		arg.ProjectID,
+	)
+	var i AdminRepointSlackTriggerToAuthClientRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.DefinitionSlug,
+		&i.Name,
+		&i.EnvironmentID,
+		&i.AuthClientID,
+		&i.TargetKind,
+		&i.TargetRef,
+		&i.TargetDisplay,
+		&i.ConfigJson,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const adminResolveOrganizationID = `-- name: AdminResolveOrganizationID :one
@@ -2055,6 +3638,64 @@ func (q *Queries) AdminResolveOrganizationID(ctx context.Context, idOrSlug strin
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const adminResolveOrganizations = `-- name: AdminResolveOrganizations :many
+SELECT
+    id,
+    name,
+    slug,
+    gram_account_type AS account_type,
+    whitelisted,
+    disabled_at
+FROM organization_metadata
+WHERE id = ANY($1::text[])
+   OR slug = ANY($2::text[])
+`
+
+type AdminResolveOrganizationsParams struct {
+	Ids   []string
+	Slugs []string
+}
+
+type AdminResolveOrganizationsRow struct {
+	ID          string
+	Name        string
+	Slug        string
+	AccountType string
+	Whitelisted bool
+	DisabledAt  pgtype.Timestamptz
+}
+
+// Read-only lookup of organizations by id and by slug. An id is matched only against
+// id and a slug only against slug, so one organization's slug that equals
+// another's id cannot cross over; the caller sorts rows back to the identifier
+// that found them.
+func (q *Queries) AdminResolveOrganizations(ctx context.Context, arg AdminResolveOrganizationsParams) ([]AdminResolveOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, adminResolveOrganizations, arg.Ids, arg.Slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminResolveOrganizationsRow
+	for rows.Next() {
+		var i AdminResolveOrganizationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.AccountType,
+			&i.Whitelisted,
+			&i.DisabledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const adminResolveProjectIDBySlug = `-- name: AdminResolveProjectIDBySlug :one
@@ -2198,6 +3839,20 @@ func (q *Queries) AdminSetStripeSubscription(ctx context.Context, arg AdminSetSt
 	var organization_id string
 	err := row.Scan(&organization_id)
 	return organization_id, err
+}
+
+const adminTryLockSecretBackfill = `-- name: AdminTryLockSecretBackfill :one
+SELECT pg_try_advisory_xact_lock(hashtextextended('secret-backfill:' || $1::text, 0)) AS locked
+`
+
+// Takes the transaction-level lock that keeps two runs of one secret backfill
+// from overlapping, on any admin replica. It reports false, without waiting,
+// when another run holds it. The lock is released when the transaction ends.
+func (q *Queries) AdminTryLockSecretBackfill(ctx context.Context, backfill string) (bool, error) {
+	row := q.db.QueryRow(ctx, adminTryLockSecretBackfill, backfill)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
 }
 
 const adminUpdateOrganization = `-- name: AdminUpdateOrganization :exec
@@ -2538,9 +4193,21 @@ const seedSupportMethods = `-- name: SeedSupportMethods :exec
 INSERT INTO support_matrix_integration_methods (slug, name, vendor, plan_notes, sort_order)
 SELECT value->>'id', value->>'name', value->>'vendor', value->>'plans', ordinality::integer
 FROM jsonb_array_elements($1::jsonb->'methods') WITH ORDINALITY
-ON CONFLICT (slug) DO NOTHING
+ON CONFLICT (slug) DO UPDATE SET
+    name = EXCLUDED.name,
+    vendor = EXCLUDED.vendor,
+    plan_notes = EXCLUDED.plan_notes,
+    sort_order = EXCLUDED.sort_order,
+    updated_at = clock_timestamp()
+WHERE support_matrix_integration_methods.name IS DISTINCT FROM EXCLUDED.name
+   OR support_matrix_integration_methods.vendor IS DISTINCT FROM EXCLUDED.vendor
+   OR support_matrix_integration_methods.plan_notes IS DISTINCT FROM EXCLUDED.plan_notes
+   OR support_matrix_integration_methods.sort_order IS DISTINCT FROM EXCLUDED.sort_order
 `
 
+// The catalog owns a method's name, vendor, plan notes and order, so those
+// follow the file on every start; staff edit a method's facts and platform
+// mappings, never the method itself.
 func (q *Queries) SeedSupportMethods(ctx context.Context, catalog []byte) error {
 	_, err := q.db.Exec(ctx, seedSupportMethods, catalog)
 	return err

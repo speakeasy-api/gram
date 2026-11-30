@@ -17,6 +17,11 @@ func GetMyConnectionsAgentPath() string {
 	return "/rpc/agent.getMyConnections"
 }
 
+// GetClaudeObservabilityPluginAgentPath returns the URL path to the agent service getClaudeObservabilityPlugin HTTP endpoint.
+func GetClaudeObservabilityPluginAgentPath() string {
+	return "/rpc/agent.getClaudeObservabilityPlugin"
+}
+
 // HideMcpServerAgentPath returns the URL path to the agent service hideMcpServer HTTP endpoint.
 func HideMcpServerAgentPath() string {
 	return "/rpc/agent.hideMcpServer"
@@ -77,7 +82,27 @@ func ReportStateAgentPath() string {
 	return "/rpc/agent.reportState"
 }
 
+// ReportCrashAgentPath returns the URL path to the agent service reportCrash HTTP endpoint.
+func ReportCrashAgentPath() string {
+	return "/rpc/agent.reportCrash"
+}
+
 // CreateSessionHandoffAgentPath returns the URL path to the agent service createSessionHandoff HTTP endpoint.
 func CreateSessionHandoffAgentPath() string {
 	return "/rpc/agent.createSessionHandoff"
+}
+
+// ListPendingAccessRequestsAgentPath returns the URL path to the agent service listPendingAccessRequests HTTP endpoint.
+func ListPendingAccessRequestsAgentPath() string {
+	return "/rpc/agent.listPendingAccessRequests"
+}
+
+// ListRequestableAccessAgentPath returns the URL path to the agent service listRequestableAccess HTTP endpoint.
+func ListRequestableAccessAgentPath() string {
+	return "/rpc/agent.listRequestableAccess"
+}
+
+// RequestAccessAgentPath returns the URL path to the agent service requestAccess HTTP endpoint.
+func RequestAccessAgentPath() string {
+	return "/rpc/agent.requestAccess"
 }

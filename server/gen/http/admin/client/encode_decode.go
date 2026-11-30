@@ -3582,6 +3582,476 @@ func DecodeEnableOrganizationResponse(decoder func(*http.Response) goahttp.Decod
 	}
 }
 
+// BuildResolveOrganizationsRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "resolveOrganizations"
+// endpoint
+func (c *Client) BuildResolveOrganizationsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ResolveOrganizationsAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "resolveOrganizations", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeResolveOrganizationsRequest returns an encoder for requests sent to
+// the admin resolveOrganizations server.
+func EncodeResolveOrganizationsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ResolveOrganizationsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "resolveOrganizations", "*admin.ResolveOrganizationsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewResolveOrganizationsRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "resolveOrganizations", err)
+		}
+		return nil
+	}
+}
+
+// DecodeResolveOrganizationsResponse returns a decoder for responses returned
+// by the admin resolveOrganizations endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeResolveOrganizationsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeResolveOrganizationsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ResolveOrganizationsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+			}
+			err = ValidateResolveOrganizationsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+			}
+			res := NewResolveOrganizationsAdminResolveOrganizationsResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ResolveOrganizationsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+			}
+			err = ValidateResolveOrganizationsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+			}
+			return nil, NewResolveOrganizationsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ResolveOrganizationsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+			}
+			err = ValidateResolveOrganizationsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+			}
+			return nil, NewResolveOrganizationsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ResolveOrganizationsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+			}
+			err = ValidateResolveOrganizationsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+			}
+			return nil, NewResolveOrganizationsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ResolveOrganizationsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+			}
+			err = ValidateResolveOrganizationsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+			}
+			return nil, NewResolveOrganizationsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ResolveOrganizationsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+			}
+			err = ValidateResolveOrganizationsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+			}
+			return nil, NewResolveOrganizationsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ResolveOrganizationsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+			}
+			err = ValidateResolveOrganizationsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+			}
+			return nil, NewResolveOrganizationsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ResolveOrganizationsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+			}
+			err = ValidateResolveOrganizationsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+			}
+			return nil, NewResolveOrganizationsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ResolveOrganizationsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+				}
+				err = ValidateResolveOrganizationsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+				}
+				return nil, NewResolveOrganizationsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ResolveOrganizationsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+				}
+				err = ValidateResolveOrganizationsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+				}
+				return nil, NewResolveOrganizationsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "resolveOrganizations", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ResolveOrganizationsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "resolveOrganizations", err)
+			}
+			err = ValidateResolveOrganizationsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "resolveOrganizations", err)
+			}
+			return nil, NewResolveOrganizationsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "resolveOrganizations", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildBulkDisableOrganizationsRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "bulkDisableOrganizations"
+// endpoint
+func (c *Client) BuildBulkDisableOrganizationsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: BulkDisableOrganizationsAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "bulkDisableOrganizations", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeBulkDisableOrganizationsRequest returns an encoder for requests sent
+// to the admin bulkDisableOrganizations server.
+func EncodeBulkDisableOrganizationsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.BulkDisableOrganizationsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "bulkDisableOrganizations", "*admin.BulkDisableOrganizationsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewBulkDisableOrganizationsRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "bulkDisableOrganizations", err)
+		}
+		return nil
+	}
+}
+
+// DecodeBulkDisableOrganizationsResponse returns a decoder for responses
+// returned by the admin bulkDisableOrganizations endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeBulkDisableOrganizationsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeBulkDisableOrganizationsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body BulkDisableOrganizationsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+			}
+			err = ValidateBulkDisableOrganizationsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+			}
+			res := NewBulkDisableOrganizationsAdminBulkDisableOrganizationsResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body BulkDisableOrganizationsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+			}
+			err = ValidateBulkDisableOrganizationsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+			}
+			return nil, NewBulkDisableOrganizationsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body BulkDisableOrganizationsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+			}
+			err = ValidateBulkDisableOrganizationsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+			}
+			return nil, NewBulkDisableOrganizationsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body BulkDisableOrganizationsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+			}
+			err = ValidateBulkDisableOrganizationsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+			}
+			return nil, NewBulkDisableOrganizationsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body BulkDisableOrganizationsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+			}
+			err = ValidateBulkDisableOrganizationsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+			}
+			return nil, NewBulkDisableOrganizationsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body BulkDisableOrganizationsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+			}
+			err = ValidateBulkDisableOrganizationsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+			}
+			return nil, NewBulkDisableOrganizationsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body BulkDisableOrganizationsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+			}
+			err = ValidateBulkDisableOrganizationsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+			}
+			return nil, NewBulkDisableOrganizationsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body BulkDisableOrganizationsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+			}
+			err = ValidateBulkDisableOrganizationsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+			}
+			return nil, NewBulkDisableOrganizationsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body BulkDisableOrganizationsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+				}
+				err = ValidateBulkDisableOrganizationsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+				}
+				return nil, NewBulkDisableOrganizationsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body BulkDisableOrganizationsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+				}
+				err = ValidateBulkDisableOrganizationsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+				}
+				return nil, NewBulkDisableOrganizationsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "bulkDisableOrganizations", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body BulkDisableOrganizationsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "bulkDisableOrganizations", err)
+			}
+			err = ValidateBulkDisableOrganizationsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "bulkDisableOrganizations", err)
+			}
+			return nil, NewBulkDisableOrganizationsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "bulkDisableOrganizations", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildGetOrganizationRequest instantiates a HTTP request object with method
 // and path set to call the "admin" service "getOrganization" endpoint
 func (c *Client) BuildGetOrganizationRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -5278,6 +5748,9 @@ func EncodeListOrganizationsRequest(encoder func(*http.Request) goahttp.Encoder)
 		}
 		if p.DisabledStatus != nil {
 			values.Add("disabled_status", *p.DisabledStatus)
+		}
+		if p.Whitelisted != nil {
+			values.Add("whitelisted", fmt.Sprintf("%v", *p.Whitelisted))
 		}
 		if p.MinMembers != nil {
 			values.Add("min_members", fmt.Sprintf("%v", *p.MinMembers))
@@ -12192,7 +12665,7 @@ func DecodeUploadPlatformImageResponse(decoder func(*http.Response) goahttp.Deco
 			if err != nil {
 				return nil, goahttp.ErrValidationError("admin", "uploadPlatformImage", err)
 			}
-			res := NewUploadPlatformImageUploadImageResultOK(&body)
+			res := NewUploadPlatformImageAdminUploadImageResultOK(&body)
 			return res, nil
 		case http.StatusServiceUnavailable:
 			var (
@@ -12441,6 +12914,8 @@ func DecodeServeImageResponse(decoder func(*http.Response) goahttp.Decoder, rest
 				lastModified              string
 				accessControlAllowOrigin  *string
 				crossOriginResourcePolicy string
+				contentSecurityPolicy     *string
+				xContentTypeOptions       *string
 				err                       error
 			)
 			contentTypeRaw := resp.Header.Get("Content-Type")
@@ -12473,10 +12948,18 @@ func DecodeServeImageResponse(decoder func(*http.Response) goahttp.Decoder, rest
 				err = goa.MergeErrors(err, goa.MissingFieldError("cross_origin_resource_policy", "header"))
 			}
 			crossOriginResourcePolicy = crossOriginResourcePolicyRaw
+			contentSecurityPolicyRaw := resp.Header.Get("Content-Security-Policy")
+			if contentSecurityPolicyRaw != "" {
+				contentSecurityPolicy = &contentSecurityPolicyRaw
+			}
+			xContentTypeOptionsRaw := resp.Header.Get("X-Content-Type-Options")
+			if xContentTypeOptionsRaw != "" {
+				xContentTypeOptions = &xContentTypeOptionsRaw
+			}
 			if err != nil {
 				return nil, goahttp.ErrValidationError("admin", "serveImage", err)
 			}
-			res := NewServeImageResultOK(contentType, contentLength, lastModified, accessControlAllowOrigin, crossOriginResourcePolicy)
+			res := NewServeImageResultOK(contentType, contentLength, lastModified, accessControlAllowOrigin, crossOriginResourcePolicy, contentSecurityPolicy, xContentTypeOptions)
 			return res, nil
 		case http.StatusServiceUnavailable:
 			var (
@@ -14559,6 +15042,241 @@ func DecodeDescribeMcpServerHealthResponse(decoder func(*http.Response) goahttp.
 	}
 }
 
+// BuildSetMcpServerScopePinRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "setMcpServerScopePin"
+// endpoint
+func (c *Client) BuildSetMcpServerScopePinRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SetMcpServerScopePinAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "setMcpServerScopePin", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSetMcpServerScopePinRequest returns an encoder for requests sent to
+// the admin setMcpServerScopePin server.
+func EncodeSetMcpServerScopePinRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.SetMcpServerScopePinPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "setMcpServerScopePin", "*admin.SetMcpServerScopePinPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewSetMcpServerScopePinRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "setMcpServerScopePin", err)
+		}
+		return nil
+	}
+}
+
+// DecodeSetMcpServerScopePinResponse returns a decoder for responses returned
+// by the admin setMcpServerScopePin endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeSetMcpServerScopePinResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSetMcpServerScopePinResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SetMcpServerScopePinResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+			}
+			err = ValidateSetMcpServerScopePinResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+			}
+			res := NewSetMcpServerScopePinAdminMcpServerResourceScopesOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SetMcpServerScopePinUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+			}
+			err = ValidateSetMcpServerScopePinUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+			}
+			return nil, NewSetMcpServerScopePinUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SetMcpServerScopePinForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+			}
+			err = ValidateSetMcpServerScopePinForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+			}
+			return nil, NewSetMcpServerScopePinForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SetMcpServerScopePinBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+			}
+			err = ValidateSetMcpServerScopePinBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+			}
+			return nil, NewSetMcpServerScopePinBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SetMcpServerScopePinNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+			}
+			err = ValidateSetMcpServerScopePinNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+			}
+			return nil, NewSetMcpServerScopePinNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SetMcpServerScopePinConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+			}
+			err = ValidateSetMcpServerScopePinConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+			}
+			return nil, NewSetMcpServerScopePinConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SetMcpServerScopePinUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+			}
+			err = ValidateSetMcpServerScopePinUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+			}
+			return nil, NewSetMcpServerScopePinUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SetMcpServerScopePinInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+			}
+			err = ValidateSetMcpServerScopePinInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+			}
+			return nil, NewSetMcpServerScopePinInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SetMcpServerScopePinInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+				}
+				err = ValidateSetMcpServerScopePinInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+				}
+				return nil, NewSetMcpServerScopePinInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SetMcpServerScopePinUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+				}
+				err = ValidateSetMcpServerScopePinUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+				}
+				return nil, NewSetMcpServerScopePinUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "setMcpServerScopePin", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SetMcpServerScopePinGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setMcpServerScopePin", err)
+			}
+			err = ValidateSetMcpServerScopePinGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setMcpServerScopePin", err)
+			}
+			return nil, NewSetMcpServerScopePinGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "setMcpServerScopePin", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildGetMcpServerToolCallsRequest instantiates a HTTP request object with
 // method and path set to call the "admin" service "getMcpServerToolCalls"
 // endpoint
@@ -15030,14 +15748,14 @@ func DecodeGetHookClientsResponse(decoder func(*http.Response) goahttp.Decoder, 
 	}
 }
 
-// BuildListExternalMcpMigrationCandidatesRequest instantiates a HTTP request
-// object with method and path set to call the "admin" service
-// "listExternalMcpMigrationCandidates" endpoint
-func (c *Client) BuildListExternalMcpMigrationCandidatesRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListExternalMcpMigrationCandidatesAdminPath()}
+// BuildGetOrganizationHookFleetRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "getOrganizationHookFleet"
+// endpoint
+func (c *Client) BuildGetOrganizationHookFleetRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetOrganizationHookFleetAdminPath()}
 	req, err := http.NewRequest("GET", u.String(), nil)
 	if err != nil {
-		return nil, goahttp.ErrInvalidURL("admin", "listExternalMcpMigrationCandidates", u.String(), err)
+		return nil, goahttp.ErrInvalidURL("admin", "getOrganizationHookFleet", u.String(), err)
 	}
 	if ctx != nil {
 		req = req.WithContext(ctx)
@@ -15046,279 +15764,30 @@ func (c *Client) BuildListExternalMcpMigrationCandidatesRequest(ctx context.Cont
 	return req, nil
 }
 
-// EncodeListExternalMcpMigrationCandidatesRequest returns an encoder for
-// requests sent to the admin listExternalMcpMigrationCandidates server.
-func EncodeListExternalMcpMigrationCandidatesRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+// EncodeGetOrganizationHookFleetRequest returns an encoder for requests sent
+// to the admin getOrganizationHookFleet server.
+func EncodeGetOrganizationHookFleetRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
 	return func(req *http.Request, v any) error {
-		p, ok := v.(*admin.ListExternalMcpMigrationCandidatesPayload)
+		p, ok := v.(*admin.GetOrganizationHookFleetPayload)
 		if !ok {
-			return goahttp.ErrInvalidType("admin", "listExternalMcpMigrationCandidates", "*admin.ListExternalMcpMigrationCandidatesPayload", v)
+			return goahttp.ErrInvalidType("admin", "getOrganizationHookFleet", "*admin.GetOrganizationHookFleetPayload", v)
 		}
 		if p.AdminSessionToken != nil {
 			head := *p.AdminSessionToken
 			req.Header.Set("Authorization", head)
 		}
+		values := req.URL.Query()
+		values.Add("organization_id", p.OrganizationID)
+		values.Add("window_days", fmt.Sprintf("%v", p.WindowDays))
+		req.URL.RawQuery = values.Encode()
 		return nil
 	}
 }
 
-// DecodeListExternalMcpMigrationCandidatesResponse returns a decoder for
-// responses returned by the admin listExternalMcpMigrationCandidates endpoint.
-// restoreBody controls whether the response body should be restored after
-// having been read.
-// DecodeListExternalMcpMigrationCandidatesResponse may return the following
-// errors:
-//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
-//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
-//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
-//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
-//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
-//   - "conflict" (type *goa.ServiceError): http.StatusConflict
-//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
-//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
-//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
-//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
-//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
-//   - error: internal error
-func DecodeListExternalMcpMigrationCandidatesResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
-	return func(resp *http.Response) (any, error) {
-		if restoreBody {
-			b, err := io.ReadAll(resp.Body)
-			if err != nil {
-				return nil, err
-			}
-			resp.Body = io.NopCloser(bytes.NewBuffer(b))
-			defer func() {
-				resp.Body = io.NopCloser(bytes.NewBuffer(b))
-			}()
-		} else {
-			defer resp.Body.Close()
-		}
-		switch resp.StatusCode {
-		case http.StatusOK:
-			var (
-				body ListExternalMcpMigrationCandidatesResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			err = ValidateListExternalMcpMigrationCandidatesResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			res := NewListExternalMcpMigrationCandidatesAdminListExternalMcpMigrationCandidatesResultOK(&body)
-			return res, nil
-		case http.StatusServiceUnavailable:
-			var (
-				body ListExternalMcpMigrationCandidatesUnavailableResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			err = ValidateListExternalMcpMigrationCandidatesUnavailableResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			return nil, NewListExternalMcpMigrationCandidatesUnavailable(&body)
-		case http.StatusUnauthorized:
-			var (
-				body ListExternalMcpMigrationCandidatesUnauthorizedResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			err = ValidateListExternalMcpMigrationCandidatesUnauthorizedResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			return nil, NewListExternalMcpMigrationCandidatesUnauthorized(&body)
-		case http.StatusForbidden:
-			var (
-				body ListExternalMcpMigrationCandidatesForbiddenResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			err = ValidateListExternalMcpMigrationCandidatesForbiddenResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			return nil, NewListExternalMcpMigrationCandidatesForbidden(&body)
-		case http.StatusBadRequest:
-			var (
-				body ListExternalMcpMigrationCandidatesBadRequestResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			err = ValidateListExternalMcpMigrationCandidatesBadRequestResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			return nil, NewListExternalMcpMigrationCandidatesBadRequest(&body)
-		case http.StatusNotFound:
-			var (
-				body ListExternalMcpMigrationCandidatesNotFoundResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			err = ValidateListExternalMcpMigrationCandidatesNotFoundResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			return nil, NewListExternalMcpMigrationCandidatesNotFound(&body)
-		case http.StatusConflict:
-			var (
-				body ListExternalMcpMigrationCandidatesConflictResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			err = ValidateListExternalMcpMigrationCandidatesConflictResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			return nil, NewListExternalMcpMigrationCandidatesConflict(&body)
-		case http.StatusUnsupportedMediaType:
-			var (
-				body ListExternalMcpMigrationCandidatesUnsupportedMediaResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			err = ValidateListExternalMcpMigrationCandidatesUnsupportedMediaResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			return nil, NewListExternalMcpMigrationCandidatesUnsupportedMedia(&body)
-		case http.StatusUnprocessableEntity:
-			var (
-				body ListExternalMcpMigrationCandidatesInvalidResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			err = ValidateListExternalMcpMigrationCandidatesInvalidResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			return nil, NewListExternalMcpMigrationCandidatesInvalid(&body)
-		case http.StatusInternalServerError:
-			en := resp.Header.Get("goa-error")
-			switch en {
-			case "invariant_violation":
-				var (
-					body ListExternalMcpMigrationCandidatesInvariantViolationResponseBody
-					err  error
-				)
-				err = decoder(resp).Decode(&body)
-				if err != nil {
-					return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-				}
-				err = ValidateListExternalMcpMigrationCandidatesInvariantViolationResponseBody(&body)
-				if err != nil {
-					return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-				}
-				return nil, NewListExternalMcpMigrationCandidatesInvariantViolation(&body)
-			case "unexpected":
-				var (
-					body ListExternalMcpMigrationCandidatesUnexpectedResponseBody
-					err  error
-				)
-				err = decoder(resp).Decode(&body)
-				if err != nil {
-					return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-				}
-				err = ValidateListExternalMcpMigrationCandidatesUnexpectedResponseBody(&body)
-				if err != nil {
-					return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-				}
-				return nil, NewListExternalMcpMigrationCandidatesUnexpected(&body)
-			default:
-				body, _ := io.ReadAll(resp.Body)
-				return nil, goahttp.ErrInvalidResponse("admin", "listExternalMcpMigrationCandidates", resp.StatusCode, string(body))
-			}
-		case http.StatusBadGateway:
-			var (
-				body ListExternalMcpMigrationCandidatesGatewayErrorResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			err = ValidateListExternalMcpMigrationCandidatesGatewayErrorResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "listExternalMcpMigrationCandidates", err)
-			}
-			return nil, NewListExternalMcpMigrationCandidatesGatewayError(&body)
-		default:
-			body, _ := io.ReadAll(resp.Body)
-			return nil, goahttp.ErrInvalidResponse("admin", "listExternalMcpMigrationCandidates", resp.StatusCode, string(body))
-		}
-	}
-}
-
-// BuildPreviewExternalMcpMigrationRequest instantiates a HTTP request object
-// with method and path set to call the "admin" service
-// "previewExternalMcpMigration" endpoint
-func (c *Client) BuildPreviewExternalMcpMigrationRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: PreviewExternalMcpMigrationAdminPath()}
-	req, err := http.NewRequest("POST", u.String(), nil)
-	if err != nil {
-		return nil, goahttp.ErrInvalidURL("admin", "previewExternalMcpMigration", u.String(), err)
-	}
-	if ctx != nil {
-		req = req.WithContext(ctx)
-	}
-
-	return req, nil
-}
-
-// EncodePreviewExternalMcpMigrationRequest returns an encoder for requests
-// sent to the admin previewExternalMcpMigration server.
-func EncodePreviewExternalMcpMigrationRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
-	return func(req *http.Request, v any) error {
-		p, ok := v.(*admin.PreviewExternalMcpMigrationPayload)
-		if !ok {
-			return goahttp.ErrInvalidType("admin", "previewExternalMcpMigration", "*admin.PreviewExternalMcpMigrationPayload", v)
-		}
-		if p.AdminSessionToken != nil {
-			head := *p.AdminSessionToken
-			req.Header.Set("Authorization", head)
-		}
-		body := NewPreviewExternalMcpMigrationRequestBody(p)
-		if err := encoder(req).Encode(&body); err != nil {
-			return goahttp.ErrEncodingError("admin", "previewExternalMcpMigration", err)
-		}
-		return nil
-	}
-}
-
-// DecodePreviewExternalMcpMigrationResponse returns a decoder for responses
-// returned by the admin previewExternalMcpMigration endpoint. restoreBody
+// DecodeGetOrganizationHookFleetResponse returns a decoder for responses
+// returned by the admin getOrganizationHookFleet endpoint. restoreBody
 // controls whether the response body should be restored after having been read.
-// DecodePreviewExternalMcpMigrationResponse may return the following errors:
-//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+// DecodeGetOrganizationHookFleetResponse may return the following errors:
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -15330,7 +15799,7 @@ func EncodePreviewExternalMcpMigrationRequest(encoder func(*http.Request) goahtt
 //   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
 //   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
 //   - error: internal error
-func DecodePreviewExternalMcpMigrationResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+func DecodeGetOrganizationHookFleetResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
 	return func(resp *http.Response) (any, error) {
 		if restoreBody {
 			b, err := io.ReadAll(resp.Body)
@@ -15347,433 +15816,169 @@ func DecodePreviewExternalMcpMigrationResponse(decoder func(*http.Response) goah
 		switch resp.StatusCode {
 		case http.StatusOK:
 			var (
-				body PreviewExternalMcpMigrationResponseBody
+				body GetOrganizationHookFleetResponseBody
 				err  error
 			)
 			err = decoder(resp).Decode(&body)
 			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 			}
-			err = ValidatePreviewExternalMcpMigrationResponseBody(&body)
+			err = ValidateGetOrganizationHookFleetResponseBody(&body)
 			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 			}
-			res := NewPreviewExternalMcpMigrationAdminExternalMcpMigrationResultOK(&body)
+			res := NewGetOrganizationHookFleetAdminHookFleetResultOK(&body)
 			return res, nil
-		case http.StatusServiceUnavailable:
-			var (
-				body PreviewExternalMcpMigrationUnavailableResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
-			}
-			err = ValidatePreviewExternalMcpMigrationUnavailableResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
-			}
-			return nil, NewPreviewExternalMcpMigrationUnavailable(&body)
 		case http.StatusUnauthorized:
 			var (
-				body PreviewExternalMcpMigrationUnauthorizedResponseBody
+				body GetOrganizationHookFleetUnauthorizedResponseBody
 				err  error
 			)
 			err = decoder(resp).Decode(&body)
 			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 			}
-			err = ValidatePreviewExternalMcpMigrationUnauthorizedResponseBody(&body)
+			err = ValidateGetOrganizationHookFleetUnauthorizedResponseBody(&body)
 			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 			}
-			return nil, NewPreviewExternalMcpMigrationUnauthorized(&body)
+			return nil, NewGetOrganizationHookFleetUnauthorized(&body)
 		case http.StatusForbidden:
 			var (
-				body PreviewExternalMcpMigrationForbiddenResponseBody
+				body GetOrganizationHookFleetForbiddenResponseBody
 				err  error
 			)
 			err = decoder(resp).Decode(&body)
 			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 			}
-			err = ValidatePreviewExternalMcpMigrationForbiddenResponseBody(&body)
+			err = ValidateGetOrganizationHookFleetForbiddenResponseBody(&body)
 			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 			}
-			return nil, NewPreviewExternalMcpMigrationForbidden(&body)
+			return nil, NewGetOrganizationHookFleetForbidden(&body)
 		case http.StatusBadRequest:
 			var (
-				body PreviewExternalMcpMigrationBadRequestResponseBody
+				body GetOrganizationHookFleetBadRequestResponseBody
 				err  error
 			)
 			err = decoder(resp).Decode(&body)
 			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 			}
-			err = ValidatePreviewExternalMcpMigrationBadRequestResponseBody(&body)
+			err = ValidateGetOrganizationHookFleetBadRequestResponseBody(&body)
 			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 			}
-			return nil, NewPreviewExternalMcpMigrationBadRequest(&body)
+			return nil, NewGetOrganizationHookFleetBadRequest(&body)
 		case http.StatusNotFound:
 			var (
-				body PreviewExternalMcpMigrationNotFoundResponseBody
+				body GetOrganizationHookFleetNotFoundResponseBody
 				err  error
 			)
 			err = decoder(resp).Decode(&body)
 			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 			}
-			err = ValidatePreviewExternalMcpMigrationNotFoundResponseBody(&body)
+			err = ValidateGetOrganizationHookFleetNotFoundResponseBody(&body)
 			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 			}
-			return nil, NewPreviewExternalMcpMigrationNotFound(&body)
+			return nil, NewGetOrganizationHookFleetNotFound(&body)
 		case http.StatusConflict:
 			var (
-				body PreviewExternalMcpMigrationConflictResponseBody
+				body GetOrganizationHookFleetConflictResponseBody
 				err  error
 			)
 			err = decoder(resp).Decode(&body)
 			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 			}
-			err = ValidatePreviewExternalMcpMigrationConflictResponseBody(&body)
+			err = ValidateGetOrganizationHookFleetConflictResponseBody(&body)
 			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 			}
-			return nil, NewPreviewExternalMcpMigrationConflict(&body)
+			return nil, NewGetOrganizationHookFleetConflict(&body)
 		case http.StatusUnsupportedMediaType:
 			var (
-				body PreviewExternalMcpMigrationUnsupportedMediaResponseBody
+				body GetOrganizationHookFleetUnsupportedMediaResponseBody
 				err  error
 			)
 			err = decoder(resp).Decode(&body)
 			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 			}
-			err = ValidatePreviewExternalMcpMigrationUnsupportedMediaResponseBody(&body)
+			err = ValidateGetOrganizationHookFleetUnsupportedMediaResponseBody(&body)
 			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 			}
-			return nil, NewPreviewExternalMcpMigrationUnsupportedMedia(&body)
+			return nil, NewGetOrganizationHookFleetUnsupportedMedia(&body)
 		case http.StatusUnprocessableEntity:
 			var (
-				body PreviewExternalMcpMigrationInvalidResponseBody
+				body GetOrganizationHookFleetInvalidResponseBody
 				err  error
 			)
 			err = decoder(resp).Decode(&body)
 			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 			}
-			err = ValidatePreviewExternalMcpMigrationInvalidResponseBody(&body)
+			err = ValidateGetOrganizationHookFleetInvalidResponseBody(&body)
 			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 			}
-			return nil, NewPreviewExternalMcpMigrationInvalid(&body)
+			return nil, NewGetOrganizationHookFleetInvalid(&body)
 		case http.StatusInternalServerError:
 			en := resp.Header.Get("goa-error")
 			switch en {
 			case "invariant_violation":
 				var (
-					body PreviewExternalMcpMigrationInvariantViolationResponseBody
+					body GetOrganizationHookFleetInvariantViolationResponseBody
 					err  error
 				)
 				err = decoder(resp).Decode(&body)
 				if err != nil {
-					return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+					return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 				}
-				err = ValidatePreviewExternalMcpMigrationInvariantViolationResponseBody(&body)
+				err = ValidateGetOrganizationHookFleetInvariantViolationResponseBody(&body)
 				if err != nil {
-					return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+					return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 				}
-				return nil, NewPreviewExternalMcpMigrationInvariantViolation(&body)
+				return nil, NewGetOrganizationHookFleetInvariantViolation(&body)
 			case "unexpected":
 				var (
-					body PreviewExternalMcpMigrationUnexpectedResponseBody
+					body GetOrganizationHookFleetUnexpectedResponseBody
 					err  error
 				)
 				err = decoder(resp).Decode(&body)
 				if err != nil {
-					return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+					return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 				}
-				err = ValidatePreviewExternalMcpMigrationUnexpectedResponseBody(&body)
+				err = ValidateGetOrganizationHookFleetUnexpectedResponseBody(&body)
 				if err != nil {
-					return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+					return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 				}
-				return nil, NewPreviewExternalMcpMigrationUnexpected(&body)
+				return nil, NewGetOrganizationHookFleetUnexpected(&body)
 			default:
 				body, _ := io.ReadAll(resp.Body)
-				return nil, goahttp.ErrInvalidResponse("admin", "previewExternalMcpMigration", resp.StatusCode, string(body))
+				return nil, goahttp.ErrInvalidResponse("admin", "getOrganizationHookFleet", resp.StatusCode, string(body))
 			}
 		case http.StatusBadGateway:
 			var (
-				body PreviewExternalMcpMigrationGatewayErrorResponseBody
+				body GetOrganizationHookFleetGatewayErrorResponseBody
 				err  error
 			)
 			err = decoder(resp).Decode(&body)
 			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHookFleet", err)
 			}
-			err = ValidatePreviewExternalMcpMigrationGatewayErrorResponseBody(&body)
+			err = ValidateGetOrganizationHookFleetGatewayErrorResponseBody(&body)
 			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "previewExternalMcpMigration", err)
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHookFleet", err)
 			}
-			return nil, NewPreviewExternalMcpMigrationGatewayError(&body)
+			return nil, NewGetOrganizationHookFleetGatewayError(&body)
 		default:
 			body, _ := io.ReadAll(resp.Body)
-			return nil, goahttp.ErrInvalidResponse("admin", "previewExternalMcpMigration", resp.StatusCode, string(body))
-		}
-	}
-}
-
-// BuildMigrateExternalMcpServersRequest instantiates a HTTP request object
-// with method and path set to call the "admin" service
-// "migrateExternalMcpServers" endpoint
-func (c *Client) BuildMigrateExternalMcpServersRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: MigrateExternalMcpServersAdminPath()}
-	req, err := http.NewRequest("POST", u.String(), nil)
-	if err != nil {
-		return nil, goahttp.ErrInvalidURL("admin", "migrateExternalMcpServers", u.String(), err)
-	}
-	if ctx != nil {
-		req = req.WithContext(ctx)
-	}
-
-	return req, nil
-}
-
-// EncodeMigrateExternalMcpServersRequest returns an encoder for requests sent
-// to the admin migrateExternalMcpServers server.
-func EncodeMigrateExternalMcpServersRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
-	return func(req *http.Request, v any) error {
-		p, ok := v.(*admin.MigrateExternalMcpServersPayload)
-		if !ok {
-			return goahttp.ErrInvalidType("admin", "migrateExternalMcpServers", "*admin.MigrateExternalMcpServersPayload", v)
-		}
-		if p.AdminSessionToken != nil {
-			head := *p.AdminSessionToken
-			req.Header.Set("Authorization", head)
-		}
-		body := NewMigrateExternalMcpServersRequestBody(p)
-		if err := encoder(req).Encode(&body); err != nil {
-			return goahttp.ErrEncodingError("admin", "migrateExternalMcpServers", err)
-		}
-		return nil
-	}
-}
-
-// DecodeMigrateExternalMcpServersResponse returns a decoder for responses
-// returned by the admin migrateExternalMcpServers endpoint. restoreBody
-// controls whether the response body should be restored after having been read.
-// DecodeMigrateExternalMcpServersResponse may return the following errors:
-//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
-//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
-//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
-//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
-//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
-//   - "conflict" (type *goa.ServiceError): http.StatusConflict
-//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
-//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
-//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
-//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
-//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
-//   - error: internal error
-func DecodeMigrateExternalMcpServersResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
-	return func(resp *http.Response) (any, error) {
-		if restoreBody {
-			b, err := io.ReadAll(resp.Body)
-			if err != nil {
-				return nil, err
-			}
-			resp.Body = io.NopCloser(bytes.NewBuffer(b))
-			defer func() {
-				resp.Body = io.NopCloser(bytes.NewBuffer(b))
-			}()
-		} else {
-			defer resp.Body.Close()
-		}
-		switch resp.StatusCode {
-		case http.StatusOK:
-			var (
-				body MigrateExternalMcpServersResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-			}
-			err = ValidateMigrateExternalMcpServersResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-			}
-			res := NewMigrateExternalMcpServersAdminExternalMcpMigrationResultOK(&body)
-			return res, nil
-		case http.StatusServiceUnavailable:
-			var (
-				body MigrateExternalMcpServersUnavailableResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-			}
-			err = ValidateMigrateExternalMcpServersUnavailableResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-			}
-			return nil, NewMigrateExternalMcpServersUnavailable(&body)
-		case http.StatusUnauthorized:
-			var (
-				body MigrateExternalMcpServersUnauthorizedResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-			}
-			err = ValidateMigrateExternalMcpServersUnauthorizedResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-			}
-			return nil, NewMigrateExternalMcpServersUnauthorized(&body)
-		case http.StatusForbidden:
-			var (
-				body MigrateExternalMcpServersForbiddenResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-			}
-			err = ValidateMigrateExternalMcpServersForbiddenResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-			}
-			return nil, NewMigrateExternalMcpServersForbidden(&body)
-		case http.StatusBadRequest:
-			var (
-				body MigrateExternalMcpServersBadRequestResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-			}
-			err = ValidateMigrateExternalMcpServersBadRequestResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-			}
-			return nil, NewMigrateExternalMcpServersBadRequest(&body)
-		case http.StatusNotFound:
-			var (
-				body MigrateExternalMcpServersNotFoundResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-			}
-			err = ValidateMigrateExternalMcpServersNotFoundResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-			}
-			return nil, NewMigrateExternalMcpServersNotFound(&body)
-		case http.StatusConflict:
-			var (
-				body MigrateExternalMcpServersConflictResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-			}
-			err = ValidateMigrateExternalMcpServersConflictResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-			}
-			return nil, NewMigrateExternalMcpServersConflict(&body)
-		case http.StatusUnsupportedMediaType:
-			var (
-				body MigrateExternalMcpServersUnsupportedMediaResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-			}
-			err = ValidateMigrateExternalMcpServersUnsupportedMediaResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-			}
-			return nil, NewMigrateExternalMcpServersUnsupportedMedia(&body)
-		case http.StatusUnprocessableEntity:
-			var (
-				body MigrateExternalMcpServersInvalidResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-			}
-			err = ValidateMigrateExternalMcpServersInvalidResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-			}
-			return nil, NewMigrateExternalMcpServersInvalid(&body)
-		case http.StatusInternalServerError:
-			en := resp.Header.Get("goa-error")
-			switch en {
-			case "invariant_violation":
-				var (
-					body MigrateExternalMcpServersInvariantViolationResponseBody
-					err  error
-				)
-				err = decoder(resp).Decode(&body)
-				if err != nil {
-					return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-				}
-				err = ValidateMigrateExternalMcpServersInvariantViolationResponseBody(&body)
-				if err != nil {
-					return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-				}
-				return nil, NewMigrateExternalMcpServersInvariantViolation(&body)
-			case "unexpected":
-				var (
-					body MigrateExternalMcpServersUnexpectedResponseBody
-					err  error
-				)
-				err = decoder(resp).Decode(&body)
-				if err != nil {
-					return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-				}
-				err = ValidateMigrateExternalMcpServersUnexpectedResponseBody(&body)
-				if err != nil {
-					return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-				}
-				return nil, NewMigrateExternalMcpServersUnexpected(&body)
-			default:
-				body, _ := io.ReadAll(resp.Body)
-				return nil, goahttp.ErrInvalidResponse("admin", "migrateExternalMcpServers", resp.StatusCode, string(body))
-			}
-		case http.StatusBadGateway:
-			var (
-				body MigrateExternalMcpServersGatewayErrorResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("admin", "migrateExternalMcpServers", err)
-			}
-			err = ValidateMigrateExternalMcpServersGatewayErrorResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("admin", "migrateExternalMcpServers", err)
-			}
-			return nil, NewMigrateExternalMcpServersGatewayError(&body)
-		default:
-			body, _ := io.ReadAll(resp.Body)
-			return nil, goahttp.ErrInvalidResponse("admin", "migrateExternalMcpServers", resp.StatusCode, string(body))
+			return nil, goahttp.ErrInvalidResponse("admin", "getOrganizationHookFleet", resp.StatusCode, string(body))
 		}
 	}
 }
@@ -22821,6 +23026,705 @@ func DecodeUpdateSignupOfferResponse(decoder func(*http.Response) goahttp.Decode
 	}
 }
 
+// BuildGetSelfServeStatusRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "getSelfServeStatus" endpoint
+func (c *Client) BuildGetSelfServeStatusRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetSelfServeStatusAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getSelfServeStatus", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetSelfServeStatusRequest returns an encoder for requests sent to the
+// admin getSelfServeStatus server.
+func EncodeGetSelfServeStatusRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetSelfServeStatusPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getSelfServeStatus", "*admin.GetSelfServeStatusPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeGetSelfServeStatusResponse returns a decoder for responses returned by
+// the admin getSelfServeStatus endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeGetSelfServeStatusResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetSelfServeStatusResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetSelfServeStatusResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+			}
+			err = ValidateGetSelfServeStatusResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+			}
+			res := NewGetSelfServeStatusAdminSelfServeStatusOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetSelfServeStatusUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+			}
+			err = ValidateGetSelfServeStatusUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+			}
+			return nil, NewGetSelfServeStatusUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetSelfServeStatusForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+			}
+			err = ValidateGetSelfServeStatusForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+			}
+			return nil, NewGetSelfServeStatusForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetSelfServeStatusBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+			}
+			err = ValidateGetSelfServeStatusBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+			}
+			return nil, NewGetSelfServeStatusBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetSelfServeStatusNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+			}
+			err = ValidateGetSelfServeStatusNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+			}
+			return nil, NewGetSelfServeStatusNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetSelfServeStatusConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+			}
+			err = ValidateGetSelfServeStatusConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+			}
+			return nil, NewGetSelfServeStatusConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetSelfServeStatusUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+			}
+			err = ValidateGetSelfServeStatusUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+			}
+			return nil, NewGetSelfServeStatusUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetSelfServeStatusInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+			}
+			err = ValidateGetSelfServeStatusInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+			}
+			return nil, NewGetSelfServeStatusInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetSelfServeStatusInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+				}
+				err = ValidateGetSelfServeStatusInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+				}
+				return nil, NewGetSelfServeStatusInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetSelfServeStatusUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+				}
+				err = ValidateGetSelfServeStatusUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+				}
+				return nil, NewGetSelfServeStatusUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getSelfServeStatus", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetSelfServeStatusGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSelfServeStatus", err)
+			}
+			err = ValidateGetSelfServeStatusGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSelfServeStatus", err)
+			}
+			return nil, NewGetSelfServeStatusGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getSelfServeStatus", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildSetSelfServeDisabledRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "setSelfServeDisabled"
+// endpoint
+func (c *Client) BuildSetSelfServeDisabledRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SetSelfServeDisabledAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "setSelfServeDisabled", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSetSelfServeDisabledRequest returns an encoder for requests sent to
+// the admin setSelfServeDisabled server.
+func EncodeSetSelfServeDisabledRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.SetSelfServeDisabledPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "setSelfServeDisabled", "*admin.SetSelfServeDisabledPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewSetSelfServeDisabledRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "setSelfServeDisabled", err)
+		}
+		return nil
+	}
+}
+
+// DecodeSetSelfServeDisabledResponse returns a decoder for responses returned
+// by the admin setSelfServeDisabled endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeSetSelfServeDisabledResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSetSelfServeDisabledResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SetSelfServeDisabledResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+			}
+			err = ValidateSetSelfServeDisabledResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+			}
+			res := NewSetSelfServeDisabledAdminSelfServeStatusOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SetSelfServeDisabledUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+			}
+			err = ValidateSetSelfServeDisabledUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+			}
+			return nil, NewSetSelfServeDisabledUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SetSelfServeDisabledForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+			}
+			err = ValidateSetSelfServeDisabledForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+			}
+			return nil, NewSetSelfServeDisabledForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SetSelfServeDisabledBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+			}
+			err = ValidateSetSelfServeDisabledBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+			}
+			return nil, NewSetSelfServeDisabledBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SetSelfServeDisabledNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+			}
+			err = ValidateSetSelfServeDisabledNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+			}
+			return nil, NewSetSelfServeDisabledNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SetSelfServeDisabledConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+			}
+			err = ValidateSetSelfServeDisabledConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+			}
+			return nil, NewSetSelfServeDisabledConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SetSelfServeDisabledUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+			}
+			err = ValidateSetSelfServeDisabledUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+			}
+			return nil, NewSetSelfServeDisabledUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SetSelfServeDisabledInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+			}
+			err = ValidateSetSelfServeDisabledInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+			}
+			return nil, NewSetSelfServeDisabledInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SetSelfServeDisabledInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+				}
+				err = ValidateSetSelfServeDisabledInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+				}
+				return nil, NewSetSelfServeDisabledInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SetSelfServeDisabledUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+				}
+				err = ValidateSetSelfServeDisabledUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+				}
+				return nil, NewSetSelfServeDisabledUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "setSelfServeDisabled", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SetSelfServeDisabledGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setSelfServeDisabled", err)
+			}
+			err = ValidateSetSelfServeDisabledGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setSelfServeDisabled", err)
+			}
+			return nil, NewSetSelfServeDisabledGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "setSelfServeDisabled", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListPlatformMcpFeedbackRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "listPlatformMcpFeedback"
+// endpoint
+func (c *Client) BuildListPlatformMcpFeedbackRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListPlatformMcpFeedbackAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listPlatformMcpFeedback", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListPlatformMcpFeedbackRequest returns an encoder for requests sent to
+// the admin listPlatformMcpFeedback server.
+func EncodeListPlatformMcpFeedbackRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListPlatformMcpFeedbackPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listPlatformMcpFeedback", "*admin.ListPlatformMcpFeedbackPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("limit", fmt.Sprintf("%v", p.Limit))
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListPlatformMcpFeedbackResponse returns a decoder for responses
+// returned by the admin listPlatformMcpFeedback endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeListPlatformMcpFeedbackResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListPlatformMcpFeedbackResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListPlatformMcpFeedbackResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+			}
+			err = ValidateListPlatformMcpFeedbackResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+			}
+			res := NewListPlatformMcpFeedbackResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListPlatformMcpFeedbackUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+			}
+			err = ValidateListPlatformMcpFeedbackUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+			}
+			return nil, NewListPlatformMcpFeedbackUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListPlatformMcpFeedbackForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+			}
+			err = ValidateListPlatformMcpFeedbackForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+			}
+			return nil, NewListPlatformMcpFeedbackForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListPlatformMcpFeedbackBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+			}
+			err = ValidateListPlatformMcpFeedbackBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+			}
+			return nil, NewListPlatformMcpFeedbackBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListPlatformMcpFeedbackNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+			}
+			err = ValidateListPlatformMcpFeedbackNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+			}
+			return nil, NewListPlatformMcpFeedbackNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListPlatformMcpFeedbackConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+			}
+			err = ValidateListPlatformMcpFeedbackConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+			}
+			return nil, NewListPlatformMcpFeedbackConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListPlatformMcpFeedbackUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+			}
+			err = ValidateListPlatformMcpFeedbackUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+			}
+			return nil, NewListPlatformMcpFeedbackUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListPlatformMcpFeedbackInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+			}
+			err = ValidateListPlatformMcpFeedbackInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+			}
+			return nil, NewListPlatformMcpFeedbackInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListPlatformMcpFeedbackInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+				}
+				err = ValidateListPlatformMcpFeedbackInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+				}
+				return nil, NewListPlatformMcpFeedbackInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListPlatformMcpFeedbackUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+				}
+				err = ValidateListPlatformMcpFeedbackUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+				}
+				return nil, NewListPlatformMcpFeedbackUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listPlatformMcpFeedback", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListPlatformMcpFeedbackGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformMcpFeedback", err)
+			}
+			err = ValidateListPlatformMcpFeedbackGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformMcpFeedback", err)
+			}
+			return nil, NewListPlatformMcpFeedbackGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listPlatformMcpFeedback", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildGetStripeSubscriptionCandidateRequest instantiates a HTTP request
 // object with method and path set to call the "admin" service
 // "getStripeSubscriptionCandidate" endpoint
@@ -24974,6 +25878,9223 @@ func DecodeBackfillMcpAuthGrantsResponse(decoder func(*http.Response) goahttp.De
 	}
 }
 
+// BuildBackfillMcpConnectGrantsRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "backfillMcpConnectGrants"
+// endpoint
+func (c *Client) BuildBackfillMcpConnectGrantsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: BackfillMcpConnectGrantsAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "backfillMcpConnectGrants", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeBackfillMcpConnectGrantsRequest returns an encoder for requests sent
+// to the admin backfillMcpConnectGrants server.
+func EncodeBackfillMcpConnectGrantsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.BackfillMcpConnectGrantsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "backfillMcpConnectGrants", "*admin.BackfillMcpConnectGrantsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewBackfillMcpConnectGrantsRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "backfillMcpConnectGrants", err)
+		}
+		return nil
+	}
+}
+
+// DecodeBackfillMcpConnectGrantsResponse returns a decoder for responses
+// returned by the admin backfillMcpConnectGrants endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeBackfillMcpConnectGrantsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeBackfillMcpConnectGrantsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body BackfillMcpConnectGrantsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+			}
+			err = ValidateBackfillMcpConnectGrantsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+			}
+			res := NewBackfillMcpConnectGrantsAdminBackfillMCPConnectGrantsResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body BackfillMcpConnectGrantsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+			}
+			err = ValidateBackfillMcpConnectGrantsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+			}
+			return nil, NewBackfillMcpConnectGrantsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body BackfillMcpConnectGrantsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+			}
+			err = ValidateBackfillMcpConnectGrantsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+			}
+			return nil, NewBackfillMcpConnectGrantsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body BackfillMcpConnectGrantsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+			}
+			err = ValidateBackfillMcpConnectGrantsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+			}
+			return nil, NewBackfillMcpConnectGrantsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body BackfillMcpConnectGrantsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+			}
+			err = ValidateBackfillMcpConnectGrantsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+			}
+			return nil, NewBackfillMcpConnectGrantsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body BackfillMcpConnectGrantsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+			}
+			err = ValidateBackfillMcpConnectGrantsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+			}
+			return nil, NewBackfillMcpConnectGrantsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body BackfillMcpConnectGrantsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+			}
+			err = ValidateBackfillMcpConnectGrantsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+			}
+			return nil, NewBackfillMcpConnectGrantsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body BackfillMcpConnectGrantsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+			}
+			err = ValidateBackfillMcpConnectGrantsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+			}
+			return nil, NewBackfillMcpConnectGrantsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body BackfillMcpConnectGrantsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+				}
+				err = ValidateBackfillMcpConnectGrantsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+				}
+				return nil, NewBackfillMcpConnectGrantsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body BackfillMcpConnectGrantsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+				}
+				err = ValidateBackfillMcpConnectGrantsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+				}
+				return nil, NewBackfillMcpConnectGrantsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "backfillMcpConnectGrants", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body BackfillMcpConnectGrantsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillMcpConnectGrants", err)
+			}
+			err = ValidateBackfillMcpConnectGrantsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillMcpConnectGrants", err)
+			}
+			return nil, NewBackfillMcpConnectGrantsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "backfillMcpConnectGrants", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetSecretBackfillsRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "getSecretBackfills" endpoint
+func (c *Client) BuildGetSecretBackfillsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetSecretBackfillsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getSecretBackfills", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetSecretBackfillsRequest returns an encoder for requests sent to the
+// admin getSecretBackfills server.
+func EncodeGetSecretBackfillsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetSecretBackfillsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getSecretBackfills", "*admin.GetSecretBackfillsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeGetSecretBackfillsResponse returns a decoder for responses returned by
+// the admin getSecretBackfills endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeGetSecretBackfillsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetSecretBackfillsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetSecretBackfillsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+			}
+			err = ValidateGetSecretBackfillsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+			}
+			res := NewGetSecretBackfillsAdminSecretBackfillsOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetSecretBackfillsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+			}
+			err = ValidateGetSecretBackfillsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+			}
+			return nil, NewGetSecretBackfillsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetSecretBackfillsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+			}
+			err = ValidateGetSecretBackfillsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+			}
+			return nil, NewGetSecretBackfillsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetSecretBackfillsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+			}
+			err = ValidateGetSecretBackfillsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+			}
+			return nil, NewGetSecretBackfillsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetSecretBackfillsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+			}
+			err = ValidateGetSecretBackfillsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+			}
+			return nil, NewGetSecretBackfillsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetSecretBackfillsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+			}
+			err = ValidateGetSecretBackfillsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+			}
+			return nil, NewGetSecretBackfillsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetSecretBackfillsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+			}
+			err = ValidateGetSecretBackfillsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+			}
+			return nil, NewGetSecretBackfillsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetSecretBackfillsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+			}
+			err = ValidateGetSecretBackfillsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+			}
+			return nil, NewGetSecretBackfillsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetSecretBackfillsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+				}
+				err = ValidateGetSecretBackfillsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+				}
+				return nil, NewGetSecretBackfillsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetSecretBackfillsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+				}
+				err = ValidateGetSecretBackfillsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+				}
+				return nil, NewGetSecretBackfillsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getSecretBackfills", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetSecretBackfillsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getSecretBackfills", err)
+			}
+			err = ValidateGetSecretBackfillsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getSecretBackfills", err)
+			}
+			return nil, NewGetSecretBackfillsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getSecretBackfills", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRunMarketplaceTokenBackfillRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "runMarketplaceTokenBackfill" endpoint
+func (c *Client) BuildRunMarketplaceTokenBackfillRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RunMarketplaceTokenBackfillAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "runMarketplaceTokenBackfill", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRunMarketplaceTokenBackfillRequest returns an encoder for requests
+// sent to the admin runMarketplaceTokenBackfill server.
+func EncodeRunMarketplaceTokenBackfillRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.RunMarketplaceTokenBackfillPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "runMarketplaceTokenBackfill", "*admin.RunMarketplaceTokenBackfillPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewRunMarketplaceTokenBackfillRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "runMarketplaceTokenBackfill", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRunMarketplaceTokenBackfillResponse returns a decoder for responses
+// returned by the admin runMarketplaceTokenBackfill endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeRunMarketplaceTokenBackfillResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRunMarketplaceTokenBackfillResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RunMarketplaceTokenBackfillResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			err = ValidateRunMarketplaceTokenBackfillResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			res := NewRunMarketplaceTokenBackfillAdminMarketplaceTokenBackfillOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body RunMarketplaceTokenBackfillUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			err = ValidateRunMarketplaceTokenBackfillUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			return nil, NewRunMarketplaceTokenBackfillUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body RunMarketplaceTokenBackfillUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			err = ValidateRunMarketplaceTokenBackfillUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			return nil, NewRunMarketplaceTokenBackfillUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RunMarketplaceTokenBackfillForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			err = ValidateRunMarketplaceTokenBackfillForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			return nil, NewRunMarketplaceTokenBackfillForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RunMarketplaceTokenBackfillBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			err = ValidateRunMarketplaceTokenBackfillBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			return nil, NewRunMarketplaceTokenBackfillBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RunMarketplaceTokenBackfillNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			err = ValidateRunMarketplaceTokenBackfillNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			return nil, NewRunMarketplaceTokenBackfillNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RunMarketplaceTokenBackfillConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			err = ValidateRunMarketplaceTokenBackfillConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			return nil, NewRunMarketplaceTokenBackfillConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RunMarketplaceTokenBackfillUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			err = ValidateRunMarketplaceTokenBackfillUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			return nil, NewRunMarketplaceTokenBackfillUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RunMarketplaceTokenBackfillInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			err = ValidateRunMarketplaceTokenBackfillInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			return nil, NewRunMarketplaceTokenBackfillInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RunMarketplaceTokenBackfillInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+				}
+				err = ValidateRunMarketplaceTokenBackfillInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+				}
+				return nil, NewRunMarketplaceTokenBackfillInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RunMarketplaceTokenBackfillUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+				}
+				err = ValidateRunMarketplaceTokenBackfillUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+				}
+				return nil, NewRunMarketplaceTokenBackfillUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "runMarketplaceTokenBackfill", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RunMarketplaceTokenBackfillGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			err = ValidateRunMarketplaceTokenBackfillGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runMarketplaceTokenBackfill", err)
+			}
+			return nil, NewRunMarketplaceTokenBackfillGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "runMarketplaceTokenBackfill", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRunRunnerKeyOrganizationBackfillRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "runRunnerKeyOrganizationBackfill" endpoint
+func (c *Client) BuildRunRunnerKeyOrganizationBackfillRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RunRunnerKeyOrganizationBackfillAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "runRunnerKeyOrganizationBackfill", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRunRunnerKeyOrganizationBackfillRequest returns an encoder for
+// requests sent to the admin runRunnerKeyOrganizationBackfill server.
+func EncodeRunRunnerKeyOrganizationBackfillRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.RunRunnerKeyOrganizationBackfillPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "runRunnerKeyOrganizationBackfill", "*admin.RunRunnerKeyOrganizationBackfillPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewRunRunnerKeyOrganizationBackfillRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRunRunnerKeyOrganizationBackfillResponse returns a decoder for
+// responses returned by the admin runRunnerKeyOrganizationBackfill endpoint.
+// restoreBody controls whether the response body should be restored after
+// having been read.
+// DecodeRunRunnerKeyOrganizationBackfillResponse may return the following
+// errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRunRunnerKeyOrganizationBackfillResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RunRunnerKeyOrganizationBackfillResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			err = ValidateRunRunnerKeyOrganizationBackfillResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			res := NewRunRunnerKeyOrganizationBackfillAdminRunnerKeyOrganizationBackfillOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body RunRunnerKeyOrganizationBackfillUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			err = ValidateRunRunnerKeyOrganizationBackfillUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			return nil, NewRunRunnerKeyOrganizationBackfillUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RunRunnerKeyOrganizationBackfillForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			err = ValidateRunRunnerKeyOrganizationBackfillForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			return nil, NewRunRunnerKeyOrganizationBackfillForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RunRunnerKeyOrganizationBackfillBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			err = ValidateRunRunnerKeyOrganizationBackfillBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			return nil, NewRunRunnerKeyOrganizationBackfillBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RunRunnerKeyOrganizationBackfillNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			err = ValidateRunRunnerKeyOrganizationBackfillNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			return nil, NewRunRunnerKeyOrganizationBackfillNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RunRunnerKeyOrganizationBackfillConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			err = ValidateRunRunnerKeyOrganizationBackfillConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			return nil, NewRunRunnerKeyOrganizationBackfillConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RunRunnerKeyOrganizationBackfillUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			err = ValidateRunRunnerKeyOrganizationBackfillUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			return nil, NewRunRunnerKeyOrganizationBackfillUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RunRunnerKeyOrganizationBackfillInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			err = ValidateRunRunnerKeyOrganizationBackfillInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			return nil, NewRunRunnerKeyOrganizationBackfillInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RunRunnerKeyOrganizationBackfillInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+				}
+				err = ValidateRunRunnerKeyOrganizationBackfillInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+				}
+				return nil, NewRunRunnerKeyOrganizationBackfillInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RunRunnerKeyOrganizationBackfillUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+				}
+				err = ValidateRunRunnerKeyOrganizationBackfillUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+				}
+				return nil, NewRunRunnerKeyOrganizationBackfillUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "runRunnerKeyOrganizationBackfill", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RunRunnerKeyOrganizationBackfillGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			err = ValidateRunRunnerKeyOrganizationBackfillGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runRunnerKeyOrganizationBackfill", err)
+			}
+			return nil, NewRunRunnerKeyOrganizationBackfillGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "runRunnerKeyOrganizationBackfill", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetProjectRedeployPreviewRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "getProjectRedeployPreview" endpoint
+func (c *Client) BuildGetProjectRedeployPreviewRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetProjectRedeployPreviewAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getProjectRedeployPreview", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetProjectRedeployPreviewRequest returns an encoder for requests sent
+// to the admin getProjectRedeployPreview server.
+func EncodeGetProjectRedeployPreviewRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetProjectRedeployPreviewPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getProjectRedeployPreview", "*admin.GetProjectRedeployPreviewPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("organization_id", p.OrganizationID)
+		values.Add("project_id", p.ProjectID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeGetProjectRedeployPreviewResponse returns a decoder for responses
+// returned by the admin getProjectRedeployPreview endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeGetProjectRedeployPreviewResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetProjectRedeployPreviewResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetProjectRedeployPreviewResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+			}
+			err = ValidateGetProjectRedeployPreviewResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+			}
+			res := NewGetProjectRedeployPreviewAdminProjectRedeployPreviewOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetProjectRedeployPreviewUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+			}
+			err = ValidateGetProjectRedeployPreviewUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+			}
+			return nil, NewGetProjectRedeployPreviewUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetProjectRedeployPreviewForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+			}
+			err = ValidateGetProjectRedeployPreviewForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+			}
+			return nil, NewGetProjectRedeployPreviewForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetProjectRedeployPreviewBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+			}
+			err = ValidateGetProjectRedeployPreviewBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+			}
+			return nil, NewGetProjectRedeployPreviewBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetProjectRedeployPreviewNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+			}
+			err = ValidateGetProjectRedeployPreviewNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+			}
+			return nil, NewGetProjectRedeployPreviewNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetProjectRedeployPreviewConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+			}
+			err = ValidateGetProjectRedeployPreviewConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+			}
+			return nil, NewGetProjectRedeployPreviewConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetProjectRedeployPreviewUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+			}
+			err = ValidateGetProjectRedeployPreviewUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+			}
+			return nil, NewGetProjectRedeployPreviewUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetProjectRedeployPreviewInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+			}
+			err = ValidateGetProjectRedeployPreviewInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+			}
+			return nil, NewGetProjectRedeployPreviewInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetProjectRedeployPreviewInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+				}
+				err = ValidateGetProjectRedeployPreviewInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+				}
+				return nil, NewGetProjectRedeployPreviewInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetProjectRedeployPreviewUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+				}
+				err = ValidateGetProjectRedeployPreviewUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+				}
+				return nil, NewGetProjectRedeployPreviewUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getProjectRedeployPreview", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetProjectRedeployPreviewGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getProjectRedeployPreview", err)
+			}
+			err = ValidateGetProjectRedeployPreviewGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getProjectRedeployPreview", err)
+			}
+			return nil, NewGetProjectRedeployPreviewGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getProjectRedeployPreview", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRedeployProjectRequest instantiates a HTTP request object with method
+// and path set to call the "admin" service "redeployProject" endpoint
+func (c *Client) BuildRedeployProjectRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RedeployProjectAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "redeployProject", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRedeployProjectRequest returns an encoder for requests sent to the
+// admin redeployProject server.
+func EncodeRedeployProjectRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.RedeployProjectPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "redeployProject", "*admin.RedeployProjectPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewRedeployProjectRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "redeployProject", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRedeployProjectResponse returns a decoder for responses returned by
+// the admin redeployProject endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeRedeployProjectResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRedeployProjectResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RedeployProjectResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+			}
+			err = ValidateRedeployProjectResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+			}
+			res := NewRedeployProjectAdminProjectRedeployResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body RedeployProjectUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+			}
+			err = ValidateRedeployProjectUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+			}
+			return nil, NewRedeployProjectUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RedeployProjectForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+			}
+			err = ValidateRedeployProjectForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+			}
+			return nil, NewRedeployProjectForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RedeployProjectBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+			}
+			err = ValidateRedeployProjectBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+			}
+			return nil, NewRedeployProjectBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RedeployProjectNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+			}
+			err = ValidateRedeployProjectNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+			}
+			return nil, NewRedeployProjectNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RedeployProjectConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+			}
+			err = ValidateRedeployProjectConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+			}
+			return nil, NewRedeployProjectConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RedeployProjectUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+			}
+			err = ValidateRedeployProjectUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+			}
+			return nil, NewRedeployProjectUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RedeployProjectInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+			}
+			err = ValidateRedeployProjectInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+			}
+			return nil, NewRedeployProjectInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RedeployProjectInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+				}
+				err = ValidateRedeployProjectInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+				}
+				return nil, NewRedeployProjectInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RedeployProjectUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+				}
+				err = ValidateRedeployProjectUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+				}
+				return nil, NewRedeployProjectUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "redeployProject", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RedeployProjectGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "redeployProject", err)
+			}
+			err = ValidateRedeployProjectGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "redeployProject", err)
+			}
+			return nil, NewRedeployProjectGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "redeployProject", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListCustomDomainsRequest instantiates a HTTP request object with method
+// and path set to call the "admin" service "listCustomDomains" endpoint
+func (c *Client) BuildListCustomDomainsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListCustomDomainsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listCustomDomains", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListCustomDomainsRequest returns an encoder for requests sent to the
+// admin listCustomDomains server.
+func EncodeListCustomDomainsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListCustomDomainsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listCustomDomains", "*admin.ListCustomDomainsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		if p.OrganizationID != nil {
+			values.Add("organization_id", *p.OrganizationID)
+		}
+		if p.DNSRoutingMethod != nil {
+			values.Add("dns_routing_method", *p.DNSRoutingMethod)
+		}
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListCustomDomainsResponse returns a decoder for responses returned by
+// the admin listCustomDomains endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeListCustomDomainsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListCustomDomainsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListCustomDomainsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+			}
+			err = ValidateListCustomDomainsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+			}
+			res := NewListCustomDomainsAdminListCustomDomainsResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListCustomDomainsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+			}
+			err = ValidateListCustomDomainsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+			}
+			return nil, NewListCustomDomainsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListCustomDomainsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+			}
+			err = ValidateListCustomDomainsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+			}
+			return nil, NewListCustomDomainsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListCustomDomainsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+			}
+			err = ValidateListCustomDomainsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+			}
+			return nil, NewListCustomDomainsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListCustomDomainsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+			}
+			err = ValidateListCustomDomainsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+			}
+			return nil, NewListCustomDomainsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListCustomDomainsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+			}
+			err = ValidateListCustomDomainsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+			}
+			return nil, NewListCustomDomainsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListCustomDomainsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+			}
+			err = ValidateListCustomDomainsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+			}
+			return nil, NewListCustomDomainsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListCustomDomainsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+			}
+			err = ValidateListCustomDomainsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+			}
+			return nil, NewListCustomDomainsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListCustomDomainsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+				}
+				err = ValidateListCustomDomainsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+				}
+				return nil, NewListCustomDomainsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListCustomDomainsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+				}
+				err = ValidateListCustomDomainsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+				}
+				return nil, NewListCustomDomainsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listCustomDomains", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListCustomDomainsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCustomDomains", err)
+			}
+			err = ValidateListCustomDomainsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCustomDomains", err)
+			}
+			return nil, NewListCustomDomainsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listCustomDomains", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListPlatformExternalCredentialsRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "listPlatformExternalCredentials" endpoint
+func (c *Client) BuildListPlatformExternalCredentialsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListPlatformExternalCredentialsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listPlatformExternalCredentials", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListPlatformExternalCredentialsRequest returns an encoder for requests
+// sent to the admin listPlatformExternalCredentials server.
+func EncodeListPlatformExternalCredentialsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListPlatformExternalCredentialsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listPlatformExternalCredentials", "*admin.ListPlatformExternalCredentialsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		if p.Provider != nil {
+			values.Add("provider", *p.Provider)
+		}
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListPlatformExternalCredentialsResponse returns a decoder for
+// responses returned by the admin listPlatformExternalCredentials endpoint.
+// restoreBody controls whether the response body should be restored after
+// having been read.
+// DecodeListPlatformExternalCredentialsResponse may return the following
+// errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListPlatformExternalCredentialsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListPlatformExternalCredentialsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+			}
+			err = ValidateListPlatformExternalCredentialsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+			}
+			res := NewListPlatformExternalCredentialsListExternalCredentialsResultOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body ListPlatformExternalCredentialsUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+			}
+			err = ValidateListPlatformExternalCredentialsUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+			}
+			return nil, NewListPlatformExternalCredentialsUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body ListPlatformExternalCredentialsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+			}
+			err = ValidateListPlatformExternalCredentialsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+			}
+			return nil, NewListPlatformExternalCredentialsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListPlatformExternalCredentialsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+			}
+			err = ValidateListPlatformExternalCredentialsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+			}
+			return nil, NewListPlatformExternalCredentialsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListPlatformExternalCredentialsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+			}
+			err = ValidateListPlatformExternalCredentialsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+			}
+			return nil, NewListPlatformExternalCredentialsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListPlatformExternalCredentialsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+			}
+			err = ValidateListPlatformExternalCredentialsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+			}
+			return nil, NewListPlatformExternalCredentialsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListPlatformExternalCredentialsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+			}
+			err = ValidateListPlatformExternalCredentialsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+			}
+			return nil, NewListPlatformExternalCredentialsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListPlatformExternalCredentialsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+			}
+			err = ValidateListPlatformExternalCredentialsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+			}
+			return nil, NewListPlatformExternalCredentialsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListPlatformExternalCredentialsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+			}
+			err = ValidateListPlatformExternalCredentialsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+			}
+			return nil, NewListPlatformExternalCredentialsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListPlatformExternalCredentialsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+				}
+				err = ValidateListPlatformExternalCredentialsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+				}
+				return nil, NewListPlatformExternalCredentialsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListPlatformExternalCredentialsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+				}
+				err = ValidateListPlatformExternalCredentialsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+				}
+				return nil, NewListPlatformExternalCredentialsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listPlatformExternalCredentials", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListPlatformExternalCredentialsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listPlatformExternalCredentials", err)
+			}
+			err = ValidateListPlatformExternalCredentialsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listPlatformExternalCredentials", err)
+			}
+			return nil, NewListPlatformExternalCredentialsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listPlatformExternalCredentials", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetGcpIamPlatformCredentialRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "getGcpIamPlatformCredential" endpoint
+func (c *Client) BuildGetGcpIamPlatformCredentialRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetGcpIamPlatformCredentialAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getGcpIamPlatformCredential", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetGcpIamPlatformCredentialRequest returns an encoder for requests
+// sent to the admin getGcpIamPlatformCredential server.
+func EncodeGetGcpIamPlatformCredentialRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetGcpIamPlatformCredentialPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getGcpIamPlatformCredential", "*admin.GetGcpIamPlatformCredentialPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("id", p.ID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeGetGcpIamPlatformCredentialResponse returns a decoder for responses
+// returned by the admin getGcpIamPlatformCredential endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeGetGcpIamPlatformCredentialResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetGcpIamPlatformCredentialResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetGcpIamPlatformCredentialResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+			}
+			err = ValidateGetGcpIamPlatformCredentialResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+			}
+			res := NewGetGcpIamPlatformCredentialGcpIamCredentialOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body GetGcpIamPlatformCredentialUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+			}
+			err = ValidateGetGcpIamPlatformCredentialUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+			}
+			return nil, NewGetGcpIamPlatformCredentialUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body GetGcpIamPlatformCredentialUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+			}
+			err = ValidateGetGcpIamPlatformCredentialUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+			}
+			return nil, NewGetGcpIamPlatformCredentialUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetGcpIamPlatformCredentialForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+			}
+			err = ValidateGetGcpIamPlatformCredentialForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+			}
+			return nil, NewGetGcpIamPlatformCredentialForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetGcpIamPlatformCredentialBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+			}
+			err = ValidateGetGcpIamPlatformCredentialBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+			}
+			return nil, NewGetGcpIamPlatformCredentialBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetGcpIamPlatformCredentialNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+			}
+			err = ValidateGetGcpIamPlatformCredentialNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+			}
+			return nil, NewGetGcpIamPlatformCredentialNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetGcpIamPlatformCredentialConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+			}
+			err = ValidateGetGcpIamPlatformCredentialConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+			}
+			return nil, NewGetGcpIamPlatformCredentialConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetGcpIamPlatformCredentialUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+			}
+			err = ValidateGetGcpIamPlatformCredentialUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+			}
+			return nil, NewGetGcpIamPlatformCredentialUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetGcpIamPlatformCredentialInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+			}
+			err = ValidateGetGcpIamPlatformCredentialInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+			}
+			return nil, NewGetGcpIamPlatformCredentialInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetGcpIamPlatformCredentialInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+				}
+				err = ValidateGetGcpIamPlatformCredentialInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+				}
+				return nil, NewGetGcpIamPlatformCredentialInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetGcpIamPlatformCredentialUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+				}
+				err = ValidateGetGcpIamPlatformCredentialUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+				}
+				return nil, NewGetGcpIamPlatformCredentialUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getGcpIamPlatformCredential", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetGcpIamPlatformCredentialGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getGcpIamPlatformCredential", err)
+			}
+			err = ValidateGetGcpIamPlatformCredentialGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getGcpIamPlatformCredential", err)
+			}
+			return nil, NewGetGcpIamPlatformCredentialGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getGcpIamPlatformCredential", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildCreateGcpIamPlatformCredentialRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "createGcpIamPlatformCredential" endpoint
+func (c *Client) BuildCreateGcpIamPlatformCredentialRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CreateGcpIamPlatformCredentialAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "createGcpIamPlatformCredential", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeCreateGcpIamPlatformCredentialRequest returns an encoder for requests
+// sent to the admin createGcpIamPlatformCredential server.
+func EncodeCreateGcpIamPlatformCredentialRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.CreateGcpIamPlatformCredentialPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "createGcpIamPlatformCredential", "*admin.CreateGcpIamPlatformCredentialPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewCreateGcpIamPlatformCredentialRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "createGcpIamPlatformCredential", err)
+		}
+		return nil
+	}
+}
+
+// DecodeCreateGcpIamPlatformCredentialResponse returns a decoder for responses
+// returned by the admin createGcpIamPlatformCredential endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeCreateGcpIamPlatformCredentialResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeCreateGcpIamPlatformCredentialResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body CreateGcpIamPlatformCredentialResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+			}
+			err = ValidateCreateGcpIamPlatformCredentialResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+			}
+			res := NewCreateGcpIamPlatformCredentialGcpIamCredentialOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body CreateGcpIamPlatformCredentialUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+			}
+			err = ValidateCreateGcpIamPlatformCredentialUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+			}
+			return nil, NewCreateGcpIamPlatformCredentialUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body CreateGcpIamPlatformCredentialUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+			}
+			err = ValidateCreateGcpIamPlatformCredentialUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+			}
+			return nil, NewCreateGcpIamPlatformCredentialUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body CreateGcpIamPlatformCredentialForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+			}
+			err = ValidateCreateGcpIamPlatformCredentialForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+			}
+			return nil, NewCreateGcpIamPlatformCredentialForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body CreateGcpIamPlatformCredentialBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+			}
+			err = ValidateCreateGcpIamPlatformCredentialBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+			}
+			return nil, NewCreateGcpIamPlatformCredentialBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body CreateGcpIamPlatformCredentialNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+			}
+			err = ValidateCreateGcpIamPlatformCredentialNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+			}
+			return nil, NewCreateGcpIamPlatformCredentialNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body CreateGcpIamPlatformCredentialConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+			}
+			err = ValidateCreateGcpIamPlatformCredentialConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+			}
+			return nil, NewCreateGcpIamPlatformCredentialConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body CreateGcpIamPlatformCredentialUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+			}
+			err = ValidateCreateGcpIamPlatformCredentialUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+			}
+			return nil, NewCreateGcpIamPlatformCredentialUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body CreateGcpIamPlatformCredentialInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+			}
+			err = ValidateCreateGcpIamPlatformCredentialInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+			}
+			return nil, NewCreateGcpIamPlatformCredentialInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body CreateGcpIamPlatformCredentialInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+				}
+				err = ValidateCreateGcpIamPlatformCredentialInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+				}
+				return nil, NewCreateGcpIamPlatformCredentialInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body CreateGcpIamPlatformCredentialUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+				}
+				err = ValidateCreateGcpIamPlatformCredentialUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+				}
+				return nil, NewCreateGcpIamPlatformCredentialUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "createGcpIamPlatformCredential", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body CreateGcpIamPlatformCredentialGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "createGcpIamPlatformCredential", err)
+			}
+			err = ValidateCreateGcpIamPlatformCredentialGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "createGcpIamPlatformCredential", err)
+			}
+			return nil, NewCreateGcpIamPlatformCredentialGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "createGcpIamPlatformCredential", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildUpdateGcpIamPlatformCredentialRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "updateGcpIamPlatformCredential" endpoint
+func (c *Client) BuildUpdateGcpIamPlatformCredentialRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: UpdateGcpIamPlatformCredentialAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "updateGcpIamPlatformCredential", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeUpdateGcpIamPlatformCredentialRequest returns an encoder for requests
+// sent to the admin updateGcpIamPlatformCredential server.
+func EncodeUpdateGcpIamPlatformCredentialRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.UpdateGcpIamPlatformCredentialPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "updateGcpIamPlatformCredential", "*admin.UpdateGcpIamPlatformCredentialPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewUpdateGcpIamPlatformCredentialRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "updateGcpIamPlatformCredential", err)
+		}
+		return nil
+	}
+}
+
+// DecodeUpdateGcpIamPlatformCredentialResponse returns a decoder for responses
+// returned by the admin updateGcpIamPlatformCredential endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeUpdateGcpIamPlatformCredentialResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeUpdateGcpIamPlatformCredentialResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body UpdateGcpIamPlatformCredentialResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			err = ValidateUpdateGcpIamPlatformCredentialResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			res := NewUpdateGcpIamPlatformCredentialGcpIamCredentialOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body UpdateGcpIamPlatformCredentialUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			err = ValidateUpdateGcpIamPlatformCredentialUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			return nil, NewUpdateGcpIamPlatformCredentialUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body UpdateGcpIamPlatformCredentialUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			err = ValidateUpdateGcpIamPlatformCredentialUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			return nil, NewUpdateGcpIamPlatformCredentialUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body UpdateGcpIamPlatformCredentialForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			err = ValidateUpdateGcpIamPlatformCredentialForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			return nil, NewUpdateGcpIamPlatformCredentialForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body UpdateGcpIamPlatformCredentialBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			err = ValidateUpdateGcpIamPlatformCredentialBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			return nil, NewUpdateGcpIamPlatformCredentialBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body UpdateGcpIamPlatformCredentialNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			err = ValidateUpdateGcpIamPlatformCredentialNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			return nil, NewUpdateGcpIamPlatformCredentialNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body UpdateGcpIamPlatformCredentialConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			err = ValidateUpdateGcpIamPlatformCredentialConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			return nil, NewUpdateGcpIamPlatformCredentialConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body UpdateGcpIamPlatformCredentialUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			err = ValidateUpdateGcpIamPlatformCredentialUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			return nil, NewUpdateGcpIamPlatformCredentialUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body UpdateGcpIamPlatformCredentialInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			err = ValidateUpdateGcpIamPlatformCredentialInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			return nil, NewUpdateGcpIamPlatformCredentialInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body UpdateGcpIamPlatformCredentialInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+				}
+				err = ValidateUpdateGcpIamPlatformCredentialInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+				}
+				return nil, NewUpdateGcpIamPlatformCredentialInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body UpdateGcpIamPlatformCredentialUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+				}
+				err = ValidateUpdateGcpIamPlatformCredentialUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+				}
+				return nil, NewUpdateGcpIamPlatformCredentialUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "updateGcpIamPlatformCredential", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body UpdateGcpIamPlatformCredentialGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			err = ValidateUpdateGcpIamPlatformCredentialGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "updateGcpIamPlatformCredential", err)
+			}
+			return nil, NewUpdateGcpIamPlatformCredentialGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "updateGcpIamPlatformCredential", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildVerifyGcpIamPlatformCredentialRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "verifyGcpIamPlatformCredential" endpoint
+func (c *Client) BuildVerifyGcpIamPlatformCredentialRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: VerifyGcpIamPlatformCredentialAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "verifyGcpIamPlatformCredential", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeVerifyGcpIamPlatformCredentialRequest returns an encoder for requests
+// sent to the admin verifyGcpIamPlatformCredential server.
+func EncodeVerifyGcpIamPlatformCredentialRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.VerifyGcpIamPlatformCredentialPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "verifyGcpIamPlatformCredential", "*admin.VerifyGcpIamPlatformCredentialPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewVerifyGcpIamPlatformCredentialRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "verifyGcpIamPlatformCredential", err)
+		}
+		return nil
+	}
+}
+
+// DecodeVerifyGcpIamPlatformCredentialResponse returns a decoder for responses
+// returned by the admin verifyGcpIamPlatformCredential endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeVerifyGcpIamPlatformCredentialResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeVerifyGcpIamPlatformCredentialResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body VerifyGcpIamPlatformCredentialResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			err = ValidateVerifyGcpIamPlatformCredentialResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			res := NewVerifyGcpIamPlatformCredentialVerifyPlatformCredentialResultOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body VerifyGcpIamPlatformCredentialUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			err = ValidateVerifyGcpIamPlatformCredentialUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			return nil, NewVerifyGcpIamPlatformCredentialUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body VerifyGcpIamPlatformCredentialUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			err = ValidateVerifyGcpIamPlatformCredentialUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			return nil, NewVerifyGcpIamPlatformCredentialUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body VerifyGcpIamPlatformCredentialForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			err = ValidateVerifyGcpIamPlatformCredentialForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			return nil, NewVerifyGcpIamPlatformCredentialForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body VerifyGcpIamPlatformCredentialBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			err = ValidateVerifyGcpIamPlatformCredentialBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			return nil, NewVerifyGcpIamPlatformCredentialBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body VerifyGcpIamPlatformCredentialNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			err = ValidateVerifyGcpIamPlatformCredentialNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			return nil, NewVerifyGcpIamPlatformCredentialNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body VerifyGcpIamPlatformCredentialConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			err = ValidateVerifyGcpIamPlatformCredentialConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			return nil, NewVerifyGcpIamPlatformCredentialConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body VerifyGcpIamPlatformCredentialUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			err = ValidateVerifyGcpIamPlatformCredentialUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			return nil, NewVerifyGcpIamPlatformCredentialUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body VerifyGcpIamPlatformCredentialInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			err = ValidateVerifyGcpIamPlatformCredentialInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			return nil, NewVerifyGcpIamPlatformCredentialInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body VerifyGcpIamPlatformCredentialInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+				}
+				err = ValidateVerifyGcpIamPlatformCredentialInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+				}
+				return nil, NewVerifyGcpIamPlatformCredentialInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body VerifyGcpIamPlatformCredentialUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+				}
+				err = ValidateVerifyGcpIamPlatformCredentialUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+				}
+				return nil, NewVerifyGcpIamPlatformCredentialUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "verifyGcpIamPlatformCredential", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body VerifyGcpIamPlatformCredentialGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			err = ValidateVerifyGcpIamPlatformCredentialGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "verifyGcpIamPlatformCredential", err)
+			}
+			return nil, NewVerifyGcpIamPlatformCredentialGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "verifyGcpIamPlatformCredential", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildDeleteGcpIamPlatformCredentialRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "deleteGcpIamPlatformCredential" endpoint
+func (c *Client) BuildDeleteGcpIamPlatformCredentialRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: DeleteGcpIamPlatformCredentialAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "deleteGcpIamPlatformCredential", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeDeleteGcpIamPlatformCredentialRequest returns an encoder for requests
+// sent to the admin deleteGcpIamPlatformCredential server.
+func EncodeDeleteGcpIamPlatformCredentialRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.DeleteGcpIamPlatformCredentialPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "deleteGcpIamPlatformCredential", "*admin.DeleteGcpIamPlatformCredentialPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewDeleteGcpIamPlatformCredentialRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "deleteGcpIamPlatformCredential", err)
+		}
+		return nil
+	}
+}
+
+// DecodeDeleteGcpIamPlatformCredentialResponse returns a decoder for responses
+// returned by the admin deleteGcpIamPlatformCredential endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeDeleteGcpIamPlatformCredentialResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeDeleteGcpIamPlatformCredentialResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusNoContent:
+			return nil, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body DeleteGcpIamPlatformCredentialUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			err = ValidateDeleteGcpIamPlatformCredentialUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			return nil, NewDeleteGcpIamPlatformCredentialUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body DeleteGcpIamPlatformCredentialUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			err = ValidateDeleteGcpIamPlatformCredentialUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			return nil, NewDeleteGcpIamPlatformCredentialUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body DeleteGcpIamPlatformCredentialForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			err = ValidateDeleteGcpIamPlatformCredentialForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			return nil, NewDeleteGcpIamPlatformCredentialForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body DeleteGcpIamPlatformCredentialBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			err = ValidateDeleteGcpIamPlatformCredentialBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			return nil, NewDeleteGcpIamPlatformCredentialBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body DeleteGcpIamPlatformCredentialNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			err = ValidateDeleteGcpIamPlatformCredentialNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			return nil, NewDeleteGcpIamPlatformCredentialNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body DeleteGcpIamPlatformCredentialConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			err = ValidateDeleteGcpIamPlatformCredentialConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			return nil, NewDeleteGcpIamPlatformCredentialConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body DeleteGcpIamPlatformCredentialUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			err = ValidateDeleteGcpIamPlatformCredentialUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			return nil, NewDeleteGcpIamPlatformCredentialUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body DeleteGcpIamPlatformCredentialInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			err = ValidateDeleteGcpIamPlatformCredentialInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			return nil, NewDeleteGcpIamPlatformCredentialInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body DeleteGcpIamPlatformCredentialInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+				}
+				err = ValidateDeleteGcpIamPlatformCredentialInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+				}
+				return nil, NewDeleteGcpIamPlatformCredentialInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body DeleteGcpIamPlatformCredentialUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+				}
+				err = ValidateDeleteGcpIamPlatformCredentialUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+				}
+				return nil, NewDeleteGcpIamPlatformCredentialUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "deleteGcpIamPlatformCredential", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body DeleteGcpIamPlatformCredentialGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			err = ValidateDeleteGcpIamPlatformCredentialGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "deleteGcpIamPlatformCredential", err)
+			}
+			return nil, NewDeleteGcpIamPlatformCredentialGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "deleteGcpIamPlatformCredential", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetMemoryEvalOptionsRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "getMemoryEvalOptions"
+// endpoint
+func (c *Client) BuildGetMemoryEvalOptionsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetMemoryEvalOptionsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getMemoryEvalOptions", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetMemoryEvalOptionsRequest returns an encoder for requests sent to
+// the admin getMemoryEvalOptions server.
+func EncodeGetMemoryEvalOptionsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetMemoryEvalOptionsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getMemoryEvalOptions", "*admin.GetMemoryEvalOptionsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeGetMemoryEvalOptionsResponse returns a decoder for responses returned
+// by the admin getMemoryEvalOptions endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeGetMemoryEvalOptionsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetMemoryEvalOptionsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetMemoryEvalOptionsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+			}
+			err = ValidateGetMemoryEvalOptionsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+			}
+			res := NewGetMemoryEvalOptionsAdminMemoryEvalOptionsOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetMemoryEvalOptionsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+			}
+			err = ValidateGetMemoryEvalOptionsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+			}
+			return nil, NewGetMemoryEvalOptionsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetMemoryEvalOptionsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+			}
+			err = ValidateGetMemoryEvalOptionsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+			}
+			return nil, NewGetMemoryEvalOptionsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetMemoryEvalOptionsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+			}
+			err = ValidateGetMemoryEvalOptionsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+			}
+			return nil, NewGetMemoryEvalOptionsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetMemoryEvalOptionsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+			}
+			err = ValidateGetMemoryEvalOptionsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+			}
+			return nil, NewGetMemoryEvalOptionsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetMemoryEvalOptionsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+			}
+			err = ValidateGetMemoryEvalOptionsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+			}
+			return nil, NewGetMemoryEvalOptionsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetMemoryEvalOptionsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+			}
+			err = ValidateGetMemoryEvalOptionsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+			}
+			return nil, NewGetMemoryEvalOptionsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetMemoryEvalOptionsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+			}
+			err = ValidateGetMemoryEvalOptionsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+			}
+			return nil, NewGetMemoryEvalOptionsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetMemoryEvalOptionsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+				}
+				err = ValidateGetMemoryEvalOptionsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+				}
+				return nil, NewGetMemoryEvalOptionsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetMemoryEvalOptionsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+				}
+				err = ValidateGetMemoryEvalOptionsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+				}
+				return nil, NewGetMemoryEvalOptionsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getMemoryEvalOptions", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetMemoryEvalOptionsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalOptions", err)
+			}
+			err = ValidateGetMemoryEvalOptionsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalOptions", err)
+			}
+			return nil, NewGetMemoryEvalOptionsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getMemoryEvalOptions", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListMemoryEvalRunsRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "listMemoryEvalRuns" endpoint
+func (c *Client) BuildListMemoryEvalRunsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListMemoryEvalRunsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listMemoryEvalRuns", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListMemoryEvalRunsRequest returns an encoder for requests sent to the
+// admin listMemoryEvalRuns server.
+func EncodeListMemoryEvalRunsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListMemoryEvalRunsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listMemoryEvalRuns", "*admin.ListMemoryEvalRunsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		if p.Cursor != nil {
+			values.Add("cursor", *p.Cursor)
+		}
+		values.Add("limit", fmt.Sprintf("%v", p.Limit))
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListMemoryEvalRunsResponse returns a decoder for responses returned by
+// the admin listMemoryEvalRuns endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeListMemoryEvalRunsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListMemoryEvalRunsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListMemoryEvalRunsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+			}
+			err = ValidateListMemoryEvalRunsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+			}
+			res := NewListMemoryEvalRunsResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListMemoryEvalRunsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+			}
+			err = ValidateListMemoryEvalRunsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+			}
+			return nil, NewListMemoryEvalRunsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListMemoryEvalRunsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+			}
+			err = ValidateListMemoryEvalRunsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+			}
+			return nil, NewListMemoryEvalRunsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListMemoryEvalRunsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+			}
+			err = ValidateListMemoryEvalRunsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+			}
+			return nil, NewListMemoryEvalRunsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListMemoryEvalRunsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+			}
+			err = ValidateListMemoryEvalRunsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+			}
+			return nil, NewListMemoryEvalRunsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListMemoryEvalRunsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+			}
+			err = ValidateListMemoryEvalRunsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+			}
+			return nil, NewListMemoryEvalRunsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListMemoryEvalRunsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+			}
+			err = ValidateListMemoryEvalRunsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+			}
+			return nil, NewListMemoryEvalRunsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListMemoryEvalRunsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+			}
+			err = ValidateListMemoryEvalRunsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+			}
+			return nil, NewListMemoryEvalRunsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListMemoryEvalRunsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+				}
+				err = ValidateListMemoryEvalRunsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+				}
+				return nil, NewListMemoryEvalRunsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListMemoryEvalRunsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+				}
+				err = ValidateListMemoryEvalRunsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+				}
+				return nil, NewListMemoryEvalRunsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listMemoryEvalRuns", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListMemoryEvalRunsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listMemoryEvalRuns", err)
+			}
+			err = ValidateListMemoryEvalRunsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listMemoryEvalRuns", err)
+			}
+			return nil, NewListMemoryEvalRunsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listMemoryEvalRuns", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetMemoryEvalRunRequest instantiates a HTTP request object with method
+// and path set to call the "admin" service "getMemoryEvalRun" endpoint
+func (c *Client) BuildGetMemoryEvalRunRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetMemoryEvalRunAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getMemoryEvalRun", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetMemoryEvalRunRequest returns an encoder for requests sent to the
+// admin getMemoryEvalRun server.
+func EncodeGetMemoryEvalRunRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetMemoryEvalRunPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getMemoryEvalRun", "*admin.GetMemoryEvalRunPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("id", p.ID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeGetMemoryEvalRunResponse returns a decoder for responses returned by
+// the admin getMemoryEvalRun endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeGetMemoryEvalRunResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetMemoryEvalRunResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetMemoryEvalRunResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+			}
+			err = ValidateGetMemoryEvalRunResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+			}
+			res := NewGetMemoryEvalRunAdminMemoryEvalRunOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetMemoryEvalRunUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+			}
+			err = ValidateGetMemoryEvalRunUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+			}
+			return nil, NewGetMemoryEvalRunUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetMemoryEvalRunForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+			}
+			err = ValidateGetMemoryEvalRunForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+			}
+			return nil, NewGetMemoryEvalRunForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetMemoryEvalRunBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+			}
+			err = ValidateGetMemoryEvalRunBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+			}
+			return nil, NewGetMemoryEvalRunBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetMemoryEvalRunNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+			}
+			err = ValidateGetMemoryEvalRunNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+			}
+			return nil, NewGetMemoryEvalRunNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetMemoryEvalRunConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+			}
+			err = ValidateGetMemoryEvalRunConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+			}
+			return nil, NewGetMemoryEvalRunConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetMemoryEvalRunUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+			}
+			err = ValidateGetMemoryEvalRunUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+			}
+			return nil, NewGetMemoryEvalRunUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetMemoryEvalRunInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+			}
+			err = ValidateGetMemoryEvalRunInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+			}
+			return nil, NewGetMemoryEvalRunInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetMemoryEvalRunInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+				}
+				err = ValidateGetMemoryEvalRunInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+				}
+				return nil, NewGetMemoryEvalRunInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetMemoryEvalRunUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+				}
+				err = ValidateGetMemoryEvalRunUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+				}
+				return nil, NewGetMemoryEvalRunUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getMemoryEvalRun", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetMemoryEvalRunGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getMemoryEvalRun", err)
+			}
+			err = ValidateGetMemoryEvalRunGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getMemoryEvalRun", err)
+			}
+			return nil, NewGetMemoryEvalRunGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getMemoryEvalRun", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildStartMemoryEvalRunRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "startMemoryEvalRun" endpoint
+func (c *Client) BuildStartMemoryEvalRunRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: StartMemoryEvalRunAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "startMemoryEvalRun", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeStartMemoryEvalRunRequest returns an encoder for requests sent to the
+// admin startMemoryEvalRun server.
+func EncodeStartMemoryEvalRunRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.StartMemoryEvalRunPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "startMemoryEvalRun", "*admin.StartMemoryEvalRunPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewStartMemoryEvalRunRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "startMemoryEvalRun", err)
+		}
+		return nil
+	}
+}
+
+// DecodeStartMemoryEvalRunResponse returns a decoder for responses returned by
+// the admin startMemoryEvalRun endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeStartMemoryEvalRunResponse may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): http.StatusTooManyRequests
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeStartMemoryEvalRunResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body StartMemoryEvalRunResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+			}
+			err = ValidateStartMemoryEvalRunResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+			}
+			res := NewStartMemoryEvalRunAdminMemoryEvalRunOK(&body)
+			return res, nil
+		case http.StatusTooManyRequests:
+			var (
+				body StartMemoryEvalRunRateLimitExceededResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+			}
+			err = ValidateStartMemoryEvalRunRateLimitExceededResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+			}
+			return nil, NewStartMemoryEvalRunRateLimitExceeded(&body)
+		case http.StatusUnauthorized:
+			var (
+				body StartMemoryEvalRunUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+			}
+			err = ValidateStartMemoryEvalRunUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+			}
+			return nil, NewStartMemoryEvalRunUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body StartMemoryEvalRunForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+			}
+			err = ValidateStartMemoryEvalRunForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+			}
+			return nil, NewStartMemoryEvalRunForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body StartMemoryEvalRunBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+			}
+			err = ValidateStartMemoryEvalRunBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+			}
+			return nil, NewStartMemoryEvalRunBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body StartMemoryEvalRunNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+			}
+			err = ValidateStartMemoryEvalRunNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+			}
+			return nil, NewStartMemoryEvalRunNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body StartMemoryEvalRunConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+			}
+			err = ValidateStartMemoryEvalRunConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+			}
+			return nil, NewStartMemoryEvalRunConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body StartMemoryEvalRunUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+			}
+			err = ValidateStartMemoryEvalRunUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+			}
+			return nil, NewStartMemoryEvalRunUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body StartMemoryEvalRunInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+			}
+			err = ValidateStartMemoryEvalRunInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+			}
+			return nil, NewStartMemoryEvalRunInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body StartMemoryEvalRunInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+				}
+				err = ValidateStartMemoryEvalRunInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+				}
+				return nil, NewStartMemoryEvalRunInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body StartMemoryEvalRunUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+				}
+				err = ValidateStartMemoryEvalRunUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+				}
+				return nil, NewStartMemoryEvalRunUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "startMemoryEvalRun", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body StartMemoryEvalRunGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startMemoryEvalRun", err)
+			}
+			err = ValidateStartMemoryEvalRunGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startMemoryEvalRun", err)
+			}
+			return nil, NewStartMemoryEvalRunGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "startMemoryEvalRun", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListAssistantOrganizationsRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "listAssistantOrganizations" endpoint
+func (c *Client) BuildListAssistantOrganizationsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListAssistantOrganizationsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listAssistantOrganizations", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListAssistantOrganizationsRequest returns an encoder for requests sent
+// to the admin listAssistantOrganizations server.
+func EncodeListAssistantOrganizationsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListAssistantOrganizationsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listAssistantOrganizations", "*admin.ListAssistantOrganizationsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeListAssistantOrganizationsResponse returns a decoder for responses
+// returned by the admin listAssistantOrganizations endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeListAssistantOrganizationsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListAssistantOrganizationsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListAssistantOrganizationsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+			}
+			err = ValidateListAssistantOrganizationsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+			}
+			res := NewListAssistantOrganizationsAdminAssistantOrganizationsOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListAssistantOrganizationsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+			}
+			err = ValidateListAssistantOrganizationsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+			}
+			return nil, NewListAssistantOrganizationsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListAssistantOrganizationsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+			}
+			err = ValidateListAssistantOrganizationsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+			}
+			return nil, NewListAssistantOrganizationsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListAssistantOrganizationsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+			}
+			err = ValidateListAssistantOrganizationsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+			}
+			return nil, NewListAssistantOrganizationsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListAssistantOrganizationsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+			}
+			err = ValidateListAssistantOrganizationsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+			}
+			return nil, NewListAssistantOrganizationsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListAssistantOrganizationsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+			}
+			err = ValidateListAssistantOrganizationsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+			}
+			return nil, NewListAssistantOrganizationsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListAssistantOrganizationsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+			}
+			err = ValidateListAssistantOrganizationsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+			}
+			return nil, NewListAssistantOrganizationsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListAssistantOrganizationsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+			}
+			err = ValidateListAssistantOrganizationsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+			}
+			return nil, NewListAssistantOrganizationsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListAssistantOrganizationsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+				}
+				err = ValidateListAssistantOrganizationsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+				}
+				return nil, NewListAssistantOrganizationsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListAssistantOrganizationsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+				}
+				err = ValidateListAssistantOrganizationsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+				}
+				return nil, NewListAssistantOrganizationsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listAssistantOrganizations", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListAssistantOrganizationsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listAssistantOrganizations", err)
+			}
+			err = ValidateListAssistantOrganizationsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listAssistantOrganizations", err)
+			}
+			return nil, NewListAssistantOrganizationsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listAssistantOrganizations", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRepairOrganizationAssistantAgentNamesRequest instantiates a HTTP
+// request object with method and path set to call the "admin" service
+// "repairOrganizationAssistantAgentNames" endpoint
+func (c *Client) BuildRepairOrganizationAssistantAgentNamesRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RepairOrganizationAssistantAgentNamesAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "repairOrganizationAssistantAgentNames", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRepairOrganizationAssistantAgentNamesRequest returns an encoder for
+// requests sent to the admin repairOrganizationAssistantAgentNames server.
+func EncodeRepairOrganizationAssistantAgentNamesRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.RepairOrganizationAssistantAgentNamesPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "repairOrganizationAssistantAgentNames", "*admin.RepairOrganizationAssistantAgentNamesPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewRepairOrganizationAssistantAgentNamesRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "repairOrganizationAssistantAgentNames", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRepairOrganizationAssistantAgentNamesResponse returns a decoder for
+// responses returned by the admin repairOrganizationAssistantAgentNames
+// endpoint. restoreBody controls whether the response body should be restored
+// after having been read.
+// DecodeRepairOrganizationAssistantAgentNamesResponse may return the following
+// errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRepairOrganizationAssistantAgentNamesResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RepairOrganizationAssistantAgentNamesResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			err = ValidateRepairOrganizationAssistantAgentNamesResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			res := NewRepairOrganizationAssistantAgentNamesAdminAssistantAgentNameRepairRunOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body RepairOrganizationAssistantAgentNamesUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			err = ValidateRepairOrganizationAssistantAgentNamesUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			return nil, NewRepairOrganizationAssistantAgentNamesUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RepairOrganizationAssistantAgentNamesForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			err = ValidateRepairOrganizationAssistantAgentNamesForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			return nil, NewRepairOrganizationAssistantAgentNamesForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RepairOrganizationAssistantAgentNamesBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			err = ValidateRepairOrganizationAssistantAgentNamesBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			return nil, NewRepairOrganizationAssistantAgentNamesBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RepairOrganizationAssistantAgentNamesNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			err = ValidateRepairOrganizationAssistantAgentNamesNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			return nil, NewRepairOrganizationAssistantAgentNamesNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RepairOrganizationAssistantAgentNamesConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			err = ValidateRepairOrganizationAssistantAgentNamesConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			return nil, NewRepairOrganizationAssistantAgentNamesConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RepairOrganizationAssistantAgentNamesUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			err = ValidateRepairOrganizationAssistantAgentNamesUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			return nil, NewRepairOrganizationAssistantAgentNamesUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RepairOrganizationAssistantAgentNamesInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			err = ValidateRepairOrganizationAssistantAgentNamesInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			return nil, NewRepairOrganizationAssistantAgentNamesInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RepairOrganizationAssistantAgentNamesInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+				}
+				err = ValidateRepairOrganizationAssistantAgentNamesInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+				}
+				return nil, NewRepairOrganizationAssistantAgentNamesInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RepairOrganizationAssistantAgentNamesUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+				}
+				err = ValidateRepairOrganizationAssistantAgentNamesUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+				}
+				return nil, NewRepairOrganizationAssistantAgentNamesUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "repairOrganizationAssistantAgentNames", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RepairOrganizationAssistantAgentNamesGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			err = ValidateRepairOrganizationAssistantAgentNamesGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "repairOrganizationAssistantAgentNames", err)
+			}
+			return nil, NewRepairOrganizationAssistantAgentNamesGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "repairOrganizationAssistantAgentNames", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildBackfillOrganizationAssistantBuiltinGrantsRequest instantiates a HTTP
+// request object with method and path set to call the "admin" service
+// "backfillOrganizationAssistantBuiltinGrants" endpoint
+func (c *Client) BuildBackfillOrganizationAssistantBuiltinGrantsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: BackfillOrganizationAssistantBuiltinGrantsAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "backfillOrganizationAssistantBuiltinGrants", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeBackfillOrganizationAssistantBuiltinGrantsRequest returns an encoder
+// for requests sent to the admin backfillOrganizationAssistantBuiltinGrants
+// server.
+func EncodeBackfillOrganizationAssistantBuiltinGrantsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.BackfillOrganizationAssistantBuiltinGrantsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "backfillOrganizationAssistantBuiltinGrants", "*admin.BackfillOrganizationAssistantBuiltinGrantsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewBackfillOrganizationAssistantBuiltinGrantsRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+		}
+		return nil
+	}
+}
+
+// DecodeBackfillOrganizationAssistantBuiltinGrantsResponse returns a decoder
+// for responses returned by the admin
+// backfillOrganizationAssistantBuiltinGrants endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeBackfillOrganizationAssistantBuiltinGrantsResponse may return the
+// following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeBackfillOrganizationAssistantBuiltinGrantsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body BackfillOrganizationAssistantBuiltinGrantsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			err = ValidateBackfillOrganizationAssistantBuiltinGrantsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			res := NewBackfillOrganizationAssistantBuiltinGrantsAdminAssistantBuiltinGrantBackfillRunOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body BackfillOrganizationAssistantBuiltinGrantsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			err = ValidateBackfillOrganizationAssistantBuiltinGrantsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			return nil, NewBackfillOrganizationAssistantBuiltinGrantsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body BackfillOrganizationAssistantBuiltinGrantsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			err = ValidateBackfillOrganizationAssistantBuiltinGrantsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			return nil, NewBackfillOrganizationAssistantBuiltinGrantsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body BackfillOrganizationAssistantBuiltinGrantsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			err = ValidateBackfillOrganizationAssistantBuiltinGrantsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			return nil, NewBackfillOrganizationAssistantBuiltinGrantsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body BackfillOrganizationAssistantBuiltinGrantsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			err = ValidateBackfillOrganizationAssistantBuiltinGrantsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			return nil, NewBackfillOrganizationAssistantBuiltinGrantsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body BackfillOrganizationAssistantBuiltinGrantsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			err = ValidateBackfillOrganizationAssistantBuiltinGrantsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			return nil, NewBackfillOrganizationAssistantBuiltinGrantsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body BackfillOrganizationAssistantBuiltinGrantsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			err = ValidateBackfillOrganizationAssistantBuiltinGrantsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			return nil, NewBackfillOrganizationAssistantBuiltinGrantsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body BackfillOrganizationAssistantBuiltinGrantsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			err = ValidateBackfillOrganizationAssistantBuiltinGrantsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			return nil, NewBackfillOrganizationAssistantBuiltinGrantsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body BackfillOrganizationAssistantBuiltinGrantsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+				}
+				err = ValidateBackfillOrganizationAssistantBuiltinGrantsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+				}
+				return nil, NewBackfillOrganizationAssistantBuiltinGrantsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body BackfillOrganizationAssistantBuiltinGrantsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+				}
+				err = ValidateBackfillOrganizationAssistantBuiltinGrantsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+				}
+				return nil, NewBackfillOrganizationAssistantBuiltinGrantsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "backfillOrganizationAssistantBuiltinGrants", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body BackfillOrganizationAssistantBuiltinGrantsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			err = ValidateBackfillOrganizationAssistantBuiltinGrantsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+			}
+			return nil, NewBackfillOrganizationAssistantBuiltinGrantsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "backfillOrganizationAssistantBuiltinGrants", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildMigrateOrganizationAssistantSlackRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "migrateOrganizationAssistantSlack" endpoint
+func (c *Client) BuildMigrateOrganizationAssistantSlackRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: MigrateOrganizationAssistantSlackAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "migrateOrganizationAssistantSlack", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeMigrateOrganizationAssistantSlackRequest returns an encoder for
+// requests sent to the admin migrateOrganizationAssistantSlack server.
+func EncodeMigrateOrganizationAssistantSlackRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.MigrateOrganizationAssistantSlackPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "migrateOrganizationAssistantSlack", "*admin.MigrateOrganizationAssistantSlackPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewMigrateOrganizationAssistantSlackRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "migrateOrganizationAssistantSlack", err)
+		}
+		return nil
+	}
+}
+
+// DecodeMigrateOrganizationAssistantSlackResponse returns a decoder for
+// responses returned by the admin migrateOrganizationAssistantSlack endpoint.
+// restoreBody controls whether the response body should be restored after
+// having been read.
+// DecodeMigrateOrganizationAssistantSlackResponse may return the following
+// errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeMigrateOrganizationAssistantSlackResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body MigrateOrganizationAssistantSlackResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			err = ValidateMigrateOrganizationAssistantSlackResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			res := NewMigrateOrganizationAssistantSlackAdminAssistantSlackMigrationRunOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body MigrateOrganizationAssistantSlackUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			err = ValidateMigrateOrganizationAssistantSlackUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			return nil, NewMigrateOrganizationAssistantSlackUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body MigrateOrganizationAssistantSlackUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			err = ValidateMigrateOrganizationAssistantSlackUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			return nil, NewMigrateOrganizationAssistantSlackUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body MigrateOrganizationAssistantSlackForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			err = ValidateMigrateOrganizationAssistantSlackForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			return nil, NewMigrateOrganizationAssistantSlackForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body MigrateOrganizationAssistantSlackBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			err = ValidateMigrateOrganizationAssistantSlackBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			return nil, NewMigrateOrganizationAssistantSlackBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body MigrateOrganizationAssistantSlackNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			err = ValidateMigrateOrganizationAssistantSlackNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			return nil, NewMigrateOrganizationAssistantSlackNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body MigrateOrganizationAssistantSlackConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			err = ValidateMigrateOrganizationAssistantSlackConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			return nil, NewMigrateOrganizationAssistantSlackConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body MigrateOrganizationAssistantSlackUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			err = ValidateMigrateOrganizationAssistantSlackUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			return nil, NewMigrateOrganizationAssistantSlackUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body MigrateOrganizationAssistantSlackInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			err = ValidateMigrateOrganizationAssistantSlackInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			return nil, NewMigrateOrganizationAssistantSlackInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body MigrateOrganizationAssistantSlackInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+				}
+				err = ValidateMigrateOrganizationAssistantSlackInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+				}
+				return nil, NewMigrateOrganizationAssistantSlackInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body MigrateOrganizationAssistantSlackUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+				}
+				err = ValidateMigrateOrganizationAssistantSlackUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+				}
+				return nil, NewMigrateOrganizationAssistantSlackUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "migrateOrganizationAssistantSlack", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body MigrateOrganizationAssistantSlackGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			err = ValidateMigrateOrganizationAssistantSlackGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantSlack", err)
+			}
+			return nil, NewMigrateOrganizationAssistantSlackGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "migrateOrganizationAssistantSlack", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListOrganizationAssistantsRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "listOrganizationAssistants" endpoint
+func (c *Client) BuildListOrganizationAssistantsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListOrganizationAssistantsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listOrganizationAssistants", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListOrganizationAssistantsRequest returns an encoder for requests sent
+// to the admin listOrganizationAssistants server.
+func EncodeListOrganizationAssistantsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListOrganizationAssistantsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listOrganizationAssistants", "*admin.ListOrganizationAssistantsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("organization_id", p.OrganizationID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListOrganizationAssistantsResponse returns a decoder for responses
+// returned by the admin listOrganizationAssistants endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeListOrganizationAssistantsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListOrganizationAssistantsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListOrganizationAssistantsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+			}
+			err = ValidateListOrganizationAssistantsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+			}
+			res := NewListOrganizationAssistantsAdminOrganizationAssistantsOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListOrganizationAssistantsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+			}
+			err = ValidateListOrganizationAssistantsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+			}
+			return nil, NewListOrganizationAssistantsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListOrganizationAssistantsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+			}
+			err = ValidateListOrganizationAssistantsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+			}
+			return nil, NewListOrganizationAssistantsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListOrganizationAssistantsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+			}
+			err = ValidateListOrganizationAssistantsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+			}
+			return nil, NewListOrganizationAssistantsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListOrganizationAssistantsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+			}
+			err = ValidateListOrganizationAssistantsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+			}
+			return nil, NewListOrganizationAssistantsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListOrganizationAssistantsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+			}
+			err = ValidateListOrganizationAssistantsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+			}
+			return nil, NewListOrganizationAssistantsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListOrganizationAssistantsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+			}
+			err = ValidateListOrganizationAssistantsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+			}
+			return nil, NewListOrganizationAssistantsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListOrganizationAssistantsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+			}
+			err = ValidateListOrganizationAssistantsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+			}
+			return nil, NewListOrganizationAssistantsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListOrganizationAssistantsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+				}
+				err = ValidateListOrganizationAssistantsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+				}
+				return nil, NewListOrganizationAssistantsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListOrganizationAssistantsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+				}
+				err = ValidateListOrganizationAssistantsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+				}
+				return nil, NewListOrganizationAssistantsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listOrganizationAssistants", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListOrganizationAssistantsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationAssistants", err)
+			}
+			err = ValidateListOrganizationAssistantsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationAssistants", err)
+			}
+			return nil, NewListOrganizationAssistantsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listOrganizationAssistants", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildMigrateOrganizationAssistantIdentitiesRequest instantiates a HTTP
+// request object with method and path set to call the "admin" service
+// "migrateOrganizationAssistantIdentities" endpoint
+func (c *Client) BuildMigrateOrganizationAssistantIdentitiesRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: MigrateOrganizationAssistantIdentitiesAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "migrateOrganizationAssistantIdentities", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeMigrateOrganizationAssistantIdentitiesRequest returns an encoder for
+// requests sent to the admin migrateOrganizationAssistantIdentities server.
+func EncodeMigrateOrganizationAssistantIdentitiesRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.MigrateOrganizationAssistantIdentitiesPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "migrateOrganizationAssistantIdentities", "*admin.MigrateOrganizationAssistantIdentitiesPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewMigrateOrganizationAssistantIdentitiesRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "migrateOrganizationAssistantIdentities", err)
+		}
+		return nil
+	}
+}
+
+// DecodeMigrateOrganizationAssistantIdentitiesResponse returns a decoder for
+// responses returned by the admin migrateOrganizationAssistantIdentities
+// endpoint. restoreBody controls whether the response body should be restored
+// after having been read.
+// DecodeMigrateOrganizationAssistantIdentitiesResponse may return the
+// following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeMigrateOrganizationAssistantIdentitiesResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body MigrateOrganizationAssistantIdentitiesResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			err = ValidateMigrateOrganizationAssistantIdentitiesResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			res := NewMigrateOrganizationAssistantIdentitiesAdminAssistantIdentityMigrationRunOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body MigrateOrganizationAssistantIdentitiesUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			err = ValidateMigrateOrganizationAssistantIdentitiesUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			return nil, NewMigrateOrganizationAssistantIdentitiesUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body MigrateOrganizationAssistantIdentitiesUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			err = ValidateMigrateOrganizationAssistantIdentitiesUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			return nil, NewMigrateOrganizationAssistantIdentitiesUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body MigrateOrganizationAssistantIdentitiesForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			err = ValidateMigrateOrganizationAssistantIdentitiesForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			return nil, NewMigrateOrganizationAssistantIdentitiesForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body MigrateOrganizationAssistantIdentitiesBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			err = ValidateMigrateOrganizationAssistantIdentitiesBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			return nil, NewMigrateOrganizationAssistantIdentitiesBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body MigrateOrganizationAssistantIdentitiesNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			err = ValidateMigrateOrganizationAssistantIdentitiesNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			return nil, NewMigrateOrganizationAssistantIdentitiesNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body MigrateOrganizationAssistantIdentitiesConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			err = ValidateMigrateOrganizationAssistantIdentitiesConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			return nil, NewMigrateOrganizationAssistantIdentitiesConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body MigrateOrganizationAssistantIdentitiesUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			err = ValidateMigrateOrganizationAssistantIdentitiesUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			return nil, NewMigrateOrganizationAssistantIdentitiesUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body MigrateOrganizationAssistantIdentitiesInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			err = ValidateMigrateOrganizationAssistantIdentitiesInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			return nil, NewMigrateOrganizationAssistantIdentitiesInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body MigrateOrganizationAssistantIdentitiesInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+				}
+				err = ValidateMigrateOrganizationAssistantIdentitiesInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+				}
+				return nil, NewMigrateOrganizationAssistantIdentitiesInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body MigrateOrganizationAssistantIdentitiesUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+				}
+				err = ValidateMigrateOrganizationAssistantIdentitiesUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+				}
+				return nil, NewMigrateOrganizationAssistantIdentitiesUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "migrateOrganizationAssistantIdentities", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body MigrateOrganizationAssistantIdentitiesGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			err = ValidateMigrateOrganizationAssistantIdentitiesGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantIdentities", err)
+			}
+			return nil, NewMigrateOrganizationAssistantIdentitiesGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "migrateOrganizationAssistantIdentities", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildMigrateOrganizationAssistantsToKitRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "migrateOrganizationAssistantsToKit" endpoint
+func (c *Client) BuildMigrateOrganizationAssistantsToKitRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: MigrateOrganizationAssistantsToKitAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "migrateOrganizationAssistantsToKit", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeMigrateOrganizationAssistantsToKitRequest returns an encoder for
+// requests sent to the admin migrateOrganizationAssistantsToKit server.
+func EncodeMigrateOrganizationAssistantsToKitRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.MigrateOrganizationAssistantsToKitPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "migrateOrganizationAssistantsToKit", "*admin.MigrateOrganizationAssistantsToKitPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewMigrateOrganizationAssistantsToKitRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "migrateOrganizationAssistantsToKit", err)
+		}
+		return nil
+	}
+}
+
+// DecodeMigrateOrganizationAssistantsToKitResponse returns a decoder for
+// responses returned by the admin migrateOrganizationAssistantsToKit endpoint.
+// restoreBody controls whether the response body should be restored after
+// having been read.
+// DecodeMigrateOrganizationAssistantsToKitResponse may return the following
+// errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeMigrateOrganizationAssistantsToKitResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body MigrateOrganizationAssistantsToKitResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			err = ValidateMigrateOrganizationAssistantsToKitResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			res := NewMigrateOrganizationAssistantsToKitAdminAssistantKitMigrationRunOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body MigrateOrganizationAssistantsToKitUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			err = ValidateMigrateOrganizationAssistantsToKitUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			return nil, NewMigrateOrganizationAssistantsToKitUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body MigrateOrganizationAssistantsToKitForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			err = ValidateMigrateOrganizationAssistantsToKitForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			return nil, NewMigrateOrganizationAssistantsToKitForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body MigrateOrganizationAssistantsToKitBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			err = ValidateMigrateOrganizationAssistantsToKitBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			return nil, NewMigrateOrganizationAssistantsToKitBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body MigrateOrganizationAssistantsToKitNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			err = ValidateMigrateOrganizationAssistantsToKitNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			return nil, NewMigrateOrganizationAssistantsToKitNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body MigrateOrganizationAssistantsToKitConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			err = ValidateMigrateOrganizationAssistantsToKitConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			return nil, NewMigrateOrganizationAssistantsToKitConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body MigrateOrganizationAssistantsToKitUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			err = ValidateMigrateOrganizationAssistantsToKitUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			return nil, NewMigrateOrganizationAssistantsToKitUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body MigrateOrganizationAssistantsToKitInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			err = ValidateMigrateOrganizationAssistantsToKitInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			return nil, NewMigrateOrganizationAssistantsToKitInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body MigrateOrganizationAssistantsToKitInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+				}
+				err = ValidateMigrateOrganizationAssistantsToKitInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+				}
+				return nil, NewMigrateOrganizationAssistantsToKitInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body MigrateOrganizationAssistantsToKitUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+				}
+				err = ValidateMigrateOrganizationAssistantsToKitUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+				}
+				return nil, NewMigrateOrganizationAssistantsToKitUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "migrateOrganizationAssistantsToKit", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body MigrateOrganizationAssistantsToKitGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			err = ValidateMigrateOrganizationAssistantsToKitGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "migrateOrganizationAssistantsToKit", err)
+			}
+			return nil, NewMigrateOrganizationAssistantsToKitGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "migrateOrganizationAssistantsToKit", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetHooksRolloutRequest instantiates a HTTP request object with method
+// and path set to call the "admin" service "getHooksRollout" endpoint
+func (c *Client) BuildGetHooksRolloutRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetHooksRolloutAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getHooksRollout", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetHooksRolloutRequest returns an encoder for requests sent to the
+// admin getHooksRollout server.
+func EncodeGetHooksRolloutRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetHooksRolloutPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getHooksRollout", "*admin.GetHooksRolloutPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeGetHooksRolloutResponse returns a decoder for responses returned by
+// the admin getHooksRollout endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeGetHooksRolloutResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetHooksRolloutResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetHooksRolloutResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+			}
+			err = ValidateGetHooksRolloutResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+			}
+			res := NewGetHooksRolloutAdminHooksRolloutOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetHooksRolloutUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+			}
+			err = ValidateGetHooksRolloutUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+			}
+			return nil, NewGetHooksRolloutUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetHooksRolloutForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+			}
+			err = ValidateGetHooksRolloutForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+			}
+			return nil, NewGetHooksRolloutForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetHooksRolloutBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+			}
+			err = ValidateGetHooksRolloutBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+			}
+			return nil, NewGetHooksRolloutBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetHooksRolloutNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+			}
+			err = ValidateGetHooksRolloutNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+			}
+			return nil, NewGetHooksRolloutNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetHooksRolloutConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+			}
+			err = ValidateGetHooksRolloutConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+			}
+			return nil, NewGetHooksRolloutConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetHooksRolloutUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+			}
+			err = ValidateGetHooksRolloutUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+			}
+			return nil, NewGetHooksRolloutUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetHooksRolloutInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+			}
+			err = ValidateGetHooksRolloutInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+			}
+			return nil, NewGetHooksRolloutInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetHooksRolloutInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+				}
+				err = ValidateGetHooksRolloutInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+				}
+				return nil, NewGetHooksRolloutInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetHooksRolloutUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+				}
+				err = ValidateGetHooksRolloutUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+				}
+				return nil, NewGetHooksRolloutUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getHooksRollout", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetHooksRolloutGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksRollout", err)
+			}
+			err = ValidateGetHooksRolloutGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksRollout", err)
+			}
+			return nil, NewGetHooksRolloutGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getHooksRollout", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetHooksReleaseProgressRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "getHooksReleaseProgress"
+// endpoint
+func (c *Client) BuildGetHooksReleaseProgressRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetHooksReleaseProgressAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getHooksReleaseProgress", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetHooksReleaseProgressRequest returns an encoder for requests sent to
+// the admin getHooksReleaseProgress server.
+func EncodeGetHooksReleaseProgressRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetHooksReleaseProgressPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getHooksReleaseProgress", "*admin.GetHooksReleaseProgressPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeGetHooksReleaseProgressResponse returns a decoder for responses
+// returned by the admin getHooksReleaseProgress endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeGetHooksReleaseProgressResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetHooksReleaseProgressResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetHooksReleaseProgressResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+			}
+			err = ValidateGetHooksReleaseProgressResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+			}
+			res := NewGetHooksReleaseProgressAdminHooksReleaseProgressOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetHooksReleaseProgressUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+			}
+			err = ValidateGetHooksReleaseProgressUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+			}
+			return nil, NewGetHooksReleaseProgressUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetHooksReleaseProgressForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+			}
+			err = ValidateGetHooksReleaseProgressForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+			}
+			return nil, NewGetHooksReleaseProgressForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetHooksReleaseProgressBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+			}
+			err = ValidateGetHooksReleaseProgressBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+			}
+			return nil, NewGetHooksReleaseProgressBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetHooksReleaseProgressNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+			}
+			err = ValidateGetHooksReleaseProgressNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+			}
+			return nil, NewGetHooksReleaseProgressNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetHooksReleaseProgressConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+			}
+			err = ValidateGetHooksReleaseProgressConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+			}
+			return nil, NewGetHooksReleaseProgressConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetHooksReleaseProgressUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+			}
+			err = ValidateGetHooksReleaseProgressUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+			}
+			return nil, NewGetHooksReleaseProgressUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetHooksReleaseProgressInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+			}
+			err = ValidateGetHooksReleaseProgressInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+			}
+			return nil, NewGetHooksReleaseProgressInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetHooksReleaseProgressInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+				}
+				err = ValidateGetHooksReleaseProgressInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+				}
+				return nil, NewGetHooksReleaseProgressInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetHooksReleaseProgressUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+				}
+				err = ValidateGetHooksReleaseProgressUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+				}
+				return nil, NewGetHooksReleaseProgressUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getHooksReleaseProgress", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetHooksReleaseProgressGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getHooksReleaseProgress", err)
+			}
+			err = ValidateGetHooksReleaseProgressGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getHooksReleaseProgress", err)
+			}
+			return nil, NewGetHooksReleaseProgressGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getHooksReleaseProgress", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildSetHooksRolloutDefaultRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "setHooksRolloutDefault"
+// endpoint
+func (c *Client) BuildSetHooksRolloutDefaultRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SetHooksRolloutDefaultAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "setHooksRolloutDefault", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSetHooksRolloutDefaultRequest returns an encoder for requests sent to
+// the admin setHooksRolloutDefault server.
+func EncodeSetHooksRolloutDefaultRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.SetHooksRolloutDefaultPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "setHooksRolloutDefault", "*admin.SetHooksRolloutDefaultPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewSetHooksRolloutDefaultRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "setHooksRolloutDefault", err)
+		}
+		return nil
+	}
+}
+
+// DecodeSetHooksRolloutDefaultResponse returns a decoder for responses
+// returned by the admin setHooksRolloutDefault endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeSetHooksRolloutDefaultResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSetHooksRolloutDefaultResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SetHooksRolloutDefaultResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+			}
+			err = ValidateSetHooksRolloutDefaultResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+			}
+			res := NewSetHooksRolloutDefaultAdminHooksRolloutOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SetHooksRolloutDefaultUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+			}
+			err = ValidateSetHooksRolloutDefaultUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+			}
+			return nil, NewSetHooksRolloutDefaultUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SetHooksRolloutDefaultForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+			}
+			err = ValidateSetHooksRolloutDefaultForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+			}
+			return nil, NewSetHooksRolloutDefaultForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SetHooksRolloutDefaultBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+			}
+			err = ValidateSetHooksRolloutDefaultBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+			}
+			return nil, NewSetHooksRolloutDefaultBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SetHooksRolloutDefaultNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+			}
+			err = ValidateSetHooksRolloutDefaultNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+			}
+			return nil, NewSetHooksRolloutDefaultNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SetHooksRolloutDefaultConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+			}
+			err = ValidateSetHooksRolloutDefaultConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+			}
+			return nil, NewSetHooksRolloutDefaultConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SetHooksRolloutDefaultUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+			}
+			err = ValidateSetHooksRolloutDefaultUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+			}
+			return nil, NewSetHooksRolloutDefaultUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SetHooksRolloutDefaultInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+			}
+			err = ValidateSetHooksRolloutDefaultInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+			}
+			return nil, NewSetHooksRolloutDefaultInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SetHooksRolloutDefaultInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+				}
+				err = ValidateSetHooksRolloutDefaultInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+				}
+				return nil, NewSetHooksRolloutDefaultInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SetHooksRolloutDefaultUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+				}
+				err = ValidateSetHooksRolloutDefaultUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+				}
+				return nil, NewSetHooksRolloutDefaultUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "setHooksRolloutDefault", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SetHooksRolloutDefaultGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setHooksRolloutDefault", err)
+			}
+			err = ValidateSetHooksRolloutDefaultGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setHooksRolloutDefault", err)
+			}
+			return nil, NewSetHooksRolloutDefaultGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "setHooksRolloutDefault", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetOrganizationHooksRolloutRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "getOrganizationHooksRollout" endpoint
+func (c *Client) BuildGetOrganizationHooksRolloutRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetOrganizationHooksRolloutAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getOrganizationHooksRollout", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetOrganizationHooksRolloutRequest returns an encoder for requests
+// sent to the admin getOrganizationHooksRollout server.
+func EncodeGetOrganizationHooksRolloutRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetOrganizationHooksRolloutPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getOrganizationHooksRollout", "*admin.GetOrganizationHooksRolloutPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("organization_id", p.OrganizationID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeGetOrganizationHooksRolloutResponse returns a decoder for responses
+// returned by the admin getOrganizationHooksRollout endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeGetOrganizationHooksRolloutResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetOrganizationHooksRolloutResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetOrganizationHooksRolloutResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+			}
+			err = ValidateGetOrganizationHooksRolloutResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+			}
+			res := NewGetOrganizationHooksRolloutAdminOrganizationHooksRolloutOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetOrganizationHooksRolloutUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+			}
+			err = ValidateGetOrganizationHooksRolloutUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+			}
+			return nil, NewGetOrganizationHooksRolloutUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetOrganizationHooksRolloutForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+			}
+			err = ValidateGetOrganizationHooksRolloutForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+			}
+			return nil, NewGetOrganizationHooksRolloutForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetOrganizationHooksRolloutBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+			}
+			err = ValidateGetOrganizationHooksRolloutBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+			}
+			return nil, NewGetOrganizationHooksRolloutBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetOrganizationHooksRolloutNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+			}
+			err = ValidateGetOrganizationHooksRolloutNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+			}
+			return nil, NewGetOrganizationHooksRolloutNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetOrganizationHooksRolloutConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+			}
+			err = ValidateGetOrganizationHooksRolloutConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+			}
+			return nil, NewGetOrganizationHooksRolloutConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetOrganizationHooksRolloutUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+			}
+			err = ValidateGetOrganizationHooksRolloutUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+			}
+			return nil, NewGetOrganizationHooksRolloutUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetOrganizationHooksRolloutInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+			}
+			err = ValidateGetOrganizationHooksRolloutInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+			}
+			return nil, NewGetOrganizationHooksRolloutInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetOrganizationHooksRolloutInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+				}
+				err = ValidateGetOrganizationHooksRolloutInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+				}
+				return nil, NewGetOrganizationHooksRolloutInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetOrganizationHooksRolloutUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+				}
+				err = ValidateGetOrganizationHooksRolloutUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+				}
+				return nil, NewGetOrganizationHooksRolloutUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getOrganizationHooksRollout", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetOrganizationHooksRolloutGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationHooksRollout", err)
+			}
+			err = ValidateGetOrganizationHooksRolloutGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationHooksRollout", err)
+			}
+			return nil, NewGetOrganizationHooksRolloutGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getOrganizationHooksRollout", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildSetOrganizationHooksRolloutRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "setOrganizationHooksRollout" endpoint
+func (c *Client) BuildSetOrganizationHooksRolloutRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SetOrganizationHooksRolloutAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "setOrganizationHooksRollout", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSetOrganizationHooksRolloutRequest returns an encoder for requests
+// sent to the admin setOrganizationHooksRollout server.
+func EncodeSetOrganizationHooksRolloutRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.SetOrganizationHooksRolloutPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "setOrganizationHooksRollout", "*admin.SetOrganizationHooksRolloutPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewSetOrganizationHooksRolloutRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "setOrganizationHooksRollout", err)
+		}
+		return nil
+	}
+}
+
+// DecodeSetOrganizationHooksRolloutResponse returns a decoder for responses
+// returned by the admin setOrganizationHooksRollout endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeSetOrganizationHooksRolloutResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSetOrganizationHooksRolloutResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SetOrganizationHooksRolloutResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+			}
+			err = ValidateSetOrganizationHooksRolloutResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+			}
+			res := NewSetOrganizationHooksRolloutAdminOrganizationHooksRolloutOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SetOrganizationHooksRolloutUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+			}
+			err = ValidateSetOrganizationHooksRolloutUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+			}
+			return nil, NewSetOrganizationHooksRolloutUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SetOrganizationHooksRolloutForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+			}
+			err = ValidateSetOrganizationHooksRolloutForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+			}
+			return nil, NewSetOrganizationHooksRolloutForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SetOrganizationHooksRolloutBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+			}
+			err = ValidateSetOrganizationHooksRolloutBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+			}
+			return nil, NewSetOrganizationHooksRolloutBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SetOrganizationHooksRolloutNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+			}
+			err = ValidateSetOrganizationHooksRolloutNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+			}
+			return nil, NewSetOrganizationHooksRolloutNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SetOrganizationHooksRolloutConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+			}
+			err = ValidateSetOrganizationHooksRolloutConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+			}
+			return nil, NewSetOrganizationHooksRolloutConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SetOrganizationHooksRolloutUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+			}
+			err = ValidateSetOrganizationHooksRolloutUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+			}
+			return nil, NewSetOrganizationHooksRolloutUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SetOrganizationHooksRolloutInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+			}
+			err = ValidateSetOrganizationHooksRolloutInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+			}
+			return nil, NewSetOrganizationHooksRolloutInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SetOrganizationHooksRolloutInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+				}
+				err = ValidateSetOrganizationHooksRolloutInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+				}
+				return nil, NewSetOrganizationHooksRolloutInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SetOrganizationHooksRolloutUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+				}
+				err = ValidateSetOrganizationHooksRolloutUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+				}
+				return nil, NewSetOrganizationHooksRolloutUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "setOrganizationHooksRollout", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SetOrganizationHooksRolloutGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationHooksRollout", err)
+			}
+			err = ValidateSetOrganizationHooksRolloutGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationHooksRollout", err)
+			}
+			return nil, NewSetOrganizationHooksRolloutGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "setOrganizationHooksRollout", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildClearOrganizationHooksRolloutRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "clearOrganizationHooksRollout" endpoint
+func (c *Client) BuildClearOrganizationHooksRolloutRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ClearOrganizationHooksRolloutAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "clearOrganizationHooksRollout", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeClearOrganizationHooksRolloutRequest returns an encoder for requests
+// sent to the admin clearOrganizationHooksRollout server.
+func EncodeClearOrganizationHooksRolloutRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ClearOrganizationHooksRolloutPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "clearOrganizationHooksRollout", "*admin.ClearOrganizationHooksRolloutPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewClearOrganizationHooksRolloutRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "clearOrganizationHooksRollout", err)
+		}
+		return nil
+	}
+}
+
+// DecodeClearOrganizationHooksRolloutResponse returns a decoder for responses
+// returned by the admin clearOrganizationHooksRollout endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeClearOrganizationHooksRolloutResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeClearOrganizationHooksRolloutResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ClearOrganizationHooksRolloutResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+			}
+			err = ValidateClearOrganizationHooksRolloutResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+			}
+			res := NewClearOrganizationHooksRolloutAdminOrganizationHooksRolloutOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ClearOrganizationHooksRolloutUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+			}
+			err = ValidateClearOrganizationHooksRolloutUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+			}
+			return nil, NewClearOrganizationHooksRolloutUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ClearOrganizationHooksRolloutForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+			}
+			err = ValidateClearOrganizationHooksRolloutForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+			}
+			return nil, NewClearOrganizationHooksRolloutForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ClearOrganizationHooksRolloutBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+			}
+			err = ValidateClearOrganizationHooksRolloutBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+			}
+			return nil, NewClearOrganizationHooksRolloutBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ClearOrganizationHooksRolloutNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+			}
+			err = ValidateClearOrganizationHooksRolloutNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+			}
+			return nil, NewClearOrganizationHooksRolloutNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ClearOrganizationHooksRolloutConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+			}
+			err = ValidateClearOrganizationHooksRolloutConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+			}
+			return nil, NewClearOrganizationHooksRolloutConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ClearOrganizationHooksRolloutUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+			}
+			err = ValidateClearOrganizationHooksRolloutUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+			}
+			return nil, NewClearOrganizationHooksRolloutUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ClearOrganizationHooksRolloutInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+			}
+			err = ValidateClearOrganizationHooksRolloutInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+			}
+			return nil, NewClearOrganizationHooksRolloutInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ClearOrganizationHooksRolloutInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+				}
+				err = ValidateClearOrganizationHooksRolloutInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+				}
+				return nil, NewClearOrganizationHooksRolloutInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ClearOrganizationHooksRolloutUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+				}
+				err = ValidateClearOrganizationHooksRolloutUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+				}
+				return nil, NewClearOrganizationHooksRolloutUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "clearOrganizationHooksRollout", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ClearOrganizationHooksRolloutGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "clearOrganizationHooksRollout", err)
+			}
+			err = ValidateClearOrganizationHooksRolloutGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "clearOrganizationHooksRollout", err)
+			}
+			return nil, NewClearOrganizationHooksRolloutGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "clearOrganizationHooksRollout", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListTailscaleOAuthMigrationRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "listTailscaleOAuthMigration" endpoint
+func (c *Client) BuildListTailscaleOAuthMigrationRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListTailscaleOAuthMigrationAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listTailscaleOAuthMigration", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListTailscaleOAuthMigrationRequest returns an encoder for requests
+// sent to the admin listTailscaleOAuthMigration server.
+func EncodeListTailscaleOAuthMigrationRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListTailscaleOAuthMigrationPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listTailscaleOAuthMigration", "*admin.ListTailscaleOAuthMigrationPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeListTailscaleOAuthMigrationResponse returns a decoder for responses
+// returned by the admin listTailscaleOAuthMigration endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeListTailscaleOAuthMigrationResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListTailscaleOAuthMigrationResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListTailscaleOAuthMigrationResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+			}
+			err = ValidateListTailscaleOAuthMigrationResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+			}
+			res := NewListTailscaleOAuthMigrationAdminTailscaleOAuthMigrationOrganizationsOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body ListTailscaleOAuthMigrationUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+			}
+			err = ValidateListTailscaleOAuthMigrationUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+			}
+			return nil, NewListTailscaleOAuthMigrationUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body ListTailscaleOAuthMigrationUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+			}
+			err = ValidateListTailscaleOAuthMigrationUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+			}
+			return nil, NewListTailscaleOAuthMigrationUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListTailscaleOAuthMigrationForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+			}
+			err = ValidateListTailscaleOAuthMigrationForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+			}
+			return nil, NewListTailscaleOAuthMigrationForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListTailscaleOAuthMigrationBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+			}
+			err = ValidateListTailscaleOAuthMigrationBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+			}
+			return nil, NewListTailscaleOAuthMigrationBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListTailscaleOAuthMigrationNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+			}
+			err = ValidateListTailscaleOAuthMigrationNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+			}
+			return nil, NewListTailscaleOAuthMigrationNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListTailscaleOAuthMigrationConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+			}
+			err = ValidateListTailscaleOAuthMigrationConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+			}
+			return nil, NewListTailscaleOAuthMigrationConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListTailscaleOAuthMigrationUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+			}
+			err = ValidateListTailscaleOAuthMigrationUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+			}
+			return nil, NewListTailscaleOAuthMigrationUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListTailscaleOAuthMigrationInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+			}
+			err = ValidateListTailscaleOAuthMigrationInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+			}
+			return nil, NewListTailscaleOAuthMigrationInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListTailscaleOAuthMigrationInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+				}
+				err = ValidateListTailscaleOAuthMigrationInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+				}
+				return nil, NewListTailscaleOAuthMigrationInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListTailscaleOAuthMigrationUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+				}
+				err = ValidateListTailscaleOAuthMigrationUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+				}
+				return nil, NewListTailscaleOAuthMigrationUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listTailscaleOAuthMigration", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListTailscaleOAuthMigrationGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listTailscaleOAuthMigration", err)
+			}
+			err = ValidateListTailscaleOAuthMigrationGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listTailscaleOAuthMigration", err)
+			}
+			return nil, NewListTailscaleOAuthMigrationGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listTailscaleOAuthMigration", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRunTailscaleOAuthMigrationStepRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "runTailscaleOAuthMigrationStep" endpoint
+func (c *Client) BuildRunTailscaleOAuthMigrationStepRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RunTailscaleOAuthMigrationStepAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "runTailscaleOAuthMigrationStep", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRunTailscaleOAuthMigrationStepRequest returns an encoder for requests
+// sent to the admin runTailscaleOAuthMigrationStep server.
+func EncodeRunTailscaleOAuthMigrationStepRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.RunTailscaleOAuthMigrationStepPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "runTailscaleOAuthMigrationStep", "*admin.RunTailscaleOAuthMigrationStepPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewRunTailscaleOAuthMigrationStepRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "runTailscaleOAuthMigrationStep", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRunTailscaleOAuthMigrationStepResponse returns a decoder for responses
+// returned by the admin runTailscaleOAuthMigrationStep endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeRunTailscaleOAuthMigrationStepResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRunTailscaleOAuthMigrationStepResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RunTailscaleOAuthMigrationStepResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			err = ValidateRunTailscaleOAuthMigrationStepResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			res := NewRunTailscaleOAuthMigrationStepAdminTailscaleOAuthMigrationOrganizationOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body RunTailscaleOAuthMigrationStepUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			err = ValidateRunTailscaleOAuthMigrationStepUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			return nil, NewRunTailscaleOAuthMigrationStepUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body RunTailscaleOAuthMigrationStepUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			err = ValidateRunTailscaleOAuthMigrationStepUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			return nil, NewRunTailscaleOAuthMigrationStepUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RunTailscaleOAuthMigrationStepForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			err = ValidateRunTailscaleOAuthMigrationStepForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			return nil, NewRunTailscaleOAuthMigrationStepForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RunTailscaleOAuthMigrationStepBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			err = ValidateRunTailscaleOAuthMigrationStepBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			return nil, NewRunTailscaleOAuthMigrationStepBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RunTailscaleOAuthMigrationStepNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			err = ValidateRunTailscaleOAuthMigrationStepNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			return nil, NewRunTailscaleOAuthMigrationStepNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RunTailscaleOAuthMigrationStepConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			err = ValidateRunTailscaleOAuthMigrationStepConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			return nil, NewRunTailscaleOAuthMigrationStepConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RunTailscaleOAuthMigrationStepUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			err = ValidateRunTailscaleOAuthMigrationStepUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			return nil, NewRunTailscaleOAuthMigrationStepUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RunTailscaleOAuthMigrationStepInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			err = ValidateRunTailscaleOAuthMigrationStepInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			return nil, NewRunTailscaleOAuthMigrationStepInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RunTailscaleOAuthMigrationStepInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+				}
+				err = ValidateRunTailscaleOAuthMigrationStepInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+				}
+				return nil, NewRunTailscaleOAuthMigrationStepInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RunTailscaleOAuthMigrationStepUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+				}
+				err = ValidateRunTailscaleOAuthMigrationStepUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+				}
+				return nil, NewRunTailscaleOAuthMigrationStepUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "runTailscaleOAuthMigrationStep", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RunTailscaleOAuthMigrationStepGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			err = ValidateRunTailscaleOAuthMigrationStepGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runTailscaleOAuthMigrationStep", err)
+			}
+			return nil, NewRunTailscaleOAuthMigrationStepGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "runTailscaleOAuthMigrationStep", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetOrganizationEncryptionRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "getOrganizationEncryption" endpoint
+func (c *Client) BuildGetOrganizationEncryptionRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetOrganizationEncryptionAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getOrganizationEncryption", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetOrganizationEncryptionRequest returns an encoder for requests sent
+// to the admin getOrganizationEncryption server.
+func EncodeGetOrganizationEncryptionRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetOrganizationEncryptionPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getOrganizationEncryption", "*admin.GetOrganizationEncryptionPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("organization_id", p.OrganizationID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeGetOrganizationEncryptionResponse returns a decoder for responses
+// returned by the admin getOrganizationEncryption endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeGetOrganizationEncryptionResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetOrganizationEncryptionResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetOrganizationEncryptionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+			}
+			err = ValidateGetOrganizationEncryptionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+			}
+			res := NewGetOrganizationEncryptionAdminOrganizationEncryptionOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body GetOrganizationEncryptionUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+			}
+			err = ValidateGetOrganizationEncryptionUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+			}
+			return nil, NewGetOrganizationEncryptionUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body GetOrganizationEncryptionUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+			}
+			err = ValidateGetOrganizationEncryptionUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+			}
+			return nil, NewGetOrganizationEncryptionUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetOrganizationEncryptionForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+			}
+			err = ValidateGetOrganizationEncryptionForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+			}
+			return nil, NewGetOrganizationEncryptionForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetOrganizationEncryptionBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+			}
+			err = ValidateGetOrganizationEncryptionBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+			}
+			return nil, NewGetOrganizationEncryptionBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetOrganizationEncryptionNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+			}
+			err = ValidateGetOrganizationEncryptionNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+			}
+			return nil, NewGetOrganizationEncryptionNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetOrganizationEncryptionConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+			}
+			err = ValidateGetOrganizationEncryptionConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+			}
+			return nil, NewGetOrganizationEncryptionConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetOrganizationEncryptionUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+			}
+			err = ValidateGetOrganizationEncryptionUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+			}
+			return nil, NewGetOrganizationEncryptionUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetOrganizationEncryptionInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+			}
+			err = ValidateGetOrganizationEncryptionInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+			}
+			return nil, NewGetOrganizationEncryptionInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetOrganizationEncryptionInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+				}
+				err = ValidateGetOrganizationEncryptionInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+				}
+				return nil, NewGetOrganizationEncryptionInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetOrganizationEncryptionUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+				}
+				err = ValidateGetOrganizationEncryptionUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+				}
+				return nil, NewGetOrganizationEncryptionUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getOrganizationEncryption", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetOrganizationEncryptionGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getOrganizationEncryption", err)
+			}
+			err = ValidateGetOrganizationEncryptionGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getOrganizationEncryption", err)
+			}
+			return nil, NewGetOrganizationEncryptionGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getOrganizationEncryption", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListOrganizationEncryptionTransitionsRequest instantiates a HTTP
+// request object with method and path set to call the "admin" service
+// "listOrganizationEncryptionTransitions" endpoint
+func (c *Client) BuildListOrganizationEncryptionTransitionsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListOrganizationEncryptionTransitionsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listOrganizationEncryptionTransitions", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListOrganizationEncryptionTransitionsRequest returns an encoder for
+// requests sent to the admin listOrganizationEncryptionTransitions server.
+func EncodeListOrganizationEncryptionTransitionsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListOrganizationEncryptionTransitionsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listOrganizationEncryptionTransitions", "*admin.ListOrganizationEncryptionTransitionsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		if p.UseCase != nil {
+			values.Add("use_case", *p.UseCase)
+		}
+		if p.State != nil {
+			values.Add("state", *p.State)
+		}
+		values.Add("values", p.Values)
+		values.Add("sort", p.Sort)
+		values.Add("limit", fmt.Sprintf("%v", p.Limit))
+		values.Add("offset", fmt.Sprintf("%v", p.Offset))
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListOrganizationEncryptionTransitionsResponse returns a decoder for
+// responses returned by the admin listOrganizationEncryptionTransitions
+// endpoint. restoreBody controls whether the response body should be restored
+// after having been read.
+// DecodeListOrganizationEncryptionTransitionsResponse may return the following
+// errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListOrganizationEncryptionTransitionsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListOrganizationEncryptionTransitionsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			err = ValidateListOrganizationEncryptionTransitionsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			res := NewListOrganizationEncryptionTransitionsAdminOrganizationEncryptionTransitionListOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body ListOrganizationEncryptionTransitionsUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			err = ValidateListOrganizationEncryptionTransitionsUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			return nil, NewListOrganizationEncryptionTransitionsUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body ListOrganizationEncryptionTransitionsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			err = ValidateListOrganizationEncryptionTransitionsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			return nil, NewListOrganizationEncryptionTransitionsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListOrganizationEncryptionTransitionsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			err = ValidateListOrganizationEncryptionTransitionsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			return nil, NewListOrganizationEncryptionTransitionsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListOrganizationEncryptionTransitionsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			err = ValidateListOrganizationEncryptionTransitionsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			return nil, NewListOrganizationEncryptionTransitionsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListOrganizationEncryptionTransitionsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			err = ValidateListOrganizationEncryptionTransitionsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			return nil, NewListOrganizationEncryptionTransitionsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListOrganizationEncryptionTransitionsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			err = ValidateListOrganizationEncryptionTransitionsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			return nil, NewListOrganizationEncryptionTransitionsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListOrganizationEncryptionTransitionsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			err = ValidateListOrganizationEncryptionTransitionsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			return nil, NewListOrganizationEncryptionTransitionsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListOrganizationEncryptionTransitionsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			err = ValidateListOrganizationEncryptionTransitionsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			return nil, NewListOrganizationEncryptionTransitionsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListOrganizationEncryptionTransitionsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+				}
+				err = ValidateListOrganizationEncryptionTransitionsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+				}
+				return nil, NewListOrganizationEncryptionTransitionsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListOrganizationEncryptionTransitionsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+				}
+				err = ValidateListOrganizationEncryptionTransitionsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+				}
+				return nil, NewListOrganizationEncryptionTransitionsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listOrganizationEncryptionTransitions", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListOrganizationEncryptionTransitionsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			err = ValidateListOrganizationEncryptionTransitionsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listOrganizationEncryptionTransitions", err)
+			}
+			return nil, NewListOrganizationEncryptionTransitionsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listOrganizationEncryptionTransitions", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildEnrollOrganizationEncryptionRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "enrollOrganizationEncryption" endpoint
+func (c *Client) BuildEnrollOrganizationEncryptionRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: EnrollOrganizationEncryptionAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "enrollOrganizationEncryption", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeEnrollOrganizationEncryptionRequest returns an encoder for requests
+// sent to the admin enrollOrganizationEncryption server.
+func EncodeEnrollOrganizationEncryptionRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.EnrollOrganizationEncryptionPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "enrollOrganizationEncryption", "*admin.EnrollOrganizationEncryptionPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewEnrollOrganizationEncryptionRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "enrollOrganizationEncryption", err)
+		}
+		return nil
+	}
+}
+
+// DecodeEnrollOrganizationEncryptionResponse returns a decoder for responses
+// returned by the admin enrollOrganizationEncryption endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeEnrollOrganizationEncryptionResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeEnrollOrganizationEncryptionResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body EnrollOrganizationEncryptionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+			}
+			err = ValidateEnrollOrganizationEncryptionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+			}
+			res := NewEnrollOrganizationEncryptionAdminOrganizationEncryptionUseCaseOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body EnrollOrganizationEncryptionUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+			}
+			err = ValidateEnrollOrganizationEncryptionUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+			}
+			return nil, NewEnrollOrganizationEncryptionUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body EnrollOrganizationEncryptionUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+			}
+			err = ValidateEnrollOrganizationEncryptionUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+			}
+			return nil, NewEnrollOrganizationEncryptionUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body EnrollOrganizationEncryptionForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+			}
+			err = ValidateEnrollOrganizationEncryptionForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+			}
+			return nil, NewEnrollOrganizationEncryptionForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body EnrollOrganizationEncryptionBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+			}
+			err = ValidateEnrollOrganizationEncryptionBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+			}
+			return nil, NewEnrollOrganizationEncryptionBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body EnrollOrganizationEncryptionNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+			}
+			err = ValidateEnrollOrganizationEncryptionNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+			}
+			return nil, NewEnrollOrganizationEncryptionNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body EnrollOrganizationEncryptionConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+			}
+			err = ValidateEnrollOrganizationEncryptionConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+			}
+			return nil, NewEnrollOrganizationEncryptionConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body EnrollOrganizationEncryptionUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+			}
+			err = ValidateEnrollOrganizationEncryptionUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+			}
+			return nil, NewEnrollOrganizationEncryptionUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body EnrollOrganizationEncryptionInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+			}
+			err = ValidateEnrollOrganizationEncryptionInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+			}
+			return nil, NewEnrollOrganizationEncryptionInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body EnrollOrganizationEncryptionInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+				}
+				err = ValidateEnrollOrganizationEncryptionInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+				}
+				return nil, NewEnrollOrganizationEncryptionInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body EnrollOrganizationEncryptionUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+				}
+				err = ValidateEnrollOrganizationEncryptionUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+				}
+				return nil, NewEnrollOrganizationEncryptionUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "enrollOrganizationEncryption", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body EnrollOrganizationEncryptionGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "enrollOrganizationEncryption", err)
+			}
+			err = ValidateEnrollOrganizationEncryptionGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "enrollOrganizationEncryption", err)
+			}
+			return nil, NewEnrollOrganizationEncryptionGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "enrollOrganizationEncryption", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRollbackOrganizationEncryptionRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "rollbackOrganizationEncryption" endpoint
+func (c *Client) BuildRollbackOrganizationEncryptionRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RollbackOrganizationEncryptionAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "rollbackOrganizationEncryption", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRollbackOrganizationEncryptionRequest returns an encoder for requests
+// sent to the admin rollbackOrganizationEncryption server.
+func EncodeRollbackOrganizationEncryptionRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.RollbackOrganizationEncryptionPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "rollbackOrganizationEncryption", "*admin.RollbackOrganizationEncryptionPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewRollbackOrganizationEncryptionRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "rollbackOrganizationEncryption", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRollbackOrganizationEncryptionResponse returns a decoder for responses
+// returned by the admin rollbackOrganizationEncryption endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeRollbackOrganizationEncryptionResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRollbackOrganizationEncryptionResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RollbackOrganizationEncryptionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+			}
+			err = ValidateRollbackOrganizationEncryptionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+			}
+			res := NewRollbackOrganizationEncryptionAdminOrganizationEncryptionUseCaseOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body RollbackOrganizationEncryptionUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+			}
+			err = ValidateRollbackOrganizationEncryptionUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+			}
+			return nil, NewRollbackOrganizationEncryptionUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body RollbackOrganizationEncryptionUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+			}
+			err = ValidateRollbackOrganizationEncryptionUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+			}
+			return nil, NewRollbackOrganizationEncryptionUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RollbackOrganizationEncryptionForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+			}
+			err = ValidateRollbackOrganizationEncryptionForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+			}
+			return nil, NewRollbackOrganizationEncryptionForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RollbackOrganizationEncryptionBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+			}
+			err = ValidateRollbackOrganizationEncryptionBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+			}
+			return nil, NewRollbackOrganizationEncryptionBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RollbackOrganizationEncryptionNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+			}
+			err = ValidateRollbackOrganizationEncryptionNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+			}
+			return nil, NewRollbackOrganizationEncryptionNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RollbackOrganizationEncryptionConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+			}
+			err = ValidateRollbackOrganizationEncryptionConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+			}
+			return nil, NewRollbackOrganizationEncryptionConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RollbackOrganizationEncryptionUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+			}
+			err = ValidateRollbackOrganizationEncryptionUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+			}
+			return nil, NewRollbackOrganizationEncryptionUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RollbackOrganizationEncryptionInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+			}
+			err = ValidateRollbackOrganizationEncryptionInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+			}
+			return nil, NewRollbackOrganizationEncryptionInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RollbackOrganizationEncryptionInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+				}
+				err = ValidateRollbackOrganizationEncryptionInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+				}
+				return nil, NewRollbackOrganizationEncryptionInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RollbackOrganizationEncryptionUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+				}
+				err = ValidateRollbackOrganizationEncryptionUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+				}
+				return nil, NewRollbackOrganizationEncryptionUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "rollbackOrganizationEncryption", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RollbackOrganizationEncryptionGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "rollbackOrganizationEncryption", err)
+			}
+			err = ValidateRollbackOrganizationEncryptionGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "rollbackOrganizationEncryption", err)
+			}
+			return nil, NewRollbackOrganizationEncryptionGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "rollbackOrganizationEncryption", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRunOrganizationEncryptionRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "runOrganizationEncryption" endpoint
+func (c *Client) BuildRunOrganizationEncryptionRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RunOrganizationEncryptionAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "runOrganizationEncryption", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRunOrganizationEncryptionRequest returns an encoder for requests sent
+// to the admin runOrganizationEncryption server.
+func EncodeRunOrganizationEncryptionRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.RunOrganizationEncryptionPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "runOrganizationEncryption", "*admin.RunOrganizationEncryptionPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewRunOrganizationEncryptionRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "runOrganizationEncryption", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRunOrganizationEncryptionResponse returns a decoder for responses
+// returned by the admin runOrganizationEncryption endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeRunOrganizationEncryptionResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRunOrganizationEncryptionResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RunOrganizationEncryptionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+			}
+			err = ValidateRunOrganizationEncryptionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+			}
+			res := NewRunOrganizationEncryptionAdminOrganizationEncryptionUseCaseOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body RunOrganizationEncryptionUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+			}
+			err = ValidateRunOrganizationEncryptionUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+			}
+			return nil, NewRunOrganizationEncryptionUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body RunOrganizationEncryptionUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+			}
+			err = ValidateRunOrganizationEncryptionUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+			}
+			return nil, NewRunOrganizationEncryptionUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RunOrganizationEncryptionForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+			}
+			err = ValidateRunOrganizationEncryptionForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+			}
+			return nil, NewRunOrganizationEncryptionForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RunOrganizationEncryptionBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+			}
+			err = ValidateRunOrganizationEncryptionBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+			}
+			return nil, NewRunOrganizationEncryptionBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RunOrganizationEncryptionNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+			}
+			err = ValidateRunOrganizationEncryptionNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+			}
+			return nil, NewRunOrganizationEncryptionNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RunOrganizationEncryptionConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+			}
+			err = ValidateRunOrganizationEncryptionConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+			}
+			return nil, NewRunOrganizationEncryptionConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RunOrganizationEncryptionUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+			}
+			err = ValidateRunOrganizationEncryptionUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+			}
+			return nil, NewRunOrganizationEncryptionUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RunOrganizationEncryptionInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+			}
+			err = ValidateRunOrganizationEncryptionInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+			}
+			return nil, NewRunOrganizationEncryptionInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RunOrganizationEncryptionInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+				}
+				err = ValidateRunOrganizationEncryptionInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+				}
+				return nil, NewRunOrganizationEncryptionInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RunOrganizationEncryptionUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+				}
+				err = ValidateRunOrganizationEncryptionUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+				}
+				return nil, NewRunOrganizationEncryptionUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "runOrganizationEncryption", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RunOrganizationEncryptionGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "runOrganizationEncryption", err)
+			}
+			err = ValidateRunOrganizationEncryptionGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "runOrganizationEncryption", err)
+			}
+			return nil, NewRunOrganizationEncryptionGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "runOrganizationEncryption", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildFinalizeOrganizationEncryptionRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "finalizeOrganizationEncryption" endpoint
+func (c *Client) BuildFinalizeOrganizationEncryptionRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: FinalizeOrganizationEncryptionAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "finalizeOrganizationEncryption", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeFinalizeOrganizationEncryptionRequest returns an encoder for requests
+// sent to the admin finalizeOrganizationEncryption server.
+func EncodeFinalizeOrganizationEncryptionRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.FinalizeOrganizationEncryptionPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "finalizeOrganizationEncryption", "*admin.FinalizeOrganizationEncryptionPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewFinalizeOrganizationEncryptionRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "finalizeOrganizationEncryption", err)
+		}
+		return nil
+	}
+}
+
+// DecodeFinalizeOrganizationEncryptionResponse returns a decoder for responses
+// returned by the admin finalizeOrganizationEncryption endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeFinalizeOrganizationEncryptionResponse may return the following errors:
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeFinalizeOrganizationEncryptionResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body FinalizeOrganizationEncryptionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+			}
+			err = ValidateFinalizeOrganizationEncryptionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+			}
+			res := NewFinalizeOrganizationEncryptionAdminOrganizationEncryptionFinalizeResultOK(&body)
+			return res, nil
+		case http.StatusServiceUnavailable:
+			var (
+				body FinalizeOrganizationEncryptionUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+			}
+			err = ValidateFinalizeOrganizationEncryptionUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+			}
+			return nil, NewFinalizeOrganizationEncryptionUnavailable(&body)
+		case http.StatusUnauthorized:
+			var (
+				body FinalizeOrganizationEncryptionUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+			}
+			err = ValidateFinalizeOrganizationEncryptionUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+			}
+			return nil, NewFinalizeOrganizationEncryptionUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body FinalizeOrganizationEncryptionForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+			}
+			err = ValidateFinalizeOrganizationEncryptionForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+			}
+			return nil, NewFinalizeOrganizationEncryptionForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body FinalizeOrganizationEncryptionBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+			}
+			err = ValidateFinalizeOrganizationEncryptionBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+			}
+			return nil, NewFinalizeOrganizationEncryptionBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body FinalizeOrganizationEncryptionNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+			}
+			err = ValidateFinalizeOrganizationEncryptionNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+			}
+			return nil, NewFinalizeOrganizationEncryptionNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body FinalizeOrganizationEncryptionConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+			}
+			err = ValidateFinalizeOrganizationEncryptionConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+			}
+			return nil, NewFinalizeOrganizationEncryptionConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body FinalizeOrganizationEncryptionUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+			}
+			err = ValidateFinalizeOrganizationEncryptionUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+			}
+			return nil, NewFinalizeOrganizationEncryptionUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body FinalizeOrganizationEncryptionInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+			}
+			err = ValidateFinalizeOrganizationEncryptionInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+			}
+			return nil, NewFinalizeOrganizationEncryptionInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body FinalizeOrganizationEncryptionInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+				}
+				err = ValidateFinalizeOrganizationEncryptionInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+				}
+				return nil, NewFinalizeOrganizationEncryptionInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body FinalizeOrganizationEncryptionUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+				}
+				err = ValidateFinalizeOrganizationEncryptionUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+				}
+				return nil, NewFinalizeOrganizationEncryptionUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "finalizeOrganizationEncryption", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body FinalizeOrganizationEncryptionGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "finalizeOrganizationEncryption", err)
+			}
+			err = ValidateFinalizeOrganizationEncryptionGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "finalizeOrganizationEncryption", err)
+			}
+			return nil, NewFinalizeOrganizationEncryptionGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "finalizeOrganizationEncryption", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// unmarshalAdminTrialCardSharingOrganizationResponseBodyToAdminAdminTrialCardSharingOrganization
+// builds a value of type *admin.AdminTrialCardSharingOrganization from a value
+// of type *AdminTrialCardSharingOrganizationResponseBody.
+func unmarshalAdminTrialCardSharingOrganizationResponseBodyToAdminAdminTrialCardSharingOrganization(v *AdminTrialCardSharingOrganizationResponseBody) *admin.AdminTrialCardSharingOrganization {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminTrialCardSharingOrganization{
+		ID:              *v.ID,
+		Name:            *v.Name,
+		Slug:            *v.Slug,
+		CardAddedAt:     *v.CardAddedAt,
+		RejectionReason: v.RejectionReason,
+	}
+
+	return res
+}
+
+// unmarshalAdminResolvedOrganizationResponseBodyToAdminAdminResolvedOrganization
+// builds a value of type *admin.AdminResolvedOrganization from a value of type
+// *AdminResolvedOrganizationResponseBody.
+func unmarshalAdminResolvedOrganizationResponseBodyToAdminAdminResolvedOrganization(v *AdminResolvedOrganizationResponseBody) *admin.AdminResolvedOrganization {
+	res := &admin.AdminResolvedOrganization{
+		ID:          *v.ID,
+		Name:        *v.Name,
+		Slug:        *v.Slug,
+		AccountType: *v.AccountType,
+		Whitelisted: *v.Whitelisted,
+		DisabledAt:  v.DisabledAt,
+	}
+
+	return res
+}
+
 // unmarshalAdminOrganizationMemberResponseBodyToAdminAdminOrganizationMember
 // builds a value of type *admin.AdminOrganizationMember from a value of type
 // *AdminOrganizationMemberResponseBody.
@@ -25009,21 +35130,23 @@ func unmarshalAdminProjectResponseBodyToAdminAdminProject(v *AdminProjectRespons
 // type *admin.AdminMcpServer from a value of type *AdminMcpServerResponseBody.
 func unmarshalAdminMcpServerResponseBodyToAdminAdminMcpServer(v *AdminMcpServerResponseBody) *admin.AdminMcpServer {
 	res := &admin.AdminMcpServer{
-		ID:         *v.ID,
-		Name:       *v.Name,
-		URL:        v.URL,
-		Visibility: *v.Visibility,
-		Source:     *v.Source,
-		CreatedAt:  *v.CreatedAt,
+		ID:          *v.ID,
+		Name:        *v.Name,
+		URL:         v.URL,
+		UpstreamURL: v.UpstreamURL,
+		Visibility:  *v.Visibility,
+		Source:      *v.Source,
+		CreatedAt:   *v.CreatedAt,
 	}
 
 	return res
 }
 
-// unmarshalAuditLogResponseBodyToAdminAuditLog builds a value of type
-// *admin.AuditLog from a value of type *AuditLogResponseBody.
-func unmarshalAuditLogResponseBodyToAdminAuditLog(v *AuditLogResponseBody) *admin.AuditLog {
-	res := &admin.AuditLog{
+// unmarshalAdminAuditLogResponseBodyToAdminAdminAuditLog builds a value of
+// type *admin.AdminAuditLog from a value of type *AdminAuditLogResponseBody.
+func unmarshalAdminAuditLogResponseBodyToAdminAdminAuditLog(v *AdminAuditLogResponseBody) *admin.AdminAuditLog {
+	res := &admin.AdminAuditLog{
+		IsInternal:         v.IsInternal,
 		ID:                 *v.ID,
 		ProjectID:          v.ProjectID,
 		ProjectSlug:        v.ProjectSlug,
@@ -25034,6 +35157,7 @@ func unmarshalAuditLogResponseBodyToAdminAuditLog(v *AuditLogResponseBody) *admi
 		Action:             *v.Action,
 		ActingSurface:      *v.ActingSurface,
 		ActingClientID:     v.ActingClientID,
+		Category:           v.Category,
 		SubjectID:          *v.SubjectID,
 		SubjectType:        *v.SubjectType,
 		SubjectDisplayName: v.SubjectDisplayName,
@@ -25112,11 +35236,23 @@ func unmarshalAdminOrganizationResponseBodyToAdminAdminOrganization(v *AdminOrga
 		TrialEndsAt:                    v.TrialEndsAt,
 		TrialConvertedAt:               v.TrialConvertedAt,
 		TrialDemotedAt:                 v.TrialDemotedAt,
+		TrialCardAddedAt:               v.TrialCardAddedAt,
+		TrialCardRejectionReason:       v.TrialCardRejectionReason,
 		AdoptionDashboardURL:           v.AdoptionDashboardURL,
 		MemberCount:                    *v.MemberCount,
 		CreationSource:                 v.CreationSource,
 		CreatedAt:                      *v.CreatedAt,
 		UpdatedAt:                      *v.UpdatedAt,
+	}
+	if v.OrganizationsSharingTrialCard != nil {
+		res.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(v.OrganizationsSharingTrialCard))
+		for i, val := range v.OrganizationsSharingTrialCard {
+			if val == nil {
+				res.OrganizationsSharingTrialCard[i] = nil
+				continue
+			}
+			res.OrganizationsSharingTrialCard[i] = unmarshalAdminTrialCardSharingOrganizationResponseBodyToAdminAdminTrialCardSharingOrganization(val)
+		}
 	}
 
 	return res
@@ -25787,6 +35923,7 @@ func unmarshalSupportCoverageCellResponseBodyToAdminSupportCoverageCell(v *Suppo
 		Surface:    *v.Surface,
 		Status:     *v.Status,
 		Value:      *v.Value,
+		Unit:       *v.Unit,
 		Detail:     *v.Detail,
 		LastSeen:   v.LastSeen,
 	}
@@ -25995,6 +36132,65 @@ func unmarshalAdminMcpServerHealthRemoteSessionsResponseBodyToAdminAdminMcpServe
 	return res
 }
 
+// unmarshalAdminMcpServerResourceScopesResponseBodyToAdminAdminMcpServerResourceScopes
+// builds a value of type *admin.AdminMcpServerResourceScopes from a value of
+// type *AdminMcpServerResourceScopesResponseBody.
+func unmarshalAdminMcpServerResourceScopesResponseBodyToAdminAdminMcpServerResourceScopes(v *AdminMcpServerResourceScopesResponseBody) *admin.AdminMcpServerResourceScopes {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminMcpServerResourceScopes{
+		ResourceURL:           *v.ResourceURL,
+		AdvertisedScopesKnown: *v.AdvertisedScopesKnown,
+		SharedServerCount:     *v.SharedServerCount,
+	}
+	res.PinnedScopes = make([]string, len(v.PinnedScopes))
+	for i, val := range v.PinnedScopes {
+		res.PinnedScopes[i] = val
+	}
+	if v.AdvertisedScopes != nil {
+		res.AdvertisedScopes = make([]string, len(v.AdvertisedScopes))
+		for i, val := range v.AdvertisedScopes {
+			res.AdvertisedScopes[i] = val
+		}
+	}
+	res.ChallengeScopes = make([]string, len(v.ChallengeScopes))
+	for i, val := range v.ChallengeScopes {
+		res.ChallengeScopes[i] = val
+	}
+	res.Clients = make([]*admin.AdminMcpServerResourceScopeClient, len(v.Clients))
+	for i, val := range v.Clients {
+		if val == nil {
+			res.Clients[i] = nil
+			continue
+		}
+		res.Clients[i] = unmarshalAdminMcpServerResourceScopeClientResponseBodyToAdminAdminMcpServerResourceScopeClient(val)
+	}
+
+	return res
+}
+
+// unmarshalAdminMcpServerResourceScopeClientResponseBodyToAdminAdminMcpServerResourceScopeClient
+// builds a value of type *admin.AdminMcpServerResourceScopeClient from a value
+// of type *AdminMcpServerResourceScopeClientResponseBody.
+func unmarshalAdminMcpServerResourceScopeClientResponseBodyToAdminAdminMcpServerResourceScopeClient(v *AdminMcpServerResourceScopeClientResponseBody) *admin.AdminMcpServerResourceScopeClient {
+	res := &admin.AdminMcpServerResourceScopeClient{
+		ClientID:       *v.ClientID,
+		ScopeSource:    *v.ScopeSource,
+		PinWouldDecide: *v.PinWouldDecide,
+	}
+	res.RequestedScopes = make([]string, len(v.RequestedScopes))
+	for i, val := range v.RequestedScopes {
+		res.RequestedScopes[i] = val
+	}
+	res.UnadvertisedPinnedScopes = make([]string, len(v.UnadvertisedPinnedScopes))
+	for i, val := range v.UnadvertisedPinnedScopes {
+		res.UnadvertisedPinnedScopes[i] = val
+	}
+
+	return res
+}
+
 // unmarshalAdminMcpServerHealthUpstreamAuthResponseBodyToAdminAdminMcpServerHealthUpstreamAuth
 // builds a value of type *admin.AdminMcpServerHealthUpstreamAuth from a value
 // of type *AdminMcpServerHealthUpstreamAuthResponseBody.
@@ -26004,7 +36200,7 @@ func unmarshalAdminMcpServerHealthUpstreamAuthResponseBodyToAdminAdminMcpServerH
 	}
 	res := &admin.AdminMcpServerHealthUpstreamAuth{
 		Status:               *v.Status,
-		RequiresUpstreamAuth: v.RequiresUpstreamAuth,
+		RequiresUpstreamAuth: *v.RequiresUpstreamAuth,
 	}
 	res.AuthClients = make([]*admin.AdminMcpServerHealthAuthClient, len(v.AuthClients))
 	for i, val := range v.AuthClients {
@@ -26130,85 +36326,50 @@ func unmarshalAdminDeviceAgentCellResponseBodyToAdminAdminDeviceAgentCell(v *Adm
 	return res
 }
 
-// unmarshalAdminExternalMcpMigrationCandidateResponseBodyToAdminAdminExternalMcpMigrationCandidate
-// builds a value of type *admin.AdminExternalMcpMigrationCandidate from a
-// value of type *AdminExternalMcpMigrationCandidateResponseBody.
-func unmarshalAdminExternalMcpMigrationCandidateResponseBodyToAdminAdminExternalMcpMigrationCandidate(v *AdminExternalMcpMigrationCandidateResponseBody) *admin.AdminExternalMcpMigrationCandidate {
-	res := &admin.AdminExternalMcpMigrationCandidate{
-		ToolsetID:        *v.ToolsetID,
-		OrganizationID:   *v.OrganizationID,
-		OrganizationName: *v.OrganizationName,
-		OrganizationSlug: *v.OrganizationSlug,
-		ProjectID:        *v.ProjectID,
-		ProjectName:      *v.ProjectName,
-		ProjectSlug:      *v.ProjectSlug,
-		ServerName:       *v.ServerName,
-		McpSlug:          v.McpSlug,
-		RemoteURL:        v.RemoteURL,
-		ReplacementURL:   v.ReplacementURL,
-		SignInProvider:   v.SignInProvider,
-		ToolCalls:        v.ToolCalls,
-		Action:           *v.Action,
-	}
-	res.DeleteReasons = make([]string, len(v.DeleteReasons))
-	for i, val := range v.DeleteReasons {
-		res.DeleteReasons[i] = val
-	}
-	res.Blockers = make([]string, len(v.Blockers))
-	for i, val := range v.Blockers {
-		res.Blockers[i] = val
-	}
-	res.Warnings = make([]string, len(v.Warnings))
-	for i, val := range v.Warnings {
-		res.Warnings[i] = val
+// unmarshalAdminHookFleetVersionResponseBodyToAdminAdminHookFleetVersion
+// builds a value of type *admin.AdminHookFleetVersion from a value of type
+// *AdminHookFleetVersionResponseBody.
+func unmarshalAdminHookFleetVersionResponseBodyToAdminAdminHookFleetVersion(v *AdminHookFleetVersionResponseBody) *admin.AdminHookFleetVersion {
+	res := &admin.AdminHookFleetVersion{
+		Version:  *v.Version,
+		Status:   *v.Status,
+		Installs: *v.Installs,
 	}
 
 	return res
 }
 
-// marshalAdminAdminExternalMcpMigrationRequestToAdminExternalMcpMigrationRequestRequestBody
-// builds a value of type *AdminExternalMcpMigrationRequestRequestBody from a
-// value of type *admin.AdminExternalMcpMigrationRequest.
-func marshalAdminAdminExternalMcpMigrationRequestToAdminExternalMcpMigrationRequestRequestBody(v *admin.AdminExternalMcpMigrationRequest) *AdminExternalMcpMigrationRequestRequestBody {
-	res := &AdminExternalMcpMigrationRequestRequestBody{
-		ToolsetID: v.ToolsetID,
+// unmarshalAdminHookFleetBucketResponseBodyToAdminAdminHookFleetBucket builds
+// a value of type *admin.AdminHookFleetBucket from a value of type
+// *AdminHookFleetBucketResponseBody.
+func unmarshalAdminHookFleetBucketResponseBodyToAdminAdminHookFleetBucket(v *AdminHookFleetBucketResponseBody) *admin.AdminHookFleetBucket {
+	res := &admin.AdminHookFleetBucket{
+		Value:    *v.Value,
+		Installs: *v.Installs,
+		Events:   *v.Events,
 	}
 
 	return res
 }
 
-// marshalAdminExternalMcpMigrationRequestRequestBodyToAdminAdminExternalMcpMigrationRequest
-// builds a value of type *admin.AdminExternalMcpMigrationRequest from a value
-// of type *AdminExternalMcpMigrationRequestRequestBody.
-func marshalAdminExternalMcpMigrationRequestRequestBodyToAdminAdminExternalMcpMigrationRequest(v *AdminExternalMcpMigrationRequestRequestBody) *admin.AdminExternalMcpMigrationRequest {
-	res := &admin.AdminExternalMcpMigrationRequest{
-		ToolsetID: v.ToolsetID,
-	}
-
-	return res
-}
-
-// unmarshalAdminExternalMcpMigrationOutcomeResponseBodyToAdminAdminExternalMcpMigrationOutcome
-// builds a value of type *admin.AdminExternalMcpMigrationOutcome from a value
-// of type *AdminExternalMcpMigrationOutcomeResponseBody.
-func unmarshalAdminExternalMcpMigrationOutcomeResponseBodyToAdminAdminExternalMcpMigrationOutcome(v *AdminExternalMcpMigrationOutcomeResponseBody) *admin.AdminExternalMcpMigrationOutcome {
-	res := &admin.AdminExternalMcpMigrationOutcome{
-		ToolsetID:         *v.ToolsetID,
-		Action:            v.Action,
-		MigrationStatus:   *v.MigrationStatus,
-		Reason:            v.Reason,
-		McpSlug:           v.McpSlug,
-		McpServerID:       v.McpServerID,
-		RemoteMcpServerID: v.RemoteMcpServerID,
-		RemoteURL:         v.RemoteURL,
-	}
-	res.Actions = make([]string, len(v.Actions))
-	for i, val := range v.Actions {
-		res.Actions[i] = val
-	}
-	res.Warnings = make([]string, len(v.Warnings))
-	for i, val := range v.Warnings {
-		res.Warnings[i] = val
+// unmarshalAdminHookFleetInstallResponseBodyToAdminAdminHookFleetInstall
+// builds a value of type *admin.AdminHookFleetInstall from a value of type
+// *AdminHookFleetInstallResponseBody.
+func unmarshalAdminHookFleetInstallResponseBodyToAdminAdminHookFleetInstall(v *AdminHookFleetInstallResponseBody) *admin.AdminHookFleetInstall {
+	res := &admin.AdminHookFleetInstall{
+		ProjectID:          *v.ProjectID,
+		UserEmail:          *v.UserEmail,
+		Hostname:           *v.Hostname,
+		Harness:            *v.Harness,
+		Version:            *v.Version,
+		VersionStatus:      *v.VersionStatus,
+		EndpointGeneration: *v.EndpointGeneration,
+		InstallRoute:       *v.InstallRoute,
+		FirstSeen:          *v.FirstSeen,
+		LastSeen:           *v.LastSeen,
+		Events:             *v.Events,
+		Errors:             *v.Errors,
+		Quiet:              *v.Quiet,
 	}
 
 	return res
@@ -26227,6 +36388,8 @@ func unmarshalAdminRegistryPromotionCandidateResponseBodyToAdminAdminRegistryPro
 		SourceName:             v.SourceName,
 		CreatedAt:              *v.CreatedAt,
 		CurationRevision:       *v.CurationRevision,
+		SetupGuidesVersion:     v.SetupGuidesVersion,
+		EndpointGuideSlug:      v.EndpointGuideSlug,
 		SourceRevision:         *v.SourceRevision,
 		Eligible:               *v.Eligible,
 		CanOverrideEligibility: *v.CanOverrideEligibility,
@@ -26252,6 +36415,16 @@ func unmarshalAdminRegistryPromotionCandidateResponseBodyToAdminAdminRegistryPro
 	if v.SuggestedMetadata != nil {
 		res.SuggestedMetadata = unmarshalAdminRegistryPromotionSuggestionsResponseBodyToAdminAdminRegistryPromotionSuggestions(v.SuggestedMetadata)
 	}
+	if v.SetupGuides != nil {
+		res.SetupGuides = make([]*admin.AdminRegistryPromotionSetupGuide, len(v.SetupGuides))
+		for i, val := range v.SetupGuides {
+			if val == nil {
+				res.SetupGuides[i] = nil
+				continue
+			}
+			res.SetupGuides[i] = unmarshalAdminRegistryPromotionSetupGuideResponseBodyToAdminAdminRegistryPromotionSetupGuide(val)
+		}
+	}
 	if v.AuthDiscovery != nil {
 		res.AuthDiscovery = unmarshalAdminRegistryPromotionAuthDiscoveryResponseBodyToAdminAdminRegistryPromotionAuthDiscovery(v.AuthDiscovery)
 	}
@@ -26274,6 +36447,21 @@ func unmarshalAdminRegistryPromotionSuggestionsResponseBodyToAdminAdminRegistryP
 		DocumentationURL:  v.DocumentationURL,
 		DocsSlug:          v.DocsSlug,
 		AuthMode:          v.AuthMode,
+	}
+
+	return res
+}
+
+// unmarshalAdminRegistryPromotionSetupGuideResponseBodyToAdminAdminRegistryPromotionSetupGuide
+// builds a value of type *admin.AdminRegistryPromotionSetupGuide from a value
+// of type *AdminRegistryPromotionSetupGuideResponseBody.
+func unmarshalAdminRegistryPromotionSetupGuideResponseBodyToAdminAdminRegistryPromotionSetupGuide(v *AdminRegistryPromotionSetupGuideResponseBody) *admin.AdminRegistryPromotionSetupGuide {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminRegistryPromotionSetupGuide{
+		Slug:  *v.Slug,
+		Title: *v.Title,
 	}
 
 	return res
@@ -26579,6 +36767,31 @@ func unmarshalAdminSignupOfferResponseBodyToAdminAdminSignupOffer(v *AdminSignup
 	return res
 }
 
+// unmarshalAdminPlatformMCPFeedbackResponseBodyToAdminAdminPlatformMCPFeedback
+// builds a value of type *admin.AdminPlatformMCPFeedback from a value of type
+// *AdminPlatformMCPFeedbackResponseBody.
+func unmarshalAdminPlatformMCPFeedbackResponseBodyToAdminAdminPlatformMCPFeedback(v *AdminPlatformMCPFeedbackResponseBody) *admin.AdminPlatformMCPFeedback {
+	res := &admin.AdminPlatformMCPFeedback{
+		ID:               *v.ID,
+		OrganizationID:   *v.OrganizationID,
+		OrganizationName: v.OrganizationName,
+		OrganizationSlug: v.OrganizationSlug,
+		SubjectUrn:       *v.SubjectUrn,
+		UserEmail:        v.UserEmail,
+		Category:         *v.Category,
+		Rating:           v.Rating,
+		Success:          v.Success,
+		ToolName:         v.ToolName,
+		FailureCategory:  v.FailureCategory,
+		Note:             v.Note,
+		DeliveryState:    *v.DeliveryState,
+		CreatedAt:        *v.CreatedAt,
+		ExpiresAt:        *v.ExpiresAt,
+	}
+
+	return res
+}
+
 // unmarshalAdminCustomerUsageResponseBodyToAdminAdminCustomerUsage builds a
 // value of type *admin.AdminCustomerUsage from a value of type
 // *AdminCustomerUsageResponseBody.
@@ -26827,9 +37040,10 @@ func unmarshalAdminUpstreamOAuthMigrationExecutionProfilesResponseBodyToAdminAdm
 		return nil
 	}
 	res := &admin.AdminUpstreamOAuthMigrationExecutionProfiles{
-		Complete:        *v.Complete,
-		Targets:         *v.Targets,
-		PendingVersions: *v.PendingVersions,
+		Complete:            *v.Complete,
+		Targets:             *v.Targets,
+		PendingVersions:     *v.PendingVersions,
+		UnexercisedVersions: v.UnexercisedVersions,
 	}
 	res.Gaps = make([]*admin.AdminUpstreamOAuthMigrationExecutionProfileGap, len(v.Gaps))
 	for i, val := range v.Gaps {
@@ -26881,13 +37095,14 @@ func unmarshalAdminUpstreamAuthEnforcementResponseBodyToAdminAdminUpstreamAuthEn
 // of type *AdminUpstreamOAuthMigrationStatusResponseBody.
 func unmarshalAdminUpstreamOAuthMigrationStatusResponseBodyToAdminAdminUpstreamOAuthMigrationStatus(v *AdminUpstreamOAuthMigrationStatusResponseBody) *admin.AdminUpstreamOAuthMigrationStatus {
 	res := &admin.AdminUpstreamOAuthMigrationStatus{
-		OrganizationID:       *v.OrganizationID,
-		Migrated:             *v.Migrated,
-		Servers:              *v.Servers,
-		PendingAssociations:  *v.PendingAssociations,
-		Credentials:          *v.Credentials,
-		PendingSelections:    *v.PendingSelections,
-		ReconnectCredentials: *v.ReconnectCredentials,
+		OrganizationID:          *v.OrganizationID,
+		Migrated:                *v.Migrated,
+		Servers:                 *v.Servers,
+		PendingAssociations:     *v.PendingAssociations,
+		Credentials:             *v.Credentials,
+		PendingSelections:       *v.PendingSelections,
+		ConsentScopedSelections: v.ConsentScopedSelections,
+		ReconnectCredentials:    *v.ReconnectCredentials,
 	}
 	res.UnresolvedServers = make([]*admin.AdminUpstreamOAuthMigrationServer, len(v.UnresolvedServers))
 	for i, val := range v.UnresolvedServers {
@@ -26905,6 +37120,497 @@ func unmarshalAdminUpstreamOAuthMigrationStatusResponseBodyToAdminAdminUpstreamO
 	}
 	if v.Enforcement != nil {
 		res.Enforcement = unmarshalAdminUpstreamAuthEnforcementResponseBodyToAdminAdminUpstreamAuthEnforcement(v.Enforcement)
+	}
+
+	return res
+}
+
+// unmarshalAdminMarketplaceTokenBackfillResponseBodyToAdminAdminMarketplaceTokenBackfill
+// builds a value of type *admin.AdminMarketplaceTokenBackfill from a value of
+// type *AdminMarketplaceTokenBackfillResponseBody.
+func unmarshalAdminMarketplaceTokenBackfillResponseBodyToAdminAdminMarketplaceTokenBackfill(v *AdminMarketplaceTokenBackfillResponseBody) *admin.AdminMarketplaceTokenBackfill {
+	res := &admin.AdminMarketplaceTokenBackfill{
+		Attributed:           *v.Attributed,
+		Moved:                *v.Moved,
+		Skipped:              *v.Skipped,
+		NeedsOrganizationKey: *v.NeedsOrganizationKey,
+		Unattributed:         *v.Unattributed,
+		Legacy:               *v.Legacy,
+		Hashed:               *v.Hashed,
+		MissingOrganization:  *v.MissingOrganization,
+	}
+
+	return res
+}
+
+// unmarshalAdminRunnerKeyOrganizationBackfillResponseBodyToAdminAdminRunnerKeyOrganizationBackfill
+// builds a value of type *admin.AdminRunnerKeyOrganizationBackfill from a
+// value of type *AdminRunnerKeyOrganizationBackfillResponseBody.
+func unmarshalAdminRunnerKeyOrganizationBackfillResponseBodyToAdminAdminRunnerKeyOrganizationBackfill(v *AdminRunnerKeyOrganizationBackfillResponseBody) *admin.AdminRunnerKeyOrganizationBackfill {
+	res := &admin.AdminRunnerKeyOrganizationBackfill{
+		Filled:              *v.Filled,
+		Pending:             *v.Pending,
+		MissingOrganization: *v.MissingOrganization,
+	}
+
+	return res
+}
+
+// unmarshalAdminSecretBackfillOrganizationResponseBodyToAdminAdminSecretBackfillOrganization
+// builds a value of type *admin.AdminSecretBackfillOrganization from a value
+// of type *AdminSecretBackfillOrganizationResponseBody.
+func unmarshalAdminSecretBackfillOrganizationResponseBodyToAdminAdminSecretBackfillOrganization(v *AdminSecretBackfillOrganizationResponseBody) *admin.AdminSecretBackfillOrganization {
+	res := &admin.AdminSecretBackfillOrganization{
+		OrganizationID:          *v.OrganizationID,
+		Name:                    *v.Name,
+		Slug:                    *v.Slug,
+		LegacyTokens:            *v.LegacyTokens,
+		UnattributedConnections: *v.UnattributedConnections,
+		PendingRunnerKeys:       *v.PendingRunnerKeys,
+	}
+
+	return res
+}
+
+// unmarshalAdminCustomDomainResponseBodyToAdminAdminCustomDomain builds a
+// value of type *admin.AdminCustomDomain from a value of type
+// *AdminCustomDomainResponseBody.
+func unmarshalAdminCustomDomainResponseBodyToAdminAdminCustomDomain(v *AdminCustomDomainResponseBody) *admin.AdminCustomDomain {
+	res := &admin.AdminCustomDomain{
+		ID:                     *v.ID,
+		OrganizationID:         *v.OrganizationID,
+		OrganizationName:       *v.OrganizationName,
+		OrganizationSlug:       *v.OrganizationSlug,
+		Domain:                 *v.Domain,
+		Verified:               *v.Verified,
+		Activated:              *v.Activated,
+		DNSTargetToken:         v.DNSTargetToken,
+		DNSTarget:              v.DNSTarget,
+		DNSRoutingMethod:       v.DNSRoutingMethod,
+		DNSConfigurationStatus: v.DNSConfigurationStatus,
+		DNSCheckedAt:           v.DNSCheckedAt,
+		HealthStatus:           v.HealthStatus,
+		HealthIssue:            v.HealthIssue,
+		HealthCheckedAt:        v.HealthCheckedAt,
+		CreatedAt:              *v.CreatedAt,
+	}
+
+	return res
+}
+
+// unmarshalExternalCredentialSummaryResponseBodyToAdminExternalCredentialSummary
+// builds a value of type *admin.ExternalCredentialSummary from a value of type
+// *ExternalCredentialSummaryResponseBody.
+func unmarshalExternalCredentialSummaryResponseBodyToAdminExternalCredentialSummary(v *ExternalCredentialSummaryResponseBody) *admin.ExternalCredentialSummary {
+	res := &admin.ExternalCredentialSummary{
+		ID:             *v.ID,
+		OrganizationID: *v.OrganizationID,
+		Provider:       *v.Provider,
+		Name:           *v.Name,
+		CreatedAt:      *v.CreatedAt,
+		UpdatedAt:      *v.UpdatedAt,
+	}
+
+	return res
+}
+
+// unmarshalAdminMemoryEvalRunConfigResponseBodyToAdminAdminMemoryEvalRunConfig
+// builds a value of type *admin.AdminMemoryEvalRunConfig from a value of type
+// *AdminMemoryEvalRunConfigResponseBody.
+func unmarshalAdminMemoryEvalRunConfigResponseBodyToAdminAdminMemoryEvalRunConfig(v *AdminMemoryEvalRunConfigResponseBody) *admin.AdminMemoryEvalRunConfig {
+	res := &admin.AdminMemoryEvalRunConfig{
+		JudgeModel:   *v.JudgeModel,
+		SummaryModel: *v.SummaryModel,
+		DigestModel:  *v.DigestModel,
+		Runs:         *v.Runs,
+	}
+	res.AnswerModels = make([]string, len(v.AnswerModels))
+	for i, val := range v.AnswerModels {
+		res.AnswerModels[i] = val
+	}
+
+	return res
+}
+
+// unmarshalAdminMemoryEvalRunResponseBodyToAdminAdminMemoryEvalRun builds a
+// value of type *admin.AdminMemoryEvalRun from a value of type
+// *AdminMemoryEvalRunResponseBody.
+func unmarshalAdminMemoryEvalRunResponseBodyToAdminAdminMemoryEvalRun(v *AdminMemoryEvalRunResponseBody) *admin.AdminMemoryEvalRun {
+	res := &admin.AdminMemoryEvalRun{
+		ID:          *v.ID,
+		Status:      *v.Status,
+		CostUsd:     v.CostUsd,
+		Error:       v.Error,
+		RequestedBy: *v.RequestedBy,
+		ReportJSON:  v.ReportJSON,
+		StartedAt:   v.StartedAt,
+		FinishedAt:  v.FinishedAt,
+		CreatedAt:   *v.CreatedAt,
+	}
+	res.Config = unmarshalAdminMemoryEvalRunConfigResponseBodyToAdminAdminMemoryEvalRunConfig(v.Config)
+
+	return res
+}
+
+// marshalAdminAdminMemoryEvalRunConfigToAdminMemoryEvalRunConfigRequestBody
+// builds a value of type *AdminMemoryEvalRunConfigRequestBody from a value of
+// type *admin.AdminMemoryEvalRunConfig.
+func marshalAdminAdminMemoryEvalRunConfigToAdminMemoryEvalRunConfigRequestBody(v *admin.AdminMemoryEvalRunConfig) *AdminMemoryEvalRunConfigRequestBody {
+	res := &AdminMemoryEvalRunConfigRequestBody{
+		JudgeModel:   v.JudgeModel,
+		SummaryModel: v.SummaryModel,
+		DigestModel:  v.DigestModel,
+		Runs:         v.Runs,
+	}
+	if v.AnswerModels != nil {
+		res.AnswerModels = make([]string, len(v.AnswerModels))
+		for i, val := range v.AnswerModels {
+			res.AnswerModels[i] = val
+		}
+	} else {
+		res.AnswerModels = []string{}
+	}
+
+	return res
+}
+
+// marshalAdminMemoryEvalRunConfigRequestBodyToAdminAdminMemoryEvalRunConfig
+// builds a value of type *admin.AdminMemoryEvalRunConfig from a value of type
+// *AdminMemoryEvalRunConfigRequestBody.
+func marshalAdminMemoryEvalRunConfigRequestBodyToAdminAdminMemoryEvalRunConfig(v *AdminMemoryEvalRunConfigRequestBody) *admin.AdminMemoryEvalRunConfig {
+	res := &admin.AdminMemoryEvalRunConfig{
+		JudgeModel:   v.JudgeModel,
+		SummaryModel: v.SummaryModel,
+		DigestModel:  v.DigestModel,
+		Runs:         v.Runs,
+	}
+	if v.AnswerModels != nil {
+		res.AnswerModels = make([]string, len(v.AnswerModels))
+		for i, val := range v.AnswerModels {
+			res.AnswerModels[i] = val
+		}
+	} else {
+		res.AnswerModels = []string{}
+	}
+
+	return res
+}
+
+// unmarshalAdminAssistantOrganizationResponseBodyToAdminAdminAssistantOrganization
+// builds a value of type *admin.AdminAssistantOrganization from a value of
+// type *AdminAssistantOrganizationResponseBody.
+func unmarshalAdminAssistantOrganizationResponseBodyToAdminAdminAssistantOrganization(v *AdminAssistantOrganizationResponseBody) *admin.AdminAssistantOrganization {
+	res := &admin.AdminAssistantOrganization{
+		ID:         *v.ID,
+		Name:       *v.Name,
+		Slug:       *v.Slug,
+		Assistants: *v.Assistants,
+	}
+
+	return res
+}
+
+// unmarshalAdminAssistantAgentNameRepairResultResponseBodyToAdminAdminAssistantAgentNameRepairResult
+// builds a value of type *admin.AdminAssistantAgentNameRepairResult from a
+// value of type *AdminAssistantAgentNameRepairResultResponseBody.
+func unmarshalAdminAssistantAgentNameRepairResultResponseBodyToAdminAdminAssistantAgentNameRepairResult(v *AdminAssistantAgentNameRepairResultResponseBody) *admin.AdminAssistantAgentNameRepairResult {
+	res := &admin.AdminAssistantAgentNameRepairResult{
+		AssistantID: *v.AssistantID,
+		ProjectID:   *v.ProjectID,
+		Name:        *v.Name,
+		Outcome:     *v.Outcome,
+	}
+
+	return res
+}
+
+// unmarshalAdminAssistantBuiltinGrantBackfillResultResponseBodyToAdminAdminAssistantBuiltinGrantBackfillResult
+// builds a value of type *admin.AdminAssistantBuiltinGrantBackfillResult from
+// a value of type *AdminAssistantBuiltinGrantBackfillResultResponseBody.
+func unmarshalAdminAssistantBuiltinGrantBackfillResultResponseBodyToAdminAdminAssistantBuiltinGrantBackfillResult(v *AdminAssistantBuiltinGrantBackfillResultResponseBody) *admin.AdminAssistantBuiltinGrantBackfillResult {
+	res := &admin.AdminAssistantBuiltinGrantBackfillResult{
+		AssistantID: *v.AssistantID,
+		ProjectID:   *v.ProjectID,
+		Name:        *v.Name,
+		Outcome:     *v.Outcome,
+		GrantsAdded: *v.GrantsAdded,
+	}
+
+	return res
+}
+
+// unmarshalAdminAssistantSlackMigrationResultResponseBodyToAdminAdminAssistantSlackMigrationResult
+// builds a value of type *admin.AdminAssistantSlackMigrationResult from a
+// value of type *AdminAssistantSlackMigrationResultResponseBody.
+func unmarshalAdminAssistantSlackMigrationResultResponseBodyToAdminAdminAssistantSlackMigrationResult(v *AdminAssistantSlackMigrationResultResponseBody) *admin.AdminAssistantSlackMigrationResult {
+	res := &admin.AdminAssistantSlackMigrationResult{
+		AssistantID:       *v.AssistantID,
+		ProjectID:         *v.ProjectID,
+		Name:              *v.Name,
+		Outcome:           *v.Outcome,
+		AuthClientID:      v.AuthClientID,
+		TriggersRepointed: *v.TriggersRepointed,
+		ToolsetsDetached:  *v.ToolsetsDetached,
+		ToolsetsDeleted:   *v.ToolsetsDeleted,
+	}
+
+	return res
+}
+
+// unmarshalAdminOrganizationAssistantResponseBodyToAdminAdminOrganizationAssistant
+// builds a value of type *admin.AdminOrganizationAssistant from a value of
+// type *AdminOrganizationAssistantResponseBody.
+func unmarshalAdminOrganizationAssistantResponseBodyToAdminAdminOrganizationAssistant(v *AdminOrganizationAssistantResponseBody) *admin.AdminOrganizationAssistant {
+	res := &admin.AdminOrganizationAssistant{
+		ID:                   *v.ID,
+		Name:                 *v.Name,
+		ProjectID:            *v.ProjectID,
+		ProjectSlug:          *v.ProjectSlug,
+		ProjectName:          *v.ProjectName,
+		Status:               *v.Status,
+		IdentityState:        *v.IdentityState,
+		AgentName:            v.AgentName,
+		AgentNameRepairState: *v.AgentNameRepairState,
+		AgentID:              v.AgentID,
+		RuntimeVersion:       *v.RuntimeVersion,
+		CreatedByUserID:      v.CreatedByUserID,
+		CreatedByUserEmail:   v.CreatedByUserEmail,
+		CreatorActive:        *v.CreatorActive,
+		CreatedAt:            *v.CreatedAt,
+	}
+
+	return res
+}
+
+// unmarshalAdminAssistantIdentityMigrationResultResponseBodyToAdminAdminAssistantIdentityMigrationResult
+// builds a value of type *admin.AdminAssistantIdentityMigrationResult from a
+// value of type *AdminAssistantIdentityMigrationResultResponseBody.
+func unmarshalAdminAssistantIdentityMigrationResultResponseBodyToAdminAdminAssistantIdentityMigrationResult(v *AdminAssistantIdentityMigrationResultResponseBody) *admin.AdminAssistantIdentityMigrationResult {
+	res := &admin.AdminAssistantIdentityMigrationResult{
+		AssistantID: *v.AssistantID,
+		ProjectID:   *v.ProjectID,
+		Name:        *v.Name,
+		Outcome:     *v.Outcome,
+	}
+
+	return res
+}
+
+// unmarshalAdminAssistantKitMigrationResultResponseBodyToAdminAdminAssistantKitMigrationResult
+// builds a value of type *admin.AdminAssistantKitMigrationResult from a value
+// of type *AdminAssistantKitMigrationResultResponseBody.
+func unmarshalAdminAssistantKitMigrationResultResponseBodyToAdminAdminAssistantKitMigrationResult(v *AdminAssistantKitMigrationResultResponseBody) *admin.AdminAssistantKitMigrationResult {
+	res := &admin.AdminAssistantKitMigrationResult{
+		AssistantID: *v.AssistantID,
+		ProjectID:   *v.ProjectID,
+		Name:        *v.Name,
+		Outcome:     *v.Outcome,
+	}
+
+	return res
+}
+
+// unmarshalAdminHooksRolloutPinResponseBodyToAdminAdminHooksRolloutPin builds
+// a value of type *admin.AdminHooksRolloutPin from a value of type
+// *AdminHooksRolloutPinResponseBody.
+func unmarshalAdminHooksRolloutPinResponseBodyToAdminAdminHooksRolloutPin(v *AdminHooksRolloutPinResponseBody) *admin.AdminHooksRolloutPin {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminHooksRolloutPin{
+		Version: *v.Version,
+		SetBy:   *v.SetBy,
+		SetAt:   *v.SetAt,
+	}
+
+	return res
+}
+
+// unmarshalAdminHooksRolloutOverrideResponseBodyToAdminAdminHooksRolloutOverride
+// builds a value of type *admin.AdminHooksRolloutOverride from a value of type
+// *AdminHooksRolloutOverrideResponseBody.
+func unmarshalAdminHooksRolloutOverrideResponseBodyToAdminAdminHooksRolloutOverride(v *AdminHooksRolloutOverrideResponseBody) *admin.AdminHooksRolloutOverride {
+	res := &admin.AdminHooksRolloutOverride{
+		OrganizationID:   *v.OrganizationID,
+		OrganizationName: *v.OrganizationName,
+		OrganizationSlug: *v.OrganizationSlug,
+	}
+	res.Pin = unmarshalAdminHooksRolloutPinResponseBodyToAdminAdminHooksRolloutPin(v.Pin)
+
+	return res
+}
+
+// unmarshalAdminHooksRolloutChangeResponseBodyToAdminAdminHooksRolloutChange
+// builds a value of type *admin.AdminHooksRolloutChange from a value of type
+// *AdminHooksRolloutChangeResponseBody.
+func unmarshalAdminHooksRolloutChangeResponseBodyToAdminAdminHooksRolloutChange(v *AdminHooksRolloutChangeResponseBody) *admin.AdminHooksRolloutChange {
+	res := &admin.AdminHooksRolloutChange{
+		OrganizationID:   v.OrganizationID,
+		OrganizationSlug: v.OrganizationSlug,
+		Version:          v.Version,
+		SetBy:            *v.SetBy,
+		SetAt:            *v.SetAt,
+	}
+
+	return res
+}
+
+// unmarshalAdminHooksReleaseRepoVersionResponseBodyToAdminAdminHooksReleaseRepoVersion
+// builds a value of type *admin.AdminHooksReleaseRepoVersion from a value of
+// type *AdminHooksReleaseRepoVersionResponseBody.
+func unmarshalAdminHooksReleaseRepoVersionResponseBodyToAdminAdminHooksReleaseRepoVersion(v *AdminHooksReleaseRepoVersionResponseBody) *admin.AdminHooksReleaseRepoVersion {
+	res := &admin.AdminHooksReleaseRepoVersion{
+		Version: *v.Version,
+		Repos:   *v.Repos,
+	}
+
+	return res
+}
+
+// unmarshalAdminHooksReleaseFleetResponseBodyToAdminAdminHooksReleaseFleet
+// builds a value of type *admin.AdminHooksReleaseFleet from a value of type
+// *AdminHooksReleaseFleetResponseBody.
+func unmarshalAdminHooksReleaseFleetResponseBodyToAdminAdminHooksReleaseFleet(v *AdminHooksReleaseFleetResponseBody) *admin.AdminHooksReleaseFleet {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminHooksReleaseFleet{
+		WindowDays:        *v.WindowDays,
+		Installs:          *v.Installs,
+		InstallsOnCurrent: *v.InstallsOnCurrent,
+	}
+	res.Versions = make([]*admin.AdminHooksReleaseInstallVersion, len(v.Versions))
+	for i, val := range v.Versions {
+		if val == nil {
+			res.Versions[i] = nil
+			continue
+		}
+		res.Versions[i] = unmarshalAdminHooksReleaseInstallVersionResponseBodyToAdminAdminHooksReleaseInstallVersion(val)
+	}
+
+	return res
+}
+
+// unmarshalAdminHooksReleaseInstallVersionResponseBodyToAdminAdminHooksReleaseInstallVersion
+// builds a value of type *admin.AdminHooksReleaseInstallVersion from a value
+// of type *AdminHooksReleaseInstallVersionResponseBody.
+func unmarshalAdminHooksReleaseInstallVersionResponseBodyToAdminAdminHooksReleaseInstallVersion(v *AdminHooksReleaseInstallVersionResponseBody) *admin.AdminHooksReleaseInstallVersion {
+	res := &admin.AdminHooksReleaseInstallVersion{
+		Version:  *v.Version,
+		Status:   *v.Status,
+		Installs: *v.Installs,
+	}
+
+	return res
+}
+
+// unmarshalAdminTailscaleOAuthMigrationOrganizationResponseBodyToAdminAdminTailscaleOAuthMigrationOrganization
+// builds a value of type *admin.AdminTailscaleOAuthMigrationOrganization from
+// a value of type *AdminTailscaleOAuthMigrationOrganizationResponseBody.
+func unmarshalAdminTailscaleOAuthMigrationOrganizationResponseBodyToAdminAdminTailscaleOAuthMigrationOrganization(v *AdminTailscaleOAuthMigrationOrganizationResponseBody) *admin.AdminTailscaleOAuthMigrationOrganization {
+	res := &admin.AdminTailscaleOAuthMigrationOrganization{
+		OrganizationID:          *v.OrganizationID,
+		Name:                    *v.Name,
+		Slug:                    *v.Slug,
+		State:                   *v.State,
+		Generation:              *v.Generation,
+		StateChangedAt:          v.StateChangedAt,
+		Waiting:                 *v.Waiting,
+		Unreadable:              *v.Unreadable,
+		PlatformCopies:          *v.PlatformCopies,
+		LastBackfillStartedAt:   v.LastBackfillStartedAt,
+		LastBackfillCompletedAt: v.LastBackfillCompletedAt,
+		LastBackfillError:       v.LastBackfillError,
+		LastVerifiedAt:          v.LastVerifiedAt,
+		PlatformCopiesClearedAt: v.PlatformCopiesClearedAt,
+		VerificationFailures:    v.VerificationFailures,
+	}
+
+	return res
+}
+
+// unmarshalAdminOrganizationEncryptionConfigResponseBodyToAdminAdminOrganizationEncryptionConfig
+// builds a value of type *admin.AdminOrganizationEncryptionConfig from a value
+// of type *AdminOrganizationEncryptionConfigResponseBody.
+func unmarshalAdminOrganizationEncryptionConfigResponseBodyToAdminAdminOrganizationEncryptionConfig(v *AdminOrganizationEncryptionConfigResponseBody) *admin.AdminOrganizationEncryptionConfig {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminOrganizationEncryptionConfig{
+		Mode:            *v.Mode,
+		State:           *v.State,
+		SwitchStartedAt: v.SwitchStartedAt,
+		SuspendedAt:     v.SuspendedAt,
+		SuspendedReason: v.SuspendedReason,
+		LastCheckAt:     v.LastCheckAt,
+		LastCheckError:  v.LastCheckError,
+	}
+
+	return res
+}
+
+// unmarshalAdminOrganizationEncryptionUseCaseResponseBodyToAdminAdminOrganizationEncryptionUseCase
+// builds a value of type *admin.AdminOrganizationEncryptionUseCase from a
+// value of type *AdminOrganizationEncryptionUseCaseResponseBody.
+func unmarshalAdminOrganizationEncryptionUseCaseResponseBodyToAdminAdminOrganizationEncryptionUseCase(v *AdminOrganizationEncryptionUseCaseResponseBody) *admin.AdminOrganizationEncryptionUseCase {
+	res := &admin.AdminOrganizationEncryptionUseCase{
+		UseCase:                 *v.UseCase,
+		State:                   *v.State,
+		Generation:              *v.Generation,
+		StateChangedAt:          v.StateChangedAt,
+		PlatformCopiesClearedAt: v.PlatformCopiesClearedAt,
+		WaitingValues:           *v.WaitingValues,
+		UnreadableValues:        *v.UnreadableValues,
+		UnattributedValues:      *v.UnattributedValues,
+		PlatformCopies:          *v.PlatformCopies,
+		LastBackfillStartedAt:   v.LastBackfillStartedAt,
+		LastBackfillCompletedAt: v.LastBackfillCompletedAt,
+		LastBackfillConverted:   v.LastBackfillConverted,
+		LastBackfillRemaining:   v.LastBackfillRemaining,
+		LastBackfillUnreadable:  v.LastBackfillUnreadable,
+		LastBackfillError:       v.LastBackfillError,
+		LastVerifiedAt:          v.LastVerifiedAt,
+	}
+	res.FinalizeBlockers = make([]string, len(v.FinalizeBlockers))
+	for i, val := range v.FinalizeBlockers {
+		res.FinalizeBlockers[i] = val
+	}
+
+	return res
+}
+
+// unmarshalAdminOrganizationEncryptionTransitionRowResponseBodyToAdminAdminOrganizationEncryptionTransitionRow
+// builds a value of type *admin.AdminOrganizationEncryptionTransitionRow from
+// a value of type *AdminOrganizationEncryptionTransitionRowResponseBody.
+func unmarshalAdminOrganizationEncryptionTransitionRowResponseBodyToAdminAdminOrganizationEncryptionTransitionRow(v *AdminOrganizationEncryptionTransitionRowResponseBody) *admin.AdminOrganizationEncryptionTransitionRow {
+	res := &admin.AdminOrganizationEncryptionTransitionRow{
+		OrganizationID:          *v.OrganizationID,
+		Name:                    *v.Name,
+		Slug:                    *v.Slug,
+		Disabled:                *v.Disabled,
+		State:                   *v.State,
+		StateChangedAt:          v.StateChangedAt,
+		PlatformCopiesClearedAt: v.PlatformCopiesClearedAt,
+		LastBackfillStartedAt:   v.LastBackfillStartedAt,
+		LastBackfillCompletedAt: v.LastBackfillCompletedAt,
+		LastBackfillRemaining:   v.LastBackfillRemaining,
+		LastBackfillUnreadable:  v.LastBackfillUnreadable,
+		LastBackfillError:       v.LastBackfillError,
+		LastVerifiedAt:          v.LastVerifiedAt,
+		ValueCount:              *v.ValueCount,
+		LastWrittenAt:           v.LastWrittenAt,
+	}
+
+	return res
+}
+
+// unmarshalAdminOrganizationEncryptionStateCountResponseBodyToAdminAdminOrganizationEncryptionStateCount
+// builds a value of type *admin.AdminOrganizationEncryptionStateCount from a
+// value of type *AdminOrganizationEncryptionStateCountResponseBody.
+func unmarshalAdminOrganizationEncryptionStateCountResponseBodyToAdminAdminOrganizationEncryptionStateCount(v *AdminOrganizationEncryptionStateCountResponseBody) *admin.AdminOrganizationEncryptionStateCount {
+	res := &admin.AdminOrganizationEncryptionStateCount{
+		State:         *v.State,
+		Organizations: *v.Organizations,
 	}
 
 	return res

@@ -55,7 +55,7 @@ const (
 )
 
 func (s *Service) CreateAuthClient(ctx context.Context, payload *gen.CreateAuthClientPayload) (*types.AuthClient, error) {
-	authCtx, logger, err := s.require(ctx, authz.ScopeOrgAdmin)
+	authCtx, logger, err := s.require(ctx, ManageAuthClientPermission)
 	if err != nil {
 		return nil, err
 	}
@@ -101,6 +101,13 @@ func (s *Service) CreateAuthClient(ctx context.Context, payload *gen.CreateAuthC
 		if registrationID.Valid {
 			return nil, oops.E(oops.CodeBadRequest, nil, "a %s client authenticates with its own headers and takes no OAuth registration", payload.ClientType).LogWarn(ctx, logger)
 		}
+	case authz.AuthClientTypeSlackApp:
+		if registrationID.Valid {
+			return nil, oops.E(oops.CodeBadRequest, nil, "a slack_app client stores Slack app credentials and takes no OAuth registration").LogWarn(ctx, logger)
+		}
+		if len(serverIDs) > 0 {
+			return nil, oops.E(oops.CodeBadRequest, nil, "a slack_app auth client cannot be offered on an MCP server; grant mcp:auth to the assistant's agent instead").LogWarn(ctx, logger)
+		}
 	default:
 		return nil, oops.E(oops.CodeBadRequest, nil, "auth clients of type %q cannot be created", payload.ClientType).LogWarn(ctx, logger)
 	}
@@ -132,7 +139,7 @@ func (s *Service) CreateAuthClient(ctx context.Context, payload *gen.CreateAuthC
 
 	attachmentScope := pgtype.Text{String: "", Valid: false}
 	if registrationID.Valid {
-		registration, err := queries.GetAuthClientRegistration(ctx, repo.GetAuthClientRegistrationParams{
+		registration, err := queries.LockAuthClientRegistration(ctx, repo.LockAuthClientRegistrationParams{
 			ID:             registrationID.UUID,
 			OrganizationID: authCtx.ActiveOrganizationID,
 			ProjectID:      projectID,
@@ -211,7 +218,7 @@ func (s *Service) CreateAuthClient(ctx context.Context, payload *gen.CreateAuthC
 }
 
 func (s *Service) AttachAuthClientToMcpServer(ctx context.Context, payload *gen.AttachAuthClientToMcpServerPayload) (*types.AuthClient, error) {
-	authCtx, logger, err := s.require(ctx, authz.ScopeOrgAdmin)
+	authCtx, logger, err := s.require(ctx, ManageAuthClientPermission)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +240,7 @@ func (s *Service) AttachAuthClientToMcpServer(ctx context.Context, payload *gen.
 }
 
 func (s *Service) SetAuthClientHeaders(ctx context.Context, payload *gen.SetAuthClientHeadersPayload) (*types.AuthClient, error) {
-	authCtx, logger, err := s.require(ctx, authz.ScopeOrgAdmin)
+	authCtx, logger, err := s.require(ctx, ManageAuthClientPermission)
 	if err != nil {
 		return nil, err
 	}
@@ -351,6 +358,23 @@ func AttachToServer(ctx context.Context, db *pgxpool.Pool, auditLogger *audit.Lo
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
 	queries := repo.New(dbtx)
+	// A direct typed offer also writes the registration's delete scope. Lock
+	// and check the registration before locking a server or typed client.
+	snapshot, err := queries.GetAuthClient(ctx, repo.GetAuthClientParams{ID: clientID, OrganizationID: organizationID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, &AttachRefusedError{Code: AttachNotFound, Message: "auth client not found"}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read auth client registration: %w", err)
+	}
+	if snapshot.RemoteSessionClientID.Valid {
+		if _, err := queries.LockAuthClientRegistration(ctx, repo.LockAuthClientRegistrationParams{ID: snapshot.RemoteSessionClientID.UUID, OrganizationID: organizationID, ProjectID: snapshot.ProjectID}); errors.Is(err, pgx.ErrNoRows) {
+			return nil, &AttachRefusedError{Code: AttachConflict, Message: "the auth client's OAuth registration is no longer available"}
+		} else if err != nil {
+			return nil, fmt.Errorf("lock auth client registration: %w", err)
+		}
+	}
+
 	// Match enable and reconciliation writers: server first, then a fresh
 	// client read under its row lock. attachTx rereads the locked server.
 	if _, err := queries.LockAttachableMCPServer(ctx, repo.LockAttachableMCPServerParams{ID: serverID, OrganizationID: organizationID}); errors.Is(err, pgx.ErrNoRows) {
@@ -364,6 +388,10 @@ func AttachToServer(ctx context.Context, db *pgxpool.Pool, auditLogger *audit.Lo
 	}
 	if err != nil {
 		return nil, fmt.Errorf("lock auth client: %w", err)
+	}
+
+	if client.RemoteSessionClientID != snapshot.RemoteSessionClientID {
+		return nil, &AttachRefusedError{Code: AttachConflict, Message: "the auth client's OAuth registration changed; retry the attachment"}
 	}
 
 	server, err := attachTx(ctx, queries, organizationID, client, serverID)
@@ -396,14 +424,14 @@ func attachTx(ctx context.Context, queries *repo.Queries, organizationID string,
 		return server, fmt.Errorf("lock mcp server: %w", err)
 	}
 	switch {
+	case client.ClientType == authz.AuthClientTypeSlackApp:
+		return server, &AttachRefusedError{Code: AttachInvalid, Message: "a slack_app auth client cannot be offered on an MCP server; its credentials are used only by the assistant-slack built-in toolset and Slack triggers"}
 	case !server.Proxied:
 		return server, &AttachRefusedError{Code: AttachInvalid, Message: "only remote and tunneled MCP servers offer auth clients; hosted toolsets keep their own authentication"}
 	case server.Tunneled && (client.ClientType == authz.AuthClientTypeStaticCredential || client.ClientType == authz.AuthClientTypePassThrough):
 		return server, &AttachRefusedError{Code: AttachInvalid, Message: "tunneled MCP servers are not sent a client's headers; offer them an OAuth-backed client instead"}
 	case client.ProjectID.Valid && client.ProjectID.UUID != server.ProjectID:
 		return server, &AttachRefusedError{Code: AttachInvalid, Message: "this client belongs to another project; only clients shared across the organization can be offered on servers in other projects"}
-	case client.Enabled && server.RequiresUpstreamAuth.Valid && !server.RequiresUpstreamAuth.Bool:
-		return server, &AttachRefusedError{Code: AttachConflict, Message: "the server declares that its upstream needs no authentication; change that declaration before offering it an auth client"}
 	}
 
 	if _, err := queries.AttachAuthClientToServer(ctx, repo.AttachAuthClientToServerParams{
@@ -511,13 +539,29 @@ func validateClientHeaders(clientType string, inputs []*gen.AuthClientHeaderInpu
 			return nil, fmt.Errorf("a %s client produces its own Authorization header; it cannot be configured", clientType)
 		}
 
+		if clientType == authz.AuthClientTypeSlackApp {
+			canonicalSlack, allowed := allowedSlackAppHeaderKeys[key]
+			if !allowed {
+				return nil, fmt.Errorf("header %q is not a valid slack_app credential; allowed keys are SLACK_BOT_TOKEN, SLACK_USER_TOKEN, SLACK_SIGNING_SECRET, and SLACK_TOKEN", name)
+			}
+			name = canonicalSlack
+		}
+
 		value := conv.PtrValOr(in.Value, "")
 		source := strings.Trim(conv.PtrValOr(in.ValueFromRequestHeader, ""), " ")
 		stored, hasStored := storedValues[key]
 		keep := value == "" && source == "" && hasStored && stored.isSecret == in.IsSecret
 
 		switch {
+		case clientType == authz.AuthClientTypeSlackApp && source != "":
+			return nil, fmt.Errorf("header %q: a slack_app client stores encrypted Slack app credentials and cannot forward request headers", name)
+		case clientType == authz.AuthClientTypeSlackApp && !in.IsSecret:
+			return nil, fmt.Errorf("header %q: slack_app credentials must be marked as secret", name)
 		case keep:
+		case clientType == authz.AuthClientTypeSlackApp && strings.TrimSpace(value) == "":
+			return nil, fmt.Errorf("header %q: slack_app credentials cannot be blank", name)
+		case clientType == authz.AuthClientTypeSlackApp && strings.ContainsFunc(value, func(r rune) bool { return r < 0x20 || r == 0x7f }):
+			return nil, fmt.Errorf("header %q: slack_app credentials cannot contain control characters", name)
 		case (value == "") == (source == ""):
 			return nil, fmt.Errorf("header %q must specify exactly one of value or value_from_request_header", name)
 		case source != "" && in.IsSecret:
@@ -533,7 +577,7 @@ func validateClientHeaders(clientType string, inputs []*gen.AuthClientHeaderInpu
 				return nil, fmt.Errorf("header %q reads request header %q, which is not a valid HTTP header name", name, source)
 			}
 		}
-		check := proxy.ConfiguredHeader{IsRequired: in.IsRequired, Name: name, StaticValue: value, ValueFromRequestHeader: source}
+		check := proxy.ConfiguredHeader{IsSecret: in.IsSecret, IsRequired: in.IsRequired, Name: name, StaticValue: value, ValueFromRequestHeader: source}
 		switch err := proxy.CheckRemoteHeader(check); {
 		case err == nil:
 		case errors.Is(err, proxy.ErrAuthorizationSource):

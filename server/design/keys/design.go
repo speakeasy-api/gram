@@ -54,11 +54,38 @@ var _ = Service("keys", func() {
 		Meta("openapi:extension:x-speakeasy-name-override", "rotate")
 	})
 
-	Method("listKeys", func() {
-		Description("List all api keys for an organization")
+	Method("extendAgentKeys", func() {
+		Description("Add mcp:connect grants to every live key the caller issued for an agent, so servers the agent is given reach the keys it already runs with. Each key's new policy is checked like issuance: the agent, its owner and the caller must all allow it. Keys issued by someone else are left as they are. The result lists only the keys this call changed: keys that already held the grants, expired keys and other people's keys are not in it.")
 
 		Payload(func() {
-			Attribute("agent_id", String, "When set, list keys for this first-class agent", func() { Format(FormatUUID) })
+			Extend(ExtendAgentKeysForm)
+			security.SessionPayload()
+		})
+
+		Result(ListKeysResult)
+
+		HTTP(func() {
+			POST("/rpc/keys.extendAgentKeys")
+			security.SessionHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "extendAgentAPIKeys")
+		Meta("openapi:extension:x-speakeasy-name-override", "extendAgentKeys")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "ExtendAgentAPIKeys"}`)
+	})
+
+	Method("listKeys", func() {
+		Description("List an organization's api keys, newest first. Send limit to get one page at a time and follow next_cursor for the rest. Without limit, every matching key is returned in one response.")
+
+		Payload(func() {
+			Attribute("agent_id", String, "When set, list keys for this first-class agent. Cannot be combined with cursor, limit or search.", func() { Format(FormatUUID) })
+			Attribute("cursor", String, "Opaque cursor from a previous response's next_cursor. Returns the keys after that page.", func() { MaxLength(512) })
+			Attribute("limit", Int, "Page size. When omitted, every matching key is returned and next_cursor is never set.", func() {
+				Minimum(1)
+				Maximum(100)
+			})
+			Attribute("search", String, "Only return keys whose name contains this text, ignoring case.", func() { MaxLength(255) })
 			security.SessionPayload()
 		})
 
@@ -67,6 +94,9 @@ var _ = Service("keys", func() {
 		HTTP(func() {
 			GET("/rpc/keys.list")
 			Param("agent_id")
+			Param("cursor")
+			Param("limit")
+			Param("search")
 			security.SessionHeader()
 			Response(StatusOK)
 		})
@@ -175,6 +205,24 @@ var RotateKeyForm = Type("RotateKeyForm", func() {
 	Attribute("expires_at", String, "Replacement expiry; defaults to 90 days and cannot exceed one year", func() { Format(FormatDateTime) })
 })
 
+var ExtendAgentKeysForm = Type("ExtendAgentKeysForm", func() {
+	Required("agent_id", "requested_grants")
+	Attribute("agent_id", String, "The agent whose keys gain the grants", func() { Format(FormatUUID) })
+	Attribute("requested_grants", ArrayOf(ExtendAgentKeyGrantForm), "Server grants to add to each key", func() {
+		MinLength(1)
+		MaxLength(100)
+	})
+	Attribute("auth_client_choices", ArrayOf(AgentKeyAuthClientChoice), "The upstream credential each key uses on the servers it gains, checked as at issuance. Recorded only on keys that gain that server.", func() { MaxLength(100) })
+})
+
+var ExtendAgentKeyGrantForm = Type("ExtendAgentKeyGrantForm", func() {
+	Description("A server grant an agent key gains. Anything broader is a new delegation, made by issuing a key.")
+	Required("scope", "effect", "selector")
+	Attribute("scope", String, "The grant's scope", func() { Enum("mcp:connect") })
+	Attribute("effect", String, "Grant effect", func() { Enum("allow") })
+	Attribute("selector", agentsdesign.PolicySelector)
+})
+
 var APIKeyPolicySelector = Type("APIKeyPolicySelector", func() {
 	Description("What an API key policy grant covers: servers (mcp) or auth clients (mcp_auth_client).")
 	Required("resource_kind", "resource_id")
@@ -208,6 +256,7 @@ var AgentDelegatedPolicy = Type("AgentDelegatedPolicy", func() {
 
 var ListKeysResult = Type("ListKeysResult", func() {
 	Attribute("keys", ArrayOf(KeyModel))
+	Attribute("next_cursor", String, "Cursor for the next page of keys.list. Absent on the last page and when no limit was sent.")
 	Required("keys")
 })
 

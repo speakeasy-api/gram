@@ -36,6 +36,11 @@ The configuration document supports these keys:
   across the fleet. Omit the key (the dashboard deletes it when the switch is
   turned back on) to let each device's local or MDM setting apply. Agents pick
   up a change on their next configuration sync, without a restart.
+- `disable_crash_reports`: optional boolean. `true` stops agents across the
+  fleet from sending crash reports to Speakeasy and discards any reports still
+  queued on the device. Omit the key (the dashboard deletes it when the
+  switch is turned back on) to let each device's local or MDM setting apply.
+  Agents pick up a change on their next configuration sync, without a restart.
 
 Every key is optional. The organization's document must stay under 64 KiB;
 server-injected keys (below) are bounded separately. The envelope
@@ -74,8 +79,13 @@ stores them, and rejects any update that tries to set them.
   `list_version` (which agents echo as `target_list_version` on every scan
   receipt; a receipt carries `0` when the agent scanned with the list embedded
   in its binary because it has not received one), `etag`, and `targets`.
-  `list_version` moves whenever the organization edits its list or Speakeasy ships
-  new defaults. Organization admins manage the list through
+  `list_version` is a positive 32-bit value derived from the built-in targets
+  as agents receive them: the same on every replica and across restarts, but
+  not ordered and not guaranteed unique. It moves only when the built-in scan
+  list changes; organization edits and catalog data agents never receive do
+  not move it. Agents detect a change by comparing `etag`, which covers
+  `list_version` and the organization's served targets. Organization admins
+  manage the list through
   `agent.listAiScanTargets`, `agent.upsertAiScanTarget`, and
   `agent.deleteAiScanTarget`; every change lands in the organization's audit
   log. The key is never part of the stored settings document, so

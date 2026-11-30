@@ -40,6 +40,7 @@ func (l *Logger) LogMcpServerPromoteCatalogue(ctx context.Context, dbtx repo.DBT
 		return fmt.Errorf("encode catalogue promotion audit: %w", err)
 	}
 	return l.log(ctx, dbtx, auditEntry{Params: repo.InsertAuditLogParams{
+		IsInternal:     true,
 		OrganizationID: event.OrganizationID, ProjectID: uuid.NullUUID{UUID: event.ProjectID, Valid: true},
 		ActorID: event.Actor.ID, ActorType: string(event.Actor.Type), ActorDisplayName: conv.ToPGTextEmpty(""), ActorSlug: conv.ToPGTextEmpty(""),
 		Action: string(ActionMcpServerPromoteCatalogue), SubjectID: event.McpServerURN.ID.String(), SubjectType: string(subjectTypeMcpServer),
@@ -64,8 +65,12 @@ const (
 	// ActionMcpServerScopePinUpdate records a change to the scope pin on a remote-backed server's protected resource.
 	ActionMcpServerScopePinUpdate Action = "mcp-server:update-scope-pin"
 
-	// ActionMcpServerUpstreamAuthRequirementUpdate records whether a server declares that its upstream needs authentication.
+	// ActionMcpServerUpstreamAuthRequirementUpdate records whether a server declared that its upstream needs authentication.
 	ActionMcpServerUpstreamAuthRequirementUpdate Action = "mcp-server:update-upstream-auth-requirement"
+
+	// ActionMcpServerFeedbackSettingsUpdate records a change to whether a
+	// server offers the feedback tool and how the tool is listed.
+	ActionMcpServerFeedbackSettingsUpdate Action = "mcp-server:update-feedback-settings"
 )
 
 type LogMcpServerCreateEvent struct {
@@ -84,6 +89,7 @@ type LogMcpServerCreateEvent struct {
 func (l *Logger) LogMcpServerCreate(ctx context.Context, dbtx repo.DBTX, event LogMcpServerCreateEvent) error {
 	action := ActionMcpServerCreate
 	entry := repo.InsertAuditLogParams{
+		IsInternal:     false,
 		OrganizationID: event.OrganizationID,
 		ProjectID:      uuid.NullUUID{UUID: event.ProjectID, Valid: event.ProjectID != uuid.Nil},
 
@@ -136,6 +142,7 @@ func (l *Logger) LogMcpServerUpdate(ctx context.Context, dbtx repo.DBTX, event L
 	}
 
 	entry := repo.InsertAuditLogParams{
+		IsInternal:     false,
 		OrganizationID: event.OrganizationID,
 		ProjectID:      uuid.NullUUID{UUID: event.ProjectID, Valid: event.ProjectID != uuid.Nil},
 
@@ -188,6 +195,7 @@ func (l *Logger) LogMcpServerToolMetadataUpdate(ctx context.Context, dbtx repo.D
 	}
 
 	entry := repo.InsertAuditLogParams{
+		IsInternal:     false,
 		OrganizationID: event.OrganizationID,
 		ProjectID:      uuid.NullUUID{UUID: event.ProjectID, Valid: event.ProjectID != uuid.Nil},
 
@@ -227,6 +235,7 @@ type LogMcpServerDeleteEvent struct {
 func (l *Logger) LogMcpServerDelete(ctx context.Context, dbtx repo.DBTX, event LogMcpServerDeleteEvent) error {
 	action := ActionMcpServerDelete
 	entry := repo.InsertAuditLogParams{
+		IsInternal:     false,
 		OrganizationID: event.OrganizationID,
 		ProjectID:      uuid.NullUUID{UUID: event.ProjectID, Valid: event.ProjectID != uuid.Nil},
 
@@ -292,6 +301,7 @@ func (l *Logger) LogMcpServerScopePinUpdate(ctx context.Context, dbtx repo.DBTX,
 	}
 
 	entry := repo.InsertAuditLogParams{
+		IsInternal:     false,
 		OrganizationID: event.OrganizationID,
 		ProjectID:      uuid.NullUUID{UUID: event.ProjectID, Valid: event.ProjectID != uuid.Nil},
 
@@ -315,36 +325,89 @@ func (l *Logger) LogMcpServerScopePinUpdate(ctx context.Context, dbtx repo.DBTX,
 	return l.log(ctx, dbtx, auditEntry{Params: entry, OutboxEvent: events.McpServerV1})
 }
 
-type LogMcpServerUpstreamAuthRequirementUpdateEvent struct {
-	OrganizationID string
-	ProjectID      uuid.UUID
-
-	Actor            urn.Principal
-	ActorDisplayName *string
-	ActorSlug        *string
-
-	McpServerURN  urn.McpServer
-	McpServerName string
-	McpServerSlug string
-	// RequiredBefore is nil when the requirement was undecided.
-	RequiredBefore *bool
-	RequiredAfter  bool
+type LogHostedNoUpstreamAuthenticationEvent struct {
+	OrganizationID      string
+	ProjectID           uuid.UUID
+	Actor               urn.Principal
+	ActorDisplayName    *string
+	McpServerURN        urn.McpServer
+	ServerName          string
+	ServerSlug          string
+	PreviousRequirement *bool
 }
 
-func (l *Logger) LogMcpServerUpstreamAuthRequirementUpdate(ctx context.Context, dbtx repo.DBTX, event LogMcpServerUpstreamAuthRequirementUpdateEvent) error {
-	action := ActionMcpServerUpstreamAuthRequirementUpdate
+// LogHostedNoUpstreamAuthentication records an explicit hosted setup decision.
+func (l *Logger) LogHostedNoUpstreamAuthentication(ctx context.Context, dbtx repo.DBTX, event LogHostedNoUpstreamAuthenticationEvent) error {
+	before, err := marshalAuditPayload(map[string]any{"requires_upstream_auth": event.PreviousRequirement})
+	if err != nil {
+		return fmt.Errorf("marshal hosted upstream intent before update: %w", err)
+	}
+	after, err := marshalAuditPayload(map[string]any{"requires_upstream_auth": false})
+	if err != nil {
+		return fmt.Errorf("marshal hosted upstream intent after update: %w", err)
+	}
+	return l.log(ctx, dbtx, auditEntry{OutboxEvent: events.McpServerV1, Params: repo.InsertAuditLogParams{
+		IsInternal: false, OrganizationID: event.OrganizationID,
+		ProjectID: conv.ToNullUUID(event.ProjectID), ActorID: event.Actor.ID, ActorType: string(event.Actor.Type),
+		ActorDisplayName: conv.PtrToPGTextEmpty(event.ActorDisplayName), ActorSlug: conv.ToPGTextEmpty(""),
+		Action: string(ActionMcpServerUpstreamAuthRequirementUpdate), SubjectID: event.McpServerURN.ID.String(), SubjectType: string(subjectTypeMcpServer),
+		SubjectDisplayName: conv.ToPGTextEmpty(event.ServerName), SubjectSlug: conv.ToPGTextEmpty(event.ServerSlug),
+		BeforeSnapshot: before, AfterSnapshot: after, Metadata: nil,
+	}})
+}
 
-	beforeSnapshot, err := marshalAuditPayload(map[string]any{"requires_upstream_auth": event.RequiredBefore})
+// LogMcpServerFeedbackSettingsUpdateEvent is one change to an MCP server's
+// feedback tool settings.
+type LogMcpServerFeedbackSettingsUpdateEvent struct {
+	// OrganizationID is the organization that owns the server.
+	OrganizationID string
+
+	// ProjectID is the server's project.
+	ProjectID uuid.UUID
+
+	// Actor is who changed the settings.
+	Actor urn.Principal
+
+	// ActorDisplayName is the actor's name as the audit log shows it.
+	ActorDisplayName *string
+
+	// ActorSlug is the actor's slug, when it has one.
+	ActorSlug *string
+
+	// McpServerURN identifies the server the settings belong to.
+	McpServerURN urn.McpServer
+
+	// McpServerName is the server's display name.
+	McpServerName string
+
+	// McpServerSlug is the server's slug.
+	McpServerSlug string
+
+	// McpFeedbackSettingsSnapshotBefore is the settings before the change.
+	McpFeedbackSettingsSnapshotBefore *types.McpFeedbackSettings
+
+	// McpFeedbackSettingsSnapshotAfter is the settings after the change.
+	McpFeedbackSettingsSnapshotAfter *types.McpFeedbackSettings
+}
+
+// LogMcpServerFeedbackSettingsUpdate records a change to an MCP server's
+// feedback tool settings. The subject is the server, so the entry sits in the
+// server's own history next to its other configuration changes.
+func (l *Logger) LogMcpServerFeedbackSettingsUpdate(ctx context.Context, dbtx repo.DBTX, event LogMcpServerFeedbackSettingsUpdateEvent) error {
+	action := ActionMcpServerFeedbackSettingsUpdate
+
+	beforeSnapshot, err := marshalAuditPayload(event.McpFeedbackSettingsSnapshotBefore)
 	if err != nil {
 		return fmt.Errorf("marshal %s before snapshot: %w", action, err)
 	}
 
-	afterSnapshot, err := marshalAuditPayload(map[string]any{"requires_upstream_auth": event.RequiredAfter})
+	afterSnapshot, err := marshalAuditPayload(event.McpFeedbackSettingsSnapshotAfter)
 	if err != nil {
 		return fmt.Errorf("marshal %s after snapshot: %w", action, err)
 	}
 
 	entry := repo.InsertAuditLogParams{
+		IsInternal:     false,
 		OrganizationID: event.OrganizationID,
 		ProjectID:      uuid.NullUUID{UUID: event.ProjectID, Valid: event.ProjectID != uuid.Nil},
 

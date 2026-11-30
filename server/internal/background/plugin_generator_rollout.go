@@ -23,10 +23,12 @@ const (
 	// This sweep is the safety net, not the primary trigger: plugin and plugin
 	// membership changes signal a per-project publish directly (see
 	// plugin_publish.go), so the cadence here only bounds how long a change with
-	// NO database write takes to propagate — a hooks generator-version bump or a
-	// hooks-rollout pin advance in PostHog, neither of which any callsite can
-	// signal. At 10s this workflow dominated the Temporal action bill for work
-	// that was a no-op on almost every tick.
+	// no per-project signal takes to propagate — a hooks generator-version bump
+	// or a hooks rollout pin change in the admin dashboard, which applies to
+	// every project of one or all organizations at once. It is also how long a
+	// rollout pin change waits to reach customers. At 10s this workflow
+	// dominated the Temporal action bill for work that was a no-op on almost
+	// every tick.
 	//
 	// The fingerprint check keeps unchanged projects from doing any GitHub/key
 	// work, so each tick is cheap apart from the per-project scan (resolve +
@@ -77,8 +79,10 @@ type PluginGeneratorRolloutResult struct {
 	// reports a non-zero count here.
 	Conflicted int
 	// Rejected counts candidates whose organization has no member left to
-	// attribute the publish to (see ErrTypePluginActorNotMember). Nothing a
-	// retry can fix, so this is a warning, not a failure.
+	// attribute the publish to (see ErrTypePluginActorNotMember), or was
+	// disabled after the candidates were listed (see
+	// ErrTypeOrganizationDisabled). Nothing a retry can fix, so this is a
+	// warning, not a failure.
 	Rejected int
 	Failed   int
 }
@@ -186,16 +190,19 @@ func PluginGeneratorRolloutWorkflow(ctx workflow.Context, input PluginGeneratorR
 					continue
 				}
 				futures = append(futures, workflow.ExecuteActivity(ctx, a.PublishPluginProject, plugins.PublishProjectInput{
-					ProjectID:       candidate.ProjectID,
-					CreatedByUserID: candidate.CreatedByUserID,
-					CommitMessage:   commitMessage,
-					SkipIfUnchanged: true,
+					ProjectID:            candidate.ProjectID,
+					CreatedByUserID:      candidate.CreatedByUserID,
+					CommitMessage:        commitMessage,
+					SkipIfUnchanged:      true,
+					IncludePausedPlugins: false,
 				}))
 			}
 
 			for _, future := range futures {
 				var publishResult plugins.PublishProjectResult
-				if err := future.Get(ctx, &publishResult); err != nil {
+				err := future.Get(ctx, &publishResult)
+				recordPluginProjectPublishOutcome(ctx, publishResult, err)
+				if err != nil {
 					var appErr *temporal.ApplicationError
 					if errors.As(err, &appErr) && appErr.Type() == bgactivities.ErrTypeGitHubRepoConflict {
 						result.Conflicted++
@@ -205,6 +212,11 @@ func PluginGeneratorRolloutWorkflow(ctx workflow.Context, input PluginGeneratorR
 					if errors.As(err, &appErr) && appErr.Type() == bgactivities.ErrTypePluginActorNotMember {
 						result.Rejected++
 						workflow.GetLogger(ctx).Warn("plugin project publish skipped: no organization member to publish as", "error", err)
+						continue
+					}
+					if errors.As(err, &appErr) && appErr.Type() == bgactivities.ErrTypeOrganizationDisabled {
+						result.Rejected++
+						workflow.GetLogger(ctx).Warn("plugin project publish skipped: organization is disabled", "error", err)
 						continue
 					}
 					result.Failed++

@@ -3,13 +3,18 @@ package assistants
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections"
+	slackrepo "github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/repo"
 	slackapi "github.com/speakeasy-api/gram/server/internal/thirdparty/slack/api"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
@@ -31,6 +36,58 @@ type slackImageFetcher interface {
 	FetchImageFile(ctx context.Context, fileID string, token string) (*slackapi.ImageFile, error)
 }
 
+// SpeakeasySlackTokens resolves the bot token of the Slack workspace whose
+// Speakeasy app answers for a project.
+type SpeakeasySlackTokens interface {
+	ProjectBotToken(ctx context.Context, organizationID string, projectID uuid.UUID) (string, error)
+}
+
+// SlackAppCredentialLoader loads decrypted credentials from one slack_app typed
+// auth client bound to a trigger instance.
+type SlackAppCredentialLoader interface {
+	LoadSlackAppCredentials(ctx context.Context, organizationID string, projectID uuid.UUID, authClientID uuid.UUID) (map[string]string, error)
+}
+
+// SetSpeakeasySlackTokens wires the token source for Speakeasy Slack app
+// turns.
+func (s *ServiceCore) SetSpeakeasySlackTokens(tokens SpeakeasySlackTokens) {
+	s.speakeasySlack = tokens
+}
+
+// SetSlackAppCredentials wires the slack_app typed auth client loader used for
+// Slack triggers that reference an auth client instead of a project environment.
+func (s *ServiceCore) SetSlackAppCredentials(loader SlackAppCredentialLoader) {
+	s.slackAppCreds = loader
+}
+
+// speakeasySlackRouted reports whether a connected workspace routes the
+// Speakeasy Slack app to the assistant's project and can post right now. A
+// workspace that lost chat:write or usable credentials does not count, so its
+// Slack tools are not advertised.
+func (s *ServiceCore) speakeasySlackRouted(ctx context.Context, assistant assistantRecord) (bool, error) {
+	if s.speakeasySlack != nil {
+		_, err := s.speakeasySlack.ProjectBotToken(ctx, assistant.OrganizationID, assistant.ProjectID)
+		if errors.Is(err, slackdirectoryconnections.ErrNoRoutingWorkspace) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("resolve Speakeasy Slack app workspace: %w", err)
+		}
+		return true, nil
+	}
+	_, err := slackrepo.New(s.db).GetSlackRoutingConnectionByProject(ctx, slackrepo.GetSlackRoutingConnectionByProjectParams{
+		OrganizationID:   assistant.OrganizationID,
+		DefaultProjectID: uuid.NullUUID{UUID: assistant.ProjectID, Valid: true},
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("resolve Speakeasy Slack app workspace: %w", err)
+	}
+	return true, nil
+}
+
 // SetSlackImageInlining wires the environment loader and Slack file
 // downloader used to inline image attachments from triggering Slack messages
 // as vision content. Set after construction to match the existing
@@ -47,7 +104,7 @@ func (s *ServiceCore) SetSlackImageInlining(envLoader toolconfig.EnvironmentLoad
 // message-context block already tells the model the files exist and that the
 // Slack platform tools can reach them.
 func (s *ServiceCore) slackTurnImageParts(ctx context.Context, thread assistantThreadRecord, event assistantThreadEventRecord) []runtimeContentPart {
-	if s.envLoader == nil || s.slackImages == nil || !event.TriggerInstanceID.Valid {
+	if (s.envLoader == nil && s.slackAppCreds == nil && s.speakeasySlack == nil) || s.slackImages == nil || !event.TriggerInstanceID.Valid {
 		return nil
 	}
 
@@ -82,7 +139,37 @@ func (s *ServiceCore) slackTriggerToken(ctx context.Context, thread assistantThr
 	if err != nil {
 		return "", fmt.Errorf("load trigger instance for turn image inlining: %w", err)
 	}
-	if instance.ProjectID != thread.ProjectID || !instance.EnvironmentID.Valid {
+	if instance.ProjectID != thread.ProjectID {
+		return "", nil
+	}
+	if instance.DefinitionSlug == sourceKindSpeakeasySlack {
+		if s.speakeasySlack == nil {
+			return "", nil
+		}
+		token, err := s.speakeasySlack.ProjectBotToken(ctx, instance.OrganizationID, instance.ProjectID)
+		if err != nil {
+			return "", fmt.Errorf("resolve Speakeasy Slack app token for turn image inlining: %w", err)
+		}
+		return token, nil
+	}
+	if instance.AuthClientID.Valid {
+		// Auth-client-backed Slack triggers read exclusively from their
+		// slack_app auth client and fail closed if it is deleted, disabled, or
+		// unconfigured — never falling back to a project environment.
+		if s.slackAppCreds == nil {
+			return "", fmt.Errorf("slack_app credential loader not configured for turn image inlining")
+		}
+		creds, err := s.slackAppCreds.LoadSlackAppCredentials(ctx, instance.OrganizationID, instance.ProjectID, instance.AuthClientID.UUID)
+		if err != nil {
+			return "", fmt.Errorf("load slack_app auth client for turn image inlining: %w", err)
+		}
+		token, err := slackapi.TokenFromEnv(slackapi.TokenPreferBot, toolconfig.CIEnvFrom(creds))
+		if err != nil {
+			return "", nil
+		}
+		return token, nil
+	}
+	if !instance.EnvironmentID.Valid || s.envLoader == nil {
 		return "", nil
 	}
 	envMap, err := s.envLoader.Load(ctx, thread.ProjectID, toolconfig.ID(instance.EnvironmentID.UUID))

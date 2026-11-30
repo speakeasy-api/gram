@@ -300,21 +300,6 @@ func BuildCreateCustomerSessionPayload(usageCreateCustomerSessionSessionToken st
 	return v, nil
 }
 
-// BuildCreateCheckoutPayload builds the payload for the usage createCheckout
-// endpoint from CLI flags.
-func BuildCreateCheckoutPayload(usageCreateCheckoutSessionToken string) (*usage.CreateCheckoutPayload, error) {
-	var sessionToken *string
-	{
-		if usageCreateCheckoutSessionToken != "" {
-			sessionToken = &usageCreateCheckoutSessionToken
-		}
-	}
-	v := &usage.CreateCheckoutPayload{}
-	v.SessionToken = sessionToken
-
-	return v, nil
-}
-
 // BuildGetStripeCheckoutStatusPayload builds the payload for the usage
 // getStripeCheckoutStatus endpoint from CLI flags.
 func BuildGetStripeCheckoutStatusPayload(usageGetStripeCheckoutStatusSessionID string, usageGetStripeCheckoutStatusSessionToken string) (*usage.GetStripeCheckoutStatusPayload, error) {
@@ -366,6 +351,35 @@ func BuildCreateStripeCheckoutPayload(usageCreateStripeCheckoutTheme string, usa
 		}
 	}
 	v := &usage.CreateStripeCheckoutPayload{}
+	v.Theme = theme
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
+// BuildCreateTrialPaymentMethodCheckoutPayload builds the payload for the
+// usage createTrialPaymentMethodCheckout endpoint from CLI flags.
+func BuildCreateTrialPaymentMethodCheckoutPayload(usageCreateTrialPaymentMethodCheckoutTheme string, usageCreateTrialPaymentMethodCheckoutSessionToken string) (*usage.CreateTrialPaymentMethodCheckoutPayload, error) {
+	var err error
+	var theme string
+	{
+		if usageCreateTrialPaymentMethodCheckoutTheme != "" {
+			theme = usageCreateTrialPaymentMethodCheckoutTheme
+			if !(theme == "light" || theme == "dark") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("theme", theme, []any{"light", "dark"}))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var sessionToken *string
+	{
+		if usageCreateTrialPaymentMethodCheckoutSessionToken != "" {
+			sessionToken = &usageCreateTrialPaymentMethodCheckoutSessionToken
+		}
+	}
+	v := &usage.CreateTrialPaymentMethodCheckoutPayload{}
 	v.Theme = theme
 	v.SessionToken = sessionToken
 

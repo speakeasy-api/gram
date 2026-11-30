@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -41,6 +44,12 @@ func (c *Chainer) acquire(ctx context.Context, logger *slog.Logger, req Request,
 		}
 		resourceAS = endpoint
 		return success
+	}
+	// The redeemed token has to be stored, so the organization's key must be
+	// able to seal it before anything is asked of a provider.
+	if err := c.tokens.RequireUsable(ctx, nil, conv.ToPGText(req.OrganizationID)); err != nil {
+		logger.WarnContext(ctx, "identity chaining credential cannot be stored right now", attr.SlogError(err))
+		return none, newOutcome(StageRedemption, ReasonTransientFailure, ConfidenceVerified, true), false
 	}
 	grant, outcome := src.issue(ctx, logger, req, sel, ready)
 	if !outcome.Succeeded() {
@@ -91,13 +100,8 @@ func (c *Chainer) exchangeGrant(ctx context.Context, logger *slog.Logger, req Re
 	var none issuedGrant
 	binding := remotesessions.DelegationBinding{OrganizationID: req.OrganizationID, IssuerID: sel.trustedIssuerID, ClientID: sel.trustedClientID, HumanID: req.UserID}
 	assertion, err := c.delegation.Resolve(ctx, binding, authority{db: c.db, req: req})
-	switch {
-	case errors.Is(err, remotesessions.ErrDelegationReauthentication):
-		return none, newOutcome(StageDelegation, ReasonReauthenticationRequired, ConfidenceVerified, false)
-	case errors.Is(err, remotesessions.ErrDelegationConfiguration):
-		return none, newOutcome(StageDelegation, ReasonConfigurationRequired, ConfidenceVerified, false)
-	case err != nil:
-		return none, newOutcome(StageDelegation, ReasonTransientFailure, ConfidenceVerified, true)
+	if outcome := delegationOutcome(err); !outcome.Succeeded() {
+		return none, outcome
 	}
 	// Subject continuity needs the verified upstream subject the assertion
 	// was retained with; a retained row without one predates that record.
@@ -106,11 +110,8 @@ func (c *Chainer) exchangeGrant(ctx context.Context, logger *slog.Logger, req Re
 	}
 
 	idp, err := c.challenges.LoadIdentityProviderEndpoint(ctx, c.keys, req.OrganizationID, sel.trustedIssuerID, sel.trustedClientID)
-	switch {
-	case errors.Is(err, remotesessions.ErrFederatedConfiguration), errors.Is(err, remotesessions.ErrFederatedSigning):
-		return none, newOutcome(StageExchange, ReasonConfigurationRequired, ConfidenceVerified, false)
-	case err != nil:
-		return none, newOutcome(StageExchange, ReasonTransientFailure, ConfidenceVerified, true)
+	if err != nil {
+		return none, identityProviderLoadOutcome(err)
 	}
 	if outcome := ready(); !outcome.Succeeded() {
 		return none, outcome
@@ -233,15 +234,48 @@ func (c *Chainer) redeem(ctx context.Context, logger *slog.Logger, resourceAS to
 // classifyEndpointError maps a token endpoint failure to an outcome.
 // invalid_grant stays ambiguous: it does not prove expiry or missing trust.
 func classifyEndpointError(stage Stage, err error) Outcome {
+	// Our own route store failing is retryable, and nothing reached the provider.
+	if errors.Is(err, tunnelrouting.ErrRouteStoreUnavailable) {
+		return newOutcome(stage, ReasonTransientFailure, ConfidenceUnknown, true)
+	}
+	if errors.Is(err, remotesessions.ErrTokenEndpointConfiguration) {
+		return newOutcome(stage, ReasonConfigurationRequired, ConfidenceVerified, false)
+	}
 	failure, ok := errors.AsType[*remotesessions.TokenEndpointError](err)
 	if !ok {
 		return newOutcome(stage, ReasonMalformedResponse, ConfidenceVerified, false)
 	}
 	outcome := classifyEndpointFailure(stage, failure)
-	outcome.providerDescription = failure.Description
+	outcome.providerDescription = withoutLinks(failure.Description)
 	// The request may have been processed before it failed.
 	outcome.Submitted = outcome.Reason == ReasonTransientFailure
 	return outcome
+}
+
+// withoutLinks is a provider's error_description with every link replaced, since a link may address a person or carry their state.
+func withoutLinks(description string) string {
+	words := strings.Fields(description)
+	for i, word := range words {
+		core := strings.TrimLeft(word, linkWrapping)
+		lead := word[:len(word)-len(core)]
+		trimmed := strings.TrimRight(core, linkWrapping)
+		if isLink(trimmed) {
+			words[i] = lead + "[link]" + core[len(trimmed):]
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+const linkWrapping = `.,;:!?()[]{}<>"'`
+
+var (
+	schemePrefix = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:[^\d\s]`)
+	hostPath     = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,63}(/|$)`)
+)
+
+// isLink: has "://", starts with "www.", starts with a scheme and colon (mailto:x), or is a dotted host with a letters-only last label alone or before "/".
+func isLink(word string) bool {
+	return strings.Contains(word, "://") || strings.HasPrefix(strings.ToLower(word), "www.") || schemePrefix.MatchString(word) || hostPath.MatchString(word)
 }
 
 func classifyEndpointFailure(stage Stage, failure *remotesessions.TokenEndpointError) Outcome {
@@ -265,4 +299,15 @@ func classifyEndpointFailure(stage Stage, failure *remotesessions.TokenEndpointE
 		return newOutcome(stage, ReasonInvalidGrant, ConfidenceUnknown, false)
 	}
 	return newOutcome(stage, ReasonUnknownRejection, ConfidenceUnknown, false)
+}
+
+func identityProviderLoadOutcome(err error) Outcome {
+	switch {
+	// Must precede the signing case: a signer outage joins both errors and stays retryable.
+	case errors.Is(err, remotesessions.ErrFederatedUnavailable):
+		return newOutcome(StageExchange, ReasonTransientFailure, ConfidenceVerified, true)
+	case errors.Is(err, remotesessions.ErrFederatedConfiguration), errors.Is(err, remotesessions.ErrFederatedSigning):
+		return newOutcome(StageExchange, ReasonConfigurationRequired, ConfidenceVerified, false)
+	}
+	return newOutcome(StageExchange, ReasonTransientFailure, ConfidenceVerified, true)
 }

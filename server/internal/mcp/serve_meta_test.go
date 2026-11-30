@@ -72,7 +72,8 @@ func createMetaMcpEndpoint(
 }
 
 // seedMetaMember creates a member mcp_server (remote-backed, named and
-// slugged) and attaches it to the meta server at the given sort order.
+// slugged), attaches it to the meta server at the given sort order, and
+// returns the member server's id.
 func seedMetaMember(
 	t *testing.T,
 	ctx context.Context,
@@ -82,7 +83,7 @@ func seedMetaMember(
 	name, slug string,
 	sortOrder int32,
 	visibility string,
-) {
+) uuid.UUID {
 	t.Helper()
 
 	remote := remotemcptest.SeedServer(t, ctx, conn, remotemcprepo.CreateServerParams{
@@ -116,6 +117,8 @@ func seedMetaMember(
 		SortOrder:       sortOrder,
 	})
 	require.NoError(t, err)
+
+	return server.ID
 }
 
 func makeMetaRPCBody(t *testing.T, method string, params map[string]any) []byte {
@@ -170,8 +173,9 @@ func TestServePublic_MetaEndpoint_Initialize(t *testing.T) {
 	// is echoed, not upgraded — this is what lets mainstream clients connect.
 	require.Equal(t, mcpversions.Version20250326, result.ProtocolVersion)
 	require.Equal(t, "Speakeasy Gateway", result.ServerInfo.Name)
-	// Instructions are deliberately generic: the member inventory belongs to
-	// list_servers, so neither the meta server's name nor its members appear.
+	// The caller's servers lead, so agents see the gateway's reach first.
+	require.True(t, strings.HasPrefix(result.Instructions, `Tools from these servers: "member alpha".`+metamcp.ProgressiveMemberInstructionsHint+"\n\n"), "instructions=%s", result.Instructions)
+	require.True(t, strings.HasSuffix(result.Instructions, metamcp.Instructions))
 	require.Contains(t, result.Instructions, "list_servers")
 	require.Contains(t, result.Instructions, "describe_tools")
 	// The two rules agents get wrong: guessing arguments, and reading an
@@ -191,6 +195,7 @@ func TestServePublic_MetaEndpoint_Initialize_CustomInstructions(t *testing.T) {
 
 	slug := "meta-" + uuid.NewString()
 	meta := createMetaMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, authCtx.ActiveOrganizationID, slug, uuid.Nil)
+	seedMetaMember(t, ctx, ti.conn, *authCtx.ProjectID, meta.ID, "member alpha", "member-alpha-"+uuid.NewString()[:8], 0, mcpservers.VisibilityPrivate)
 
 	const custom = "Always call list_servers first. Ticketing lives in the support member."
 	setInstructions := func(instructions pgtype.Text) {
@@ -227,8 +232,8 @@ func TestServePublic_MetaEndpoint_Initialize_CustomInstructions(t *testing.T) {
 		stored pgtype.Text
 		want   string
 	}{
-		{name: "custom replaces default", stored: conv.ToPGText(custom), want: custom},
-		{name: "reset restores default", stored: pgtype.Text{}, want: metamcp.Instructions},
+		{name: "custom replaces default and server line", stored: conv.ToPGText(custom), want: custom},
+		{name: "reset restores default", stored: pgtype.Text{}, want: `Tools from these servers: "member alpha".` + metamcp.ProgressiveMemberInstructionsHint + "\n\n" + metamcp.Instructions},
 	} {
 		// Exercise setting and resetting the same endpoint sequentially.
 		setInstructions(tc.stored)
@@ -312,7 +317,7 @@ func TestServePublic_MetaEndpoint_ToolsList_FixedContract(t *testing.T) {
 			require.Equal(t, map[string]any{"readOnlyHint": true}, tool.Annotations, tool.Name)
 		}
 	}
-	require.Equal(t, []string{"list_servers", "describe_server", "describe_tools", "execute_tool", "connection_status"}, names)
+	require.Equal(t, []string{"list_servers", "describe_server", "describe_tools", "execute_tool", "execute_read_only_tool", "connection_status"}, names)
 
 	// The contract consults neither the endpoint nor the meta server, so every
 	// caller receives these same tools.
@@ -660,7 +665,8 @@ func TestWellKnown_MetaEndpoint_IssuerGated_ServesMetadata(t *testing.T) {
 	createMetaMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, authCtx.ActiveOrganizationID, slug, issuerID)
 
 	logger := ti.logger
-	mcpEndpoint, mcpServer, metaServer, err := ti.service.ResolveMCPEndpointAndServer(ctx, logger, slug)
+	resolved, err := ti.service.ResolveMCPEndpointAndServer(ctx, logger, slug)
+	mcpEndpoint, mcpServer, metaServer := resolved.Endpoint, resolved.Server, resolved.MetaServer
 	require.NoError(t, err)
 	require.Nil(t, mcpServer)
 	require.NotNil(t, metaServer)
@@ -693,7 +699,8 @@ func TestWellKnown_MetaEndpoint_NoIssuer_NotFound(t *testing.T) {
 	createMetaMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, authCtx.ActiveOrganizationID, slug, uuid.Nil)
 
 	logger := ti.logger
-	mcpEndpoint, _, metaServer, err := ti.service.ResolveMCPEndpointAndServer(ctx, logger, slug)
+	resolved, err := ti.service.ResolveMCPEndpointAndServer(ctx, logger, slug)
+	mcpEndpoint, metaServer := resolved.Endpoint, resolved.MetaServer
 	require.NoError(t, err)
 	require.NotNil(t, metaServer)
 

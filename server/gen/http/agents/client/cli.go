@@ -107,7 +107,7 @@ func BuildRevokeSessionPayload(agentsRevokeSessionBody string, agentsRevokeSessi
 
 // BuildListPayload builds the payload for the agents list endpoint from CLI
 // flags.
-func BuildListPayload(agentsListCursor string, agentsListLimit string, agentsListSearch string, agentsListNameOrder string, agentsListLifecycle string, agentsListOwnerUserIds string, agentsListRegisteredAfter string, agentsListRegisteredBefore string, agentsListSessionToken string) (*agents.ListPayload, error) {
+func BuildListPayload(agentsListCursor string, agentsListLimit string, agentsListProjectID string, agentsListSearch string, agentsListNameOrder string, agentsListLifecycle string, agentsListOwnerUserIds string, agentsListRegisteredAfter string, agentsListRegisteredBefore string, agentsListSessionToken string) (*agents.ListPayload, error) {
 	var err error
 	var cursor *string
 	{
@@ -130,6 +130,16 @@ func BuildListPayload(agentsListCursor string, agentsListLimit string, agentsLis
 			if limit > 200 {
 				err = goa.MergeErrors(err, goa.InvalidRangeError("limit", limit, 200, false))
 			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var projectID *string
+	{
+		if agentsListProjectID != "" {
+			projectID = &agentsListProjectID
+			err = goa.MergeErrors(err, goa.ValidateFormat("project_id", *projectID, goa.FormatUUID))
 			if err != nil {
 				return nil, err
 			}
@@ -208,6 +218,7 @@ func BuildListPayload(agentsListCursor string, agentsListLimit string, agentsLis
 	v := &agents.ListPayload{}
 	v.Cursor = cursor
 	v.Limit = limit
+	v.ProjectID = projectID
 	v.Search = search
 	v.NameOrder = nameOrder
 	v.Lifecycle = lifecycle
@@ -297,6 +308,31 @@ func BuildGetPayload(agentsGetID string, agentsGetSessionToken string) (*agents.
 	return v, nil
 }
 
+// BuildGetRuntimeGatewayPayload builds the payload for the agents
+// getRuntimeGateway endpoint from CLI flags.
+func BuildGetRuntimeGatewayPayload(agentsGetRuntimeGatewayAgentID string, agentsGetRuntimeGatewaySessionToken string) (*agents.GetRuntimeGatewayPayload, error) {
+	var err error
+	var agentID string
+	{
+		agentID = agentsGetRuntimeGatewayAgentID
+		err = goa.MergeErrors(err, goa.ValidateFormat("agent_id", agentID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if agentsGetRuntimeGatewaySessionToken != "" {
+			sessionToken = &agentsGetRuntimeGatewaySessionToken
+		}
+	}
+	v := &agents.GetRuntimeGatewayPayload{}
+	v.AgentID = agentID
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
 // BuildRenamePayload builds the payload for the agents rename endpoint from
 // CLI flags.
 func BuildRenamePayload(agentsRenameBody string, agentsRenameSessionToken string) (*agents.RenamePayload, error) {
@@ -335,7 +371,7 @@ func BuildRenamePayload(agentsRenameBody string, agentsRenameSessionToken string
 
 // BuildListDelegableGrantsPayload builds the payload for the agents
 // listDelegableGrants endpoint from CLI flags.
-func BuildListDelegableGrantsPayload(agentsListDelegableGrantsAgentID string, agentsListDelegableGrantsToolsetID string, agentsListDelegableGrantsToolsetIds string, agentsListDelegableGrantsSessionToken string) (*agents.ListDelegableGrantsPayload, error) {
+func BuildListDelegableGrantsPayload(agentsListDelegableGrantsAgentID string, agentsListDelegableGrantsToolsetID string, agentsListDelegableGrantsToolsetIds string, agentsListDelegableGrantsCarryExclusions string, agentsListDelegableGrantsSessionToken string) (*agents.ListDelegableGrantsPayload, error) {
 	var err error
 	var agentID string
 	{
@@ -373,6 +409,15 @@ func BuildListDelegableGrantsPayload(agentsListDelegableGrantsAgentID string, ag
 			}
 		}
 	}
+	var carryExclusions bool
+	{
+		if agentsListDelegableGrantsCarryExclusions != "" {
+			carryExclusions, err = strconv.ParseBool(agentsListDelegableGrantsCarryExclusions)
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for carryExclusions, must be BOOL")
+			}
+		}
+	}
 	var sessionToken *string
 	{
 		if agentsListDelegableGrantsSessionToken != "" {
@@ -383,6 +428,7 @@ func BuildListDelegableGrantsPayload(agentsListDelegableGrantsAgentID string, ag
 	v.AgentID = agentID
 	v.ToolsetID = toolsetID
 	v.ToolsetIds = toolsetIds
+	v.CarryExclusions = carryExclusions
 	v.SessionToken = sessionToken
 
 	return v, nil

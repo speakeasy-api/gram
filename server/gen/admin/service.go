@@ -59,6 +59,17 @@ type Service interface {
 	// Re-enables a disabled organization by clearing disabled_at. Idempotent: an
 	// organization that is already active is unaffected.
 	EnableOrganization(context.Context, *EnableOrganizationPayload) (res *AdminOrganization, err error)
+	// Looks up organizations by id and by slug without changing anything. Useful
+	// wherever a caller holds a list of identifiers, such as one read from a file,
+	// and needs to know what each points at, for example to show an operator the
+	// targets of a bulk operation before confirming it. Identifiers that match
+	// nothing are reported back rather than failing the call.
+	ResolveOrganizations(context.Context, *ResolveOrganizationsPayload) (res *AdminResolveOrganizationsResult, err error)
+	// Disables many organizations in one transaction: each is removed from the
+	// whitelist and has disabled_at stamped, keeping the original timestamp when
+	// it was already disabled. An ID that matches no organization is reported back
+	// rather than failing the batch.
+	BulkDisableOrganizations(context.Context, *BulkDisableOrganizationsPayload) (res *AdminBulkDisableOrganizationsResult, err error)
 	// Returns full admin details for a single organization by id or slug.
 	GetOrganization(context.Context, *GetOrganizationPayload) (res *AdminOrganization, err error)
 	// Lists members of an organization (admin view, no auth scoping).
@@ -189,8 +200,10 @@ type Service interface {
 	// token_endpoint, and authorization_endpoint. One source per call. Requires
 	// platform admin.
 	MigrateToGlobalIssuer(context.Context, *MigrateToGlobalIssuerPayload) (res *MigrateRemoteSessionIssuerResult, err error)
-	// Upload a global issuer logo, limited to 4 MiB and PNG, JPEG, GIF or WebP.
-	UploadPlatformImage(context.Context, *UploadPlatformImagePayload, io.ReadCloser) (res *UploadImageResult, err error)
+	// Upload a platform logo, limited to 4 MiB and PNG, JPEG, GIF, WebP or static
+	// SVG with local clip paths. This is a direct upload, not a staged proposal:
+	// successful uploads are publicly served immediately and remain stored.
+	UploadPlatformImage(context.Context, *UploadPlatformImagePayload, io.ReadCloser) (res *AdminUploadImageResult, err error)
 	// Serve a public image, preserving the existing image serving contract.
 
 	// If body implements [io.WriterTo], that implementation will be used instead.
@@ -218,13 +231,19 @@ type Service interface {
 	// Save coverage against the last read revision; rejects concurrent changes.
 	UpdateSupportMatrix(context.Context, *UpdateSupportMatrixPayload) (res *SupportMatrix, err error)
 	// Observed support coverage for one organization: per-surface evidence for
-	// session activity, policy enforcement, identity attribution, token usage and
-	// shadow MCP exposure.
+	// activity, policy enforcement, identity attribution, token usage and shadow
+	// MCP exposure, across Speakeasy's MCP gateway and each consuming agent
+	// surface.
 	GetSupportCoverage(context.Context, *GetSupportCoveragePayload) (res *SupportCoverageResult, err error)
 	// Describes one MCP server's health: authentication configuration and session
 	// counts (admin view, no auth scoping). Tool calls come from
 	// getMcpServerToolCalls.
 	DescribeMcpServerHealth(context.Context, *DescribeMcpServerHealthPayload) (res *AdminMcpServerHealth, err error)
+	// Sets or clears the scopes pinned on the protected resource behind a
+	// remote-backed MCP server (admin view, no auth scoping). The pin applies to
+	// every live server in the project with the same upstream URL. Audited as the
+	// staff member.
+	SetMcpServerScopePin(context.Context, *SetMcpServerScopePinPayload) (res *AdminMcpServerResourceScopes, err error)
 	// Reads one MCP server's tool call outcomes and series over a window (admin
 	// view, no auth scoping). Returns logging:disabled without reading telemetry
 	// when the organization's logs are off.
@@ -233,22 +252,10 @@ type Service interface {
 	// binary version) each organization's new sessions use per day, inference hook
 	// traffic per Claude app, and device agent versions per day.
 	GetHookClients(context.Context, *GetHookClientsPayload) (res *AdminHookClientsResult, err error)
-	// Lists every live server across all organizations whose latest toolset
-	// version proxies an external MCP attachment on its project's active
-	// deployment, with the blockers that stop each one from migrating.
-	ListExternalMcpMigrationCandidates(context.Context, *ListExternalMcpMigrationCandidatesPayload) (res *AdminListExternalMcpMigrationCandidatesResult, err error)
-	// Runs each server's migration or deletion inside a transaction that is rolled
-	// back, reporting what would happen without changing anything.
-	PreviewExternalMcpMigration(context.Context, *PreviewExternalMcpMigrationPayload) (res *AdminExternalMcpMigrationResult, err error)
-	// Switches each server in place from its external MCP attachment to a remote
-	// MCP source on the same sign-in provider, keeping its ID, address and
-	// everything that references it, and disables the old toolset. A candidate
-	// left with nothing to migrate is deleted instead, with its server, addresses
-	// and plugin entries, as the toolset delete API does. Servers run one at a
-	// time, each in its own transaction, and the run stops at the first failure.
-	// Never creates a sign-in provider or a client and never registers one with
-	// the upstream.
-	MigrateExternalMcpServers(context.Context, *MigrateExternalMcpServersPayload) (res *AdminExternalMcpMigrationResult, err error)
+	// The hooks installs of one organization: which versions, install routes and
+	// endpoints its users' machines use, which machines have gone quiet, and how
+	// much traffic still reaches the legacy endpoints.
+	GetOrganizationHookFleet(context.Context, *GetOrganizationHookFleetPayload) (res *AdminHookFleetResult, err error)
 	// List observed remote MCP candidates and durable promotion delivery status.
 	// Active excludes endpoints already in the catalogue; candidate includes all
 	// unpublished active entries. No source URLs or credentials are returned.
@@ -333,13 +340,22 @@ type Service interface {
 	// Edit, enable or disable a signup offer. Existing accepted promotion
 	// applications are unchanged.
 	UpdateSignupOffer(context.Context, *UpdateSignupOfferPayload) (res *AdminSignupOffer, err error)
-	// Returns live Stripe subscription details for confirmation before recording
-	// the subscription on a PAYG organization that has a customer and no
-	// subscription.
+	// Report whether self-serve signup is disabled across the platform.
+	GetSelfServeStatus(context.Context, *GetSelfServeStatusPayload) (res *AdminSelfServeStatus, err error)
+	// Turn self-serve signup off or on across the platform. Existing organizations
+	// are unaffected.
+	SetSelfServeDisabled(context.Context, *SetSelfServeDisabledPayload) (res *AdminSelfServeStatus, err error)
+	// List the newest Platform MCP feedback reports across every organization.
+	ListPlatformMcpFeedback(context.Context, *ListPlatformMcpFeedbackPayload) (res *ListPlatformMcpFeedbackResult, err error)
+	// Returns eligible live Stripe subscription details before linking it to a
+	// free, PAYG, or unconverted enterprise trial organization with a matching
+	// Stripe customer.
 	GetStripeSubscriptionCandidate(context.Context, *GetStripeSubscriptionCandidatePayload) (res *AdminStripeSubscriptionCandidate, err error)
-	// Records a Stripe subscription ID on a PAYG organization when its
-	// subscription ID is empty, after verifying the subscription belongs to the
-	// organization's Stripe customer.
+	// Links an eligible existing Stripe subscription and atomically activates PAYG
+	// for free organizations or unconverted enterprise trials. Existing PAYG
+	// organizations retain their access policy. Verifies customer ownership,
+	// preserves existing subscription links and redeemed partner anchors, and
+	// accepts same-subscription retries.
 	SetStripeSubscription(context.Context, *SetStripeSubscriptionPayload) (res *AdminOrganization, err error)
 	// Returns estimated usage at current PAYG list prices for every active paying
 	// organization: enterprise organizations not on a running or ending trial, and
@@ -348,13 +364,11 @@ type Service interface {
 	// Lists every organization the upstream OAuth migration applies to, so staff
 	// can check and migrate them one by one.
 	ListUpstreamOAuthMigrationOrganizations(context.Context, *ListUpstreamOAuthMigrationOrganizationsPayload) (res *AdminUpstreamOAuthMigrationOrganizations, err error)
-	// Reports where one organization stands in the upstream OAuth migration from a
-	// dry run that writes nothing.
+	// Reports typed upstream authentication readiness for one organization without
+	// making changes.
 	GetUpstreamOAuthMigrationStatus(context.Context, *GetUpstreamOAuthMigrationStatusPayload) (res *AdminUpstreamOAuthMigrationStatus, err error)
-	// Migrates one organization's upstream OAuth configuration: records the server
-	// to client associations its configuration proves, then each live credential's
-	// client choice. Idempotent, so it is safe to run again; a server the
-	// configuration does not prove is reported and never guessed.
+	// Retired. Rejects authenticated calls and does not change upstream
+	// authentication configuration.
 	RunUpstreamOAuthMigration(context.Context, *RunUpstreamOAuthMigrationPayload) (res *AdminUpstreamOAuthMigrationRun, err error)
 	// Enables upstream auth enforcement for one organization: its direct proxied
 	// servers and assistant turns are served by the typed auth client resolver,
@@ -368,14 +382,175 @@ type Service interface {
 	// read from telemetry and communication outside the database. Enabled
 	// enforcement does not depend on the auth-client-resolver flags.
 	EnableUpstreamAuthEnforcement(context.Context, *EnableUpstreamAuthEnforcementPayload) (res *AdminUpstreamOAuthMigrationStatus, err error)
-	// Disables upstream auth enforcement for one organization. This is its
-	// rollback: requests return to the upstream client choice within a minute.
-	// Safe to call when enforcement is already off.
+	// Retired. Older staff clients can still reach this endpoint, but requests are
+	// rejected. Upstream auth enforcement cannot be turned off.
 	DisableUpstreamAuthEnforcement(context.Context, *DisableUpstreamAuthEnforcementPayload) (res *AdminUpstreamOAuthMigrationStatus, err error)
-	// Grants unrestricted mcp:auth to every principal that holds any mcp:connect
-	// grant, in every organization. The connect grant's selectors are ignored.
-	// Safe to run more than once.
+	// Retired. Rejects authenticated calls and does not modify grants.
 	BackfillMcpAuthGrants(context.Context, *BackfillMcpAuthGrantsPayload) (res *AdminBackfillMCPAuthGrantsResult, err error)
+	// Adds an explicit mcp:connect grant, with the same principal, selectors and
+	// expiry, for every unexpired mcp:read or mcp:write grant in every
+	// organization, ahead of read and write no longer implying connect. Never
+	// removes access. Safe to run more than once.
+	BackfillMcpConnectGrants(context.Context, *BackfillMcpConnectGrantsPayload) (res *AdminBackfillMCPConnectGrantsResult, err error)
+	// Previews the temporary secret backfills: what applying each would change
+	// now. Writes nothing.
+	GetSecretBackfills(context.Context, *GetSecretBackfillsPayload) (res *AdminSecretBackfills, err error)
+	// Applies the marketplace token backfill to one organization or to all: gives
+	// each GitHub connection its project's organization, then moves each plaintext
+	// marketplace token to its hash and the copies its organization's transition
+	// state writes, sealed with this process's platform key. Install URLs do not
+	// change. Safe to run again; an interrupted run continues where it stopped.
+	// Refused while another run of it is in progress, and when this process's
+	// platform key fingerprint is not the one the operator checked.
+	RunMarketplaceTokenBackfill(context.Context, *RunMarketplaceTokenBackfillPayload) (res *AdminMarketplaceTokenBackfill, err error)
+	// Applies the runner key organization backfill to one organization or to all:
+	// sets functions_access.organization_id from each runner key's project, in
+	// batches that each commit on their own. Runner keys and deployed function
+	// runners do not change. Safe to run again; an interrupted run continues where
+	// it stopped. Refused while another run of it is in progress.
+	RunRunnerKeyOrganizationBackfill(context.Context, *RunRunnerKeyOrganizationBackfillPayload) (res *AdminRunnerKeyOrganizationBackfill, err error)
+	// Returns what redeploying a project would act on, for review before
+	// redeployProject.
+	GetProjectRedeployPreview(context.Context, *GetProjectRedeployPreviewPayload) (res *AdminProjectRedeployPreview, err error)
+	// Clones a project's active deployment and starts processing it. Refuses when
+	// the active deployment is no longer the one reviewed. The new deployment
+	// becomes active only if processing succeeds.
+	RedeployProject(context.Context, *RedeployProjectPayload) (res *AdminProjectRedeployResult, err error)
+	// Lists live custom domains across organizations with their designated CNAME
+	// targets and observed DNS routing methods.
+	ListCustomDomains(context.Context, *ListCustomDomainsPayload) (res *AdminListCustomDomainsResult, err error)
+	// List the platform external credentials (organization_id NULL, project_id
+	// NULL) that Speakeasy authenticates into a cloud provider with. Optionally
+	// filter by provider.
+	ListPlatformExternalCredentials(context.Context, *ListPlatformExternalCredentialsPayload) (res *ListExternalCredentialsResult, err error)
+	// Get a platform GCP IAM external credential by ID.
+	GetGcpIamPlatformCredential(context.Context, *GetGcpIamPlatformCredentialPayload) (res *GcpIamCredential, err error)
+	// Create a platform GCP IAM external credential. Set the wif_* triple for
+	// Workload Identity Federation, impersonate_service_account alone for direct
+	// impersonation, or neither for Speakeasy's ambient attached identity.
+	CreateGcpIamPlatformCredential(context.Context, *CreateGcpIamPlatformCredentialPayload) (res *GcpIamCredential, err error)
+	// Replace a platform GCP IAM external credential's name and configuration.
+	// Refused while managed signing keys still sign through it. Changing the
+	// impersonated account or wif_* identity is also refused while organization
+	// encryption keys or issuer keys still reach KMS through it; renames stay
+	// allowed.
+	UpdateGcpIamPlatformCredential(context.Context, *UpdateGcpIamPlatformCredentialPayload) (res *GcpIamCredential, err error)
+	// Run a live 'who am I' probe against a platform GCP IAM credential's resolved
+	// identity and report the effective principal. Nothing is persisted.
+	VerifyGcpIamPlatformCredential(context.Context, *VerifyGcpIamPlatformCredentialPayload) (res *VerifyPlatformCredentialResult, err error)
+	// Soft-delete a platform GCP IAM external credential. Refused while managed
+	// signing keys, organization encryption keys or live issuer keys still use it.
+	// Deleting a missing credential succeeds.
+	DeleteGcpIamPlatformCredential(context.Context, *DeleteGcpIamPlatformCredentialPayload) (err error)
+	// Default Organizational Memory eval config, the models a run may pick from,
+	// and the daily run budget.
+	GetMemoryEvalOptions(context.Context, *GetMemoryEvalOptionsPayload) (res *AdminMemoryEvalOptions, err error)
+	// Organizational Memory eval runs, newest first, without their reports.
+	ListMemoryEvalRuns(context.Context, *ListMemoryEvalRunsPayload) (res *ListMemoryEvalRunsResult, err error)
+	// One Organizational Memory eval run with its report.
+	GetMemoryEvalRun(context.Context, *GetMemoryEvalRunPayload) (res *AdminMemoryEvalRun, err error)
+	// Queue an Organizational Memory eval run against the demo organization's
+	// synthetic corpus. Spends model credits; one run at a time and a daily limit.
+	StartMemoryEvalRun(context.Context, *StartMemoryEvalRunPayload) (res *AdminMemoryEvalRun, err error)
+	// Lists live organizations with live assistants in live projects.
+	ListAssistantOrganizations(context.Context, *ListAssistantOrganizationsPayload) (res *AdminAssistantOrganizations, err error)
+	// Repairs exact legacy generated names of live bound agents in one
+	// organization, preserving custom names and reporting conflicts. Safe to retry.
+	RepairOrganizationAssistantAgentNames(context.Context, *RepairOrganizationAssistantAgentNamesPayload) (res *AdminAssistantAgentNameRepairRun, err error)
+	// Grants every live agent-backed assistant in one organization explicit
+	// mcp:connect policy grants for its built-in toolsets (assistants for every
+	// assistant; platform and speakeasy-slack as well for managed assistants).
+	// Idempotent, so it is safe to run again.
+	BackfillOrganizationAssistantBuiltinGrants(context.Context, *BackfillOrganizationAssistantBuiltinGrantsPayload) (res *AdminAssistantBuiltinGrantBackfillRun, err error)
+	// Migrates every live assistant with legacy per-assistant Slack toolsets or
+	// environment-backed Slack triggers in one organization to the built-in
+	// assistant-slack toolset backed by a slack_app typed auth client. Creates or
+	// reuses an encrypted slack_app auth client, grants the assistant's agent
+	// mcp:connect on assistant-slack and mcp:auth on the client, repoints Slack
+	// triggers to the client, and detaches (and soft-deletes if unreferenced)
+	// Slack-only per-assistant toolsets without deleting environments. Idempotent,
+	// so it is safe to run again.
+	MigrateOrganizationAssistantSlack(context.Context, *MigrateOrganizationAssistantSlackPayload) (res *AdminAssistantSlackMigrationRun, err error)
+	// Lists every live assistant of one organization with its identity state,
+	// runtime, and whether its creator is still a member.
+	ListOrganizationAssistants(context.Context, *ListOrganizationAssistantsPayload) (res *AdminOrganizationAssistants, err error)
+	// Gives every assistant of one organization that has no dedicated agent its
+	// own agent, owned by the assistant's creator, and binds its triggers to
+	// workload identities. The agent starts with access to every MCP server and
+	// skill in the assistant's project, administration of the assistant, and
+	// project inference only when the creator has it. Assistants whose creator is
+	// no longer a member are skipped and reported. Idempotent, so it is safe to
+	// run again.
+	MigrateOrganizationAssistantIdentities(context.Context, *MigrateOrganizationAssistantIdentitiesPayload) (res *AdminAssistantIdentityMigrationRun, err error)
+	// Moves assistants of one organization from the default runtime to Kit. Only
+	// an assistant with a usable dedicated agent, a shared user-session issuer in
+	// its project, no work in flight, and no runtime still inside its warm window
+	// is switched; its previous runtimes are retired and stopped by the runtime
+	// janitor. Every other assistant is left unchanged and reported. Idempotent,
+	// so it is safe to run again.
+	MigrateOrganizationAssistantsToKit(context.Context, *MigrateOrganizationAssistantsToKitPayload) (res *AdminAssistantKitMigrationRun, err error)
+	// Returns the platform-wide hooks version rollout state: the version this
+	// build publishes, the default pin, canary organizations, organization
+	// overrides and recent changes.
+	GetHooksRollout(context.Context, *GetHooksRolloutPayload) (res *AdminHooksRollout, err error)
+	// Returns how far the current hooks release has reached: organizations the
+	// rollout pins clear for it, marketplace repositories republished with it, and
+	// installs reporting its binary version.
+	GetHooksReleaseProgress(context.Context, *GetHooksReleaseProgressPayload) (res *AdminHooksReleaseProgress, err error)
+	// Moves the default hooks rollout pin for every organization without an
+	// override. Customer organizations receive a hooks version on the next rollout
+	// sweep once the pin reaches it. Lowering the pin holds back later versions;
+	// it never downgrades a published hooks plugin.
+	SetHooksRolloutDefault(context.Context, *SetHooksRolloutDefaultPayload) (res *AdminHooksRollout, err error)
+	// Returns the hooks version rollout state for one organization.
+	GetOrganizationHooksRollout(context.Context, *GetOrganizationHooksRolloutPayload) (res *AdminOrganizationHooksRollout, err error)
+	// Pins one organization to its own hooks version, regardless of the default
+	// pin.
+	SetOrganizationHooksRollout(context.Context, *SetOrganizationHooksRolloutPayload) (res *AdminOrganizationHooksRollout, err error)
+	// Removes an organization's hooks version override so it follows the default
+	// pin again.
+	ClearOrganizationHooksRollout(context.Context, *ClearOrganizationHooksRolloutPayload) (res *AdminOrganizationHooksRollout, err error)
+	// Lists every organization with saved Tailscale OAuth credentials and where it
+	// stands in moving them to its organization key.
+	ListTailscaleOAuthMigration(context.Context, *ListTailscaleOAuthMigrationPayload) (res *AdminTailscaleOAuthMigrationOrganizations, err error)
+	// Runs one step of moving an organization's saved Tailscale OAuth credentials
+	// to its organization key. enroll provisions the organization key and starts
+	// dual_write; backfill seals every waiting credential with the organization
+	// key and verifies both copies; finalize moves to org_kms once the backfill
+	// and verification are clean and the minimum time in dual_write has passed;
+	// clear_platform_copies then destroys the platform-key copies; rollback
+	// returns a dual_write organization to platform_key. Each step is safe to run
+	// again.
+	RunTailscaleOAuthMigrationStep(context.Context, *RunTailscaleOAuthMigrationStepPayload) (res *AdminTailscaleOAuthMigrationOrganization, err error)
+	// Reports an organization's encryption configuration and, for each use case
+	// that moves to organization keys, its transition state with live counts.
+	GetOrganizationEncryption(context.Context, *GetOrganizationEncryptionPayload) (res *AdminOrganizationEncryption, err error)
+	// Lists organizations by transition state for one use case. Organizations
+	// never enrolled are in platform_key. By default it lists only organizations
+	// with values for the use case, most recently written first.
+	ListOrganizationEncryptionTransitions(context.Context, *ListOrganizationEncryptionTransitionsPayload) (res *AdminOrganizationEncryptionTransitionList, err error)
+	// Moves one organization's use case from platform_key to dual_write.
+	// Provisions the organization's key and data key first and changes nothing if
+	// that fails. Each enroll can mint a KMS key, so enroll several organizations
+	// one at a time.
+	EnrollOrganizationEncryption(context.Context, *EnrollOrganizationEncryptionPayload) (res *AdminOrganizationEncryptionUseCase, err error)
+	// Moves one organization's use case from dual_write back to platform_key. Both
+	// copies still exist in dual_write, so nothing is lost. Not available once the
+	// use case is in org_kms.
+	RollbackOrganizationEncryption(context.Context, *RollbackOrganizationEncryptionPayload) (res *AdminOrganizationEncryptionUseCase, err error)
+	// Starts a background run for one organization's use case: in dual_write it
+	// converts waiting values and verifies both copies, and in org_kms it finishes
+	// destroying the platform-key copies after finalize. Joins a run already in
+	// progress. Returns at once with the current state.
+	RunOrganizationEncryption(context.Context, *RunOrganizationEncryptionPayload) (res *AdminOrganizationEncryptionUseCase, err error)
+	// Moves one organization's use case from dual_write to org_kms, then starts a
+	// run that destroys its platform-key copies, including every unreadable value.
+	// Irreversible: rollback is no longer possible afterwards. Refused unless no
+	// value waits for an organization-key copy, every value is attributed to the
+	// organization, a clean verification ran since the last backfill, the use case
+	// spent the minimum time in dual_write, the confirmation matches, and the
+	// acknowledged unreadable count matches the count when finalize runs.
+	FinalizeOrganizationEncryption(context.Context, *FinalizeOrganizationEncryptionPayload) (res *AdminOrganizationEncryptionFinalizeResult, err error)
 }
 
 // Auther defines the authorization functions to be implemented by the service.
@@ -398,13 +573,255 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [104]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "getMcpServerToolCalls", "getHookClients", "listExternalMcpMigrationCandidates", "previewExternalMcpMigration", "migrateExternalMcpServers", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants"}
+var MethodNames = [146]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption"}
+
+type AdminAssistantAgentNameRepairResult struct {
+	AssistantID string
+	ProjectID   string
+	Name        string
+	Outcome     string
+}
+
+// AdminAssistantAgentNameRepairRun is the result type of the admin service
+// repairOrganizationAssistantAgentNames method.
+type AdminAssistantAgentNameRepairRun struct {
+	OrganizationID string
+	Repaired       int64
+	Conflicts      int64
+	Failed         int64
+	Results        []*AdminAssistantAgentNameRepairResult
+}
+
+// What the built-in toolset Connect grant backfill did to one agent-backed
+// assistant.
+type AdminAssistantBuiltinGrantBackfillResult struct {
+	// The assistant ID.
+	AssistantID string
+	// The assistant's project ID.
+	ProjectID string
+	// The assistant name.
+	Name string
+	// granted when the run added one or more missing built-in Connect grants,
+	// already_granted when every built-in Connect grant was already present
+	// permanently, and failed when writing failed.
+	Outcome string
+	// How many built-in Connect grants were written or promoted to permanent for
+	// this assistant.
+	GrantsAdded int64
+}
+
+// AdminAssistantBuiltinGrantBackfillRun is the result type of the admin
+// service backfillOrganizationAssistantBuiltinGrants method.
+type AdminAssistantBuiltinGrantBackfillRun struct {
+	// The organization ID.
+	OrganizationID string
+	// Assistants whose agents received one or more built-in Connect grants.
+	Granted int64
+	// Assistants whose agents already held all required permanent built-in Connect
+	// grants.
+	AlreadyGranted int64
+	// Assistants whose backfill failed. Running again retries them.
+	Failed int64
+	// One result per live agent-backed assistant.
+	Results []*AdminAssistantBuiltinGrantBackfillResult
+}
+
+// What the identity migration did to one assistant.
+type AdminAssistantIdentityMigrationResult struct {
+	// The assistant ID.
+	AssistantID string
+	// The assistant's project ID.
+	ProjectID string
+	// The assistant name.
+	Name string
+	// migrated when the run gave the assistant a dedicated agent, already_migrated
+	// when it already had one, needs_owner when its creator is no longer an active
+	// organization member, and failed when provisioning failed.
+	Outcome string
+}
+
+// AdminAssistantIdentityMigrationRun is the result type of the admin service
+// migrateOrganizationAssistantIdentities method.
+type AdminAssistantIdentityMigrationRun struct {
+	// The organization ID.
+	OrganizationID string
+	// Assistants the run gave a dedicated agent.
+	Migrated int64
+	// Assistants that already had a dedicated agent.
+	AlreadyMigrated int64
+	// Assistants left unmigrated because their creator is no longer an active
+	// member.
+	NeedsOwner int64
+	// Assistants whose provisioning failed. Running again retries them.
+	Failed int64
+	// One result per live assistant.
+	Results []*AdminAssistantIdentityMigrationResult
+}
+
+// What the Kit runtime migration did to one assistant.
+type AdminAssistantKitMigrationResult struct {
+	// The assistant ID.
+	AssistantID string
+	// The assistant's project ID.
+	ProjectID string
+	// The assistant name.
+	Name string
+	// switched when the run moved the assistant to Kit, already_kit when it
+	// already ran on Kit, needs_identity when it has no usable dedicated agent,
+	// ineligible when its project has no shared user-session issuer, busy when it
+	// has work in flight or a runtime that may still be finishing a turn, and
+	// failed when the switch failed. Running again retries busy and failed
+	// assistants.
+	Outcome string
+}
+
+// AdminAssistantKitMigrationRun is the result type of the admin service
+// migrateOrganizationAssistantsToKit method.
+type AdminAssistantKitMigrationRun struct {
+	// The organization ID.
+	OrganizationID string
+	// Assistants the run moved to Kit.
+	Switched int64
+	// Assistants that already ran on Kit.
+	AlreadyKit int64
+	// Assistants left on their runtime because they have no usable dedicated agent.
+	NeedsIdentity int64
+	// Assistants left on their runtime because their project has no shared
+	// user-session issuer.
+	Ineligible int64
+	// Assistants left on their runtime because they may still be working.
+	Busy int64
+	// Assistants whose switch failed.
+	Failed int64
+	// One result per selected assistant.
+	Results []*AdminAssistantKitMigrationResult
+}
+
+type AdminAssistantOrganization struct {
+	ID         string
+	Name       string
+	Slug       string
+	Assistants int64
+}
+
+// AdminAssistantOrganizations is the result type of the admin service
+// listAssistantOrganizations method.
+type AdminAssistantOrganizations struct {
+	Organizations []*AdminAssistantOrganization
+}
+
+// What the assistant Slack migration did to one live assistant.
+type AdminAssistantSlackMigrationResult struct {
+	// The assistant ID.
+	AssistantID string
+	// The assistant's project ID.
+	ProjectID string
+	// The assistant name.
+	Name string
+	// migrated when Slack credentials, grants, triggers, or toolsets were updated;
+	// already_migrated when Slack was already using a slack_app auth client and
+	// built-in grants; no_slack when the assistant has no Slack setup;
+	// needs_identity when the assistant has Slack configured but no live dedicated
+	// agent; failed when migrating this assistant failed.
+	Outcome string
+	// The slack_app auth client created or reused for this assistant.
+	AuthClientID *string
+	// Legacy environment-backed Slack triggers repointed to the slack_app auth
+	// client.
+	TriggersRepointed int64
+	// Per-assistant Slack-only toolsets detached from this assistant.
+	ToolsetsDetached int64
+	// Detached per-assistant Slack-only toolsets soft-deleted because nothing else
+	// referenced them.
+	ToolsetsDeleted int64
+}
+
+// AdminAssistantSlackMigrationRun is the result type of the admin service
+// migrateOrganizationAssistantSlack method.
+type AdminAssistantSlackMigrationRun struct {
+	// The organization ID.
+	OrganizationID string
+	// Assistants migrated in this run.
+	Migrated int64
+	// Assistants already using the built-in assistant-slack toolset and slack_app
+	// auth client.
+	AlreadyMigrated int64
+	// Assistants without any Slack toolset or trigger.
+	NoSlack int64
+	// Assistants with Slack configured that lack a live dedicated agent.
+	NeedsIdentity int64
+	// Assistants whose migration failed. Running again retries them.
+	Failed int64
+	// One result per live assistant.
+	Results []*AdminAssistantSlackMigrationResult
+}
+
+type AdminAuditLog struct {
+	// Internal staff-only audit activity; persisted but never published to the
+	// outbox. Always present in responses; optional in the schema so clients built
+	// against it still read responses from servers that predate it.
+	IsInternal       *bool
+	ID               string
+	ProjectID        *string
+	ProjectSlug      *string
+	ActorID          string
+	ActorType        string
+	ActorDisplayName *string
+	ActorSlug        *string
+	Action           string
+	// How the change was made: 'dashboard', 'api_key', 'platform_mcp',
+	// 'project_assistant', or 'unknown' when no surface was identifiable. Always
+	// present.
+	ActingSurface string
+	// The registered OAuth client the call authenticated as, when it had one.
+	// Absent for calls that carried no OAuth client.
+	ActingClientID *string
+	// What kind of event the entry records: 'configuration' for a change to the
+	// platform's configuration, 'security' for machine access and other
+	// security-relevant activity that is not a configuration decision. Always
+	// present in responses; optional in the schema so clients built against it
+	// still read responses from servers that predate it.
+	Category           *string
+	SubjectID          string
+	SubjectType        string
+	SubjectDisplayName *string
+	SubjectSlug        *string
+	BeforeSnapshot     json.RawMessage
+	AfterSnapshot      json.RawMessage
+	Metadata           map[string]any
+	// The creation date of the audit log.
+	CreatedAt string
+}
 
 // AdminBackfillMCPAuthGrantsResult is the result type of the admin service
 // backfillMcpAuthGrants method.
 type AdminBackfillMCPAuthGrantsResult struct {
-	// How many principals gained the mcp:auth grant.
+	// Legacy response field; the retired endpoint does not grant access.
 	Granted int64
+}
+
+// AdminBackfillMCPConnectGrantsResult is the result type of the admin service
+// backfillMcpConnectGrants method.
+type AdminBackfillMCPConnectGrantsResult struct {
+	// How many mcp:connect grants were written.
+	Inserted int64
+	// How many existing temporary mcp:connect grants were extended to last as long
+	// as the access they mirror.
+	Extended int64
+	// How many mcp:connect grants provisioned by the default auth permission
+	// backfill became explicit grants.
+	TakenOver int64
+}
+
+// AdminBulkDisableOrganizationsResult is the result type of the admin service
+// bulkDisableOrganizations method.
+type AdminBulkDisableOrganizationsResult struct {
+	// IDs of the organizations that are now disabled and not whitelisted,
+	// including any that already were. Order is unspecified.
+	DisabledIds []string
+	// IDs from the request that matched no organization, deduplicated and in
+	// request order. Nothing was written for these.
+	MissingIds []string
 }
 
 // AdminBulkUpdateAccountTypeResult is the result type of the admin service
@@ -433,6 +850,53 @@ type AdminChatAnalysisSettings struct {
 // triggerOrganizationChatAnalysis method.
 type AdminChatAnalysisTriggerResult struct {
 	ProjectsSignaled int
+}
+
+// A live custom domain with its designated CNAME target and the DNS routing
+// method health checks last observed.
+type AdminCustomDomain struct {
+	// The custom domain ID.
+	ID string
+	// The organization that owns the domain.
+	OrganizationID string
+	// The organization name.
+	OrganizationName string
+	// The organization slug.
+	OrganizationSlug string
+	// The custom domain name.
+	Domain string
+	// Whether the domain passed DNS verification.
+	Verified bool
+	// Whether the domain is provisioned in ingress.
+	Activated bool
+	// The random DNS label of the domain's designated CNAME target. Absent until
+	// assigned.
+	DNSTargetToken *string
+	// The domain's designated CNAME target (<dns_target_token>.<suffix>). Absent
+	// when the admin server has no target suffix configured or the token is not
+	// yet assigned.
+	DNSTarget *string
+	// How the latest health check observed the domain's DNS routing traffic. One
+	// of: per_domain_cname, shared_cname, a_record (also covers flattened CNAME,
+	// ALIAS and ANAME records, which resolve to addresses), unknown. Absent until
+	// the first health check.
+	DNSRoutingMethod *string
+	// Advisory public DNS observation: matched, wrong_target, unconfirmed,
+	// not_found, check_failed, or not_configured. Does not establish endpoint
+	// availability.
+	DNSConfigurationStatus *string
+	// When DNS configuration was observed. Absent until a DNS observation has run.
+	DNSCheckedAt *string
+	// Infrastructure and certificate status: unknown, healthy, or unhealthy.
+	// Unknown until a complete observation has run, or when an older worker has
+	// overwritten the health result.
+	HealthStatus *string
+	// Why the domain was last observed as unhealthy.
+	HealthIssue *string
+	// When the domain health was last checked.
+	HealthCheckedAt *string
+	// When the domain was registered.
+	CreatedAt string
 }
 
 // One paying organization's estimated usage at current PAYG list prices.
@@ -499,97 +963,6 @@ type AdminDeviceAgentCell struct {
 	Machines int64
 }
 
-// A toolset backed by an external MCP attachment, with what running it does:
-// migrate its server in place, or delete it.
-type AdminExternalMcpMigrationCandidate struct {
-	// The toolset behind the server.
-	ToolsetID string
-	// Organization ID.
-	OrganizationID string
-	// Organization name.
-	OrganizationName string
-	// Organization slug.
-	OrganizationSlug string
-	// Project ID.
-	ProjectID string
-	// Project name.
-	ProjectName string
-	// Project slug.
-	ProjectSlug string
-	// The server's display name.
-	ServerName string
-	// The slug in the server's /mcp/<slug> address. Absent when the server has
-	// none.
-	McpSlug *string
-	// The attachment's upstream URL. Absent when the server proxies several.
-	RemoteURL *string
-	// The upstream URL the server will dial as a remote MCP server: the one
-	// resource its signed-in sessions recorded, otherwise the attachment's URL
-	// without unfilled template query parameters.
-	ReplacementURL *string
-	// The server's user session issuer and the upstream authorization servers
-	// behind it. Absent when the server has none.
-	SignInProvider *string
-	// Tool calls over the last tool_call_window_days. Absent when telemetry is
-	// unavailable.
-	ToolCalls *int64
-	// What running the candidate does: migrate switches its server in place to a
-	// remote MCP server; delete removes the toolset because nothing is left to
-	// migrate, along with any server, addresses and plugin entries it still owns.
-	// A server already migrated in place is kept and keeps working.
-	Action string
-	// Why the candidate is deleted rather than migrated. Empty when it migrates.
-	DeleteReasons []string
-	// Why the server cannot be migrated. Empty when it can.
-	Blockers []string
-	// What migrating the server drops or cannot carry over. Warnings do not stop
-	// it.
-	Warnings []string
-}
-
-// What happened, or in a preview what would happen, to one server.
-type AdminExternalMcpMigrationOutcome struct {
-	// The candidate's toolset.
-	ToolsetID string
-	// What the run did, or would do, with the candidate. Absent when it was not
-	// attempted.
-	Action *string
-	// migrated, deleted and previewed completed every step; deleted removed the
-	// toolset and any server it still owned, so mcp_server_id,
-	// remote_mcp_server_id and remote_url are absent; failed left the server
-	// unchanged; not_attempted follows an earlier failure.
-	MigrationStatus string
-	// Why the server failed or was not attempted.
-	Reason *string
-	// The server's /mcp/<slug> address. Migrating keeps it; deleting a server the
-	// toolset still owns removes it.
-	McpSlug *string
-	// The server, which keeps its ID.
-	McpServerID *string
-	// The remote MCP source the server proxies once migrated. Absent when the
-	// server failed; a preview's source is rolled back.
-	RemoteMcpServerID *string
-	// The upstream URL the server dials once migrated. Absent when the server
-	// failed.
-	RemoteURL *string
-	// Each change, in order.
-	Actions []string
-	// What the migration could not carry over.
-	Warnings []string
-}
-
-type AdminExternalMcpMigrationRequest struct {
-	// The candidate's toolset.
-	ToolsetID string
-}
-
-// AdminExternalMcpMigrationResult is the result type of the admin service
-// previewExternalMcpMigration method.
-type AdminExternalMcpMigrationResult struct {
-	// One outcome per requested server, in request order.
-	Outcomes []*AdminExternalMcpMigrationOutcome
-}
-
 // An organization that appears in any of the fleet health grids.
 type AdminHookClientOrganization struct {
 	// The organization ID.
@@ -626,7 +999,8 @@ type AdminHookClientsResult struct {
 	// When the grids were read from ClickHouse.
 	QueriedAt string
 	// True when the grids came from the cache rather than a fresh ClickHouse read.
-	// Cached grids last 24 hours and refresh in the background once an hour old.
+	// Cached grids last 48 hours and refresh in the background once an hour old.
+	// The default window is also refreshed nightly.
 	FromCache bool
 	// Every organization that appears in any grid.
 	Organizations []*AdminHookClientOrganization
@@ -637,6 +1011,216 @@ type AdminHookClientsResult struct {
 	// The device agent version grid. Empty for days before versions were recorded.
 	DeviceAgents []*AdminDeviceAgentCell
 }
+
+// Installs and events for one value of a breakdown.
+type AdminHookFleetBucket struct {
+	// The route or endpoint generation. Empty when unknown.
+	Value string
+	// Installs whose latest value is this one.
+	Installs int64
+	// Hook events sent with this value across every install. Zero for routes.
+	Events int64
+}
+
+// One hooks install: a project, user, machine and harness. Version, generation
+// and route are the latest the install sent.
+type AdminHookFleetInstall struct {
+	// The project the install reports to. Empty for traffic that named no project.
+	ProjectID string
+	// The user the install reports as. Empty when the install sent no identity.
+	UserEmail string
+	// The machine's hostname. Empty when the install sent none.
+	Hostname string
+	// The agent the hooks run in, such as claude, codex or cursor.
+	Harness string
+	// The hooks binary version. Empty for the legacy curl hooks and for installs
+	// that sent no version.
+	Version string
+	// How the version compares to the release Speakeasy ships.
+	VersionStatus string
+	// The hooks endpoint the install last sent to: legacy_unkeyed, legacy_keyed,
+	// ingest_script or ingest_binary. Empty for delivery failure reports only.
+	EndpointGeneration string
+	// How the hooks were installed, such as marketplace or download. Empty when
+	// unknown.
+	InstallRoute string
+	// First hook in the window.
+	FirstSeen string
+	// Most recent hook.
+	LastSeen string
+	// Hook events recorded in the window.
+	Events int64
+	// Delivery failures the install reported in the window.
+	Errors int64
+	// True when the install has sent nothing for quiet_after_days or longer.
+	Quiet bool
+}
+
+// AdminHookFleetResult is the result type of the admin service
+// getOrganizationHookFleet method.
+type AdminHookFleetResult struct {
+	// The organization ID.
+	OrganizationID string
+	// Length of the window in days.
+	WindowDays int
+	// Start of the window. Counts cover the whole UTC day it falls on.
+	Since string
+	// The hooks release Speakeasy currently ships. Versions below it are behind.
+	LatestVersion string
+	// The oldest supported hooks version. Versions below it are unsupported.
+	// Absent when no minimum is set.
+	MinimumVersion *string
+	// Days without traffic after which an install counts as quiet.
+	QuietAfterDays int
+	// True when the organization has more installs than the response holds.
+	// Breakdowns then cover only the installs returned.
+	Truncated bool
+	// Installs returned. Not the organization's full install count when truncated
+	// is true.
+	TotalInstalls int64
+	// Returned installs that have gone quiet. Only a window longer than
+	// quiet_after_days can return quiet installs.
+	QuietInstalls int64
+	// Hook events sent to the legacy endpoints in the window.
+	LegacyEvents int64
+	// Installs per version, newest version first.
+	Versions []*AdminHookFleetVersion
+	// Installs per install route, largest first.
+	Routes []*AdminHookFleetBucket
+	// Installs and events per endpoint generation, largest first.
+	Generations []*AdminHookFleetBucket
+	// Installs, most recently seen first.
+	Installs []*AdminHookFleetInstall
+}
+
+// Installs on one hooks version.
+type AdminHookFleetVersion struct {
+	// The hooks binary version, or empty for installs with no version.
+	Version string
+	// How the version compares to the release Speakeasy ships.
+	Status string
+	// Installs whose latest version is this one.
+	Installs int64
+}
+
+// Hooks installs across every organization, by binary version.
+type AdminHooksReleaseFleet struct {
+	// Installs count when they sent a hook in this many full UTC days.
+	WindowDays int
+	// Installs seen in the window.
+	Installs int64
+	// Installs reporting exactly the binary version this build ships, on any
+	// endpoint.
+	InstallsOnCurrent int64
+	// Installs per binary version and status, newest first. A version can appear
+	// once per status, for example current and unsupported when some installs
+	// still send to a legacy endpoint.
+	Versions []*AdminHooksReleaseInstallVersion
+}
+
+// Hooks installs reporting one binary version.
+type AdminHooksReleaseInstallVersion struct {
+	// The hooks binary version, or empty for installs that sent no version.
+	Version string
+	// How the version compares to the release Speakeasy ships.
+	Status string
+	// Installs whose latest version is this one.
+	Installs int64
+}
+
+// AdminHooksReleaseProgress is the result type of the admin service
+// getHooksReleaseProgress method.
+type AdminHooksReleaseProgress struct {
+	// The hooks generator version this server build publishes.
+	CurrentVersion int
+	// The hooks binary version this server build ships. Absent when unknown.
+	CurrentBinaryVersion *string
+	// Organizations with at least one marketplace repository.
+	Organizations int64
+	// Of those, organizations whose next publish moves to current_version:
+	// canaries and organizations pinned at or above it.
+	OrganizationsCleared int64
+	// Organizations pinned below current_version.
+	OrganizationsHeld int64
+	// Organizations with no pin, which follow the legacy hooks-rollout PostHog
+	// flag the admin server cannot read.
+	OrganizationsOnLegacyFlag int64
+	// Marketplace repositories.
+	Repos int64
+	// Repositories whose last published hooks plugin carries current_version.
+	ReposOnCurrent int64
+	// Repositories per published hooks generator version, newest first.
+	RepoVersions []*AdminHooksReleaseRepoVersion
+	// Installs running the release. Absent when the hooks fleet is unavailable.
+	Fleet *AdminHooksReleaseFleet
+}
+
+// Marketplace repositories whose last published hooks plugin carries one hooks
+// generator version.
+type AdminHooksReleaseRepoVersion struct {
+	// The hooks generator version last published, or empty for repositories that
+	// have never published the hooks plugin.
+	Version string
+	// Repositories on this version.
+	Repos int64
+}
+
+// AdminHooksRollout is the result type of the admin service getHooksRollout
+// method.
+type AdminHooksRollout struct {
+	// The hooks generator version this server build publishes to an organization
+	// once its pin reaches it.
+	CurrentVersion int
+	// The pin for every organization without an override. Absent until one is set;
+	// until then those organizations follow the legacy hooks-rollout PostHog flag.
+	DefaultPin *AdminHooksRolloutPin
+	// Organizations that always receive current_version and ignore pins.
+	CanaryOrganizationSlugs []string
+	// Organizations with an override, by slug.
+	Overrides []*AdminHooksRolloutOverride
+	// The most recent pin changes, newest first.
+	RecentChanges []*AdminHooksRolloutChange
+}
+
+// One change to a hooks rollout pin.
+type AdminHooksRolloutChange struct {
+	// Organization whose override changed. Absent for a change to the default pin.
+	OrganizationID *string
+	// Slug of organization_id. Absent for a change to the default pin.
+	OrganizationSlug *string
+	// Version the change set. Absent when the change cleared an organization
+	// override.
+	Version *int
+	// Email of the staff operator who made the change.
+	SetBy string
+	// When the change was made.
+	SetAt string
+}
+
+// An organization pinned to its own hooks version instead of the default pin.
+type AdminHooksRolloutOverride struct {
+	OrganizationID   string
+	OrganizationName string
+	OrganizationSlug string
+	Pin              *AdminHooksRolloutPin
+}
+
+// A hooks version rollout pin: the highest hooks generator version its scope
+// is cleared to receive.
+type AdminHooksRolloutPin struct {
+	// Highest hooks generator version the pin clears.
+	Version int
+	// Email of the staff operator who set the pin.
+	SetBy string
+	// When the pin was set.
+	SetAt string
+}
+
+// What decides an organization's hooks version: canary organizations always
+// get the current version, organization and default name the pin that applies,
+// and legacy_flag means no pin applies yet and the hooks-rollout PostHog flag
+// decides.
+type AdminHooksRolloutSource string
 
 // One (organization, day, surface) cell of the inference hook grid.
 type AdminInferenceHookCell struct {
@@ -709,20 +1293,19 @@ type AdminInferenceSpendMonth struct {
 	SpendUsd  string
 }
 
-// AdminListExternalMcpMigrationCandidatesResult is the result type of the
-// admin service listExternalMcpMigrationCandidates method.
-type AdminListExternalMcpMigrationCandidatesResult struct {
-	// Every candidate across all organizations.
-	Candidates []*AdminExternalMcpMigrationCandidate
-	// Days of tool calls each candidate's tool_calls covers.
-	ToolCallWindowDays int
+// AdminListCustomDomainsResult is the result type of the admin service
+// listCustomDomains method.
+type AdminListCustomDomainsResult struct {
+	// Every matching live custom domain, ordered by domain name. Organizations
+	// have at most one live custom domain, so the list is not paginated.
+	CustomDomains []*AdminCustomDomain
 }
 
 // AdminListOrganizationActivityResult is the result type of the admin service
 // listOrganizationActivity method.
 type AdminListOrganizationActivityResult struct {
 	// List of organization activity.
-	Logs []*AuditLog
+	Logs []*AdminAuditLog
 	// Cursor for the next page of results.
 	NextCursor *string
 }
@@ -777,6 +1360,33 @@ type AdminListUsersResult struct {
 	Limit int
 }
 
+// AdminMarketplaceTokenBackfill is the result type of the admin service
+// runMarketplaceTokenBackfill method.
+type AdminMarketplaceTokenBackfill struct {
+	// Connections this run gave an organization. Zero in a preview.
+	Attributed int64
+	// Plaintext tokens this run moved. Zero in a preview.
+	Moved int64
+	// Plaintext tokens that changed between the read and the write, such as when
+	// another run moved them first. Zero in a preview.
+	Skipped int64
+	// Plaintext tokens left in place because their organization's transition state
+	// needs organization encryption this process does not have. Zero in a preview.
+	NeedsOrganizationKey int64
+	// Connections without an organization whose project's organization exists. An
+	// apply gives these one.
+	Unattributed int64
+	// Connections that still hold a plaintext token, not counting those in
+	// missing_organization.
+	Legacy int64
+	// Connections whose token is stored as a hash and sealed copies.
+	Hashed int64
+	// Connections whose project's organization has no metadata row. An apply can't
+	// give them an organization or move their plaintext token, so they stay as
+	// they are.
+	MissingOrganization int64
+}
+
 // MCP server surfaced to admin operators. Covers both server models:
 // mcp_servers rows and mcp_enabled toolsets that no mcp_servers row points at.
 type AdminMcpServer struct {
@@ -786,6 +1396,8 @@ type AdminMcpServer struct {
 	Name string
 	// The URL clients connect to. Omitted when the server has no routable address.
 	URL *string
+	// The upstream URL for a remote MCP server. Omitted for other server types.
+	UpstreamURL *string
 	// The visibility of the server.
 	Visibility string
 	// What backs the server. toolset_only is a toolset with no mcp_servers row.
@@ -802,6 +1414,8 @@ type AdminMcpServerHealth struct {
 	// issuer.
 	LegacyAuth        *string
 	UserSessionIssuer *AdminMcpServerHealthUserSessionIssuer
+	// Set only when a remote MCP server backs the server.
+	ResourceScopes *AdminMcpServerResourceScopes
 	// How the server reaches its upstream. Omitted for toolset-only servers.
 	UpstreamAuth *AdminMcpServerHealthUpstreamAuth
 }
@@ -945,11 +1559,13 @@ type AdminMcpServerHealthTrustedRemoteSession struct {
 // Whether the server's upstream needs authentication and the auth clients it
 // offers.
 type AdminMcpServerHealthUpstreamAuth struct {
-	// configured, setup_incomplete (required with no enabled client),
-	// no_auth_required or undecided.
+	// configured (at least one enabled auth client), setup_incomplete (no auth
+	// client was ever linked to it, live or detached, but it has upstream
+	// credentials that no auth client records yet) or no_auth_required.
 	Status string
-	// Whether the upstream needs authentication. Omitted while undecided.
-	RequiresUpstreamAuth *bool
+	// Whether the upstream needs authentication: true when the server offers at
+	// least one enabled auth client.
+	RequiresUpstreamAuth bool
 	AuthClients          []*AdminMcpServerHealthAuthClient
 }
 
@@ -1005,6 +1621,43 @@ type AdminMcpServerHealthUserSessions struct {
 	Live int64
 }
 
+// What a login through one remote session client bound to the server would
+// request now.
+type AdminMcpServerResourceScopeClient struct {
+	// The remote session client ID.
+	ClientID string
+	// Which source decides the client's requested scopes.
+	ScopeSource string
+	// The scopes a login would request.
+	RequestedScopes []string
+	// Pinned scopes the MCP server does not advertise. They are still requested.
+	UnadvertisedPinnedScopes []string
+	// Whether a pin, if set, decides this client's request: the client owns the
+	// resource and neither its own scopes nor a challenge outranks the pin.
+	PinWouldDecide bool
+}
+
+// AdminMcpServerResourceScopes is the result type of the admin service
+// setMcpServerScopePin method.
+type AdminMcpServerResourceScopes struct {
+	// The upstream URL the protected resource is keyed by.
+	ResourceURL string
+	// Scopes pinned on the resource. Empty when there is no pin.
+	PinnedScopes []string
+	// Whether the resource's advertised scopes are known from a fresh RFC 9728
+	// read.
+	AdvertisedScopesKnown bool
+	// The RFC 9728 scopes_supported the resource advertises. Absent when unknown.
+	AdvertisedScopes []string
+	// Scopes named by the resource's last WWW-Authenticate challenge.
+	ChallengeScopes []string
+	// Other live MCP servers in the project with the same upstream URL. A pin
+	// applies to all of them.
+	SharedServerCount int
+	// Remote session clients bound to the server's user session issuer.
+	Clients []*AdminMcpServerResourceScopeClient
+}
+
 // Tool calls in one bucket of the series.
 type AdminMcpServerToolCallBucket struct {
 	BucketStart string
@@ -1047,6 +1700,54 @@ type AdminMcpServerToolCalls struct {
 type AdminMdmVendorOption struct {
 	Slug string
 	Name string
+}
+
+// AdminMemoryEvalOptions is the result type of the admin service
+// getMemoryEvalOptions method.
+type AdminMemoryEvalOptions struct {
+	Defaults *AdminMemoryEvalRunConfig
+	// Models a run may use.
+	AllowedModels []string
+	// Runs allowed per rolling 24 hours, across all staff.
+	DailyRunLimit int
+	// Runs started in the last 24 hours.
+	RunsToday int
+}
+
+// AdminMemoryEvalRun is the result type of the admin service getMemoryEvalRun
+// method.
+type AdminMemoryEvalRun struct {
+	// Run ID.
+	ID string
+	// Where the run is.
+	Status string
+	Config *AdminMemoryEvalRunConfig
+	// Model spend the run reported across preparation, answers and grading.
+	CostUsd *float64
+	// Why a failed run stopped.
+	Error *string
+	// Email of the staff member who started the run.
+	RequestedBy string
+	// The scored report as JSON: scores per answer model and arm, preparation
+	// spend, judge spend. Set on get only, once the run succeeded.
+	ReportJSON *string
+	StartedAt  *string
+	FinishedAt *string
+	CreatedAt  string
+}
+
+// The models and repeats one Organizational Memory eval run compares.
+type AdminMemoryEvalRunConfig struct {
+	// Models that answer the eval questions; each is scored in every arm.
+	AnswerModels []string
+	// Model that grades answers. Pick a different family from the answer models.
+	JudgeModel string
+	// Model that writes the masked chat summaries Organizational Memory reads.
+	SummaryModel string
+	// Model that writes day, week and month digests.
+	DigestModel string
+	// Repeats per answer model and arm.
+	Runs int
 }
 
 type AdminMeterUsageBucket struct {
@@ -1251,6 +1952,17 @@ type AdminOrganization struct {
 	TrialConvertedAt *string
 	// The time at which the organization was demoted after its trial, if any.
 	TrialDemotedAt *string
+	// The time at which the organization last offered a card to start its
+	// self-serve trial. Absent when it never offered one, and absent on list rows.
+	TrialCardAddedAt *string
+	// Why the organization's latest card could not start its self-serve trial.
+	// Absent when that card started the trial or no card was offered, and absent
+	// on list rows.
+	TrialCardRejectionReason *string
+	// Other organizations that offered the same card as this organization's latest
+	// card, oldest first, with whether it started their trial. Absent when none
+	// did or no card was offered, and absent on list rows.
+	OrganizationsSharingTrialCard []*AdminTrialCardSharingOrganization
 	// Staff-entered link to the organization's adoption dashboard. Absent when
 	// none has been set.
 	AdoptionDashboardURL *string
@@ -1263,6 +1975,230 @@ type AdminOrganization struct {
 	CreatedAt string
 	// The last update date of the organization.
 	UpdatedAt string
+}
+
+// One live assistant of an organization, with where it stands in the move to
+// agent identity.
+type AdminOrganizationAssistant struct {
+	// The assistant ID.
+	ID string
+	// The assistant name.
+	Name string
+	// The assistant's project ID.
+	ProjectID string
+	// The assistant's project slug.
+	ProjectSlug string
+	// The assistant's project name.
+	ProjectName string
+	// The assistant status.
+	Status string
+	// NEVER_CONFIGURED when the assistant has no dedicated agent and still runs as
+	// its owner, ACTIVE when its dedicated agent is usable, and UNAVAILABLE when
+	// that agent is suspended, revoked, or deleted.
+	IdentityState string
+	// The live bound agent name, when available.
+	AgentName *string
+	// Whether the exact legacy generated agent name needs repair.
+	AgentNameRepairState string
+	// The dedicated agent, when the assistant has one.
+	AgentID *string
+	// The assistant's selected runtime: 2 for the default runtime, 3 for Kit.
+	RuntimeVersion int
+	// The user who created the assistant, when known.
+	CreatedByUserID *string
+	// The creator's email, when known.
+	CreatedByUserEmail *string
+	// Whether the creator is still an active member of the organization. Migration
+	// gives the creator ownership of the new agent, so an assistant whose creator
+	// left cannot be migrated.
+	CreatorActive bool
+	// When the assistant was created.
+	CreatedAt string
+}
+
+// AdminOrganizationAssistants is the result type of the admin service
+// listOrganizationAssistants method.
+type AdminOrganizationAssistants struct {
+	// The organization ID.
+	OrganizationID string
+	// Every live assistant of the organization, by project and name.
+	Assistants []*AdminOrganizationAssistant
+}
+
+// AdminOrganizationEncryption is the result type of the admin service
+// getOrganizationEncryption method.
+type AdminOrganizationEncryption struct {
+	// The organization ID.
+	OrganizationID string
+	// The encryption configuration. Absent until the organization's key is
+	// provisioned, which enroll does.
+	Config *AdminOrganizationEncryptionConfig
+	// One entry per use case that moves from the platform key to organization keys.
+	UseCases []*AdminOrganizationEncryptionUseCase
+	// How long a use case must be in dual_write before finalize is allowed.
+	MinimumDualWriteSeconds int64
+	// The phrase finalize requires as its confirmation.
+	FinalizeConfirmation string
+	// Whether this server can start backfill and clearing runs. When false,
+	// finalize leaves clearing to the hourly background run.
+	RunsAvailable bool
+}
+
+// An organization's encryption configuration: who controls its key, and
+// whether the key is usable.
+type AdminOrganizationEncryptionConfig struct {
+	// Who controls the organization's key.
+	Mode string
+	// Whether the key is usable: active and switching are, suspended is not.
+	State string
+	// When the switch to another key started. Absent unless one is in flight.
+	SwitchStartedAt *string
+	// When the configuration was suspended because its key became unusable.
+	SuspendedAt *string
+	// A short provider error summary for the suspension.
+	SuspendedReason *string
+	// When the key's health was last checked.
+	LastCheckAt *string
+	// A short provider error summary from the last failed health check.
+	LastCheckError *string
+}
+
+// AdminOrganizationEncryptionFinalizeResult is the result type of the admin
+// service finalizeOrganizationEncryption method.
+type AdminOrganizationEncryptionFinalizeResult struct {
+	// The use case after finalize, now in org_kms.
+	UseCase *AdminOrganizationEncryptionUseCase
+	// Whether a run destroying the platform-key copies was started. When false,
+	// the hourly background run finishes clearing, or an administrator starts a
+	// run.
+	ClearingStarted bool
+}
+
+type AdminOrganizationEncryptionStateCount struct {
+	// The transition state.
+	State string
+	// Organizations in the state.
+	Organizations int64
+}
+
+// AdminOrganizationEncryptionTransitionList is the result type of the admin
+// service listOrganizationEncryptionTransitions method.
+type AdminOrganizationEncryptionTransitionList struct {
+	// The use case listed.
+	UseCase string
+	// Every use case that moves from the platform key to organization keys.
+	UseCases []string
+	// The page of organizations, in the requested order.
+	Organizations []*AdminOrganizationEncryptionTransitionRow
+	// How many organizations the values filter keeps are in each state, across
+	// every page.
+	StateCounts []*AdminOrganizationEncryptionStateCount
+	// Whether another page follows.
+	HasMore bool
+}
+
+// One organization's transition state for a use case, from stored state only.
+type AdminOrganizationEncryptionTransitionRow struct {
+	// The organization ID.
+	OrganizationID string
+	// The organization name.
+	Name string
+	// The organization slug.
+	Slug string
+	// Whether the organization is disabled.
+	Disabled bool
+	// The transition state.
+	State string
+	// When the state was entered.
+	StateChangedAt *string
+	// When the platform-key copies were destroyed after finalize.
+	PlatformCopiesClearedAt *string
+	// When the last backfill run started.
+	LastBackfillStartedAt *string
+	// When the last backfill run ended.
+	LastBackfillCompletedAt *string
+	// Values still waiting when the last backfill run ended.
+	LastBackfillRemaining *int64
+	// Values recorded as unreadable when the last backfill run ended.
+	LastBackfillUnreadable *int64
+	// Why the last backfill run stopped early.
+	LastBackfillError *string
+	// When the last clean verification pass started.
+	LastVerifiedAt *string
+	// How many values the organization stores for the use case under either key,
+	// soft-deleted rows included. A row storing values in two columns counts once
+	// in each.
+	ValueCount int64
+	// The latest updated_at of a row storing one of the organization's values. A
+	// change that updates the row's updated_at moves it, such as a session's token
+	// refresh or an OpenRouter key's limit change; a write that leaves updated_at
+	// alone, such as a backfill seal, does not. Absent when the organization has
+	// none.
+	LastWrittenAt *string
+}
+
+// AdminOrganizationEncryptionUseCase is the result type of the admin service
+// enrollOrganizationEncryption method.
+type AdminOrganizationEncryptionUseCase struct {
+	// The registered use case, such as oauth-client-secrets.
+	UseCase string
+	// The transition state.
+	State string
+	// Increases on every state change; 0 while the organization has never been
+	// enrolled.
+	Generation int64
+	// When the state was entered. Absent while the organization has never been
+	// enrolled.
+	StateChangedAt *string
+	// When the platform-key copies were destroyed after finalize. Absent until
+	// clearing completes.
+	PlatformCopiesClearedAt *string
+	// Values that still wait for an organization-key copy.
+	WaitingValues int64
+	// Values whose platform-key copy does not decrypt. Finalize destroys them with
+	// the rest.
+	UnreadableValues int64
+	// Values stored without an organization they can be attributed to. They block
+	// finalize.
+	UnattributedValues int64
+	// Platform-key copies still stored.
+	PlatformCopies int64
+	// When the last backfill run started.
+	LastBackfillStartedAt *string
+	// When the last backfill run ended. Absent while it runs.
+	LastBackfillCompletedAt *string
+	// Values the last backfill run gave an organization-key copy.
+	LastBackfillConverted *int64
+	// Values still waiting when the last backfill run ended.
+	LastBackfillRemaining *int64
+	// Values recorded as unreadable when the last backfill run ended.
+	LastBackfillUnreadable *int64
+	// Why the last backfill run stopped early.
+	LastBackfillError *string
+	// When the last clean verification pass started.
+	LastVerifiedAt *string
+	// Why finalize would be refused now, empty when it would proceed. Advisory:
+	// finalize checks again when it runs.
+	FinalizeBlockers []string
+}
+
+// AdminOrganizationHooksRollout is the result type of the admin service
+// getOrganizationHooksRollout method.
+type AdminOrganizationHooksRollout struct {
+	OrganizationID string
+	// The hooks generator version this server build publishes to an organization
+	// once its pin reaches it.
+	CurrentVersion int
+	// The organization's own pin. Absent when it follows the default pin.
+	Override *AdminHooksRolloutPin
+	// The platform-wide default pin. Absent until one is set.
+	DefaultPin *AdminHooksRolloutPin
+	Source     AdminHooksRolloutSource
+	// Version of the pin that applies. Absent for canary and legacy_flag.
+	EffectiveVersion *int
+	// Whether the organization's next publish moves its hooks plugin to
+	// current_version. Absent for legacy_flag, which the admin server cannot read.
+	Eligible *bool
 }
 
 // Organization member surfaced to admin operators.
@@ -1322,6 +2258,42 @@ type AdminPaygBillingSummary struct {
 	EstimatedTotalUsd      string
 }
 
+// One feedback report a user sent through the Platform MCP
+// send_platform_mcp_feedback tool.
+type AdminPlatformMCPFeedback struct {
+	// The feedback ID.
+	ID string
+	// The organization ID.
+	OrganizationID string
+	// The organization name. Absent when the organization no longer exists.
+	OrganizationName *string
+	// The organization slug. Absent when the organization no longer exists.
+	OrganizationSlug *string
+	// The session subject that sent the feedback.
+	SubjectUrn string
+	// The email of the user who sent the feedback. Absent when the user no longer
+	// exists.
+	UserEmail *string
+	// The feedback category.
+	Category string
+	// The optional rating from 1 through 5.
+	Rating *int
+	// The optional success outcome.
+	Success *bool
+	// The optional Platform MCP tool the feedback is about.
+	ToolName *string
+	// The optional failure or readiness category.
+	FailureCategory *string
+	// The optional free-form note.
+	Note *string
+	// The delivery state of the stored row.
+	DeliveryState string
+	// When the feedback was sent.
+	CreatedAt string
+	// When the stored row is deleted.
+	ExpiresAt string
+}
+
 // Project summary surfaced to admin operators.
 type AdminProject struct {
 	// The ID of the project
@@ -1357,6 +2329,9 @@ type AdminProjectDetail struct {
 	ToolsetCount int
 	// Total number of deployments in the project.
 	DeploymentCount int
+	// The deployment the project currently serves. Absent when no deployment has
+	// completed.
+	ActiveDeploymentID *string
 	// Number of active HTTP tool definitions in the project.
 	HTTPToolCount int
 	// Number of active environments in the project.
@@ -1367,6 +2342,37 @@ type AdminProjectDetail struct {
 	AssistantCount int
 	CreatedAt      string
 	UpdatedAt      string
+}
+
+// AdminProjectRedeployPreview is the result type of the admin service
+// getProjectRedeployPreview method.
+type AdminProjectRedeployPreview struct {
+	// Organization that owns the project.
+	OrganizationID string
+	// Project ID.
+	ProjectID string
+	// Project name.
+	ProjectName string
+	// Deployment a redeploy would clone. Send it back as
+	// expected_active_deployment_id.
+	ActiveDeploymentID string
+	// OpenAPI sources that would be processed again.
+	OpenapiAssets int
+	// Function sources whose runners would be deployed again.
+	FunctionAssets int
+	// Packages carried into the new deployment.
+	Packages int
+}
+
+// AdminProjectRedeployResult is the result type of the admin service
+// redeployProject method.
+type AdminProjectRedeployResult struct {
+	// Project ID.
+	ProjectID string
+	// Deployment that was cloned.
+	SourceDeploymentID string
+	// New deployment. It becomes active only if processing succeeds.
+	DeploymentID string
 }
 
 // AdminRegistryEntry is the result type of the admin service getRegistryEntry
@@ -1464,6 +2470,14 @@ type AdminRegistryPromotionCandidate struct {
 	CreatedAt         string
 	CurationRevision  string
 	SuggestedMetadata *AdminRegistryPromotionSuggestions
+	// Guides in the pinned setup-docs export, for warning when a slug is already
+	// taken. Present only with suggested_metadata. Guides merged after the pinned
+	// version are missing.
+	SetupGuides []*AdminRegistryPromotionSetupGuide
+	// Pinned setup-docs export version that setup_guides came from.
+	SetupGuidesVersion *string
+	// Slug of the one pinned guide that documents the suggested public endpoint.
+	EndpointGuideSlug *string
 	AuthDiscovery     *AdminRegistryPromotionAuthDiscovery
 	SourceRevision    string
 	Eligible          bool
@@ -1496,6 +2510,12 @@ type AdminRegistryPromotionCandidates struct {
 	NextCursor *string
 }
 
+// A setup guide in the setup-docs export pinned in the server.
+type AdminRegistryPromotionSetupGuide struct {
+	Slug  string
+	Title string
+}
+
 // Untrusted observed metadata suggestions. Staff must edit and explicitly
 // confirm every value before publication.
 type AdminRegistryPromotionSuggestions struct {
@@ -1514,6 +2534,95 @@ type AdminRegistrySummary struct {
 	Published bool
 	UpdatedAt string
 	Issues    []*AdminRegistryIssue
+}
+
+// AdminResolveOrganizationsResult is the result type of the admin service
+// resolveOrganizations method.
+type AdminResolveOrganizationsResult struct {
+	// Organizations matched, each listed once, in request order (ids first, then
+	// slugs).
+	Organizations []*AdminResolvedOrganization
+	// IDs that matched no organization, deduplicated and in request order.
+	MissingIds []string
+	// Slugs that matched no organization, deduplicated and in request order.
+	MissingSlugs []string
+}
+
+// An organization matched by an id or slug lookup, with its identity and its
+// current access state.
+type AdminResolvedOrganization struct {
+	// The ID of the organization.
+	ID string
+	// The name of the organization.
+	Name string
+	// The slug of the organization.
+	Slug string
+	// Speakeasy account type (free, pro, payg, or enterprise).
+	AccountType string
+	// Whether the organization is currently whitelisted.
+	Whitelisted bool
+	// When the organization was disabled. Absent while it is active.
+	DisabledAt *string
+}
+
+// AdminRunnerKeyOrganizationBackfill is the result type of the admin service
+// runRunnerKeyOrganizationBackfill method.
+type AdminRunnerKeyOrganizationBackfill struct {
+	// Runner keys this run gave an organization. Zero in a preview.
+	Filled int64
+	// Runner keys without an organization whose project's organization exists. An
+	// apply fills these.
+	Pending int64
+	// Runner keys without an organization whose project is gone or whose project's
+	// organization has no metadata row. They stay without one.
+	MissingOrganization int64
+}
+
+// One organization with secret backfill work left. A GitHub connection or
+// runner key without an organization belongs to its project's organization.
+type AdminSecretBackfillOrganization struct {
+	// The organization ID.
+	OrganizationID string
+	// The organization's name.
+	Name string
+	// The organization's slug.
+	Slug string
+	// Its GitHub connections that still hold a plaintext marketplace token.
+	LegacyTokens int64
+	// Its GitHub connections without an organization.
+	UnattributedConnections int64
+	// Its runner keys without an organization.
+	PendingRunnerKeys int64
+}
+
+// AdminSecretBackfills is the result type of the admin service
+// getSecretBackfills method.
+type AdminSecretBackfills struct {
+	// A preview of the marketplace token backfill.
+	MarketplaceTokens *AdminMarketplaceTokenBackfill
+	// A preview of the runner key organization backfill.
+	RunnerKeyOrganizations *AdminRunnerKeyOrganizationBackfill
+	// Every organization either backfill has work left in, by name. Rows whose
+	// project's organization has no metadata row belong to none of them.
+	Organizations []*AdminSecretBackfillOrganization
+	// The fingerprint of the platform key this admin process seals marketplace
+	// tokens with. It must match the fingerprint every server and worker logs at
+	// startup as "encryption key loaded". Absent when this process has no platform
+	// key, so the marketplace token backfill cannot be applied.
+	PlatformKeyFingerprint *string
+}
+
+// AdminSelfServeStatus is the result type of the admin service
+// getSelfServeStatus method.
+type AdminSelfServeStatus struct {
+	// When true, no self-serve path can create an organization or arm a self-serve
+	// trial.
+	Disabled bool
+	// Email of the staff member who last changed the switch. Absent if it was
+	// never changed.
+	UpdatedBy *string
+	// When the switch last changed. Absent if it was never changed.
+	UpdatedAt *string
 }
 
 // AdminSession is the result type of the admin service getSession method.
@@ -1585,6 +2694,83 @@ type AdminStripeSubscriptionCandidate struct {
 	Status string
 }
 
+// AdminTailscaleOAuthMigrationOrganization is the result type of the admin
+// service runTailscaleOAuthMigrationStep method.
+type AdminTailscaleOAuthMigrationOrganization struct {
+	// The organization ID.
+	OrganizationID string
+	// The organization name.
+	Name string
+	// The organization slug.
+	Slug string
+	// The transition state.
+	State string
+	// The transition generation; 0 before the organization is enrolled.
+	Generation int64
+	// When the current state was entered. Absent before the organization is
+	// enrolled.
+	StateChangedAt *string
+	// Saved credentials with only a platform-key copy, which the backfill still
+	// has to seal with the organization key.
+	Waiting int64
+	// Saved credentials whose platform-key copy does not decrypt. They do not
+	// block finalize; clearing the platform-key copies destroys them.
+	Unreadable int64
+	// Saved credentials that still hold a platform-key copy.
+	PlatformCopies int64
+	// When the last backfill started.
+	LastBackfillStartedAt *string
+	// When the last backfill ended.
+	LastBackfillCompletedAt *string
+	// Why the last backfill stopped early. Never carries values or key material.
+	LastBackfillError *string
+	// When the last clean verification pass started.
+	LastVerifiedAt *string
+	// When the platform-key copies were destroyed after finalize.
+	PlatformCopiesClearedAt *string
+	// Only returned by the backfill step: credentials whose two copies did not
+	// match, whose platform-key copy no longer decrypts beside an organization-key
+	// copy, or whose organization-key copy did not open, in the verification that
+	// step just ran. Above zero means no clean verification was recorded, so
+	// finalize stays blocked.
+	VerificationFailures *int64
+}
+
+// AdminTailscaleOAuthMigrationOrganizations is the result type of the admin
+// service listTailscaleOAuthMigration method.
+type AdminTailscaleOAuthMigrationOrganizations struct {
+	// Every organization with saved Tailscale OAuth credentials, by name.
+	Organizations []*AdminTailscaleOAuthMigrationOrganization
+	// How long an organization must stay in dual_write before it can be finalized.
+	MinimumDualWriteSeconds int64
+}
+
+// Another organization that offered the same card to start its self-serve
+// trial. Carries no card or Stripe identifiers.
+type AdminTrialCardSharingOrganization struct {
+	// The ID of the other organization.
+	ID string
+	// The name of the other organization.
+	Name string
+	// The slug of the other organization.
+	Slug string
+	// The time at which the other organization last offered a card to start its
+	// trial.
+	CardAddedAt string
+	// Why the card could not start the other organization's trial. Absent when the
+	// card started that organization's trial.
+	RejectionReason *string
+}
+
+// AdminUploadImageResult is the result type of the admin service
+// uploadPlatformImage method.
+type AdminUploadImageResult struct {
+	// The uploaded platform image asset
+	Asset *Asset
+	// Canonical public URL for the uploaded image
+	URL string
+}
+
 // One organization's upstream auth enforcement.
 type AdminUpstreamAuthEnforcement struct {
 	// Whether enforcement is on.
@@ -1621,14 +2807,14 @@ type AdminUpstreamOAuthMigrationAuthClientKind struct {
 // records yet.
 type AdminUpstreamOAuthMigrationAuthClients struct {
 	// Whether every configured identity has its auth client, server links and
-	// header copies recorded, no backfilled record is left to retire, no server
-	// offering one is left undecided, and no phase failed.
+	// header copies recorded, no backfilled record is left to retire, and no phase
+	// failed.
 	Complete bool
 	// Whether a run is recording typed auth clients for the organization right
 	// now. The other counts are then empty; check again when it finishes.
 	InProgress bool
-	// Servers offering a backfilled auth client whose need for upstream
-	// authentication is still undecided, not yet marked as needing it.
+	// Deprecated: always 0. Whether a server needs upstream authentication follows
+	// from the auth clients it offers, so no server is marked.
 	PendingMarkedServers int64
 	// Configured identities and server links decided.
 	Associations int64
@@ -1685,9 +2871,8 @@ type AdminUpstreamOAuthMigrationExecutionProfileGap struct {
 	// Why there is no choice: selection_required (several clients could serve it),
 	// personal_requires_user (only a personal client serves it, and the turn has
 	// no user), no_client (no live, enabled auth client carries its upstream OAuth
-	// client), setup_incomplete (it needs upstream authentication and offers no
-	// auth client) or upstream_auth_undecided (it offers no auth client and an
-	// administrator has not decided whether it needs upstream authentication).
+	// client) or setup_incomplete (no auth client was ever linked to it, live or
+	// detached, but it has upstream credentials that no auth client records yet).
 	Reason string
 	// Profile and server pairs with no choice for this reason.
 	Servers int64
@@ -1696,13 +2881,19 @@ type AdminUpstreamOAuthMigrationExecutionProfileGap struct {
 // Where one organization stands in recording, for each assistant, trigger and
 // execution context, the versioned auth client choices its turns use.
 type AdminUpstreamOAuthMigrationExecutionProfiles struct {
-	// Whether every profile is recorded and holds a choice for every server its
-	// assistant reaches.
+	// Whether every profile that is pending is recorded and each holds a choice
+	// for every server its assistant reaches.
 	Complete bool
 	// Assistant and trigger pairs, each with a profile per execution context.
 	Targets int64
 	// Profile versions not yet recorded.
 	PendingVersions int64
+	// Profiles with no version recorded yet, in an organization enforcing upstream
+	// auth. They are not pending: a turn records its own profile when its
+	// credential is issued. Zero until enforcement is on, since a run records
+	// every profile before then. Absent when the serving replica predates the
+	// field, which is not a reported zero.
+	UnexercisedVersions *int64
 	// Servers the profiles hold no choice for, by execution context and reason.
 	// They are never guessed: configure the server's auth clients.
 	Gaps []*AdminUpstreamOAuthMigrationExecutionProfileGap
@@ -1742,8 +2933,8 @@ type AdminUpstreamOAuthMigrationRun struct {
 	AuthClientsWritten *int64
 	// Server to auth client links recorded.
 	AuthClientLinksWritten *int64
-	// Servers marked as needing upstream authentication because they offer a
-	// backfilled auth client.
+	// Deprecated: always omitted. Whether a server needs upstream authentication
+	// follows from the auth clients it offers, so no server is marked.
 	ServersMarkedRequiringUpstreamAuth *int64
 	// Credential choices this run named a typed auth client on.
 	SelectionsMapped *int64
@@ -1754,7 +2945,9 @@ type AdminUpstreamOAuthMigrationRun struct {
 	// key policies once every client is recorded. The auth-permission-defaults
 	// backfill grants the rest.
 	AuthPermissionGrantsWritten *int64
-	// Why recording typed auth clients failed, when it did. The upstream OAuth
+	// Why recording typed auth clients failed, when it did. For an organization
+	// enforcing upstream auth, the run recorded no credential choices, since those
+	// are decided from the typed auth clients. Otherwise the upstream OAuth
 	// migration itself is unaffected.
 	AuthClientsError *string
 	// The organization's status after the run.
@@ -1834,6 +3027,11 @@ type AdminUpstreamOAuthMigrationStatus struct {
 	Credentials int64
 	// Credential choices the configuration decides that are not yet recorded.
 	PendingSelections int64
+	// Credential and server pairs without a choice that are not pending, because
+	// the credential was issued for the servers approved at consent and is refused
+	// anywhere else. Absent when the serving replica predates the field, which is
+	// not a reported zero.
+	ConsentScopedSelections *int64
 	// Credentials with at least one server they will be asked to reconnect to,
 	// because no single client is decided for them.
 	ReconnectCredentials int64
@@ -1922,37 +3120,35 @@ type AssignOrganizationOnboardingPlaybookPayload struct {
 	PlaybookID *string
 }
 
-type AuditLog struct {
-	ID               string
-	ProjectID        *string
-	ProjectSlug      *string
-	ActorID          string
-	ActorType        string
-	ActorDisplayName *string
-	ActorSlug        *string
-	Action           string
-	// How the change was made: 'dashboard', 'api_key', 'platform_mcp',
-	// 'project_assistant', or 'unknown' when no surface was identifiable. Always
-	// present.
-	ActingSurface string
-	// The registered OAuth client the call authenticated as, when it had one.
-	// Absent for calls that carried no OAuth client.
-	ActingClientID     *string
-	SubjectID          string
-	SubjectType        string
-	SubjectDisplayName *string
-	SubjectSlug        *string
-	BeforeSnapshot     json.RawMessage
-	AfterSnapshot      json.RawMessage
-	Metadata           map[string]any
-	// The creation date of the audit log.
-	CreatedAt string
-}
-
 // BackfillMcpAuthGrantsPayload is the payload type of the admin service
 // backfillMcpAuthGrants method.
 type BackfillMcpAuthGrantsPayload struct {
 	AdminSessionToken *string
+}
+
+// BackfillMcpConnectGrantsPayload is the payload type of the admin service
+// backfillMcpConnectGrants method.
+type BackfillMcpConnectGrantsPayload struct {
+	AdminSessionToken *string
+	// Only copy grants created before this time. Set it to when read and write
+	// stopped implying connect, so grants written since are left alone.
+	CreatedBefore *string
+}
+
+// BackfillOrganizationAssistantBuiltinGrantsPayload is the payload type of the
+// admin service backfillOrganizationAssistantBuiltinGrants method.
+type BackfillOrganizationAssistantBuiltinGrantsPayload struct {
+	AdminSessionToken *string
+	// The organization ID.
+	OrganizationID string
+}
+
+// BulkDisableOrganizationsPayload is the payload type of the admin service
+// bulkDisableOrganizations method.
+type BulkDisableOrganizationsPayload struct {
+	AdminSessionToken *string
+	// Organization IDs to disable.
+	Ids []string
 }
 
 // BulkUpdateAccountTypePayload is the payload type of the admin service
@@ -2006,6 +3202,13 @@ type ChangeTrialEndDatePayload struct {
 	EndsAt string
 }
 
+// ClearOrganizationHooksRolloutPayload is the payload type of the admin
+// service clearOrganizationHooksRollout method.
+type ClearOrganizationHooksRolloutPayload struct {
+	AdminSessionToken *string
+	OrganizationID    string
+}
+
 // CloneOnboardingPlaybookPayload is the payload type of the admin service
 // cloneOnboardingPlaybook method.
 type CloneOnboardingPlaybookPayload struct {
@@ -2014,6 +3217,26 @@ type CloneOnboardingPlaybookPayload struct {
 	PlaybookID        string
 	// Defaults to the source name.
 	Name *string
+}
+
+// CreateGcpIamPlatformCredentialPayload is the payload type of the admin
+// service createGcpIamPlatformCredential method.
+type CreateGcpIamPlatformCredentialPayload struct {
+	AdminSessionToken *string
+	// A human-readable name for the credential.
+	Name string
+	// The service account Speakeasy impersonates. Set alone for direct
+	// impersonation, or as the hop alongside the wif_* fields.
+	ImpersonateServiceAccount *string
+	// Workload Identity Federation pool ID. Set together with the other wif_*
+	// fields.
+	WifPoolID *string
+	// Workload Identity Federation provider ID. Set together with the other wif_*
+	// fields.
+	WifProviderID *string
+	// GCP project number backing the WIF pool. Set together with the other wif_*
+	// fields.
+	WifProjectNumber *string
 }
 
 // CreateGlobalIssuerPayload is the payload type of the admin service
@@ -2193,6 +3416,14 @@ type CurateRegistryPromotionCandidatePayload struct {
 	RetryKey          string
 }
 
+// DeleteGcpIamPlatformCredentialPayload is the payload type of the admin
+// service deleteGcpIamPlatformCredential method.
+type DeleteGcpIamPlatformCredentialPayload struct {
+	// The ID of the credential to delete.
+	ID                string
+	AdminSessionToken *string
+}
+
 // DeleteGlobalIssuerPayload is the payload type of the admin service
 // deleteGlobalIssuer method.
 type DeleteGlobalIssuerPayload struct {
@@ -2270,6 +3501,16 @@ type EnableUpstreamAuthEnforcementPayload struct {
 	CrossOrganizationDenialCommunicated bool
 }
 
+// EnrollOrganizationEncryptionPayload is the payload type of the admin service
+// enrollOrganizationEncryption method.
+type EnrollOrganizationEncryptionPayload struct {
+	AdminSessionToken *string
+	// The organization ID.
+	OrganizationID string
+	// The use case, such as oauth-client-secrets.
+	UseCase string
+}
+
 // ExtendTrialPayload is the payload type of the admin service extendTrial
 // method.
 type ExtendTrialPayload struct {
@@ -2280,11 +3521,76 @@ type ExtendTrialPayload struct {
 	Days int
 }
 
+// Provider-independent summary of an external credential.
+type ExternalCredentialSummary struct {
+	// The ID of the external credential.
+	ID string
+	// The organization that owns the credential.
+	OrganizationID string
+	// The cloud provider of the credential.
+	Provider string
+	// A human-readable name for the credential.
+	Name string
+	// When the credential was created.
+	CreatedAt string
+	// When the credential was last updated.
+	UpdatedAt string
+}
+
 // FetchGlobalIssuerMetadataPayload is the payload type of the admin service
 // fetchGlobalIssuerMetadata method.
 type FetchGlobalIssuerMetadataPayload struct {
 	// Issuer URL to fetch metadata for (e.g. https://login.linear.com).
 	Issuer            string
+	AdminSessionToken *string
+}
+
+// FinalizeOrganizationEncryptionPayload is the payload type of the admin
+// service finalizeOrganizationEncryption method.
+type FinalizeOrganizationEncryptionPayload struct {
+	AdminSessionToken *string
+	// The organization ID.
+	OrganizationID string
+	// The use case, such as oauth-client-secrets.
+	UseCase string
+	// The finalize_confirmation phrase, typed by the administrator.
+	Confirmation string
+	// The number of unreadable values the administrator acknowledged will be
+	// destroyed.
+	AcknowledgedUnreadableValues int64
+}
+
+// GcpIamCredential is the result type of the admin service
+// getGcpIamPlatformCredential method.
+type GcpIamCredential struct {
+	// The service account Speakeasy impersonates (impersonation approach, or the
+	// WIF hop).
+	ImpersonateServiceAccount *string
+	// Workload Identity Federation pool ID.
+	WifPoolID *string
+	// Workload Identity Federation provider ID.
+	WifProviderID *string
+	// GCP project number backing the WIF pool.
+	WifProjectNumber *string
+	// The ID of the external credential.
+	ID string
+	// The organization that owns the credential.
+	OrganizationID string
+	// The cloud provider of the credential.
+	Provider string
+	// A human-readable name for the credential.
+	Name string
+	// When the credential was created.
+	CreatedAt string
+	// When the credential was last updated.
+	UpdatedAt string
+}
+
+// GetGcpIamPlatformCredentialPayload is the payload type of the admin service
+// getGcpIamPlatformCredential method.
+type GetGcpIamPlatformCredentialPayload struct {
+	// The ID of the credential to get.
+	ID                string
 	AdminSessionToken *string
 }
 
@@ -2326,6 +3632,18 @@ type GetHookClientsPayload struct {
 	Refresh bool
 }
 
+// GetHooksReleaseProgressPayload is the payload type of the admin service
+// getHooksReleaseProgress method.
+type GetHooksReleaseProgressPayload struct {
+	AdminSessionToken *string
+}
+
+// GetHooksRolloutPayload is the payload type of the admin service
+// getHooksRollout method.
+type GetHooksRolloutPayload struct {
+	AdminSessionToken *string
+}
+
 // GetInferenceKeysPayload is the payload type of the admin service
 // getInferenceKeys method.
 type GetInferenceKeysPayload struct {
@@ -2356,6 +3674,20 @@ type GetMcpServerToolCallsPayload struct {
 	WindowDays int
 }
 
+// GetMemoryEvalOptionsPayload is the payload type of the admin service
+// getMemoryEvalOptions method.
+type GetMemoryEvalOptionsPayload struct {
+	AdminSessionToken *string
+}
+
+// GetMemoryEvalRunPayload is the payload type of the admin service
+// getMemoryEvalRun method.
+type GetMemoryEvalRunPayload struct {
+	AdminSessionToken *string
+	// Run ID.
+	ID string
+}
+
 // GetMeterUsagePayload is the payload type of the admin service getMeterUsage
 // method.
 type GetMeterUsagePayload struct {
@@ -2383,9 +3715,34 @@ type GetOrganizationChatAnalysisSettingsPayload struct {
 	OrganizationID    string
 }
 
+// GetOrganizationEncryptionPayload is the payload type of the admin service
+// getOrganizationEncryption method.
+type GetOrganizationEncryptionPayload struct {
+	AdminSessionToken *string
+	// The organization ID or slug.
+	OrganizationID string
+}
+
 // GetOrganizationFeaturesPayload is the payload type of the admin service
 // getOrganizationFeatures method.
 type GetOrganizationFeaturesPayload struct {
+	AdminSessionToken *string
+	OrganizationID    string
+}
+
+// GetOrganizationHookFleetPayload is the payload type of the admin service
+// getOrganizationHookFleet method.
+type GetOrganizationHookFleetPayload struct {
+	AdminSessionToken *string
+	// Organization to report on.
+	OrganizationID string
+	// Window in days.
+	WindowDays int
+}
+
+// GetOrganizationHooksRolloutPayload is the payload type of the admin service
+// getOrganizationHooksRollout method.
+type GetOrganizationHooksRolloutPayload struct {
 	AdminSessionToken *string
 	OrganizationID    string
 }
@@ -2436,6 +3793,16 @@ type GetProjectPayload struct {
 	OrganizationIDOrSlug *string
 }
 
+// GetProjectRedeployPreviewPayload is the payload type of the admin service
+// getProjectRedeployPreview method.
+type GetProjectRedeployPreviewPayload struct {
+	AdminSessionToken *string
+	// Exact organization ID.
+	OrganizationID string
+	// Exact project ID.
+	ProjectID string
+}
+
 // GetRegistryEntryPayload is the payload type of the admin service
 // getRegistryEntry method.
 type GetRegistryEntryPayload struct {
@@ -2457,6 +3824,18 @@ type GetRegistryPromotionCandidatePayload struct {
 	OrganizationID    string
 	ProjectID         string
 	McpServerID       string
+}
+
+// GetSecretBackfillsPayload is the payload type of the admin service
+// getSecretBackfills method.
+type GetSecretBackfillsPayload struct {
+	AdminSessionToken *string
+}
+
+// GetSelfServeStatusPayload is the payload type of the admin service
+// getSelfServeStatus method.
+type GetSelfServeStatusPayload struct {
+	AdminSessionToken *string
 }
 
 // GetSessionPayload is the payload type of the admin service getSession method.
@@ -2610,6 +3989,23 @@ type IssuerMigratePreflight struct {
 	TargetTenantClientCount int
 }
 
+// ListAssistantOrganizationsPayload is the payload type of the admin service
+// listAssistantOrganizations method.
+type ListAssistantOrganizationsPayload struct {
+	AdminSessionToken *string
+}
+
+// ListCustomDomainsPayload is the payload type of the admin service
+// listCustomDomains method.
+type ListCustomDomainsPayload struct {
+	AdminSessionToken *string
+	// Only the domain owned by this organization.
+	OrganizationID *string
+	// Only domains last observed using this routing method. unknown also matches
+	// domains not yet checked.
+	DNSRoutingMethod *string
+}
+
 // ListCustomerUsagePayload is the payload type of the admin service
 // listCustomerUsage method.
 type ListCustomerUsagePayload struct {
@@ -2619,10 +4015,11 @@ type ListCustomerUsagePayload struct {
 	Interval string
 }
 
-// ListExternalMcpMigrationCandidatesPayload is the payload type of the admin
-// service listExternalMcpMigrationCandidates method.
-type ListExternalMcpMigrationCandidatesPayload struct {
-	AdminSessionToken *string
+// ListExternalCredentialsResult is the result type of the admin service
+// listPlatformExternalCredentials method.
+type ListExternalCredentialsResult struct {
+	// The external credentials.
+	Credentials []*ExternalCredentialSummary
 }
 
 // ListGlobalIssuerConvergenceCandidatesPayload is the payload type of the
@@ -2663,6 +4060,24 @@ type ListIssuerConvergenceCandidatesResult struct {
 	NextCursor *string
 }
 
+// ListMemoryEvalRunsPayload is the payload type of the admin service
+// listMemoryEvalRuns method.
+type ListMemoryEvalRunsPayload struct {
+	AdminSessionToken *string
+	// ID of the last run on the previous page.
+	Cursor *string
+	// Runs per page.
+	Limit int
+}
+
+// ListMemoryEvalRunsResult is the result type of the admin service
+// listMemoryEvalRuns method.
+type ListMemoryEvalRunsResult struct {
+	Runs []*AdminMemoryEvalRun
+	// Pass as cursor for the next page; absent on the last page.
+	NextCursor *string
+}
+
 // ListOnboardingPlaybooksPayload is the payload type of the admin service
 // listOnboardingPlaybooks method.
 type ListOnboardingPlaybooksPayload struct {
@@ -2690,6 +4105,37 @@ type ListOrganizationActivityPayload struct {
 	OrganizationID string
 	// Cursor for paginating through organization activity.
 	Cursor *string
+}
+
+// ListOrganizationAssistantsPayload is the payload type of the admin service
+// listOrganizationAssistants method.
+type ListOrganizationAssistantsPayload struct {
+	AdminSessionToken *string
+	// The organization ID.
+	OrganizationID string
+}
+
+// ListOrganizationEncryptionTransitionsPayload is the payload type of the
+// admin service listOrganizationEncryptionTransitions method.
+type ListOrganizationEncryptionTransitionsPayload struct {
+	AdminSessionToken *string
+	// The use case, such as oauth-client-secrets. Absent lists the first use case
+	// that moves to organization keys.
+	UseCase *string
+	// Only organizations in this state.
+	State *string
+	// present lists only organizations with at least one value for the use case
+	// under either key, soft-deleted rows included. all lists every organization.
+	Values string
+	// last_written lists the most recently written organizations first, then
+	// organizations without values oldest first. oldest lists the oldest
+	// organizations first. The list pages by offset, so an organization whose last
+	// write changes between page requests can repeat or be skipped.
+	Sort string
+	// Organizations per page.
+	Limit int
+	// Organizations to skip.
+	Offset int
 }
 
 // ListOrganizationMembersPayload is the payload type of the admin service
@@ -2732,6 +4178,10 @@ type ListOrganizationsPayload struct {
 	// Organization status: all (default), active (disabled_at IS NULL), or
 	// disabled (disabled_at IS NOT NULL). Applies even to exact ID matches.
 	DisabledStatus *string
+	// Whitelist filter: true matches only whitelisted organizations, false only
+	// organizations that are not whitelisted. Omitted matches both. Applies even
+	// to exact ID matches.
+	Whitelisted *bool
 	// Inclusive minimum active member count, from 0 through 9223372036854775807.
 	// The generated TypeScript SDK accepts bigint. The handwritten admin client
 	// accepts safe integers or decimal strings; use decimal strings above
@@ -2769,6 +4219,29 @@ type ListOrganizationsPayload struct {
 	// 1-based page number for offset paging (default 1). Supplying it selects
 	// offset paging.
 	Page *int
+}
+
+// ListPlatformExternalCredentialsPayload is the payload type of the admin
+// service listPlatformExternalCredentials method.
+type ListPlatformExternalCredentialsPayload struct {
+	// Only return credentials for this provider.
+	Provider          *string
+	AdminSessionToken *string
+}
+
+// ListPlatformMcpFeedbackPayload is the payload type of the admin service
+// listPlatformMcpFeedback method.
+type ListPlatformMcpFeedbackPayload struct {
+	AdminSessionToken *string
+	// Maximum number of reports to return.
+	Limit int
+}
+
+// ListPlatformMcpFeedbackResult is the result type of the admin service
+// listPlatformMcpFeedback method.
+type ListPlatformMcpFeedbackResult struct {
+	// Feedback reports, newest first.
+	Feedback []*AdminPlatformMCPFeedback
 }
 
 // ListProjectMcpServersPayload is the payload type of the admin service
@@ -2821,6 +4294,12 @@ type ListSignupOffersPayload struct {
 // listSignupOffers method.
 type ListSignupOffersResult struct {
 	Offers []*AdminSignupOffer
+}
+
+// ListTailscaleOAuthMigrationPayload is the payload type of the admin service
+// listTailscaleOAuthMigration method.
+type ListTailscaleOAuthMigrationPayload struct {
+	AdminSessionToken *string
 }
 
 // ListUpstreamOAuthMigrationOrganizationsPayload is the payload type of the
@@ -2894,12 +4373,31 @@ type MeterUsageWindow struct {
 	To string
 }
 
-// MigrateExternalMcpServersPayload is the payload type of the admin service
-// migrateExternalMcpServers method.
-type MigrateExternalMcpServersPayload struct {
+// MigrateOrganizationAssistantIdentitiesPayload is the payload type of the
+// admin service migrateOrganizationAssistantIdentities method.
+type MigrateOrganizationAssistantIdentitiesPayload struct {
 	AdminSessionToken *string
-	// Servers to migrate or delete, in order.
-	Servers []*AdminExternalMcpMigrationRequest
+	// The organization ID.
+	OrganizationID string
+}
+
+// MigrateOrganizationAssistantSlackPayload is the payload type of the admin
+// service migrateOrganizationAssistantSlack method.
+type MigrateOrganizationAssistantSlackPayload struct {
+	AdminSessionToken *string
+	// The organization ID.
+	OrganizationID string
+}
+
+// MigrateOrganizationAssistantsToKitPayload is the payload type of the admin
+// service migrateOrganizationAssistantsToKit method.
+type MigrateOrganizationAssistantsToKitPayload struct {
+	AdminSessionToken *string
+	// The organization ID.
+	OrganizationID string
+	// Assistants to move. Omit to move every live assistant of the organization;
+	// an empty list moves none.
+	AssistantIds []string
 }
 
 // MigrateRemoteSessionIssuerResult is the result type of the admin service
@@ -2931,14 +4429,6 @@ type MigrateToGlobalIssuerPayload struct {
 type OpenOrganizationInDashboardPayload struct {
 	AdminSessionToken *string
 	OrganizationID    string
-}
-
-// PreviewExternalMcpMigrationPayload is the payload type of the admin service
-// previewExternalMcpMigration method.
-type PreviewExternalMcpMigrationPayload struct {
-	AdminSessionToken *string
-	// Servers to migrate or delete, in order.
-	Servers []*AdminExternalMcpMigrationRequest
 }
 
 type ProductFeatureName string
@@ -3003,6 +4493,18 @@ type ProductFeatures struct {
 	// agent.getPlugins). Derived from device-agent syncs, not an admin-settable
 	// feature.
 	DeviceAgent bool
+	// Whether this deployment can run assistants. A deployment-wide setting, not
+	// an organization entitlement: false when the deployment runs with the
+	// disabled assistant runtime provider. Absent from staff admin responses.
+	AssistantsAvailable *bool
+	// Whether this deployment can run Speakeasy Functions. A deployment-wide
+	// setting, not an organization entitlement: false when the deployment runs
+	// with the disabled Functions provider. Absent from staff admin responses.
+	FunctionsAvailable *bool
+	// Whether upstream auth enforcement is on for the organization. Absent when
+	// the state could not be read. Staff change it through the admin enforcement
+	// endpoint.
+	UpstreamAuthEnforced *bool
 }
 
 // PromoteRegistryCandidatePayload is the payload type of the admin service
@@ -3039,6 +4541,18 @@ type RearmTrialPayload struct {
 	Days int
 }
 
+// RedeployProjectPayload is the payload type of the admin service
+// redeployProject method.
+type RedeployProjectPayload struct {
+	AdminSessionToken *string
+	// Exact organization ID.
+	OrganizationID string
+	// Exact project ID.
+	ProjectID string
+	// active_deployment_id from getProjectRedeployPreview.
+	ExpectedActiveDeploymentID string
+}
+
 // RefreshGlobalIssuerMetadataPayload is the payload type of the admin service
 // refreshGlobalIssuerMetadata method.
 type RefreshGlobalIssuerMetadataPayload struct {
@@ -3061,6 +4575,23 @@ type RepairInferenceKeyPayload struct {
 	Reason string
 }
 
+// RepairOrganizationAssistantAgentNamesPayload is the payload type of the
+// admin service repairOrganizationAssistantAgentNames method.
+type RepairOrganizationAssistantAgentNamesPayload struct {
+	AdminSessionToken *string
+	OrganizationID    string
+}
+
+// ResolveOrganizationsPayload is the payload type of the admin service
+// resolveOrganizations method.
+type ResolveOrganizationsPayload struct {
+	AdminSessionToken *string
+	// Organization IDs to look up. Together with slugs, at most 1000 identifiers.
+	Ids []string
+	// Organization slugs to look up. Together with ids, at most 1000 identifiers.
+	Slugs []string
+}
+
 // ResumeStripeSubscriptionPayload is the payload type of the admin service
 // resumeStripeSubscription method.
 type ResumeStripeSubscriptionPayload struct {
@@ -3076,6 +4607,58 @@ type RetryRegistryPromotionDocsPayload struct {
 	PromotionID       string
 	DocsRevision      string
 	RetryKey          string
+}
+
+// RollbackOrganizationEncryptionPayload is the payload type of the admin
+// service rollbackOrganizationEncryption method.
+type RollbackOrganizationEncryptionPayload struct {
+	AdminSessionToken *string
+	// The organization ID.
+	OrganizationID string
+	// The use case, such as oauth-client-secrets.
+	UseCase string
+}
+
+// RunMarketplaceTokenBackfillPayload is the payload type of the admin service
+// runMarketplaceTokenBackfill method.
+type RunMarketplaceTokenBackfillPayload struct {
+	AdminSessionToken *string
+	// Limits the run to this organization's GitHub connections. Omit it to run for
+	// every organization. The result's counts then cover only this organization.
+	OrganizationID *string
+	// The platform key fingerprint the operator checked against the servers'
+	// "encryption key loaded" log. The run is refused when this process's platform
+	// key has another fingerprint, such as after a restart with a different key.
+	PlatformKeyFingerprint string
+}
+
+// RunOrganizationEncryptionPayload is the payload type of the admin service
+// runOrganizationEncryption method.
+type RunOrganizationEncryptionPayload struct {
+	AdminSessionToken *string
+	// The organization ID.
+	OrganizationID string
+	// The use case, such as oauth-client-secrets.
+	UseCase string
+}
+
+// RunRunnerKeyOrganizationBackfillPayload is the payload type of the admin
+// service runRunnerKeyOrganizationBackfill method.
+type RunRunnerKeyOrganizationBackfillPayload struct {
+	AdminSessionToken *string
+	// Limits the run to this organization's runner keys. Omit it to run for every
+	// organization. The result's counts then cover only this organization.
+	OrganizationID *string
+}
+
+// RunTailscaleOAuthMigrationStepPayload is the payload type of the admin
+// service runTailscaleOAuthMigrationStep method.
+type RunTailscaleOAuthMigrationStepPayload struct {
+	AdminSessionToken *string
+	// The organization ID.
+	OrganizationID string
+	// The step to run.
+	Step string
 }
 
 // RunUpstreamOAuthMigrationPayload is the payload type of the admin service
@@ -3110,6 +4693,8 @@ type ServeImageResult struct {
 	LastModified              string
 	AccessControlAllowOrigin  *string
 	CrossOriginResourcePolicy string
+	ContentSecurityPolicy     *string
+	XContentTypeOptions       *string
 }
 
 // SetAdoptionDashboardURLPayload is the payload type of the admin service
@@ -3121,6 +4706,15 @@ type SetAdoptionDashboardURLPayload struct {
 	AdoptionDashboardURL *string
 }
 
+// SetHooksRolloutDefaultPayload is the payload type of the admin service
+// setHooksRolloutDefault method.
+type SetHooksRolloutDefaultPayload struct {
+	AdminSessionToken *string
+	// Highest hooks generator version to clear. Must not exceed the version this
+	// build publishes.
+	Version int
+}
+
 // SetInferenceKeyMonthlyLimitPayload is the payload type of the admin service
 // setInferenceKeyMonthlyLimit method.
 type SetInferenceKeyMonthlyLimitPayload struct {
@@ -3128,6 +4722,21 @@ type SetInferenceKeyMonthlyLimitPayload struct {
 	OrganizationID    string
 	KeyType           string
 	MonthlyCredits    int
+}
+
+// SetMcpServerScopePinPayload is the payload type of the admin service
+// setMcpServerScopePin method.
+type SetMcpServerScopePinPayload struct {
+	AdminSessionToken *string
+	// Organization the project must belong to. A project outside it is reported as
+	// not found.
+	OrganizationID string
+	// Project ID.
+	ProjectID string
+	// The mcp_servers row ID.
+	McpServerID string
+	// The new pin. Trimmed and de-duplicated; an empty list clears the pin.
+	Scopes []string
 }
 
 // SetOrganizationChatAnalysisSettingsPayload is the payload type of the admin
@@ -3147,6 +4756,16 @@ type SetOrganizationFeaturePayload struct {
 	OrganizationID    string
 	FeatureName       ProductFeatureName
 	Enabled           bool
+}
+
+// SetOrganizationHooksRolloutPayload is the payload type of the admin service
+// setOrganizationHooksRollout method.
+type SetOrganizationHooksRolloutPayload struct {
+	AdminSessionToken *string
+	OrganizationID    string
+	// Highest hooks generator version to clear for the organization. Must not
+	// exceed the version this build publishes.
+	Version int
 }
 
 // SetOrganizationOnboardingStackPayload is the payload type of the admin
@@ -3169,6 +4788,13 @@ type SetRegistryEntryPublishedPayload struct {
 	ID                string
 	UpdatedAt         string
 	Published         bool
+}
+
+// SetSelfServeDisabledPayload is the payload type of the admin service
+// setSelfServeDisabled method.
+type SetSelfServeDisabledPayload struct {
+	AdminSessionToken *string
+	Disabled          bool
 }
 
 // SetStripeCustomerPayload is the payload type of the admin service
@@ -3214,6 +4840,13 @@ type SpendProduct struct {
 	Buckets []*SpendBucket
 }
 
+// StartMemoryEvalRunPayload is the payload type of the admin service
+// startMemoryEvalRun method.
+type StartMemoryEvalRunPayload struct {
+	AdminSessionToken *string
+	Config            *AdminMemoryEvalRunConfig
+}
+
 // StartTrialPayload is the payload type of the admin service startTrial method.
 type StartTrialPayload struct {
 	AdminSessionToken *string
@@ -3233,13 +4866,19 @@ type SupportCapability struct {
 type SupportCoverageCell struct {
 	// Capability the cell reports on.
 	Capability string
-	// Consuming surface the cell reports on.
+	// Surface the cell reports on: Speakeasy's own MCP gateway, or a consuming
+	// agent surface.
 	Surface string
-	// Whether evidence was found, absent, or not answerable yet.
+	// Whether evidence was found, absent, not answerable yet, or impossible for
+	// this pair.
 	Status string
 	// Primary measure: sessions, tokens, blocks, attributed sessions or distinct
 	// shadow servers depending on the capability. Zero unless observed.
 	Value int64
+	// Singular noun the value counts, when the capability's own unit does not
+	// apply. The gateway is measured in tool calls where an agent surface is
+	// measured in sessions. Empty when the capability's default unit stands.
+	Unit string
 	// Short qualifier rendered under the value. Empty when there is nothing to
 	// qualify.
 	Detail string
@@ -3319,6 +4958,28 @@ type SupportPlatform struct {
 type TriggerOrganizationChatAnalysisPayload struct {
 	AdminSessionToken *string
 	OrganizationID    string
+}
+
+// UpdateGcpIamPlatformCredentialPayload is the payload type of the admin
+// service updateGcpIamPlatformCredential method.
+type UpdateGcpIamPlatformCredentialPayload struct {
+	// The ID of the credential to update.
+	ID                string
+	AdminSessionToken *string
+	// A human-readable name for the credential.
+	Name string
+	// The service account Speakeasy impersonates. Set alone for direct
+	// impersonation, or as the hop alongside the wif_* fields.
+	ImpersonateServiceAccount *string
+	// Workload Identity Federation pool ID. Set together with the other wif_*
+	// fields.
+	WifPoolID *string
+	// Workload Identity Federation provider ID. Set together with the other wif_*
+	// fields.
+	WifProviderID *string
+	// GCP project number backing the WIF pool. Set together with the other wif_*
+	// fields.
+	WifProjectNumber *string
 }
 
 // UpdateGlobalIssuerPayload is the payload type of the admin service
@@ -3423,10 +5084,13 @@ type UpdateGlobalIssuerPayload struct {
 type UpdateOnboardingPlaybookPayload struct {
 	AdminSessionToken *string
 	PlaybookID        string
-	Name              string
-	Description       *string
-	IsDefault         *bool
-	StepSlugs         []string
+	// When provided, require the playbook to belong to this organization. Omit for
+	// global library edits.
+	OrganizationID *string
+	Name           string
+	Description    *string
+	IsDefault      *bool
+	StepSlugs      []string
 }
 
 // UpdateOnboardingUseCasePayload is the payload type of the admin service
@@ -3469,18 +5133,36 @@ type UpdateSupportMatrixPayload struct {
 	Draft             *SupportDraft
 }
 
-// UploadImageResult is the result type of the admin service
-// uploadPlatformImage method.
-type UploadImageResult struct {
-	// The asset entry that was created in Speakeasy
-	Asset *Asset
-}
-
 // UploadPlatformImagePayload is the payload type of the admin service
 // uploadPlatformImage method.
 type UploadPlatformImagePayload struct {
 	AdminSessionToken *string
 	ContentType       string
+}
+
+// VerifyGcpIamPlatformCredentialPayload is the payload type of the admin
+// service verifyGcpIamPlatformCredential method.
+type VerifyGcpIamPlatformCredentialPayload struct {
+	// The ID of the credential to verify.
+	ID                string
+	AdminSessionToken *string
+}
+
+// VerifyPlatformCredentialResult is the result type of the admin service
+// verifyGcpIamPlatformCredential method.
+type VerifyPlatformCredentialResult struct {
+	// Whether the credential's identity resolved successfully.
+	Verified bool
+	// The effective principal the identity resolves to (e.g. a service-account
+	// email). May be empty when the resolution source cannot report it.
+	Principal *string
+	// How the identity was resolved. Lets the caller tell an in-cluster attached
+	// identity apart from local Application Default Credentials or an impersonated
+	// service account.
+	IdentitySource *string
+	// Human-readable detail about the probe outcome (e.g. why the principal is
+	// unavailable, or the failure reason).
+	Detail *string
 }
 
 // MakeUnauthorized builds a goa.ServiceError from an error.
@@ -3538,6 +5220,11 @@ func MakeUnavailable(err error) *goa.ServiceError {
 	return goa.NewServiceError(err, "unavailable", false, false, true)
 }
 
+// MakeRateLimitExceeded builds a goa.ServiceError from an error.
+func MakeRateLimitExceeded(err error) *goa.ServiceError {
+	return goa.NewServiceError(err, "rate_limit_exceeded", false, false, false)
+}
+
 // NewProductFeatures initializes result type ProductFeatures from viewed
 // result type ProductFeatures.
 func NewProductFeatures(vres *adminviews.ProductFeatures) *ProductFeatures {
@@ -3554,7 +5241,11 @@ func NewViewedProductFeatures(res *ProductFeatures, view string) *adminviews.Pro
 // newProductFeatures converts projected type ProductFeatures to service type
 // ProductFeatures.
 func newProductFeatures(vres *adminviews.ProductFeaturesView) *ProductFeatures {
-	res := &ProductFeatures{}
+	res := &ProductFeatures{
+		AssistantsAvailable:  vres.AssistantsAvailable,
+		FunctionsAvailable:   vres.FunctionsAvailable,
+		UpstreamAuthEnforced: vres.UpstreamAuthEnforced,
+	}
 	if vres.LogsEnabled != nil {
 		res.LogsEnabled = *vres.LogsEnabled
 	}
@@ -3650,6 +5341,9 @@ func newProductFeaturesView(res *ProductFeatures) *adminviews.ProductFeaturesVie
 		OrganizationGatewayDisabled:             &res.OrganizationGatewayDisabled,
 		CodeModeEnabled:                         &res.CodeModeEnabled,
 		DeviceAgent:                             &res.DeviceAgent,
+		AssistantsAvailable:                     res.AssistantsAvailable,
+		FunctionsAvailable:                      res.FunctionsAvailable,
+		UpstreamAuthEnforced:                    res.UpstreamAuthEnforced,
 	}
 	return vres
 }

@@ -1,4 +1,7 @@
-import { Assistant } from "@gram/client/models/components/assistant.js";
+import { invalidateAllMcpServers } from "@gram/client/react-query/mcpServers.js";
+import { invalidateAgentsListPolicyGrants } from "@gram/client/react-query/agentsListPolicyGrants.js";
+import type { ReasoningEffort } from "./reasoning-effort";
+import type { Assistant } from "@gram/client/models/components/assistant.js";
 import {
   invalidateAllAssistantsGet,
   queryKeyAssistantsGet,
@@ -12,20 +15,14 @@ import { invalidateAllTriggers } from "@gram/client/react-query/triggers.js";
 import { invalidateAllSkill } from "@gram/client/react-query/skill.js";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProject } from "@/contexts/Auth";
-import {
-  ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import {
-  AssistantDraftCtx,
+import type { ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
   AssistantEnv,
   DraftContextValue,
   PendingResolver,
 } from "./useAssistantDraft";
+import { AssistantDraftCtx } from "./useAssistantDraft";
 
 export function AssistantDraftProvider({
   initialAssistantId,
@@ -44,6 +41,14 @@ export function AssistantDraftProvider({
   const [assistantEnv, setAssistantEnvState] = useState<AssistantEnv | null>(
     null,
   );
+  const [reasoningEffort, setReasoningEffortState] =
+    useState<ReasoningEffort>("medium");
+  const reasoningEffortRef = useRef<ReasoningEffort>("medium");
+  const getReasoningEffort = useCallback(() => reasoningEffortRef.current, []);
+  const setReasoningEffort = useCallback((value: ReasoningEffort) => {
+    reasoningEffortRef.current = value;
+    setReasoningEffortState(value);
+  }, []);
   const pendingRef = useRef(new Map<string, PendingResolver>());
 
   const { data: assistant, refetch } = useAssistantsGet(
@@ -83,14 +88,23 @@ export function AssistantDraftProvider({
     [queryClient, onAssistantCreated, project.slug],
   );
 
-  const invalidateAll = useCallback(() => {
-    void invalidateAllAssistantsGet(queryClient);
-    void invalidateAllAssistantsList(queryClient);
-    void invalidateAllListEnvironments(queryClient);
-    void invalidateAllListToolsets(queryClient);
-    void invalidateAllTriggers(queryClient);
-    void invalidateAllTrigger(queryClient);
-  }, [queryClient]);
+  const invalidateAll = useCallback(
+    (options?: { kitAgentId?: string }) => {
+      void invalidateAllAssistantsGet(queryClient);
+      void invalidateAllAssistantsList(queryClient);
+      void invalidateAllListEnvironments(queryClient);
+      void invalidateAllListToolsets(queryClient);
+      if (options?.kitAgentId) {
+        void invalidateAllMcpServers(queryClient);
+        void invalidateAgentsListPolicyGrants(queryClient, [
+          { agentId: options.kitAgentId },
+        ]);
+      }
+      void invalidateAllTriggers(queryClient);
+      void invalidateAllTrigger(queryClient);
+    },
+    [queryClient],
+  );
 
   const invalidateSkillAttachments = useCallback(() => {
     void invalidateAllAssistantsList(queryClient);
@@ -129,6 +143,9 @@ export function AssistantDraftProvider({
 
   const value = useMemo<DraftContextValue>(
     () => ({
+      reasoningEffort,
+      getReasoningEffort,
+      setReasoningEffort,
       assistantId,
       setAssistantId,
       setAssistant,
@@ -142,6 +159,9 @@ export function AssistantDraftProvider({
       setAssistantEnv,
     }),
     [
+      reasoningEffort,
+      getReasoningEffort,
+      setReasoningEffort,
       assistantId,
       setAssistantId,
       setAssistant,

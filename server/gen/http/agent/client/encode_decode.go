@@ -18,6 +18,7 @@ import (
 	agent "github.com/speakeasy-api/gram/server/gen/agent"
 	types "github.com/speakeasy-api/gram/server/gen/types"
 	goahttp "goa.design/goa/v3/http"
+	goa "goa.design/goa/v3/pkg"
 )
 
 // BuildGetPluginsRequest instantiates a HTTP request object with method and
@@ -509,6 +510,241 @@ func DecodeGetMyConnectionsResponse(decoder func(*http.Response) goahttp.Decoder
 		default:
 			body, _ := io.ReadAll(resp.Body)
 			return nil, goahttp.ErrInvalidResponse("agent", "getMyConnections", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetClaudeObservabilityPluginRequest instantiates a HTTP request object
+// with method and path set to call the "agent" service
+// "getClaudeObservabilityPlugin" endpoint
+func (c *Client) BuildGetClaudeObservabilityPluginRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetClaudeObservabilityPluginAgentPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("agent", "getClaudeObservabilityPlugin", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetClaudeObservabilityPluginRequest returns an encoder for requests
+// sent to the agent getClaudeObservabilityPlugin server.
+func EncodeGetClaudeObservabilityPluginRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*agent.GetClaudeObservabilityPluginPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("agent", "getClaudeObservabilityPlugin", "*agent.GetClaudeObservabilityPluginPayload", v)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		return nil
+	}
+}
+
+// DecodeGetClaudeObservabilityPluginResponse returns a decoder for responses
+// returned by the agent getClaudeObservabilityPlugin endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeGetClaudeObservabilityPluginResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetClaudeObservabilityPluginResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				contentType        string
+				contentDisposition string
+				err                error
+			)
+			contentTypeRaw := resp.Header.Get("Content-Type")
+			if contentTypeRaw == "" {
+				err = goa.MergeErrors(err, goa.MissingFieldError("content_type", "header"))
+			}
+			contentType = contentTypeRaw
+			contentDispositionRaw := resp.Header.Get("Content-Disposition")
+			if contentDispositionRaw == "" {
+				err = goa.MergeErrors(err, goa.MissingFieldError("content_disposition", "header"))
+			}
+			contentDisposition = contentDispositionRaw
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			res := NewGetClaudeObservabilityPluginResultOK(contentType, contentDisposition)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetClaudeObservabilityPluginUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			err = ValidateGetClaudeObservabilityPluginUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			return nil, NewGetClaudeObservabilityPluginUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetClaudeObservabilityPluginForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			err = ValidateGetClaudeObservabilityPluginForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			return nil, NewGetClaudeObservabilityPluginForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetClaudeObservabilityPluginBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			err = ValidateGetClaudeObservabilityPluginBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			return nil, NewGetClaudeObservabilityPluginBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetClaudeObservabilityPluginNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			err = ValidateGetClaudeObservabilityPluginNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			return nil, NewGetClaudeObservabilityPluginNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetClaudeObservabilityPluginConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			err = ValidateGetClaudeObservabilityPluginConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			return nil, NewGetClaudeObservabilityPluginConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetClaudeObservabilityPluginUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			err = ValidateGetClaudeObservabilityPluginUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			return nil, NewGetClaudeObservabilityPluginUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetClaudeObservabilityPluginInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			err = ValidateGetClaudeObservabilityPluginInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			return nil, NewGetClaudeObservabilityPluginInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetClaudeObservabilityPluginInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agent", "getClaudeObservabilityPlugin", err)
+				}
+				err = ValidateGetClaudeObservabilityPluginInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+				}
+				return nil, NewGetClaudeObservabilityPluginInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetClaudeObservabilityPluginUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agent", "getClaudeObservabilityPlugin", err)
+				}
+				err = ValidateGetClaudeObservabilityPluginUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+				}
+				return nil, NewGetClaudeObservabilityPluginUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("agent", "getClaudeObservabilityPlugin", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetClaudeObservabilityPluginGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			err = ValidateGetClaudeObservabilityPluginGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "getClaudeObservabilityPlugin", err)
+			}
+			return nil, NewGetClaudeObservabilityPluginGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("agent", "getClaudeObservabilityPlugin", resp.StatusCode, string(body))
 		}
 	}
 }
@@ -3303,6 +3539,260 @@ func DecodeReportStateResponse(decoder func(*http.Response) goahttp.Decoder, res
 	}
 }
 
+// BuildReportCrashRequest instantiates a HTTP request object with method and
+// path set to call the "agent" service "reportCrash" endpoint
+func (c *Client) BuildReportCrashRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ReportCrashAgentPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("agent", "reportCrash", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeReportCrashRequest returns an encoder for requests sent to the agent
+// reportCrash server.
+func EncodeReportCrashRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*agent.ReportCrashPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("agent", "reportCrash", "*agent.ReportCrashPayload", v)
+		}
+		if p.DeviceAgentToken != nil {
+			head := *p.DeviceAgentToken
+			if !strings.Contains(head, " ") {
+				req.Header.Set("Authorization", "Bearer "+head)
+			} else {
+				req.Header.Set("Authorization", head)
+			}
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		if p.Email != nil {
+			head := *p.Email
+			req.Header.Set("Gram-User-Email", head)
+		}
+		if p.SerialNumber != nil {
+			head := *p.SerialNumber
+			req.Header.Set("Gram-Device-Serial", head)
+		}
+		if p.Environment != nil {
+			head := *p.Environment
+			req.Header.Set("Gram-Device-Environment", head)
+		}
+		body := NewReportCrashRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("agent", "reportCrash", err)
+		}
+		return nil
+	}
+}
+
+// DecodeReportCrashResponse returns a decoder for responses returned by the
+// agent reportCrash endpoint. restoreBody controls whether the response body
+// should be restored after having been read.
+// DecodeReportCrashResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeReportCrashResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ReportCrashResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+			}
+			err = ValidateReportCrashResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+			}
+			res := NewReportCrashResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ReportCrashUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+			}
+			err = ValidateReportCrashUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+			}
+			return nil, NewReportCrashUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ReportCrashForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+			}
+			err = ValidateReportCrashForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+			}
+			return nil, NewReportCrashForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ReportCrashBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+			}
+			err = ValidateReportCrashBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+			}
+			return nil, NewReportCrashBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ReportCrashNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+			}
+			err = ValidateReportCrashNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+			}
+			return nil, NewReportCrashNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ReportCrashConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+			}
+			err = ValidateReportCrashConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+			}
+			return nil, NewReportCrashConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ReportCrashUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+			}
+			err = ValidateReportCrashUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+			}
+			return nil, NewReportCrashUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ReportCrashInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+			}
+			err = ValidateReportCrashInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+			}
+			return nil, NewReportCrashInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ReportCrashInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+				}
+				err = ValidateReportCrashInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+				}
+				return nil, NewReportCrashInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ReportCrashUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+				}
+				err = ValidateReportCrashUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+				}
+				return nil, NewReportCrashUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("agent", "reportCrash", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ReportCrashGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "reportCrash", err)
+			}
+			err = ValidateReportCrashGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "reportCrash", err)
+			}
+			return nil, NewReportCrashGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("agent", "reportCrash", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildCreateSessionHandoffRequest instantiates a HTTP request object with
 // method and path set to call the "agent" service "createSessionHandoff"
 // endpoint
@@ -3546,6 +4036,702 @@ func DecodeCreateSessionHandoffResponse(decoder func(*http.Response) goahttp.Dec
 	}
 }
 
+// BuildListPendingAccessRequestsRequest instantiates a HTTP request object
+// with method and path set to call the "agent" service
+// "listPendingAccessRequests" endpoint
+func (c *Client) BuildListPendingAccessRequestsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListPendingAccessRequestsAgentPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("agent", "listPendingAccessRequests", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListPendingAccessRequestsRequest returns an encoder for requests sent
+// to the agent listPendingAccessRequests server.
+func EncodeListPendingAccessRequestsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*agent.ListPendingAccessRequestsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("agent", "listPendingAccessRequests", "*agent.ListPendingAccessRequestsPayload", v)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		return nil
+	}
+}
+
+// DecodeListPendingAccessRequestsResponse returns a decoder for responses
+// returned by the agent listPendingAccessRequests endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeListPendingAccessRequestsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListPendingAccessRequestsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListPendingAccessRequestsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+			}
+			err = ValidateListPendingAccessRequestsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+			}
+			res := NewListPendingAccessRequestsResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListPendingAccessRequestsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+			}
+			err = ValidateListPendingAccessRequestsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+			}
+			return nil, NewListPendingAccessRequestsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListPendingAccessRequestsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+			}
+			err = ValidateListPendingAccessRequestsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+			}
+			return nil, NewListPendingAccessRequestsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListPendingAccessRequestsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+			}
+			err = ValidateListPendingAccessRequestsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+			}
+			return nil, NewListPendingAccessRequestsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListPendingAccessRequestsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+			}
+			err = ValidateListPendingAccessRequestsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+			}
+			return nil, NewListPendingAccessRequestsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListPendingAccessRequestsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+			}
+			err = ValidateListPendingAccessRequestsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+			}
+			return nil, NewListPendingAccessRequestsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListPendingAccessRequestsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+			}
+			err = ValidateListPendingAccessRequestsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+			}
+			return nil, NewListPendingAccessRequestsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListPendingAccessRequestsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+			}
+			err = ValidateListPendingAccessRequestsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+			}
+			return nil, NewListPendingAccessRequestsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListPendingAccessRequestsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+				}
+				err = ValidateListPendingAccessRequestsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+				}
+				return nil, NewListPendingAccessRequestsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListPendingAccessRequestsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+				}
+				err = ValidateListPendingAccessRequestsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+				}
+				return nil, NewListPendingAccessRequestsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("agent", "listPendingAccessRequests", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListPendingAccessRequestsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listPendingAccessRequests", err)
+			}
+			err = ValidateListPendingAccessRequestsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listPendingAccessRequests", err)
+			}
+			return nil, NewListPendingAccessRequestsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("agent", "listPendingAccessRequests", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListRequestableAccessRequest instantiates a HTTP request object with
+// method and path set to call the "agent" service "listRequestableAccess"
+// endpoint
+func (c *Client) BuildListRequestableAccessRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListRequestableAccessAgentPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("agent", "listRequestableAccess", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListRequestableAccessRequest returns an encoder for requests sent to
+// the agent listRequestableAccess server.
+func EncodeListRequestableAccessRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*agent.ListRequestableAccessPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("agent", "listRequestableAccess", "*agent.ListRequestableAccessPayload", v)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		return nil
+	}
+}
+
+// DecodeListRequestableAccessResponse returns a decoder for responses returned
+// by the agent listRequestableAccess endpoint. restoreBody controls whether
+// the response body should be restored after having been read.
+// DecodeListRequestableAccessResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListRequestableAccessResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListRequestableAccessResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+			}
+			err = ValidateListRequestableAccessResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+			}
+			res := NewListRequestableAccessResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListRequestableAccessUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+			}
+			err = ValidateListRequestableAccessUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+			}
+			return nil, NewListRequestableAccessUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListRequestableAccessForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+			}
+			err = ValidateListRequestableAccessForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+			}
+			return nil, NewListRequestableAccessForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListRequestableAccessBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+			}
+			err = ValidateListRequestableAccessBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+			}
+			return nil, NewListRequestableAccessBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListRequestableAccessNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+			}
+			err = ValidateListRequestableAccessNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+			}
+			return nil, NewListRequestableAccessNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListRequestableAccessConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+			}
+			err = ValidateListRequestableAccessConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+			}
+			return nil, NewListRequestableAccessConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListRequestableAccessUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+			}
+			err = ValidateListRequestableAccessUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+			}
+			return nil, NewListRequestableAccessUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListRequestableAccessInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+			}
+			err = ValidateListRequestableAccessInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+			}
+			return nil, NewListRequestableAccessInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListRequestableAccessInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+				}
+				err = ValidateListRequestableAccessInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+				}
+				return nil, NewListRequestableAccessInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListRequestableAccessUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+				}
+				err = ValidateListRequestableAccessUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+				}
+				return nil, NewListRequestableAccessUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("agent", "listRequestableAccess", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListRequestableAccessGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "listRequestableAccess", err)
+			}
+			err = ValidateListRequestableAccessGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "listRequestableAccess", err)
+			}
+			return nil, NewListRequestableAccessGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("agent", "listRequestableAccess", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRequestAccessRequest instantiates a HTTP request object with method and
+// path set to call the "agent" service "requestAccess" endpoint
+func (c *Client) BuildRequestAccessRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RequestAccessAgentPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("agent", "requestAccess", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRequestAccessRequest returns an encoder for requests sent to the agent
+// requestAccess server.
+func EncodeRequestAccessRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*agent.RequestAccessPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("agent", "requestAccess", "*agent.RequestAccessPayload", v)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		body := NewRequestAccessRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("agent", "requestAccess", err)
+		}
+		return nil
+	}
+}
+
+// DecodeRequestAccessResponse returns a decoder for responses returned by the
+// agent requestAccess endpoint. restoreBody controls whether the response body
+// should be restored after having been read.
+// DecodeRequestAccessResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeRequestAccessResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RequestAccessResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+			}
+			err = ValidateRequestAccessResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+			}
+			res := NewRequestAccessAgentRequestAccessResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body RequestAccessUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+			}
+			err = ValidateRequestAccessUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+			}
+			return nil, NewRequestAccessUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body RequestAccessForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+			}
+			err = ValidateRequestAccessForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+			}
+			return nil, NewRequestAccessForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body RequestAccessBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+			}
+			err = ValidateRequestAccessBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+			}
+			return nil, NewRequestAccessBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body RequestAccessNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+			}
+			err = ValidateRequestAccessNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+			}
+			return nil, NewRequestAccessNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body RequestAccessConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+			}
+			err = ValidateRequestAccessConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+			}
+			return nil, NewRequestAccessConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body RequestAccessUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+			}
+			err = ValidateRequestAccessUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+			}
+			return nil, NewRequestAccessUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body RequestAccessInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+			}
+			err = ValidateRequestAccessInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+			}
+			return nil, NewRequestAccessInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body RequestAccessInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+				}
+				err = ValidateRequestAccessInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+				}
+				return nil, NewRequestAccessInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body RequestAccessUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+				}
+				err = ValidateRequestAccessUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+				}
+				return nil, NewRequestAccessUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("agent", "requestAccess", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body RequestAccessGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agent", "requestAccess", err)
+			}
+			err = ValidateRequestAccessGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agent", "requestAccess", err)
+			}
+			return nil, NewRequestAccessGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("agent", "requestAccess", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // unmarshalAgentMarketplaceResponseBodyToAgentAgentMarketplace builds a value
 // of type *agent.AgentMarketplace from a value of type
 // *AgentMarketplaceResponseBody.
@@ -3666,6 +4852,25 @@ func unmarshalAgentServerConnectionResponseBodyToAgentAgentServerConnection(v *A
 		ConnectURL:       v.ConnectURL,
 		RequestAccessURL: v.RequestAccessURL,
 		Hidden:           v.Hidden,
+	}
+	if v.RequestAccess != nil {
+		res.RequestAccess = unmarshalAgentAccessRequestTargetResponseBodyToAgentAgentAccessRequestTarget(v.RequestAccess)
+	}
+
+	return res
+}
+
+// unmarshalAgentAccessRequestTargetResponseBodyToAgentAgentAccessRequestTarget
+// builds a value of type *agent.AgentAccessRequestTarget from a value of type
+// *AgentAccessRequestTargetResponseBody.
+func unmarshalAgentAccessRequestTargetResponseBodyToAgentAgentAccessRequestTarget(v *AgentAccessRequestTargetResponseBody) *agent.AgentAccessRequestTarget {
+	if v == nil {
+		return nil
+	}
+	res := &agent.AgentAccessRequestTarget{
+		Scope:        *v.Scope,
+		ResourceID:   *v.ResourceID,
+		ResourceName: v.ResourceName,
 	}
 
 	return res
@@ -4172,6 +5377,239 @@ func marshalAgentStateRollbackRequestBodyToAgentAgentStateRollback(v *AgentState
 		At:   v.At,
 		From: v.From,
 		To:   v.To,
+	}
+
+	return res
+}
+
+// marshalAgentAgentCrashReportToAgentCrashReportRequestBody builds a value of
+// type *AgentCrashReportRequestBody from a value of type
+// *agent.AgentCrashReport.
+func marshalAgentAgentCrashReportToAgentCrashReportRequestBody(v *agent.AgentCrashReport) *AgentCrashReportRequestBody {
+	res := &AgentCrashReportRequestBody{
+		SchemaVersion:   v.SchemaVersion,
+		ID:              v.ID,
+		Kind:            v.Kind,
+		Component:       v.Component,
+		OccurredAt:      v.OccurredAt,
+		Count:           v.Count,
+		Message:         v.Message,
+		PanicType:       v.PanicType,
+		OtherGoroutines: v.OtherGoroutines,
+	}
+	if v.Build != nil {
+		res.Build = marshalAgentAgentCrashBuildToAgentCrashBuildRequestBody(v.Build)
+	}
+	if v.Stack != nil {
+		res.Stack = make([]*AgentCrashFrameRequestBody, len(v.Stack))
+		for i, val := range v.Stack {
+			if val == nil {
+				res.Stack[i] = nil
+				continue
+			}
+			res.Stack[i] = marshalAgentAgentCrashFrameToAgentCrashFrameRequestBody(val)
+		}
+	}
+	if v.Rollback != nil {
+		res.Rollback = marshalAgentAgentCrashRollbackToAgentCrashRollbackRequestBody(v.Rollback)
+	}
+
+	return res
+}
+
+// marshalAgentAgentCrashBuildToAgentCrashBuildRequestBody builds a value of
+// type *AgentCrashBuildRequestBody from a value of type *agent.AgentCrashBuild.
+func marshalAgentAgentCrashBuildToAgentCrashBuildRequestBody(v *agent.AgentCrashBuild) *AgentCrashBuildRequestBody {
+	res := &AgentCrashBuildRequestBody{
+		Binary:    v.Binary,
+		Version:   v.Version,
+		Channel:   v.Channel,
+		Os:        v.Os,
+		Arch:      v.Arch,
+		OsVersion: v.OsVersion,
+	}
+
+	return res
+}
+
+// marshalAgentAgentCrashFrameToAgentCrashFrameRequestBody builds a value of
+// type *AgentCrashFrameRequestBody from a value of type *agent.AgentCrashFrame.
+func marshalAgentAgentCrashFrameToAgentCrashFrameRequestBody(v *agent.AgentCrashFrame) *AgentCrashFrameRequestBody {
+	if v == nil {
+		return nil
+	}
+	res := &AgentCrashFrameRequestBody{
+		Function: v.Function,
+		File:     v.File,
+		Line:     v.Line,
+	}
+
+	return res
+}
+
+// marshalAgentAgentCrashRollbackToAgentCrashRollbackRequestBody builds a value
+// of type *AgentCrashRollbackRequestBody from a value of type
+// *agent.AgentCrashRollback.
+func marshalAgentAgentCrashRollbackToAgentCrashRollbackRequestBody(v *agent.AgentCrashRollback) *AgentCrashRollbackRequestBody {
+	if v == nil {
+		return nil
+	}
+	res := &AgentCrashRollbackRequestBody{
+		From: v.From,
+		To:   v.To,
+	}
+
+	return res
+}
+
+// marshalAgentCrashReportRequestBodyToAgentAgentCrashReport builds a value of
+// type *agent.AgentCrashReport from a value of type
+// *AgentCrashReportRequestBody.
+func marshalAgentCrashReportRequestBodyToAgentAgentCrashReport(v *AgentCrashReportRequestBody) *agent.AgentCrashReport {
+	res := &agent.AgentCrashReport{
+		SchemaVersion:   v.SchemaVersion,
+		ID:              v.ID,
+		Kind:            v.Kind,
+		Component:       v.Component,
+		OccurredAt:      v.OccurredAt,
+		Count:           v.Count,
+		Message:         v.Message,
+		PanicType:       v.PanicType,
+		OtherGoroutines: v.OtherGoroutines,
+	}
+	if v.Build != nil {
+		res.Build = marshalAgentCrashBuildRequestBodyToAgentAgentCrashBuild(v.Build)
+	}
+	if v.Stack != nil {
+		res.Stack = make([]*agent.AgentCrashFrame, len(v.Stack))
+		for i, val := range v.Stack {
+			if val == nil {
+				res.Stack[i] = nil
+				continue
+			}
+			res.Stack[i] = marshalAgentCrashFrameRequestBodyToAgentAgentCrashFrame(val)
+		}
+	}
+	if v.Rollback != nil {
+		res.Rollback = marshalAgentCrashRollbackRequestBodyToAgentAgentCrashRollback(v.Rollback)
+	}
+
+	return res
+}
+
+// marshalAgentCrashBuildRequestBodyToAgentAgentCrashBuild builds a value of
+// type *agent.AgentCrashBuild from a value of type *AgentCrashBuildRequestBody.
+func marshalAgentCrashBuildRequestBodyToAgentAgentCrashBuild(v *AgentCrashBuildRequestBody) *agent.AgentCrashBuild {
+	res := &agent.AgentCrashBuild{
+		Binary:    v.Binary,
+		Version:   v.Version,
+		Channel:   v.Channel,
+		Os:        v.Os,
+		Arch:      v.Arch,
+		OsVersion: v.OsVersion,
+	}
+
+	return res
+}
+
+// marshalAgentCrashFrameRequestBodyToAgentAgentCrashFrame builds a value of
+// type *agent.AgentCrashFrame from a value of type *AgentCrashFrameRequestBody.
+func marshalAgentCrashFrameRequestBodyToAgentAgentCrashFrame(v *AgentCrashFrameRequestBody) *agent.AgentCrashFrame {
+	if v == nil {
+		return nil
+	}
+	res := &agent.AgentCrashFrame{
+		Function: v.Function,
+		File:     v.File,
+		Line:     v.Line,
+	}
+
+	return res
+}
+
+// marshalAgentCrashRollbackRequestBodyToAgentAgentCrashRollback builds a value
+// of type *agent.AgentCrashRollback from a value of type
+// *AgentCrashRollbackRequestBody.
+func marshalAgentCrashRollbackRequestBodyToAgentAgentCrashRollback(v *AgentCrashRollbackRequestBody) *agent.AgentCrashRollback {
+	if v == nil {
+		return nil
+	}
+	res := &agent.AgentCrashRollback{
+		From: v.From,
+		To:   v.To,
+	}
+
+	return res
+}
+
+// unmarshalAgentPendingAccessRequestResponseBodyToAgentAgentPendingAccessRequest
+// builds a value of type *agent.AgentPendingAccessRequest from a value of type
+// *AgentPendingAccessRequestResponseBody.
+func unmarshalAgentPendingAccessRequestResponseBodyToAgentAgentPendingAccessRequest(v *AgentPendingAccessRequestResponseBody) *agent.AgentPendingAccessRequest {
+	res := &agent.AgentPendingAccessRequest{
+		ID:                       *v.ID,
+		RequesterDisplayName:     *v.RequesterDisplayName,
+		Scope:                    *v.Scope,
+		PermissionLabel:          *v.PermissionLabel,
+		ResourceName:             v.ResourceName,
+		Message:                  v.Message,
+		RequestedDurationSeconds: v.RequestedDurationSeconds,
+		RequestedUntil:           v.RequestedUntil,
+		CreatedAt:                *v.CreatedAt,
+		ExpiresAt:                *v.ExpiresAt,
+		DecideURL:                *v.DecideURL,
+	}
+
+	return res
+}
+
+// unmarshalAgentRequestablePermissionResponseBodyToAgentAgentRequestablePermission
+// builds a value of type *agent.AgentRequestablePermission from a value of
+// type *AgentRequestablePermissionResponseBody.
+func unmarshalAgentRequestablePermissionResponseBodyToAgentAgentRequestablePermission(v *AgentRequestablePermissionResponseBody) *agent.AgentRequestablePermission {
+	res := &agent.AgentRequestablePermission{
+		Scope:        *v.Scope,
+		Label:        *v.Label,
+		Description:  *v.Description,
+		ResourceType: *v.ResourceType,
+		AllResources: *v.AllResources,
+	}
+	res.Projects = make([]*agent.AgentRequestableProject, len(v.Projects))
+	for i, val := range v.Projects {
+		if val == nil {
+			res.Projects[i] = nil
+			continue
+		}
+		res.Projects[i] = unmarshalAgentRequestableProjectResponseBodyToAgentAgentRequestableProject(val)
+	}
+
+	return res
+}
+
+// unmarshalAgentRequestableProjectResponseBodyToAgentAgentRequestableProject
+// builds a value of type *agent.AgentRequestableProject from a value of type
+// *AgentRequestableProjectResponseBody.
+func unmarshalAgentRequestableProjectResponseBodyToAgentAgentRequestableProject(v *AgentRequestableProjectResponseBody) *agent.AgentRequestableProject {
+	res := &agent.AgentRequestableProject{
+		ID:   *v.ID,
+		Name: *v.Name,
+	}
+
+	return res
+}
+
+// unmarshalAgentOwnAccessRequestResponseBodyToAgentAgentOwnAccessRequest
+// builds a value of type *agent.AgentOwnAccessRequest from a value of type
+// *AgentOwnAccessRequestResponseBody.
+func unmarshalAgentOwnAccessRequestResponseBodyToAgentAgentOwnAccessRequest(v *AgentOwnAccessRequestResponseBody) *agent.AgentOwnAccessRequest {
+	res := &agent.AgentOwnAccessRequest{
+		ID:              *v.ID,
+		Scope:           *v.Scope,
+		PermissionLabel: *v.PermissionLabel,
+		ResourceID:      v.ResourceID,
+		ResourceName:    v.ResourceName,
+		CreatedAt:       *v.CreatedAt,
+		ExpiresAt:       *v.ExpiresAt,
 	}
 
 	return res

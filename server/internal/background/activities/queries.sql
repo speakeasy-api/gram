@@ -109,7 +109,8 @@ SELECT
     k.key_type,
     k.monthly_credits,
     (extract(epoch FROM k.updated_at) * 1000000)::bigint AS limit_generation,
-    k.key_encrypted AS api_key_encrypted
+    k.key_encrypted AS api_key_encrypted,
+    k.key_org_encrypted AS api_key_org_encrypted
 FROM organization_metadata om
 JOIN openrouter_api_keys k ON k.organization_id = om.id
 WHERE om.disabled_at IS NULL
@@ -1278,33 +1279,6 @@ WHERE candidates.indexed IS NULL
             AND definitions.deployment_id = candidates.deployment_id
             AND definitions.deleted IS FALSE
       )
-      OR EXISTS (
-          SELECT 1
-          FROM external_mcp_tool_definitions definitions
-          JOIN external_mcp_attachments attachments
-            ON attachments.id = definitions.external_mcp_attachment_id
-           AND attachments.deployment_id = candidates.deployment_id
-           AND attachments.deleted IS FALSE
-          WHERE definitions.tool_urn = ANY(candidates.tool_urns)
-            AND definitions.type <> 'proxy'
-            AND definitions.deleted IS FALSE
-      )
-  )
-  AND NOT EXISTS (
-      SELECT 1
-      FROM unnest(candidates.tool_urns) selected(tool_urn)
-      WHERE selected.tool_urn LIKE 'tools:externalmcp:%'
-        AND NOT EXISTS (
-            SELECT 1
-            FROM external_mcp_tool_definitions definitions
-            JOIN external_mcp_attachments attachments
-              ON attachments.id = definitions.external_mcp_attachment_id
-             AND attachments.deployment_id = candidates.deployment_id
-             AND attachments.deleted IS FALSE
-            WHERE definitions.tool_urn = selected.tool_urn
-              AND definitions.type <> 'proxy'
-              AND definitions.deleted IS FALSE
-        )
   )
 -- Rotate the bounded scan each tick so already-running permanent-failure
 -- workflows cannot remain at the front and starve the rest of the backlog.

@@ -1,5 +1,23 @@
 # @gram-ai/functions
 
+## 0.21.1
+
+### Patch Changes
+
+- 2dc93ed: After a deploy, the browser link to create an MCP server opens the dashboard on the Speakeasy host your CLI profile uses, instead of always `https://app.getgram.ai`. This needs a CLI whose `speakeasy whoami --json` output includes `api_url`; with an older CLI the link still opens `https://app.getgram.ai`.
+
+## 0.21.0
+
+### Minor Changes
+
+- 8ec032b: Resources can now set `_meta`. Pass `meta` to `resource()` or `experimental_uiResource()` to return it on `resources/list` and `resources/read`. MCP Apps UI resources can use it to declare `ui.csp`.
+
+## 0.20.1
+
+### Patch Changes
+
+- f43e71e: Update npm dependencies to address high-severity Dependabot security alerts. `@speakeasy-api/functions` and `@gram-ai/functions` now require `@modelcontextprotocol/sdk` 1.32.0 or later as a peer dependency.
+
 ## 0.20.0
 
 ### Minor Changes

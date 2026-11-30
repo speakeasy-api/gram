@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatRepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/hookevents"
 	"github.com/speakeasy-api/gram/server/internal/hooks/repo"
@@ -130,7 +131,7 @@ func (s *Service) ensureHookChat(
 //
 // A human-driven session simply has no agent to record, which is not a failure.
 func (s *Service) linkActingAgent(ctx context.Context, queries *repo.Queries, chatID, projectID uuid.UUID) error {
-	agentID, ok := actingAgentID(ctx)
+	agentID, ok := contextvalues.EffectiveAgentID(ctx)
 	if !ok {
 		return nil
 	}
@@ -630,6 +631,9 @@ func (s *Service) insertUncorrelatedAgentPrompt(
 		AccountType:       metadata.AccountType,
 		BillingMode:       metadata.BillingMode,
 	}}
+	// A prompt the native fallback skips writes nothing, so it must not fail on
+	// the transcript key. Keep the error for the write below.
+	prepared := s.writer.PrepareTranscriptShadow(ctx, projectID)
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("begin prompt correlation transaction: %w", err)
@@ -660,6 +664,9 @@ func (s *Service) insertUncorrelatedAgentPrompt(
 
 	if err := s.ensureHookChat(ctx, repo.New(tx), metadata, msgParams.ChatID, projectID, defaultTitle); err != nil {
 		return false, err
+	}
+	if prepared != nil {
+		return false, fmt.Errorf("prepare uncorrelated agent prompt: %w", prepared)
 	}
 	n, err := s.writer.WriteInTx(ctx, tx, writes)
 	if err != nil {

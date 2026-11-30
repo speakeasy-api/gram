@@ -17,7 +17,8 @@ INSERT INTO network_ingresses (
     'platform',
     true,
     'test-ns',
-    'test-sa',
+    -- Unique per row, so a test can seed several active ingresses.
+    'test-sa-' || CAST(CAST(@id AS uuid) AS text),
     @dns_name
 );
 
@@ -712,13 +713,6 @@ SET key_hash = @key_hash
 WHERE organization_id = @organization_id
   AND key_type = @key_type;
 
--- name: SetOpenRouterAPIKeyProviderPayloadFixture :exec
--- Test-only privacy sentinel in the deprecated plaintext provider payload column.
-UPDATE openrouter_api_keys
-SET key = @provider_payload
-WHERE organization_id = @organization_id
-  AND key_type = @key_type;
-
 -- name: GetOpenRouterAPIKeyStateFixture :one
 -- Test-only fixture: observes guarded-mutation state, including soft-deleted rows.
 SELECT key_hash, monthly_credits, disabled, disable_causes, deleted
@@ -847,7 +841,7 @@ WHERE organization_id = @organization_id
 -- name: GetSessionHandoffLinkFixture :one
 -- Test-only inspection of a minted session-handoff link, so tests can assert a
 -- consumed link keeps its burn bookkeeping without keeping the blob pointer.
-SELECT blob_url, consumed_at
+SELECT blob_url, consumed_at, session_id
 FROM session_handoff_links
 WHERE token = @token;
 
@@ -858,6 +852,19 @@ WHERE token = @token;
 INSERT INTO chats (id, project_id, organization_id, user_id, external_chat_id, title, cwd, user_account_id)
 VALUES (@id, @project_id, @organization_id, @user_id, sqlc.narg(external_chat_id), @title, sqlc.narg(cwd), sqlc.narg(user_account_id))
 RETURNING id;
+
+-- name: SetChatAgentFixture :exec
+-- Test-only fixture: attributes a chat to an agent principal, as capture under
+-- an agent credential does, so owner-visibility tests can seed agent sessions.
+UPDATE chats
+SET agent_id = @agent_id
+WHERE id = @id;
+
+-- name: SetCapturedAgentChatSummaryFixture :exec
+-- Test-only fixture: stores a summary so callers can prove metadata reads do not disclose it.
+UPDATE chats
+SET summary = @summary
+WHERE id = @id AND project_id = @project_id;
 
 -- name: SeedCapturedAgentChatMessageFixture :one
 -- Test-only fixture: inserts a captured transcript row with the full recall
@@ -1071,7 +1078,7 @@ WHERE id = @id;
 -- name: ListAgentColumnNamesFixture :many
 SELECT column_name::text
 FROM information_schema.columns
-WHERE table_schema = 'public' AND table_name = 'agents'
+WHERE table_schema = current_schema() AND table_name = 'agents'
 ORDER BY ordinal_position;
 
 -- name: CreateProjectFixture :one
@@ -1109,8 +1116,11 @@ VALUES (@id, @organization_id, @project_id, @name)
 RETURNING id;
 
 -- name: InstallRemoteSessionIdentityWriteMarkerFixture :exec
--- Marks every remote_sessions update that leaves updated_at and last_used_at alone, the
--- identity restatement's signature, by appending to validation_reason.
+-- Marks every remote_sessions update that leaves updated_at, last_used_at and the
+-- access token alone, the identity restatement's signature, by appending to
+-- validation_reason. The token write that follows a refresh's compare-and-swap
+-- in the same transaction also leaves updated_at alone, but always replaces the
+-- access token.
 DO $install$
 BEGIN
     CREATE FUNCTION mark_remote_session_identity_write() RETURNS trigger LANGUAGE plpgsql AS $fn$
@@ -1121,7 +1131,9 @@ BEGIN
     $fn$;
     CREATE TRIGGER mark_remote_session_identity_write
         BEFORE UPDATE ON remote_sessions FOR EACH ROW
-        WHEN (OLD.updated_at = NEW.updated_at AND OLD.last_used_at IS NOT DISTINCT FROM NEW.last_used_at)
+        WHEN (OLD.updated_at = NEW.updated_at AND OLD.last_used_at IS NOT DISTINCT FROM NEW.last_used_at
+            AND OLD.access_token_encrypted IS NOT DISTINCT FROM NEW.access_token_encrypted
+            AND OLD.access_token_org_encrypted IS NOT DISTINCT FROM NEW.access_token_org_encrypted)
         EXECUTE FUNCTION mark_remote_session_identity_write();
 END
 $install$;
@@ -1143,8 +1155,36 @@ WHERE organization_id = @organization_id
   AND id = (@grant_json::jsonb->>'id')::uuid;
 
 -- name: CountDemoSeedAgentGrantsFixture :one
-SELECT count(*) FROM principal_grants
+SELECT count(*) FILTER (WHERE scope = 'mcp:auth') AS auth_grants,
+       count(*) FILTER (WHERE scope <> 'mcp:auth') AS policy_grants
+FROM principal_grants
 WHERE organization_id = @organization_id AND principal_urn LIKE 'agent:%';
+
+-- name: ListDemoSeedAuthGrantsFixture :many
+-- Every mcp:auth and mcp:blocked_auth grant in the organization, with the
+-- names that identify its principal and auth client across seed runs, and
+-- the default auth permission ledger kind that provisioned it, if any.
+SELECT g.principal_urn,
+       coalesce(a.name, '')::text AS agent_name,
+       coalesce(r.workos_slug, '')::text AS role_slug,
+       g.scope,
+       coalesce(ac.name, g.selectors->>'resource_id', '')::text AS auth_client,
+       coalesce(g.selectors->>'client_type', '')::text AS client_type,
+       coalesce(g.selectors->>'connection_owner', '')::text AS connection_owner,
+       coalesce(g.selectors->>'upstream_client', '')::text AS upstream_client,
+       coalesce(p.kind, '')::text AS provision_kind
+FROM principal_grants g
+LEFT JOIN agents a
+  ON a.organization_id = g.organization_id AND g.principal_urn = 'agent:' || a.id::text
+LEFT JOIN organization_roles r
+  ON r.organization_id = g.organization_id AND g.principal_urn = 'role:organization:' || r.id
+LEFT JOIN mcp_auth_clients ac
+  ON ac.organization_id = g.organization_id AND ac.id::text = g.selectors->>'resource_id'
+LEFT JOIN auth_permission_provisions p
+  ON p.organization_id = g.organization_id AND p.principal_urn = g.principal_urn
+ AND p.scope = g.scope AND p.selectors = g.selectors
+WHERE g.organization_id = @organization_id
+  AND g.scope IN ('mcp:auth', 'mcp:blocked_auth');
 
 -- name: CountDemoSeedAPIKeysFixture :one
 SELECT count(*) FROM api_keys WHERE organization_id = @organization_id;
@@ -1155,6 +1195,14 @@ SELECT count(*) FROM api_keys WHERE organization_id = @organization_id;
 UPDATE api_keys
 SET expires_at = @expires_at
 WHERE key_hash = @key_hash;
+
+-- name: SetAPIKeysCreatedAtFixture :exec
+-- Pins created_at on an organization's keys so keys.list paging tests can
+-- force ties on the first half of its (created_at, id) ordering.
+UPDATE api_keys
+SET created_at = @created_at
+WHERE organization_id = @organization_id
+  AND id = ANY(@ids::uuid[]);
 
 -- name: CountAssistantAttachments :one
 -- Count stored attachments, including those whose targets are soft-deleted.
@@ -1282,9 +1330,6 @@ UPDATE users SET deleted_at = now() WHERE id = $1;
 -- name: AddAttachmentReplacementOwnerMembershipFixture :execrows
 INSERT INTO organization_user_relationships (organization_id, user_id) VALUES ($1, 'replacement-owner');
 
--- name: UnlinkAttachmentClientFixture :execrows
-DELETE FROM remote_session_client_user_session_issuers WHERE remote_session_client_id = $1 AND user_session_issuer_id = $2;
-
 -- name: SoftDeleteAttachmentConfigFixture :execrows
 UPDATE user_session_issuers SET deleted_at = now() WHERE id = $1 AND project_id = $2;
 
@@ -1395,9 +1440,6 @@ UPDATE users SET deleted_at = clock_timestamp() WHERE id = @owner;
 -- name: MutateAttachmentInactiveOwnerMembershipFixture :execrows
 UPDATE organization_user_relationships SET deleted_at = clock_timestamp() WHERE user_id = @owner AND organization_id = @organization;
 
--- name: MutateAttachmentClientDetachedFromRequestingIssuerFixture :execrows
-DELETE FROM remote_session_client_user_session_issuers WHERE remote_session_client_id = @client AND user_session_issuer_id = @requesting;
-
 -- name: MutateAttachmentDeletedClientFixture :execrows
 UPDATE remote_session_clients SET deleted_at = clock_timestamp() WHERE id = @client AND project_id = @project;
 
@@ -1466,6 +1508,17 @@ RETURNING id;
 SELECT user_session_issuer_id
 FROM principal_remote_session_bindings
 WHERE id = @id;
+
+-- name: GetPrincipalRemoteSessionBindingSessionFixture :one
+SELECT remote_session_id
+FROM principal_remote_session_bindings
+WHERE id = @id;
+
+-- name: CountActivePrincipalRemoteSessionBindingsForSessionFixture :one
+SELECT COUNT(*)::int
+FROM principal_remote_session_bindings
+WHERE remote_session_id = @remote_session_id
+  AND revoked_at IS NULL;
 
 -- name: InsertRemoteSessionEMABindingFixture :one
 INSERT INTO remote_session_ema_bindings (
@@ -1549,15 +1602,6 @@ WHERE s.id = @id
   AND s.remote_session_client_id = c.id
   AND c.project_id = @project_id;
 
--- name: DetachRemoteSessionClientFromUserSessionIssuer :execrows
--- Test fixture: remove a client binding to exercise detached shared grants.
--- Returns the number of bindings removed.
-DELETE FROM remote_session_client_user_session_issuers
-WHERE remote_session_client_id = @remote_session_client_id
-  AND user_session_issuer_id = @user_session_issuer_id;
-
--- TEST FIXTURE ONLY. Redirects the issuer behind a tenant-owned client to a
--- local token endpoint so refresh behavior can be exercised without raw SQL.
 -- name: ForceRemoteSessionIssuerTokenEndpointFixture :execrows
 UPDATE remote_session_issuers AS i
 SET token_endpoint = @token_endpoint
@@ -1676,7 +1720,7 @@ SELECT grant_types FROM remote_session_clients WHERE id = @id AND project_id = @
 SELECT count(*) FROM remote_session_ema_bindings WHERE project_id = @project_id;
 
 -- name: SetPreparationFixtureClientSecret :exec
-UPDATE remote_session_clients SET token_endpoint_auth_method = 'client_secret_basic', client_secret_encrypted = @secret
+UPDATE remote_session_clients SET token_endpoint_auth_method = 'client_secret_basic', client_secret_encrypted = @secret, client_secret_org_encrypted = NULL, client_secret_generation = client_secret_generation + 1
 WHERE id = @id AND project_id = @project_id;
 
 -- name: SetPreparationFixtureClientSecretExpiry :exec
@@ -1688,23 +1732,10 @@ WHERE id = @id AND project_id = @project_id;
 UPDATE remote_session_issuers SET registration_endpoint = @endpoint, token_endpoint_auth_methods_supported=ARRAY['client_secret_basic'] WHERE id = @id AND project_id = @project_id;
 
 -- name: SetPreparationFixtureInteractiveClient :exec
-UPDATE remote_session_clients SET client_secret_encrypted='interactive-ciphertext', token_endpoint_auth_method='client_secret_basic', grant_types=ARRAY['authorization_code','refresh_token'], scope=ARRAY['openid'] WHERE id = @id AND project_id = @project_id;
-
--- name: AttachPreparationFixtureInteractiveClient :execrows
-INSERT INTO remote_session_client_user_session_issuers (remote_session_client_id,user_session_issuer_id)
-SELECT c.id, u.id FROM remote_session_clients c
-JOIN user_session_issuers u ON u.id = @user_id
-  AND u.project_id = c.project_id
-JOIN projects p ON p.id = c.project_id
-  AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)
-  AND (u.organization_id IS NULL OR u.organization_id = p.organization_id)
-WHERE c.id = @id AND c.project_id = @project_id;
+UPDATE remote_session_clients SET client_secret_encrypted='interactive-ciphertext', client_secret_org_encrypted = NULL, client_secret_generation = client_secret_generation + 1, token_endpoint_auth_method='client_secret_basic', grant_types=ARRAY['authorization_code','refresh_token'], scope=ARRAY['openid'] WHERE id = @id AND project_id = @project_id;
 
 -- name: GetPreparationFixtureInteractiveClient :one
 SELECT client_id,client_secret_encrypted,grant_types,scope FROM remote_session_clients WHERE id = @id AND project_id = @project_id;
-
--- name: CountPreparationFixtureAttachments :one
-SELECT count(*) FROM remote_session_client_user_session_issuers l JOIN remote_session_clients c ON c.id=l.remote_session_client_id WHERE c.project_id = @project_id AND l.remote_session_client_id = @id AND l.user_session_issuer_id = @user_id;
 
 -- name: CountPreparationFixtureIssuerClients :one
 SELECT count(*) FROM remote_session_clients WHERE project_id = @project_id AND remote_session_issuer_id = @issuer_id;
@@ -1781,6 +1812,95 @@ VALUES (@id, sqlc.narg('organization_id')::text, @slug, @issuer, sqlc.narg('auth
 INSERT INTO remote_session_clients (id, organization_id, remote_session_issuer_id, client_id, scope, token_endpoint_auth_method)
 VALUES (@id, @organization_id::text, @remote_session_issuer_id, @client_id, @scope::text[], 'client_secret_basic');
 
+-- name: SeedDelegationUserSessionIssuerFixture :exec
+-- Trust the delegation client from an organization-scoped user session issuer.
+INSERT INTO user_session_issuers (organization_id, slug, authn_challenge_mode, session_duration, trusted_remote_session_issuer_id, trusted_remote_session_client_id)
+VALUES (@organization_id, @slug, 'interactive', interval '1 hour', @trusted_remote_session_issuer_id, @trusted_remote_session_client_id);
+
+-- name: RestoreDelegationUserIssuersFixture :exec
+UPDATE user_session_issuers SET deleted_at = NULL
+WHERE organization_id = @organization_id::text;
+
+-- name: ExpireDelegationAssertionFixture :exec
+-- The delegation fixtures below force lifecycle and expiry state that
+-- production writes cannot produce.
+UPDATE trusted_issuer_sessions SET identity_assertion_expires_at = clock_timestamp() - interval '1 hour' WHERE id = @id;
+
+-- name: ClearDelegationGenerationFixture :exec
+UPDATE trusted_issuer_sessions SET credential_generation = NULL WHERE id = @id;
+
+-- name: BackdateDelegationRefreshAttemptFixture :exec
+UPDATE trusted_issuer_sessions SET last_refresh_attempt_at = clock_timestamp() - interval '2 days' WHERE id = @id;
+
+-- name: ExpireDelegationCredentialFixture :exec
+UPDATE trusted_issuer_sessions
+SET identity_assertion_expires_at = clock_timestamp() - interval '1 hour',
+    refresh_expires_at = clock_timestamp() - interval '1 hour'
+WHERE id = @id;
+
+-- name: MarkDelegationObservedFixture :exec
+UPDATE trusted_issuer_sessions
+SET observation_status = 'durable_credential_present',
+    observed_at = clock_timestamp(),
+    credential_obtained_at = clock_timestamp() - interval '1 day',
+    last_refresh_succeeded_at = clock_timestamp() - interval '1 hour'
+WHERE id = @id;
+
+-- name: ExpireDelegationRefreshFixture :exec
+UPDATE trusted_issuer_sessions
+SET refresh_token_encrypted = NULL,
+    refresh_expires_at = clock_timestamp() - interval '1 day',
+    identity_assertion_expires_at = NULL
+WHERE id = @id;
+
+-- name: SetStaleDelegationRefreshExpiryFixture :exec
+UPDATE trusted_issuer_sessions
+SET identity_assertion_encrypted = 'valid-assertion',
+    identity_assertion_expires_at = clock_timestamp() + interval '1 day',
+    upstream_subject_encrypted = 'subject',
+    refresh_expires_at = clock_timestamp() - interval '1 day'
+WHERE id = @id;
+
+-- name: SetDelegationProjectFixture :exec
+UPDATE trusted_issuer_sessions SET project_id = @project_id WHERE id = @id;
+
+-- name: GetDelegationAssertionOrSubjectPresentFixture :one
+-- Reads private credential columns that no production query exposes.
+SELECT ((identity_assertion_encrypted IS NOT NULL OR identity_assertion_org_encrypted IS NOT NULL) OR (upstream_subject_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL))::boolean AS present
+FROM trusted_issuer_sessions WHERE id = @id;
+
+-- name: GetDelegationSecretsPresentFixture :one
+SELECT ((identity_assertion_encrypted IS NOT NULL OR identity_assertion_org_encrypted IS NOT NULL) OR (refresh_token_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL) OR (upstream_subject_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL) OR (nonce_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL))::boolean AS present
+FROM trusted_issuer_sessions WHERE id = @id;
+
+-- name: GetDelegationSecretsAndGenerationFixture :one
+SELECT ((identity_assertion_encrypted IS NOT NULL OR identity_assertion_org_encrypted IS NOT NULL) OR (refresh_token_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL) OR (upstream_subject_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL) OR (nonce_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL))::boolean AS present,
+       credential_generation
+FROM trusted_issuer_sessions WHERE id = @id;
+
+-- name: SeedDelegationLifecycleSessionFixture :exec
+-- Fabricates trusted issuer sessions in lifecycle states production writes
+-- cannot produce.
+INSERT INTO trusted_issuer_sessions (id, organization_id, remote_session_client_id, subject_urn, identity_assertion_encrypted, refresh_token_encrypted, upstream_subject_encrypted, nonce_encrypted, deleted_at)
+VALUES (@id, @organization_id, @remote_session_client_id, 'user:cleanup-test', 'assertion', 'refresh', 'subject', 'nonce',
+        CASE WHEN @lifecycle::text = 'deleted' THEN clock_timestamp() ELSE NULL END);
+
+-- name: OrphanDelegationSessionFixture :exec
+UPDATE trusted_issuer_sessions SET remote_session_client_id = NULL, organization_id = NULL WHERE id = @id;
+
+-- name: StripDelegationOrphanSecretsFixture :exec
+UPDATE trusted_issuer_sessions
+SET remote_session_client_id = NULL, identity_assertion_encrypted = NULL, refresh_token_encrypted = NULL,
+    upstream_subject_encrypted = NULL, nonce_encrypted = NULL
+WHERE id = @id;
+
+-- name: StripDelegationLifecycleSecretsFixture :exec
+UPDATE trusted_issuer_sessions
+SET identity_assertion_encrypted = NULL, refresh_token_encrypted = NULL, upstream_subject_encrypted = NULL, nonce_encrypted = NULL,
+    deleted_at = CASE WHEN @lifecycle::text = 'secret-free-deleted' THEN clock_timestamp() ELSE NULL END,
+    organization_id = CASE WHEN @lifecycle::text = 'secret-free-org-orphan' THEN NULL ELSE organization_id END
+WHERE id = @id;
+
 -- name: CountPreparationFixtureBindingByID :one
 SELECT count(*) FROM remote_session_ema_bindings WHERE id = @id AND project_id = @project_id;
 
@@ -1794,7 +1914,7 @@ VALUES (@id, sqlc.narg('project_id')::uuid, sqlc.narg('organization_id')::text, 
 SELECT cardinality(pg_blocking_pids(@pid::integer)) > 0 AS blocked;
 
 -- name: SetPreparationFixtureTestClientSecret :exec
-UPDATE remote_session_clients SET token_endpoint_auth_method='client_secret_basic',client_secret_encrypted='test-ciphertext' WHERE id = @id AND project_id = @project_id;
+UPDATE remote_session_clients SET token_endpoint_auth_method='client_secret_basic',client_secret_encrypted='test-ciphertext', client_secret_org_encrypted = NULL, client_secret_generation = client_secret_generation + 1 WHERE id = @id AND project_id = @project_id;
 
 -- name: LockPreparationFixtureIssuer :one
 SELECT id FROM remote_session_issuers WHERE id = @id AND project_id = @project_id FOR UPDATE;
@@ -1809,7 +1929,7 @@ UPDATE remote_session_issuers SET metadata_last_error='discovery unavailable', m
 UPDATE remote_session_issuers SET client_id_metadata_document_supported = true, token_endpoint_auth_methods_supported = array_append(token_endpoint_auth_methods_supported, 'none') WHERE id = @id AND project_id = @project_id;
 
 -- name: SetPreparationFixtureCIMDURI :exec
-UPDATE remote_session_clients SET client_id_metadata_uri = 'https://gram.example.com/client.json', client_id = 'https://gram.example.com/client.json', client_secret_encrypted = NULL, token_endpoint_auth_method = 'none' WHERE id = @id AND project_id = @project_id;
+UPDATE remote_session_clients SET client_id_metadata_uri = 'https://gram.example.com/client.json', client_id = 'https://gram.example.com/client.json', client_secret_encrypted = NULL, client_secret_org_encrypted = NULL, client_secret_generation = client_secret_generation + 1, token_endpoint_auth_method = 'none' WHERE id = @id AND project_id = @project_id;
 
 -- name: SetPreparationFixtureConfidentialClient :execrows
 -- Identity chaining refuses public clients: make a fixture client authenticate
@@ -1821,7 +1941,7 @@ WITH issuer AS (
     RETURNING remote_session_issuers.id
 )
 UPDATE remote_session_clients
-SET token_endpoint_auth_method = 'private_key_jwt', json_web_key_set_id = @json_web_key_set_id, client_secret_encrypted = NULL,
+SET token_endpoint_auth_method = 'private_key_jwt', json_web_key_set_id = @json_web_key_set_id, client_secret_encrypted = NULL, client_secret_org_encrypted = NULL, client_secret_generation = client_secret_generation + 1,
     organization_id = @organization_id
 WHERE remote_session_clients.id = @id
   AND remote_session_clients.project_id = @project_id
@@ -2199,6 +2319,48 @@ VALUES (
     (SELECT c.attachment_scope FROM remote_session_clients AS c WHERE c.id = @remote_session_client_id)
 );
 
+-- name: StampMCPServerUpstreamClientFixture :execrows
+-- Test-only fixture: gives an MCP server an upstream client both ways, setting
+-- mcp_servers.remote_session_issuer_id to the client's provider and adding the
+-- association, so a test survives readers moving from one to the other.
+--
+-- Returns the row count so the caller can insist the stamp landed.
+WITH client AS (
+    SELECT c.id, c.attachment_scope, c.remote_session_issuer_id
+    FROM remote_session_clients AS c
+    WHERE c.id = @remote_session_client_id
+), association AS (
+    INSERT INTO mcp_server_remote_session_clients (project_id, organization_id, mcp_server_id, remote_session_client_id, client_attachment_scope)
+    SELECT @project_id, @organization_id, @mcp_server_id, client.id, client.attachment_scope
+    FROM client
+)
+UPDATE mcp_servers
+SET remote_session_issuer_id = client.remote_session_issuer_id
+FROM client
+WHERE mcp_servers.id = @mcp_server_id
+  AND mcp_servers.project_id = @project_id;
+
+-- name: GetMCPServerSoleUpstreamIssuerFixture :one
+-- Test-only fixture: the one-provider subquery that reader queries copy, kept
+-- here so the parity test pins it against upstreamclients.ServerUpstreamIssuers.
+SELECT sole.id AS remote_session_issuer_id
+FROM mcp_servers AS s
+LEFT JOIN remote_session_issuers AS sole
+  ON sole.id = (
+    SELECT CASE WHEN count(DISTINCT c.remote_session_issuer_id) = 1
+                THEN (array_agg(DISTINCT c.remote_session_issuer_id))[1] END
+    FROM mcp_server_remote_session_clients AS a
+    JOIN remote_session_clients AS c
+      ON c.id = a.remote_session_client_id
+     AND c.deleted IS FALSE
+    JOIN remote_session_issuers AS i
+      ON i.id = c.remote_session_issuer_id
+     AND i.deleted IS FALSE
+    WHERE a.mcp_server_id = s.id
+      AND a.deleted IS FALSE
+  )
+WHERE s.id = @id;
+
 -- name: ClearMCPServerRemoteSessionClientsFixture :exec
 -- Test-only fixture: removes every upstream client association of one MCP
 -- server, so a table-driven test can set each case's associations afresh.
@@ -2283,6 +2445,16 @@ VALUES (@id, @project_id, 'streamable-http', @url);
 INSERT INTO mcp_servers (id, project_id, slug, name, remote_mcp_server_id, visibility)
 VALUES (@id, @project_id, @slug, @slug, @remote_mcp_server_id, @visibility);
 
+-- name: CreateRemoteMCPCredentialHeaderFixture :exec
+INSERT INTO remote_mcp_server_headers (remote_mcp_server_id, name, is_secret, value)
+VALUES (@remote_mcp_server_id, 'Authorization', TRUE, @value);
+
+-- name: SetMCPServerRequiresUpstreamAuthFixture :exec
+UPDATE mcp_servers SET requires_upstream_auth = @requires_upstream_auth WHERE id = @id;
+
+-- name: GetMCPServerRequiresUpstreamAuthFixture :one
+SELECT requires_upstream_auth FROM mcp_servers WHERE id = @id;
+
 -- name: CreateAuthClientFixture :one
 INSERT INTO mcp_auth_clients (organization_id, project_id, client_type, source, name)
 VALUES (@organization_id, @project_id, @client_type, 'backfill', @name)
@@ -2299,6 +2471,15 @@ VALUES (
     (SELECT ac.attachment_scope FROM mcp_auth_clients ac WHERE ac.id = @auth_client_id),
     'backfill'
 );
+
+-- name: SoftDeleteAuthClientFixture :exec
+UPDATE mcp_auth_clients
+SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+WHERE id = @id AND organization_id = @organization_id AND deleted IS FALSE;
+
+-- name: HardDeleteAuthClientFixture :exec
+DELETE FROM mcp_auth_clients
+WHERE id = @id AND organization_id = @organization_id;
 
 -- name: SetWorkloadIssuerWildcardAdmissionForTest :execrows
 -- Test-only fixture for an issuer policy change while admission waits on its lock.
@@ -2365,3 +2546,309 @@ SET resource = sqlc.narg('resource'), created_at = @created_at,
     last_used_at = sqlc.narg('last_used_at'), refresh_expires_at = @refresh_expires_at,
     deleted_at = sqlc.narg('deleted_at')
 WHERE id = @id AND organization_id = @organization_id;
+
+-- name: ClearOrganizationFeatureSettingFixture :execrows
+-- Returns a feature setting to never configured, removing even the
+-- soft-deleted row that records an explicit opt-in.
+DELETE FROM organization_features WHERE organization_id = @organization_id AND feature_name = @feature_name;
+
+-- name: SetAPIKeyCreatorFixture :exec
+-- Test-only fixture: an agent key issued by another member of the organization.
+UPDATE api_keys
+SET created_by_user_id = @created_by_user_id
+WHERE id = @id
+  AND organization_id = @organization_id;
+
+-- name: ExpirePrincipalGrantFixture :execrows
+-- Test-only fixture: moves a temporary grant's deadline into the past so
+-- tests can observe expiry without waiting for it.
+UPDATE principal_grants
+SET expires_at = clock_timestamp()
+WHERE id = @id
+  AND expires_at IS NOT NULL;
+
+-- name: LapsePrincipalGrantFixture :exec
+-- Test-only fixture: turns a grant into a temporary grant that has already
+-- lapsed.
+UPDATE principal_grants
+SET expires_at = clock_timestamp() - INTERVAL '1 hour'
+WHERE id = @id;
+
+-- name: GetPrincipalGrantExpiresAtFixture :one
+-- Test-only fixture: reads a grant row's deadline (NULL when permanent).
+SELECT expires_at FROM principal_grants WHERE id = @id;
+
+-- name: ExpireAPIKeyAtStatementFixture :exec
+-- Test-only fixture: expires a key one second before the statement started.
+UPDATE api_keys SET expires_at = statement_timestamp() - INTERVAL '1 second' WHERE id = @id AND organization_id = @organization_id;
+
+-- name: ReorderInferenceTranscriptFixture :exec
+-- Test-only fixture: assigns tied timestamps and ids in reverse transcript
+-- order, which no writer produces.
+UPDATE chat_messages SET created_at = '2026-01-01', id = CASE content WHEN 'EXAMPLE prompt' THEN 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid WHEN 'reply' THEN 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'::uuid ELSE 'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid END WHERE chat_id = @chat_id AND project_id = @project_id;
+
+-- name: CountPrincipalGrantsFixture :one
+SELECT count(*) FROM principal_grants WHERE organization_id = @organization_id AND principal_urn = @principal_urn;
+
+-- name: CountAgentCreationRowsFixture :one
+-- Test-only fixture: every row an agent creation writes, for rollback checks.
+SELECT
+  (SELECT count(*) FROM agents a WHERE a.organization_id = @organization_id::text) AS agents,
+  (SELECT count(*) FROM principal_grants g WHERE g.organization_id = @organization_id::text AND g.principal_urn LIKE 'agent:%') AS grants,
+  (SELECT count(*) FROM audit_logs l WHERE l.organization_id = @organization_id::text) AS audits;
+
+-- name: SetUserSessionIssuerTenancyFixture :exec
+-- Test-only fixture: legacy nullable issuer tenancy.
+UPDATE user_session_issuers SET project_id = @project_id, organization_id = @organization_id WHERE id = @id;
+
+-- name: SetUserSessionTenancyFixture :exec
+-- Test-only fixture: legacy nullable session tenancy.
+UPDATE user_sessions SET project_id = @project_id, organization_id = @organization_id WHERE id = @id;
+
+-- name: SetRemoteSessionClientProjectFixture :exec
+-- Test-only fixture: moves the client behind a remote session to another project.
+UPDATE remote_session_clients SET project_id = @project_id WHERE remote_session_clients.id = (SELECT rs.remote_session_client_id FROM remote_sessions rs WHERE rs.id = @remote_session_id::uuid);
+
+-- name: GetUserSessionDeletedFixture :one
+SELECT deleted FROM user_sessions WHERE id = @id;
+
+-- name: GetRemoteSessionDeletedFixture :one
+SELECT deleted FROM remote_sessions WHERE id = @id;
+
+-- name: InsertOlderRemoteSessionTombstoneFixture :exec
+-- Test-only fixture: an unrelated tombstone one second older than the source row.
+INSERT INTO remote_sessions (subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, deleted_at)
+SELECT src.subject_urn, src.user_session_issuer_id, src.remote_session_client_id,
+  (SELECT org.id FROM remote_session_clients AS client
+   LEFT JOIN projects AS project ON project.id = client.project_id
+   JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
+   WHERE client.id = src.remote_session_client_id),
+  'unrelated-old-access', src.deleted_at - interval '1 second'
+FROM remote_sessions src WHERE src.id = @id::uuid;
+
+-- name: SetRemoteSessionOrganizationFixture :exec
+-- Test-only fixture: NULL reproduces a row written before remote_sessions had
+-- an organization_id; any other value fakes a row that disagrees with its
+-- client.
+UPDATE remote_sessions SET organization_id = sqlc.narg('organization_id')::text WHERE id = @id;
+
+-- name: GetRemoteSessionOrganizationFixture :one
+-- Test-only fixture: reads a session's organization at any client scope,
+-- soft-deleted or not.
+SELECT organization_id, updated_at FROM remote_sessions WHERE id = @id;
+
+-- name: RemoteSessionSharesUserSessionBoundaryFixture :one
+SELECT (r.deleted_at = s.deleted_at)::boolean AS same_boundary
+FROM remote_sessions r JOIN user_sessions s ON s.id = @user_session_id
+WHERE r.id = @remote_session_id;
+
+-- name: RemoteSessionHasLiveCredentialsFixture :one
+SELECT (NOT deleted AND access_token_encrypted = @access_token_encrypted::text AND refresh_token_encrypted = @refresh_token_encrypted::text AND upstream_subject = @upstream_subject::text)::boolean AS preserved
+FROM remote_sessions WHERE id = @id;
+
+-- name: DeletedRemoteSessionIdentityClearedFixture :one
+SELECT (upstream_subject IS NULL AND upstream_email IS NULL AND upstream_display_name IS NULL AND identity_source IS NULL AND enrichment IS NULL)::boolean AS identity_cleared
+FROM remote_sessions WHERE id = @id AND deleted;
+
+-- name: GetDeletedRemoteSessionCredentialsFixture :one
+SELECT subject_urn, access_token_encrypted, refresh_token_encrypted FROM remote_sessions WHERE id = @id AND deleted;
+-- name: SetAgentProjectFixture :exec
+-- Moves an existing agent into a project so tests can bind it to a project
+-- managed assistant without recreating the agent.
+UPDATE agents
+SET project_id = @project_id, updated_at = clock_timestamp()
+WHERE organization_id = @organization_id AND id = @id AND deleted IS FALSE;
+
+-- name: SetMdmDeviceOSNameFixture :exec
+-- Sets the OS name an MDM reported for a device.
+UPDATE mdm_devices
+SET os_name = @os_name
+WHERE organization_id = @organization_id
+  AND external_id = @external_id;
+
+-- name: SetDeviceAgentStateReportOSFixture :exec
+-- Sets the OS a user's state reports carry, as their agent would report it.
+UPDATE device_agent_state_reports
+SET os = @os
+WHERE organization_id = @organization_id
+  AND email = @email;
+
+-- name: InsertRetiredApprovalsServerFixture :exec
+-- A project's approvals server as Speakeasy created it before the server was
+-- retired. Such rows stay until a cleanup migration deletes them, and every
+-- read path must treat them as gone.
+INSERT INTO mcp_servers (id, project_id, name, slug, builtin_backend, visibility)
+VALUES (@id, @project_id, 'Speakeasy Approvals', @slug, 'approvals', 'private');
+
+-- name: GetRemoteMCPServerURLFixture :one
+-- Reads a remote MCP server's name and upstream URL.
+SELECT name, url FROM remote_mcp_servers WHERE id = @id AND deleted IS FALSE;
+
+-- name: ListRemoteSessionTokensFixture :many
+-- Reads the stored, encrypted tokens of a client's live remote sessions.
+SELECT id, access_token_encrypted, refresh_token_encrypted::text AS refresh_token_encrypted, auto_refresh
+FROM remote_sessions
+WHERE remote_session_client_id = @remote_session_client_id
+  AND deleted IS FALSE
+  AND (access_expires_at IS NULL OR access_expires_at > clock_timestamp())
+ORDER BY id;
+
+-- name: GetAuthClientHeaderFixture :one
+-- Reads an auth client header's stored value and secrecy.
+SELECT value, is_secret FROM mcp_auth_client_headers WHERE id = @id AND deleted IS FALSE;
+
+-- name: GetRemoteMCPServerHeaderFixture :one
+-- Reads a remote MCP server header's static value or forwarding source.
+SELECT name, value, value_from_request_header, is_secret FROM remote_mcp_server_headers WHERE id = @id AND deleted IS FALSE;
+
+-- name: GetEnvironmentEntryFixture :one
+-- Reads one environment entry by environment and name.
+SELECT value, is_secret FROM environment_entries WHERE environment_id = @environment_id AND name = @name;
+
+-- name: GetLocalEMAWiringFixture :one
+-- Reads what the local seed points the Enterprise Sign-In (ID-JAG) Server's
+-- binding at: its resource, the user session issuer's trusted identity
+-- provider and client, and the authorization server and its client.
+SELECT b.resource,
+       idp.issuer AS identity_provider,
+       idp_client.client_id AS identity_provider_client_id,
+       idp_client.client_secret_encrypted AS identity_provider_client_secret,
+       vendor.issuer AS authorization_server,
+       vendor.token_endpoint AS authorization_server_token_endpoint,
+       vendor_client.client_id AS authorization_server_client_id
+FROM remote_session_ema_bindings b
+JOIN user_session_issuers usi ON usi.id = b.user_session_issuer_id
+JOIN remote_session_issuers idp ON idp.id = usi.trusted_remote_session_issuer_id
+JOIN remote_session_clients idp_client ON idp_client.id = usi.trusted_remote_session_client_id
+JOIN remote_session_issuers vendor ON vendor.id = b.remote_session_issuer_id
+JOIN remote_session_clients vendor_client ON vendor_client.id = b.remote_session_client_id
+WHERE b.id = @id;
+
+-- name: GetLocalEMATypedAuthClientResourceFixture :one
+-- Reads the resource of the typed auth client the local seed records for the
+-- Enterprise Sign-In (ID-JAG) Server's client.
+SELECT resource FROM mcp_auth_client_emas
+WHERE remote_session_client_id = @remote_session_client_id
+  AND organization_id = @organization_id AND deleted IS FALSE;
+
+-- name: SetCustomDomainHealthWithoutDNSObservation :exec
+-- Models a worker that does not write the independent DNS observation columns.
+UPDATE custom_domains
+SET health_status = 'unhealthy', health_issue = 'check_failed', health_checked_at = @checked_at
+WHERE id = @id AND organization_id = @organization_id AND deleted IS FALSE;
+
+-- name: SetChatMemorySweepFixture :exec
+-- Test-only fixture: backdates a chat and, when given, its summary and
+-- memory-exclusion timestamps so the team memory sweep sees it as idle,
+-- excluded or stale.
+UPDATE chats
+SET updated_at = @updated_at,
+    summary_generated_at = COALESCE(sqlc.narg(summary_generated_at), summary_generated_at),
+    memory_excluded_at = COALESCE(sqlc.narg(memory_excluded_at), memory_excluded_at)
+WHERE id = @id;
+
+-- name: SetChatMessagesCreatedAtFixture :exec
+-- Test-only fixture: backdates every message in a chat so the team memory
+-- sweep reads the chat's last activity as created_at.
+UPDATE chat_messages SET created_at = @created_at WHERE chat_id = @chat_id;
+
+-- name: LapseNetworkIngressCertificateLease :exec
+-- Ages a connection's certificate issuance lease past any lease duration, as
+-- if its holder died or stalled.
+UPDATE network_ingress_certificate_states
+SET updated_at = updated_at - interval '1 hour'
+WHERE network_ingress_id = @network_ingress_id
+  AND state_key = 'issuance-lease';
+-- name: CreateFunctionsAccessFixture :one
+-- Test-only fixture: stores a function runner key as given, unfenced, for
+-- tests that need a deployment's function to have credentials.
+-- organization_id is the project's organization, or NULL when it has no
+-- metadata row. Production code writes runner keys through package
+-- runnerkeys.
+INSERT INTO functions_access (
+    project_id
+  , organization_id
+  , deployment_id
+  , function_id
+  , encryption_key
+  , bearer_format
+) VALUES (
+    @project_id
+  , (
+      SELECT p.organization_id
+      FROM projects AS p
+      JOIN organization_metadata AS om ON om.id = p.organization_id
+      WHERE p.id = @project_id
+    )
+  , @deployment_id
+  , @function_id
+  , @encryption_key
+  , @bearer_format
+)
+RETURNING id;
+
+-- name: ClearFunctionsAccessOrganizationFixture :exec
+-- Test-only fixture: reproduces a function runner key written before
+-- functions_access had an organization_id.
+UPDATE functions_access SET organization_id = NULL WHERE id = @id;
+
+-- name: SoftDeleteFunctionsAccessFixture :exec
+-- Test-only fixture: soft-deletes a function runner key.
+UPDATE functions_access SET deleted_at = clock_timestamp() WHERE id = @id;
+
+-- name: GetFunctionsAccessRowFixture :one
+-- Test-only fixture: reads a function runner key row as stored.
+SELECT * FROM functions_access WHERE id = @id;
+
+-- name: GetFunctionsAccessOrganizationFixture :one
+-- Test-only fixture: reads a function runner key's organization, soft-deleted
+-- or not.
+SELECT organization_id, updated_at FROM functions_access WHERE id = @id;
+
+-- name: SetAPIKeyActivityFixture :exec
+-- Backdates a key's creation and last use so the plugin key reaper sees it as
+-- old or recently used.
+UPDATE api_keys
+SET created_at = @created_at
+  , last_accessed_at = sqlc.narg(last_accessed_at)
+WHERE id = @id;
+
+-- name: EditProductFixture :exec
+UPDATE ai_products
+SET display_name = @display_name, deleted_at = sqlc.narg('deleted_at')
+WHERE id = @id;
+
+-- Appends a NULL to every array column, which the schema allows.
+-- name: AddNullArrayElementsToProductFixture :exec
+UPDATE ai_products
+SET bundle_ids = array_append(bundle_ids, NULL),
+  binaries = array_append(binaries, NULL),
+  config_dirs = array_append(config_dirs, NULL),
+  process_names = array_append(process_names, NULL),
+  client_info_names = array_append(client_info_names, NULL)
+WHERE id = @id;
+
+-- Stores binaries as a nested array, which the schema allows.
+-- name: NestProductBinariesFixture :exec
+UPDATE ai_products
+SET binaries = ARRAY[ARRAY['nested-a', 'nested-b']]
+WHERE id = @id;
+
+-- Inserts even where a soft-deleted row holds the URL, unlike the seed.
+-- name: InsertDocumentFixture :exec
+INSERT INTO ai_product_cimd_documents (id, ai_product_id, url, display_name, enabled, is_pattern)
+VALUES (@id, @ai_product_id, @url, @display_name, @enabled, @is_pattern);
+
+-- name: EditDocumentFixture :exec
+UPDATE ai_product_cimd_documents
+SET url = @url, display_name = @display_name, enabled = @enabled,
+    deleted_at = sqlc.narg('deleted_at')
+WHERE id = @id;
+
+-- name: SetOrganizationServingStateFixture :exec
+-- Sets the two flags that decide whether an organization's MCP servers are
+-- served at all.
+UPDATE organization_metadata
+SET whitelisted = @whitelisted,
+    disabled_at = CASE WHEN @disabled::boolean THEN clock_timestamp() ELSE NULL END
+WHERE id = @id;

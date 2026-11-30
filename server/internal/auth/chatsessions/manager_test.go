@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
@@ -36,7 +37,7 @@ func requireUnauthorized(t *testing.T, err error) {
 func TestManagerAuthorize_EmptyToken(t *testing.T) {
 	t.Parallel()
 
-	mgr := newTestManager(t)
+	mgr, _ := newTestManager(t)
 
 	_, err := mgr.Authorize(t.Context(), "")
 	requireUnauthorized(t, err)
@@ -45,7 +46,7 @@ func TestManagerAuthorize_EmptyToken(t *testing.T) {
 func TestManagerAuthorize_MalformedToken(t *testing.T) {
 	t.Parallel()
 
-	mgr := newTestManager(t)
+	mgr, _ := newTestManager(t)
 
 	_, err := mgr.Authorize(t.Context(), "not-a-jwt")
 	requireUnauthorized(t, err)
@@ -55,7 +56,7 @@ func TestManagerAuthorize_ExpiredToken(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	mgr := newTestManager(t)
+	mgr, _ := newTestManager(t)
 
 	token, _, err := mgr.GenerateToken(ctx, testClaims(), "https://example.com", -60)
 	require.NoError(t, err)
@@ -68,7 +69,7 @@ func TestManagerAuthorize_RevokedToken(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	mgr := newTestManager(t)
+	mgr, _ := newTestManager(t)
 
 	token, jti, err := mgr.GenerateToken(ctx, testClaims(), "https://example.com", 3600)
 	require.NoError(t, err)
@@ -93,7 +94,7 @@ func TestManagerAuthorize_RevocationCheckUnavailable(t *testing.T) {
 	t.Cleanup(func() {
 		_ = redisClient.Close()
 	})
-	mgr := chatsessions.NewManager(testenv.NewLogger(t), redisClient, "test-jwt-secret")
+	mgr := chatsessions.NewManager(testenv.NewLogger(t), redisClient, "test-jwt-secret", nil)
 
 	token, _, err := mgr.GenerateToken(ctx, testClaims(), "https://example.com", 3600)
 	require.NoError(t, err)
@@ -109,7 +110,7 @@ func TestManagerAuthorize_ValidToken(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	mgr := newTestManager(t)
+	mgr, _ := newTestManager(t)
 
 	claims := testClaims()
 	token, _, err := mgr.GenerateToken(ctx, claims, "https://example.com", 3600)
@@ -133,7 +134,7 @@ func TestManagerAuthorize_LegacyAPIKeyTokenKeepsExplicitProfile(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	mgr := newTestManager(t)
+	mgr, _ := newTestManager(t)
 	claims := testClaims()
 	claims.APIKeyID = "key_123"
 	token, _, err := mgr.GenerateToken(ctx, claims, "https://example.com", 3600)
@@ -147,4 +148,51 @@ func TestManagerAuthorize_LegacyAPIKeyTokenKeepsExplicitProfile(t *testing.T) {
 	actor, ok := contextvalues.AuthenticatedActor(authorizedCtx)
 	require.True(t, ok)
 	require.Equal(t, "user:"+claims.UserID, actor.String())
+}
+
+func TestManagerValidateToken_RejectsInvalidClaims(t *testing.T) {
+	t.Parallel()
+
+	mgr, _ := newTestManager(t)
+	now := time.Now()
+	for _, tc := range []struct {
+		name   string
+		claims jwt.MapClaims
+	}{
+		{
+			name: "non-empty issuer",
+			claims: jwt.MapClaims{
+				"iss":        "https://other-issuer.example",
+				"jti":        uuid.NewString(),
+				"org_id":     "org-123",
+				"project_id": uuid.NewString(),
+				"exp":        now.Add(time.Hour).Unix(),
+			},
+		},
+		{
+			name: "missing jti",
+			claims: jwt.MapClaims{
+				"org_id":     "org-123",
+				"project_id": uuid.NewString(),
+				"exp":        now.Add(time.Hour).Unix(),
+			},
+		},
+		{
+			name: "missing org_id",
+			claims: jwt.MapClaims{
+				"jti":        uuid.NewString(),
+				"project_id": uuid.NewString(),
+				"exp":        now.Add(time.Hour).Unix(),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, tc.claims).SignedString([]byte("test-jwt-secret"))
+			require.NoError(t, err)
+			_, invalid, err := mgr.ValidateToken(t.Context(), raw)
+			require.Error(t, err)
+			require.True(t, invalid)
+		})
+	}
 }

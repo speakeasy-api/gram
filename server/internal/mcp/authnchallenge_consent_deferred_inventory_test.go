@@ -19,12 +19,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
+	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	authclientfixtures "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
+	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
+	remotemcp_repo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -46,7 +53,7 @@ func TestConsentPage_ChainedServiceDefersToolInventory(t *testing.T) {
 	t.Parallel()
 
 	_, fx, issuer := seedChainedConsentEndpoint(t, "aim524-deferred-page")
-	setConsentGovernor(t, fx, issuer, consentChainedUpstream)
+	setConsentGovernor(t, fx, issuer, consentChainedUpstream).acquire = chainUnavailable
 
 	page := renderToolsIsland(t, fx)
 	require.Contains(t, page, inventoryDeferredAttr)
@@ -54,10 +61,125 @@ func TestConsentPage_ChainedServiceDefersToolInventory(t *testing.T) {
 
 	// The transport still answers "not connected"; the page flag is what
 	// turns that answer into the deferred state.
-	requireConsentInventoryConflict(t, fx)
+	requireConsentInventoryError(t, fx, chainedConsentChoice(t, fx), oops.CodeConflict)
 }
 
-func requireConsentInventoryConflict(t *testing.T, fx consentActionFixture) {
+// chainUnavailable is an identity provider exchange that cannot run yet.
+func chainUnavailable(context.Context, identitychaining.Request) identitychaining.Outcome {
+	return identitychaining.Outcome{Stage: identitychaining.StageExchange, Reason: identitychaining.ReasonTransientFailure, Confidence: identitychaining.ConfidenceUnknown, Retryable: true, Cached: false, Provider: ""}
+}
+
+// A company sign-in that the identity provider accepts loads the tool picker
+// before approval, with the exchanged credential, under the same gate as
+// gateway consent discovery.
+func TestConsentInventory_ChainedServiceLoadsToolsBeforeApproval(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		visibility   string
+		impersonated bool
+		wantTools    bool
+		legacy       bool
+	}{
+		"authorized":            {visibility: "public", impersonated: false, wantTools: true},
+		"legacy auth client":    {visibility: "public", wantTools: true, legacy: true},
+		"impersonated":          {visibility: "public", impersonated: true, wantTools: false},
+		"no connect on private": {visibility: "private", impersonated: false, wantTools: false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var mu sync.Mutex
+			var bearers []string
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == wellknown.OAuthProtectedResourcePath {
+					http.NotFound(w, r)
+					return
+				}
+				mu.Lock()
+				bearers = append(bearers, r.Header.Get("Authorization"))
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_thing","inputSchema":{"type":"object"}}]}}`))
+			}))
+			t.Cleanup(upstream.Close)
+
+			ctx, fx := standaloneConsent(t, "chained-picker", upstream.URL, func(ctx context.Context, ti *testInstance, projectID, issuerID uuid.UUID, slug string) uuid.UUID {
+				remoteServer, err := remotemcp_repo.New(ti.conn).CreateServer(ctx, remotemcp_repo.CreateServerParams{ID: uuid.New(), ProjectID: projectID, TransportType: "sse", Url: upstream.URL})
+				require.NoError(t, err)
+				server, err := mcpservers_repo.New(ti.conn).CreateMCPServer(ctx, mcpservers_repo.CreateMCPServerParams{ID: uuid.New(), ProjectID: projectID, Name: conv.ToPGText(slug), Slug: conv.ToPGText(slug), RemoteMcpServerID: conv.ToNullUUID(remoteServer.ID), Visibility: tc.visibility, UserSessionIssuerID: conv.ToNullUUID(issuerID)})
+				require.NoError(t, err)
+				return server.ID
+			})
+			state, err := fx.ti.authnChallengeCache.Get(ctx, "authnChallenge:"+fx.stateID)
+			require.NoError(t, err)
+			signInID := uuid.New()
+			state.SignInID = &signInID
+			state.AuthorizerUserID = fx.subject.ID
+			state.AuthorizerImpersonated = &tc.impersonated
+			require.NoError(t, fx.ti.authnChallengeCache.Store(ctx, state))
+
+			fx.clientA = createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "chained-picker", "")
+			var authClientID uuid.UUID
+			if tc.legacy {
+				fx.ti.service.manual = true
+				fx.ti.service.SetAuthClientPermitted(true)
+				// Manual fixtures must attach the registration as well as the auth client.
+				_, err := upstreamclientsrepo.New(fx.ti.conn).AssociateMCPServerRemoteSessionClient(ctx, upstreamclientsrepo.AssociateMCPServerRemoteSessionClientParams{OrganizationID: fx.orgID, ProjectID: fx.projectID, McpServerID: fx.endpoint.McpServerID.UUID, RemoteSessionClientID: fx.clientA})
+				require.NoError(t, err)
+				fixtures := authclientfixtures.New(fx.ti.conn)
+				for _, kind := range []string{"remote_session", "ema"} {
+					id, err := fixtures.SeedAuthClientFixture(ctx, authclientfixtures.SeedAuthClientFixtureParams{OrganizationID: fx.orgID, ProjectID: conv.ToNullUUID(fx.projectID), ClientType: kind, Source: "admin", RemoteSessionClientID: conv.ToNullUUID(fx.clientA)})
+					require.NoError(t, err)
+					require.NoError(t, fixtures.SeedServerAuthClientLinkFixture(ctx, authclientfixtures.SeedServerAuthClientLinkFixtureParams{ProjectID: fx.projectID, OrganizationID: fx.orgID, McpServerID: fx.endpoint.McpServerID.UUID, AuthClientID: id, Source: "admin"}))
+					if kind == "remote_session" {
+						authClientID = id
+					} else {
+						require.NoError(t, fixtures.SeedAuthClientEMAFixture(ctx, authclientfixtures.SeedAuthClientEMAFixtureParams{AuthClientID: id, Resource: upstream.URL}))
+					}
+				}
+				require.NotEqual(t, authClientID, fx.clientA)
+			} else {
+				authClientID = seedConsentAuthOffer(t, ctx, fx.ti, fx.orgID, fx.projectID, fx.endpoint.McpServerID.UUID, fx.clientA, authz.AuthClientTypeEMA)
+			}
+			g := setConsentGovernor(t, fx, clientRemoteIssuerID(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, fx.clientA), upstream.URL)
+			g.token = "chained-token"
+			g.acquire = func(context.Context, identitychaining.Request) identitychaining.Outcome {
+				return identitychaining.Outcome{Stage: identitychaining.StageComplete, Reason: identitychaining.ReasonSuccess, Confidence: identitychaining.ConfidenceVerified, Retryable: false, Cached: false, Provider: ""}
+			}
+
+			req := httptest.NewRequest(http.MethodPost, "/mcp/"+fx.endpoint.Slug+"/connect/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Gram-Consent-State", fx.stateID)
+			req.Header.Set("Gram-Consent-Csrf", "csrf-token")
+			req.Header.Set("Gram-Consent-Inventory-Attempt", uuid.NewString())
+			req.Header.Set("Gram-Consent-Auth-Client", authClientID.String())
+			w := httptest.NewRecorder()
+			serveErr := fx.ti.service.ServeConsentMCP(w, req, fx.endpoint)
+
+			mu.Lock()
+			defer mu.Unlock()
+			if !tc.wantTools {
+				require.Error(t, serveErr)
+				require.Empty(t, g.acquired, "no exchange outside the consent discovery gate")
+				require.Empty(t, bearers)
+				return
+			}
+			require.NoError(t, serveErr)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), `"get_thing"`)
+			require.Equal(t, []string{"Bearer chained-token"}, bearers)
+			require.Equal(t, []uuid.UUID{signInID}, g.signInIDs)
+			require.Len(t, g.acquired, 1)
+			require.Equal(t, fx.clientA, g.acquired[0].RemoteSessionClientID.UUID)
+			require.Equal(t, fx.subject.ID, g.acquired[0].UserID)
+		})
+	}
+}
+
+func requireConsentInventoryError(t *testing.T, fx consentActionFixture, authClient string, code oops.Code) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/mcp/"+fx.endpoint.Slug+"/connect/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 	req.Header.Set("Accept", "application/json, text/event-stream")
@@ -65,10 +187,13 @@ func requireConsentInventoryConflict(t *testing.T, fx consentActionFixture) {
 	req.Header.Set("Gram-Consent-State", fx.stateID)
 	req.Header.Set("Gram-Consent-Csrf", "csrf-token")
 	req.Header.Set("Gram-Consent-Inventory-Attempt", uuid.NewString())
+	if authClient != "" {
+		req.Header.Set("Gram-Consent-Auth-Client", authClient)
+	}
 	err := fx.ti.service.ServeConsentMCP(httptest.NewRecorder(), req, fx.endpoint)
 	var se *oops.ShareableError
 	require.ErrorAs(t, err, &se)
-	require.Equal(t, oops.CodeConflict, se.Code)
+	require.Equal(t, code, se.Code)
 }
 
 // logRecords returns every JSON log record in logs whose message is msg.
@@ -90,7 +215,7 @@ func logRecords(t *testing.T, logs *syncBuffer, msg string) []map[string]any {
 
 // seedLoggedChainedConsent is seedChainedConsentEndpoint over a service
 // whose logs are captured.
-func seedLoggedChainedConsent(t *testing.T, tag string) (context.Context, consentActionFixture, uuid.UUID, *syncBuffer) {
+func seedLoggedChainedConsent(t *testing.T, tag string) (context.Context, consentActionFixture, uuid.UUID, uuid.UUID, *syncBuffer) {
 	t.Helper()
 	logs := &syncBuffer{mu: sync.Mutex{}, buf: bytes.Buffer{}}
 	ctx, ti := newTestMCPServiceWithTunnelPublicConfigAndCacheWrapper(t, slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{AddSource: false, Level: slog.LevelDebug, ReplaceAttr: nil})), testenv.NewMeterProvider(t), &mockIdentityResolver{hasAccessOK: true}, mcp.TunnelPublicConfig{
@@ -109,8 +234,10 @@ func seedLoggedChainedConsent(t *testing.T, tag string) (context.Context, consen
 	endpoint.UpstreamResource = consentChainedUpstream
 	fx := consentActionFixture{ti: ti, endpoint: endpoint, stateID: stateID, projectID: projectID, orgID: orgID, shared: issuerID, subject: subject, clientA: uuid.Nil, clientB: uuid.Nil, clientC: uuid.Nil, clientD: uuid.Nil}
 	registerPageClient(t, ctx, fx)
-	fx.clientA = createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, tag, "", []uuid.UUID{issuerID})
-	return ctx, fx, clientRemoteIssuerID(t, ctx, ti.conn, projectID, orgID, fx.clientA), logs
+	fx.clientA = createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, tag, "")
+	authClientID := seedConsentAuthOffer(t, ctx, ti, orgID, projectID, serverID, fx.clientA, authz.AuthClientTypeEMA)
+	seedUserMCPConnectGrant(t, ctx, ti.conn, orgID, subject.ID, serverID.String())
+	return ctx, fx, clientRemoteIssuerID(t, ctx, ti.conn, projectID, orgID, fx.clientA), authClientID, logs
 }
 
 const (
@@ -121,10 +248,10 @@ const (
 func TestConsentInventory_DeferredConflictLogsAtInfo(t *testing.T) {
 	t.Parallel()
 
-	_, fx, issuer, logs := seedLoggedChainedConsent(t, "aim524-log-deferred")
-	setConsentGovernor(t, fx, issuer, consentChainedUpstream)
+	_, fx, issuer, authClientID, logs := seedLoggedChainedConsent(t, "aim524-log-deferred")
+	setConsentGovernor(t, fx, issuer, consentChainedUpstream).acquire = chainUnavailable
 
-	requireConsentInventoryConflict(t, fx)
+	requireConsentInventoryError(t, fx, authClientID.String(), oops.CodeConflict)
 	deferred := logRecords(t, logs, deferredConflictLog)
 	require.Len(t, deferred, 1)
 	require.Equal(t, "INFO", deferred[0]["level"])
@@ -135,11 +262,11 @@ func TestConsentInventory_DeferredConflictLogsAtInfo(t *testing.T) {
 func TestConsentInventory_StoredSelectionConflictStaysWarn(t *testing.T) {
 	t.Parallel()
 
-	ctx, fx, issuer, logs := seedLoggedChainedConsent(t, "aim524-log-prefill")
-	setConsentGovernor(t, fx, issuer, consentChainedUpstream)
+	ctx, fx, issuer, authClientID, logs := seedLoggedChainedConsent(t, "aim524-log-prefill")
+	setConsentGovernor(t, fx, issuer, consentChainedUpstream).acquire = chainUnavailable
 	seedSubjectToolSelection(t, ctx, fx, []string{"get_thing"})
 
-	requireConsentInventoryConflict(t, fx)
+	requireConsentInventoryError(t, fx, authClientID.String(), oops.CodeConflict)
 	require.Empty(t, logRecords(t, logs, deferredConflictLog), "the page keeps blocking, so the conflict is not expected")
 	warned := logRecords(t, logs, realConflictLog)
 	require.Len(t, warned, 1)
@@ -147,17 +274,17 @@ func TestConsentInventory_StoredSelectionConflictStaysWarn(t *testing.T) {
 	require.NotContains(t, warned[0], "gram.consent.inventory_deferred")
 }
 
-func TestConsentInventory_AmbiguousBindingConflictStaysWarn(t *testing.T) {
+func TestConsentInventory_AmbiguousBindingRequiresAConnection(t *testing.T) {
 	t.Parallel()
 
-	_, fx, issuer, logs := seedLoggedChainedConsent(t, "aim524-log-ambiguous")
+	_, fx, issuer, _, logs := seedLoggedChainedConsent(t, "aim524-log-ambiguous")
 	g := setConsentGovernor(t, fx, issuer)
 	// Governed but served by no single binding: the page renders no chained card.
 	g.governs = true
 
-	requireConsentInventoryConflict(t, fx)
+	requireConsentInventoryError(t, fx, "", oops.CodeFailedPrecondition)
 	require.Empty(t, logRecords(t, logs, deferredConflictLog))
-	warned := logRecords(t, logs, realConflictLog)
+	warned := logRecords(t, logs, "Connect a credential before previewing tools.")
 	require.Len(t, warned, 1)
 	require.Equal(t, "WARN", warned[0]["level"])
 }
@@ -165,8 +292,12 @@ func TestConsentInventory_AmbiguousBindingConflictStaysWarn(t *testing.T) {
 func TestConsentPage_LinkedServiceDoesNotDeferToolInventory(t *testing.T) {
 	t.Parallel()
 
-	ctx, fx, issuer := seedChainedConsentEndpoint(t, "aim524-linked-page")
-	setConsentGovernor(t, fx, issuer)
+	ctx, fx := standaloneConsent(t, "aim524-linked-page", consentChainedUpstream, func(ctx context.Context, ti *testInstance, projectID, issuerID uuid.UUID, slug string) uuid.UUID {
+		return attachConsentRemoteMcpServer(t, ctx, ti.conn, projectID, issuerID, slug, consentChainedUpstream)
+	})
+	fx.clientA = createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "aim524-linked-page", "")
+	seedConsentAuthOffer(t, ctx, fx.ti, fx.orgID, fx.projectID, fx.endpoint.McpServerID.UUID, fx.clientA, authz.AuthClientTypeRemoteSession)
+	seedUserMCPConnectGrant(t, ctx, fx.ti.conn, fx.orgID, fx.subject.ID, fx.endpoint.McpServerID.UUID.String())
 	grant(t, ctx, fx, fx.clientA, consentChainedUpstream)
 
 	require.Contains(t, renderToolsIsland(t, fx), inventoryNotDeferredAttr)
@@ -178,7 +309,8 @@ func TestConsentPage_UnconnectedUnchainedServicesDoNotDefer(t *testing.T) {
 	ctx, fx, issuer := seedChainedConsentEndpoint(t, "aim524-unchained-page")
 	setConsentGovernor(t, fx, issuer)
 	// A second unlinked card keeps the page from auto-connecting the first.
-	fx.clientB = createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "aim524-unchained-page-b", "", []uuid.UUID{fx.shared})
+	fx.clientB = createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "aim524-unchained-page-b", "")
+	seedConsentAuthOffer(t, ctx, fx.ti, fx.orgID, fx.projectID, fx.endpoint.McpServerID.UUID, fx.clientB, authz.AuthClientTypeRemoteSession)
 
 	page := renderToolsIsland(t, fx)
 	require.NotContains(t, page, consentManagedCopy)
@@ -190,7 +322,8 @@ func TestConsentPage_ConnectedCardBesideChainedCardDoesNotDefer(t *testing.T) {
 
 	ctx, fx, issuer := seedChainedConsentEndpoint(t, "aim524-mixed-page")
 	setConsentGovernor(t, fx, issuer, consentChainedUpstream)
-	fx.clientB = createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "aim524-mixed-page-b", "", []uuid.UUID{fx.shared})
+	fx.clientB = createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "aim524-mixed-page-b", "")
+	seedConsentAuthOffer(t, ctx, fx.ti, fx.orgID, fx.projectID, fx.endpoint.McpServerID.UUID, fx.clientB, authz.AuthClientTypeRemoteSession)
 	grant(t, ctx, fx, fx.clientB, consentChainedUpstream)
 
 	page := renderToolsIsland(t, fx)
@@ -223,6 +356,7 @@ func TestConsentPost_DeferredInventoryApprovesAllTools(t *testing.T) {
 	form.Set("state", fx.stateID)
 	form.Set("csrf_token", "csrf-token")
 	form.Set("action", "approve")
+	form.Set("auth_client", chainedConsentChoice(t, fx))
 	form.Set("tool_filtering", "off")
 	req := httptest.NewRequest(http.MethodPost, "/mcp/"+fx.endpoint.Slug+"/connect", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

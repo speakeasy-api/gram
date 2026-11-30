@@ -31,6 +31,15 @@ func (s *Service) authenticatePrincipalCredential(ctx context.Context, token str
 		}
 		return ctx, oops.E(oops.CodeUnexpected, err, "admit principal credential").LogError(ctx, s.logger)
 	}
+	if s.assistantTokens != nil {
+		authed, err = s.assistantTokens.BindRuntime(authed)
+		if err != nil {
+			if isCredentialDenial(err) {
+				return ctx, fmt.Errorf("%w: %w", errCredentialRejected, err)
+			}
+			return ctx, oops.E(oops.CodeUnexpected, err, "bind runtime credential").LogError(ctx, s.logger)
+		}
+	}
 	credential, _ := principalcredential.FromContext(authed)
 	if credential.Credential.Principal.Type == urn.PrincipalTypeAgent {
 		agentID, err := uuid.Parse(credential.Credential.Principal.ID)
@@ -51,14 +60,14 @@ func (s *Service) authenticatePrincipalCredential(ctx context.Context, token str
 func (s *Service) authenticateIssuerGatePrincipalCredential(ctx context.Context, token string, endpoint *ResolvedMcpEndpoint) (context.Context, *urn.SessionSubject, error) {
 	authed, err := s.authenticatePrincipalCredential(ctx, token)
 	if err != nil {
-		return ctx, nil, fmt.Errorf("%w: %w", errCredentialRejected, err)
+		return ctx, nil, markCredentialDenial(err)
 	}
 	if err := requirePrincipalCredentialProject(authed, endpoint.ProjectID); err != nil {
 		return ctx, nil, fmt.Errorf("%w: %w", errCredentialRejected, err)
 	}
 	authed, err = s.requireAgentSessionAuthorization(authed, endpoint)
 	if err != nil {
-		return ctx, nil, fmt.Errorf("%w: %w", errCredentialRejected, err)
+		return ctx, nil, markCredentialDenial(err)
 	}
 	credential, _ := principalcredential.FromContext(authed)
 	principal := credential.Credential.Principal

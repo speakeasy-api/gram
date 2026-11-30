@@ -49,11 +49,13 @@ FROM (
   SELECT l.id, l.blob_url
   FROM session_handoff_links l
   JOIN projects p ON p.id = l.project_id
+  JOIN organization_metadata om ON om.id = l.organization_id
   WHERE l.token = $1
     AND l.consumed_at IS NULL
     AND l.expires_at > clock_timestamp()
     AND p.deleted IS FALSE
     AND p.organization_id = l.organization_id
+    AND om.disabled_at IS NULL
   FOR UPDATE OF l
 ) claimed
 WHERE s.id = claimed.id
@@ -64,7 +66,8 @@ RETURNING claimed.blob_url
 // so a raced second fetch loses and gets no rows — burn-after-read without a
 // separate lock. Expired, already-consumed, and links whose project has since
 // been soft-deleted all return no rows; callers must serve every case as an
-// indistinguishable 404.
+// indistinguishable 404. A disabled organization's links return no rows too
+// and stay unconsumed, so they resolve again if it is re-enabled before expiry.
 //
 // The claim returns the blob URL and blanks the stored pointer in the same
 // statement; the caller reads the document from object storage and deletes
@@ -116,6 +119,69 @@ func (q *Queries) DeleteAIScanTarget(ctx context.Context, arg DeleteAIScanTarget
 	return i, err
 }
 
+const deviceAgentStateReportExists = `-- name: DeviceAgentStateReportExists :one
+SELECT EXISTS (
+  SELECT 1
+  FROM device_agent_state_reports
+  WHERE organization_id = $1
+    AND LOWER(email) = LOWER($2)
+    AND (
+      ($3::text IS NULL AND serial_number IS NULL)
+      OR LOWER(serial_number) = LOWER($3::text)
+    )
+)::boolean AS found
+`
+
+type DeviceAgentStateReportExistsParams struct {
+	OrganizationID string
+	Email          string
+	SerialNumber   pgtype.Text
+}
+
+// Whether a report from this user on this machine is already stored, matching
+// the upsert's dedup key, so only a report that would add a row is charged to
+// the organization's new-device budget.
+func (q *Queries) DeviceAgentStateReportExists(ctx context.Context, arg DeviceAgentStateReportExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, deviceAgentStateReportExists, arg.OrganizationID, arg.Email, arg.SerialNumber)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
+const getAIScanTargetCatalogState = `-- name: GetAIScanTargetCatalogState :one
+SELECT
+  EXISTS (SELECT 1 FROM ai_products p WHERE p.id = $1 AND p.deleted IS FALSE) AS product_exists,
+  EXISTS (
+    SELECT 1 FROM ai_scan_targets t
+    WHERE t.organization_id = $2 AND t.id = $1
+      AND NOT (
+        t.display_name IS NULL AND t.category IS NULL AND t.version_plist_key IS NULL
+        AND cardinality(t.bundle_ids) = 0 AND cardinality(t.binaries) = 0
+        AND cardinality(t.config_dirs) = 0 AND cardinality(t.process_names) = 0
+        AND cardinality(t.cimd_vendor_keys) = 0 AND cardinality(t.oauth_client_ids) = 0
+        AND cardinality(t.client_info_names) = 0
+      )
+  ) AS has_definition
+`
+
+type GetAIScanTargetCatalogStateParams struct {
+	ID             string
+	OrganizationID string
+}
+
+type GetAIScanTargetCatalogStateRow struct {
+	ProductExists bool
+	HasDefinition bool
+}
+
+// Only decision-only rows may take a catalog link; an ID match is not enough.
+func (q *Queries) GetAIScanTargetCatalogState(ctx context.Context, arg GetAIScanTargetCatalogStateParams) (GetAIScanTargetCatalogStateRow, error) {
+	row := q.db.QueryRow(ctx, getAIScanTargetCatalogState, arg.ID, arg.OrganizationID)
+	var i GetAIScanTargetCatalogStateRow
+	err := row.Scan(&i.ProductExists, &i.HasDefinition)
+	return i, err
+}
+
 const getAIScanTargetForUpdate = `-- name: GetAIScanTargetForUpdate :one
 SELECT organization_id, id, ai_product_id, display_name, category, bundle_ids, binaries, config_dirs, process_names, version_plist_key, cimd_vendor_keys, oauth_client_ids, client_info_names, status, rationale, created_at, updated_at
 FROM ai_scan_targets
@@ -160,7 +226,13 @@ SELECT
   pr.slug AS project_slug,
   om.slug AS organization_slug,
   om.name AS organization_name,
+  -- The marketplace token as the connection stores it. Package
+  -- marketplacetokens opens it into the install URL.
+  pgc.organization_id AS connection_organization_id,
   pgc.marketplace_token,
+  pgc.marketplace_token_hash,
+  pgc.marketplace_token_encrypted,
+  pgc.marketplace_token_org_encrypted,
   pgc.updated_at AS marketplace_updated_at,
   -- The hooks subtree may be pinned by the rollout gate under a pre-rename org
   -- name; the view derives the observability slug from this snapshot so devices
@@ -229,7 +301,7 @@ LEFT JOIN plugins p
       AND pa.principal_urn = ANY($2::text[])
   )
 WHERE pr.organization_id = $1
-  AND pgc.marketplace_token IS NOT NULL
+  AND (pgc.marketplace_token_hash IS NOT NULL OR pgc.marketplace_token IS NOT NULL)
   AND (
     -- The org's default project (oldest by created_at, then id) is the org-wide baseline:
     -- always surface its marketplace + observability (when enabled), even when
@@ -257,28 +329,33 @@ type GetAgentPluginSetParams struct {
 }
 
 type GetAgentPluginSetRow struct {
-	ProjectID               uuid.UUID
-	ProjectSlug             string
-	OrganizationSlug        string
-	OrganizationName        string
-	MarketplaceToken        pgtype.Text
-	MarketplaceUpdatedAt    pgtype.Timestamptz
-	PublishedHooksConfig    []byte
-	MarketplaceNameOverride pgtype.Text
-	ObservabilityEnabled    bool
-	IsDefaultProject        bool
-	PluginID                uuid.NullUUID
-	PluginSlug              pgtype.Text
-	PluginName              pgtype.Text
-	PluginDescription       pgtype.Text
-	PluginUpdatedAt         pgtype.Timestamptz
-	PluginInstallMode       string
+	ProjectID                    uuid.UUID
+	ProjectSlug                  string
+	OrganizationSlug             string
+	OrganizationName             string
+	ConnectionOrganizationID     pgtype.Text
+	MarketplaceToken             pgtype.Text
+	MarketplaceTokenHash         pgtype.Text
+	MarketplaceTokenEncrypted    pgtype.Text
+	MarketplaceTokenOrgEncrypted pgtype.Text
+	MarketplaceUpdatedAt         pgtype.Timestamptz
+	PublishedHooksConfig         []byte
+	MarketplaceNameOverride      pgtype.Text
+	ObservabilityEnabled         bool
+	IsDefaultProject             bool
+	PluginID                     uuid.NullUUID
+	PluginSlug                   pgtype.Text
+	PluginName                   pgtype.Text
+	PluginDescription            pgtype.Text
+	PluginUpdatedAt              pgtype.Timestamptz
+	PluginInstallMode            string
 }
 
 // Returns the device agent's full plugin set for an org, marketplace-first.
 //
 // The base is the org's *published* marketplaces (plugin_github_connections rows
-// with a marketplace_token), scoped so the device agent isn't flooded with every
+// with a marketplace token: its hash, or until the marketplace token backfill
+// moves it, the plaintext column), scoped so the device agent isn't flooded with every
 // project: the org's default project always appears (marketplace + its
 // observability plugin when the project has not disabled it, synthesized in the
 // view layer) as the org-wide baseline, while a non-default project appears only
@@ -313,7 +390,11 @@ func (q *Queries) GetAgentPluginSet(ctx context.Context, arg GetAgentPluginSetPa
 			&i.ProjectSlug,
 			&i.OrganizationSlug,
 			&i.OrganizationName,
+			&i.ConnectionOrganizationID,
 			&i.MarketplaceToken,
+			&i.MarketplaceTokenHash,
+			&i.MarketplaceTokenEncrypted,
+			&i.MarketplaceTokenOrgEncrypted,
 			&i.MarketplaceUpdatedAt,
 			&i.PublishedHooksConfig,
 			&i.MarketplaceNameOverride,
@@ -820,10 +901,11 @@ func (q *Queries) RecordDeviceAgentServedEtag(ctx context.Context, arg RecordDev
 }
 
 const setAIScanTargetStatus = `-- name: SetAIScanTargetStatus :one
-INSERT INTO ai_scan_targets (organization_id, id, status, rationale)
-VALUES ($1, $2, $3, $4)
+INSERT INTO ai_scan_targets (organization_id, id, ai_product_id, status, rationale)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (organization_id, id) DO UPDATE
-SET status = EXCLUDED.status
+SET ai_product_id = COALESCE(ai_scan_targets.ai_product_id, EXCLUDED.ai_product_id)
+  , status = EXCLUDED.status
   , rationale = EXCLUDED.rationale
   , updated_at = clock_timestamp()
 RETURNING organization_id, id, ai_product_id, display_name, category, bundle_ids, binaries, config_dirs, process_names, version_plist_key, cimd_vendor_keys, oauth_client_ids, client_info_names, status, rationale, created_at, updated_at
@@ -832,6 +914,7 @@ RETURNING organization_id, id, ai_product_id, display_name, category, bundle_ids
 type SetAIScanTargetStatusParams struct {
 	OrganizationID string
 	ID             string
+	AiProductID    pgtype.Text
 	Status         string
 	Rationale      pgtype.Text
 }
@@ -840,6 +923,7 @@ func (q *Queries) SetAIScanTargetStatus(ctx context.Context, arg SetAIScanTarget
 	row := q.db.QueryRow(ctx, setAIScanTargetStatus,
 		arg.OrganizationID,
 		arg.ID,
+		arg.AiProductID,
 		arg.Status,
 		arg.Rationale,
 	)
@@ -897,7 +981,8 @@ VALUES (
   $12::text[]
 )
 ON CONFLICT (organization_id, id) DO UPDATE
-SET display_name = EXCLUDED.display_name
+SET ai_product_id = NULL
+  , display_name = EXCLUDED.display_name
   , category = EXCLUDED.category
   , bundle_ids = EXCLUDED.bundle_ids
   , binaries = EXCLUDED.binaries
@@ -930,6 +1015,7 @@ type UpsertAIScanTargetParams struct {
 // endpoints, so neither upsert touches the other's columns: adding a target
 // must not silently clear a standing block, and blocking one must not wipe
 // the signatures agents scan for.
+// A definition makes the row the organization's own, so drop any product link.
 func (q *Queries) UpsertAIScanTarget(ctx context.Context, arg UpsertAIScanTargetParams) (AiScanTarget, error) {
 	row := q.db.QueryRow(ctx, upsertAIScanTarget,
 		arg.OrganizationID,

@@ -3,8 +3,10 @@ package remotesessions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,11 +23,14 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/idpmanagedresources"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -45,7 +50,7 @@ func (s *Service) ListClients(ctx context.Context, payload *orgclientsgen.ListCl
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid issuer id").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgRead, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Read()); err != nil {
 		return nil, err
 	}
 
@@ -57,7 +62,7 @@ func (s *Service) ListClients(ctx context.Context, payload *orgclientsgen.ListCl
 
 	rows, err := repo.New(s.db).ListOrganizationRemoteSessionClientsByIssuerID(ctx, repo.ListOrganizationRemoteSessionClientsByIssuerIDParams{
 		RemoteSessionIssuerID: issuerID,
-		OrganizationID:        conv.ToPGText(authCtx.ActiveOrganizationID),
+		OrganizationID:        authCtx.ActiveOrganizationID,
 		Cursor:                cursor,
 		LimitValue:            limit,
 	})
@@ -104,7 +109,7 @@ func (s *Service) GetClient(ctx context.Context, payload *orgclientsgen.GetClien
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid remote_session_client id").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgRead, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Read()); err != nil {
 		return nil, err
 	}
 
@@ -141,13 +146,13 @@ func (s *Service) GetClientDeletePreflight(ctx context.Context, payload *orgclie
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid remote_session_client id").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgRead, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Read()); err != nil {
 		return nil, err
 	}
 
 	r := repo.New(s.db)
 
-	if _, err := r.GetOrganizationRemoteSessionClientByID(ctx, repo.GetOrganizationRemoteSessionClientByIDParams{
+	if _, err := r.GetOrganizationRemoteSessionRegistration(ctx, repo.GetOrganizationRemoteSessionRegistrationParams{
 		ID:             clientID,
 		OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID),
 	}); err != nil {
@@ -162,14 +167,19 @@ func (s *Service) GetClientDeletePreflight(ctx context.Context, payload *orgclie
 		return nil, oops.E(oops.CodeUnexpected, err, "count remote sessions").LogError(ctx, logger)
 	}
 
-	mcpRows, err := r.ListOrganizationMcpServersForClient(ctx, clientID)
+	mcpRows, err := r.ListOrganizationMcpServersUsingRegistration(ctx, repo.ListOrganizationMcpServersUsingRegistrationParams{
+		OrganizationID:      authCtx.ActiveOrganizationID,
+		ClientID:            conv.ToNullUUID(clientID),
+		IssuerID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		IncludeDeleteImpact: true,
+	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list mcp servers for client").LogError(ctx, logger)
 	}
 
 	names := make([]string, 0, len(mcpRows))
 	for _, row := range mcpRows {
-		names = append(names, orgDisplayName(conv.FromPGText[string](row.Name), row.Url))
+		names = append(names, orgDisplayName(conv.FromPGText[string](row.Name), conv.Default(row.Url, row.Slug.String)))
 	}
 	trustedRows, err := r.ListOrganizationTrustedUserSessionIssuersByRemoteSessionClientID(ctx, repo.ListOrganizationTrustedUserSessionIssuersByRemoteSessionClientIDParams{
 		RemoteSessionClientID: clientID,
@@ -217,7 +227,7 @@ func (s *Service) GetClientDeletePreflight(ctx context.Context, payload *orgclie
 	}, nil
 }
 
-// ListClientMcpServers lists the MCP servers a client is attached to in the
+// ListClientMcpServers lists the MCP servers that offer a client in the
 // caller's organization.
 func (s *Service) ListClientMcpServers(ctx context.Context, payload *orgclientsgen.ListClientMcpServersPayload) (*orgclientsgen.ListOrganizationMcpServersResult, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
@@ -232,14 +242,14 @@ func (s *Service) ListClientMcpServers(ctx context.Context, payload *orgclientsg
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid remote_session_client id").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgRead, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Read()); err != nil {
 		return nil, err
 	}
 
 	r := repo.New(s.db)
 
 	// Establish org ownership of the client before resolving its MCP servers.
-	if _, err := r.GetOrganizationRemoteSessionClientByID(ctx, repo.GetOrganizationRemoteSessionClientByIDParams{
+	if _, err := r.GetOrganizationRemoteSessionRegistration(ctx, repo.GetOrganizationRemoteSessionRegistrationParams{
 		ID:             clientID,
 		OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID),
 	}); err != nil {
@@ -249,7 +259,12 @@ func (s *Service) ListClientMcpServers(ctx context.Context, payload *orgclientsg
 		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin remote session client").LogError(ctx, logger)
 	}
 
-	rows, err := r.ListOrganizationMcpServersForClient(ctx, clientID)
+	rows, err := r.ListOrganizationMcpServersUsingRegistration(ctx, repo.ListOrganizationMcpServersUsingRegistrationParams{
+		OrganizationID:      authCtx.ActiveOrganizationID,
+		ClientID:            conv.ToNullUUID(clientID),
+		IssuerID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		IncludeDeleteImpact: false,
+	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list mcp servers for client").LogError(ctx, logger)
 	}
@@ -283,7 +298,7 @@ func (s *Service) CreateClient(ctx context.Context, payload *orgclientsgen.Creat
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -315,17 +330,6 @@ func (s *Service) CreateClient(ctx context.Context, payload *orgclientsgen.Creat
 		legacyCallbackURL: false,
 	}); err != nil {
 		return nil, err
-	}
-
-	// Encrypt a supplied client secret before it touches the database; an absent
-	// secret leaves the stored ciphertext NULL.
-	var secretCiphertext pgtype.Text
-	if hasSecret {
-		ciphertext, encErr := s.enc.Encrypt([]byte(*payload.ClientSecret))
-		if encErr != nil {
-			return nil, oops.E(oops.CodeUnexpected, encErr, "encrypt client secret").LogError(ctx, logger)
-		}
-		secretCiphertext = conv.ToPGText(ciphertext)
 	}
 
 	callbackBaseURL, err := s.newClientCallbackBaseURL(ctx, authCtx.ActiveOrganizationID, owner)
@@ -393,11 +397,11 @@ func (s *Service) CreateClient(ctx context.Context, payload *orgclientsgen.Creat
 	}
 
 	created, err := txRepo.CreateRemoteSessionClient(ctx, repo.CreateRemoteSessionClientParams{
+		ForwardClientName:               false,
 		ProjectID:                       clientProjectID,
 		OrganizationID:                  conv.ToPGTextEmpty(authCtx.ActiveOrganizationID),
 		RemoteSessionIssuerID:           issuerID,
 		ClientID:                        clientID,
-		ClientSecretEncrypted:           secretCiphertext,
 		ClientIDIssuedAt:                provenance.clientIDIssuedAt,
 		ClientSecretExpiresAt:           provenance.clientSecretExpiresAt,
 		TokenEndpointAuthMethod:         conv.PtrToPGText(authMethod),
@@ -413,6 +417,14 @@ func (s *Service) CreateClient(ctx context.Context, payload *orgclientsgen.Creat
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "create organization admin remote session client").LogError(ctx, logger)
+	}
+
+	// An absent secret leaves the client without one.
+	if hasSecret {
+		created, err = s.secrets.Set(ctx, dbtx, created.ID, clientOwner(created), []byte(*payload.ClientSecret), provenance.clientSecretExpiresAt)
+		if err != nil {
+			return nil, clientSecretWriteError(ctx, logger, err)
+		}
 	}
 
 	// Standalone client: no user_session_issuer attachments.
@@ -465,19 +477,19 @@ func (s *Service) resolveOrganizationClientProject(ctx context.Context, dbtx pgx
 	if payloadProjectID != nil && strings.TrimSpace(*payloadProjectID) != "" {
 		pid, err := uuid.Parse(*payloadProjectID)
 		if err != nil {
-			return uuid.NullUUID{}, oops.E(oops.CodeBadRequest, err, "invalid project id").LogError(ctx, logger)
+			return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, oops.E(oops.CodeBadRequest, err, "invalid project id").LogError(ctx, logger)
 		}
 		if issuer.ProjectID.Valid && issuer.ProjectID.UUID != pid {
-			return uuid.NullUUID{}, oops.E(oops.CodeBadRequest, nil, "project_id must match the issuer's project for a project-specific issuer").LogError(ctx, logger)
+			return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, oops.E(oops.CodeBadRequest, nil, "project_id must match the issuer's project for a project-specific issuer").LogError(ctx, logger)
 		}
 		if _, err := projectsrepo.New(dbtx).GetProjectByIDAndOrganizationID(ctx, projectsrepo.GetProjectByIDAndOrganizationIDParams{
 			ID:             pid,
 			OrganizationID: organizationID,
 		}); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return uuid.NullUUID{}, oops.E(oops.CodeBadRequest, err, "project not found in organization").LogError(ctx, logger)
+				return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, oops.E(oops.CodeBadRequest, err, "project not found in organization").LogError(ctx, logger)
 			}
-			return uuid.NullUUID{}, oops.E(oops.CodeUnexpected, err, "validate project").LogError(ctx, logger)
+			return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, oops.E(oops.CodeUnexpected, err, "validate project").LogError(ctx, logger)
 		}
 		clientProjectID = conv.ToNullUUID(pid)
 	}
@@ -497,7 +509,7 @@ func (s *Service) CreateCimdClient(ctx context.Context, payload *orgclientsgen.C
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -562,6 +574,7 @@ func (s *Service) CreateCimdClient(ctx context.Context, payload *orgclientsgen.C
 	}
 
 	created, err := txRepo.CreateRemoteSessionClientCIMD(ctx, repo.CreateRemoteSessionClientCIMDParams{
+		ForwardClientName:     false,
 		ID:                    clientID,
 		ProjectID:             clientProjectID,
 		OrganizationID:        conv.ToPGTextEmpty(authCtx.ActiveOrganizationID),
@@ -623,7 +636,7 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid remote_session_client id").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -631,18 +644,11 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 		return nil, oops.E(oops.CodeForbidden, nil, "changing a client's legacy callback mode requires a platform admin").LogError(ctx, logger)
 	}
 
-	// Encrypt a rotated client secret before it touches the database; an absent
-	// secret leaves the stored ciphertext untouched (narg NULL → COALESCE keeps).
-	var clientSecretEncrypted pgtype.Text
-	if payload.ClientSecret != nil {
-		if strings.TrimSpace(*payload.ClientSecret) == "" {
-			return nil, oops.E(oops.CodeBadRequest, nil, "client_secret cannot be empty").LogError(ctx, logger)
-		}
-		ciphertext, encErr := s.enc.Encrypt([]byte(*payload.ClientSecret))
-		if encErr != nil {
-			return nil, oops.E(oops.CodeUnexpected, encErr, "encrypt client secret").LogError(ctx, logger)
-		}
-		clientSecretEncrypted = conv.ToPGText(ciphertext)
+	// A rotated client secret replaces the stored one; an absent secret leaves
+	// it untouched.
+	newSecret := payload.ClientSecret != nil
+	if newSecret && strings.TrimSpace(*payload.ClientSecret) == "" {
+		return nil, oops.E(oops.CodeBadRequest, nil, "client_secret cannot be empty").LogError(ctx, logger)
 	}
 
 	dbtx, err := s.db.Begin(ctx)
@@ -703,7 +709,11 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 		return nil, err
 	}
 
-	if err := requireSelfClientCredential(updatedClientCredentialState(existing.RemoteSessionClient, payload.TokenEndpointAuthMethod, clientSecretEncrypted.Valid, payload.LegacyCallbackURL)); err != nil {
+	if err := requireSelfClientCredential(updatedClientCredentialState(existing.RemoteSessionClient, payload.TokenEndpointAuthMethod, newSecret, payload.LegacyCallbackURL)); err != nil {
+		return nil, err
+	}
+
+	if err := requireForwardClientNameOwner(CredentialOwner(existing.RemoteSessionClient.CredentialOwner), payload.ForwardClientName); err != nil {
 		return nil, err
 	}
 
@@ -719,12 +729,12 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 	updated, err := txRepo.UpdateOrganizationRemoteSessionClient(ctx, repo.UpdateOrganizationRemoteSessionClientParams{
 		ClientID:                        newClientID,
 		DisplayName:                     updatedDisplayName(payload.DisplayName),
-		ClientSecretEncrypted:           clientSecretEncrypted,
 		TokenEndpointAuthMethod:         conv.PtrToPGText(payload.TokenEndpointAuthMethod),
 		TokenEndpointAuthAudienceFormat: conv.PtrToPGText(payload.TokenEndpointAuthAudienceFormat),
 		Scope:                           payload.Scope,
 		Audience:                        conv.PtrToPGText(payload.Audience),
 		LegacyCallbackUrl:               conv.PtrToPGBool(payload.LegacyCallbackURL),
+		ForwardClientName:               conv.PtrToPGBool(payload.ForwardClientName),
 		ID:                              clientID,
 		OrganizationID:                  conv.ToPGText(authCtx.ActiveOrganizationID),
 	})
@@ -733,6 +743,15 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 			return nil, oops.E(oops.CodeNotFound, err, "remote session client not found").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "update organization admin remote session client").LogError(ctx, logger)
+	}
+
+	// A pasted-in replacement secret carries no issuer-reported expiry, and
+	// keeping the old secret's deadline would flag the new one as expired.
+	if newSecret {
+		updated, err = s.secrets.Set(ctx, dbtx, updated.ID, clientOwner(updated), []byte(*payload.ClientSecret), pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false})
+		if err != nil {
+			return nil, clientSecretWriteError(ctx, logger, err)
+		}
 	}
 
 	// Sessions obtained through the old client_id hold tokens the issuer bound
@@ -815,7 +834,7 @@ func (s *Service) RotateClient(ctx context.Context, payload *orgclientsgen.Rotat
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid remote_session_client id").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
@@ -870,6 +889,10 @@ func (s *Service) RotateClient(ctx context.Context, payload *orgclientsgen.Rotat
 			return nil, oops.E(oops.CodeBadRequest, err, "identity provider rejected the client registration: %s", registrationErr.ProviderMessage).LogWarn(ctx, logger)
 		case errors.As(err, &registrationErr):
 			return nil, oops.E(oops.CodeGatewayError, err, "failed to re-register the client with the identity provider").LogError(ctx, logger)
+		case errors.Is(err, clientsecrets.ErrUnattributed):
+			return nil, oops.E(oops.CodeFailedPrecondition, err, "this client was stored without its organization, so its secret cannot be stored while the organization moves to its own encryption key; backfill the client's organization first").LogWarn(ctx, logger)
+		case orgencryption.IsKeyProblem(err):
+			return nil, oops.E(oops.CodeUnavailable, err, "the organization's encryption key is unavailable, so the client could not be rotated; try again shortly").LogError(ctx, logger)
 		default:
 			return nil, oops.E(oops.CodeUnexpected, err, "rotate remote session client registration").LogError(ctx, logger)
 		}
@@ -897,7 +920,7 @@ func (s *Service) DeleteClient(ctx context.Context, payload *orgclientsgen.Delet
 		return oops.E(oops.CodeBadRequest, err, "invalid remote_session_client id").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return err
 	}
 
@@ -908,6 +931,32 @@ func (s *Service) DeleteClient(ctx context.Context, payload *orgclientsgen.Delet
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
 	txRepo := repo.New(dbtx)
+
+	// Discovery and the writer scope both precede the first mutation: the
+	// scope has to name every project whose typed records this removal
+	// re-decides, and it must be held before any row lock is taken.
+	affectedServers, affectedProjects, err := serversLosingClientAssociations(ctx, dbtx, authCtx.ActiveOrganizationID, clientID)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "list servers losing the client").LogError(ctx, logger)
+	}
+	bindingServers, err := ReadClientBindingServers(ctx, dbtx, authCtx.ActiveOrganizationID, clientID)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "read servers on the client's issuers").LogError(ctx, logger)
+	}
+	for _, projectID := range bindingServers.Projects(authCtx.ActiveOrganizationID) {
+		if !slices.Contains(affectedProjects, projectID) {
+			affectedProjects = append(affectedProjects, projectID)
+		}
+	}
+	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, authCtx.ActiveOrganizationID, affectedProjects); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "lock auth client writer scope").LogError(ctx, logger)
+	}
+	// Gate the registrations those servers reach before locking the client
+	// row, so this never holds a row another transaction needs while waiting
+	// for a gate that transaction holds.
+	if err := authclientbackfill.PreflightServerAssociationsWithRegistrations(ctx, dbtx, authCtx.ActiveOrganizationID, affectedServers, []uuid.UUID{clientID}); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "lock auth client scope of the affected servers").LogError(ctx, logger)
+	}
 	if _, err := txRepo.LockOrganizationRemoteSessionClientForAuthMethodWrite(ctx, repo.LockOrganizationRemoteSessionClientForAuthMethodWriteParams{
 		ID:             clientID,
 		OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID),
@@ -916,6 +965,9 @@ func (s *Service) DeleteClient(ctx context.Context, payload *orgclientsgen.Delet
 			return nil
 		}
 		return oops.E(oops.CodeUnexpected, err, "lock organization admin remote session client for deletion").LogError(ctx, logger)
+	}
+	if err := recheckClientAssociationScope(ctx, dbtx, authCtx.ActiveOrganizationID, clientID, affectedServers); err != nil {
+		return err.LogWarn(ctx, logger)
 	}
 	trustedReferenceCount, err := txRepo.CountTrustedUserSessionIssuersByRemoteSessionClientID(ctx, clientID)
 	if err != nil {
@@ -956,6 +1008,10 @@ func (s *Service) DeleteClient(ctx context.Context, payload *orgclientsgen.Delet
 		return oops.E(oops.CodeUnexpected, err, "delete organization admin remote session client").LogError(ctx, logger)
 	}
 
+	if err := txRepo.RetirePrincipalAttachmentsForDeletedRegistration(ctx, repo.RetirePrincipalAttachmentsForDeletedRegistrationParams{ID: deleted.ID, OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID), ProjectID: deleted.ProjectID}); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "retire principal attachments for deleted client").LogError(ctx, logger)
+	}
+
 	cascaded, err := txRepo.SoftDeleteRemoteSessionsByClientID(ctx, deleted.ID)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "soft-delete dependent remote sessions").LogError(ctx, logger)
@@ -966,6 +1022,17 @@ func (s *Service) DeleteClient(ctx context.Context, payload *orgclientsgen.Delet
 		OrganizationID:        authCtx.ActiveOrganizationID,
 	}); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "remove deleted client's mcp server associations").LogError(ctx, logger)
+	}
+	// Those servers no longer reach this registration, so the links through
+	// which they offered its typed client are retired in the same transaction.
+	if err := authclientbackfill.SyncServerAssociations(ctx, dbtx, authCtx.ActiveOrganizationID, affectedServers...); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "sync auth clients of the deleted client's servers").LogError(ctx, logger)
+	}
+	if err := txRepo.RetireOffersForDeletedRegistration(ctx, repo.RetireOffersForDeletedRegistrationParams{ID: deleted.ID, OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID), ProjectID: deleted.ProjectID}); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "retire typed offers for deleted client").LogError(ctx, logger)
+	}
+	if err := bindingServers.Derive(ctx, dbtx); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "derive upstream issuer of the deleted client's servers").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionClientDelete(ctx, dbtx, audit.LogRemoteSessionClientDeleteEvent{
@@ -992,8 +1059,8 @@ func (s *Service) DeleteClient(ctx context.Context, payload *orgclientsgen.Delet
 	return nil
 }
 
-// RemoveClientFromMcpServer detaches a client from an MCP server by clearing
-// the MCP server's user_session_issuer link, scoped to the caller's organization.
+// RemoveClientFromMcpServer removes exactly one server's association. The
+// issuer, registration, other offers, and attachment FK parent stay intact.
 func (s *Service) RemoveClientFromMcpServer(ctx context.Context, payload *orgclientsgen.RemoveClientFromMcpServerPayload) error {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {
@@ -1011,7 +1078,7 @@ func (s *Service) RemoveClientFromMcpServer(ctx context.Context, payload *orgcli
 		return oops.E(oops.CodeBadRequest, err, "invalid mcp_server id").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: authz.ScopeOrgAdmin, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return err
 	}
 
@@ -1022,6 +1089,32 @@ func (s *Service) RemoveClientFromMcpServer(ctx context.Context, payload *orgcli
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
 	txRepo := repo.New(dbtx)
+
+	// Discovery and the writer scope both precede the first mutation: the
+	// scope has to name every project whose typed records this removal
+	// re-decides, and it must be held before any row lock is taken.
+	affectedServers, affectedProjects, err := serversLosingClientAssociations(ctx, dbtx, authCtx.ActiveOrganizationID, clientID)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "list servers losing the client").LogError(ctx, logger)
+	}
+	bindingServers, err := ReadClientBindingServers(ctx, dbtx, authCtx.ActiveOrganizationID, clientID)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "read servers on the client's issuers").LogError(ctx, logger)
+	}
+	for _, projectID := range bindingServers.Projects(authCtx.ActiveOrganizationID) {
+		if !slices.Contains(affectedProjects, projectID) {
+			affectedProjects = append(affectedProjects, projectID)
+		}
+	}
+	if err := authclientbackfill.LockEMAWriterScope(ctx, dbtx, authCtx.ActiveOrganizationID, affectedProjects); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "lock auth client writer scope").LogError(ctx, logger)
+	}
+	// Gate the registrations those servers reach before locking the client
+	// row, so this never holds a row another transaction needs while waiting
+	// for a gate that transaction holds.
+	if err := authclientbackfill.PreflightServerAssociationsWithRegistrations(ctx, dbtx, authCtx.ActiveOrganizationID, affectedServers, []uuid.UUID{clientID}); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "lock auth client scope of the affected servers").LogError(ctx, logger)
+	}
 
 	// Establish org ownership of the client before detaching the MCP server.
 	clientRow, err := txRepo.GetOrganizationRemoteSessionClientByID(ctx, repo.GetOrganizationRemoteSessionClientByIDParams{
@@ -1065,30 +1158,48 @@ func (s *Service) RemoveClientFromMcpServer(ctx context.Context, payload *orgcli
 	if _, err := txRepo.LockEMAClientForLifecycle(ctx, repo.LockEMAClientForLifecycleParams{ID: clientID, ProjectID: client.ProjectID.UUID, OrganizationID: authCtx.ActiveOrganizationID}); err != nil {
 		return lifecycleLockError(err)
 	}
+	if err := recheckClientAssociationScope(ctx, dbtx, authCtx.ActiveOrganizationID, clientID, affectedServers); err != nil {
+		return err.LogWarn(ctx, logger)
+	}
 
-	affected, err := txRepo.DetachOrganizationRemoteSessionClientFromUserSessionIssuer(ctx, repo.DetachOrganizationRemoteSessionClientFromUserSessionIssuerParams{
-		OrganizationID:        authCtx.ActiveOrganizationID,
-		RemoteSessionClientID: clientID,
-		UserSessionIssuerID:   server.UserSessionIssuerID.UUID,
+	if err := s.detachDerivedServerOffers(ctx, dbtx, authCtx, server.ProjectID, server.ID, clientID); err != nil {
+		return err.LogError(ctx, logger)
+	}
+
+	affected, err := upstreamclientsrepo.New(dbtx).DetachMCPServerRemoteSessionClient(ctx, upstreamclientsrepo.DetachMCPServerRemoteSessionClientParams{
+		McpServerID: server.ID, ProjectID: server.ProjectID, RemoteSessionClientID: clientID,
 	})
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "detach remote session client from user session issuer").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "detach remote session client from server").LogError(ctx, logger)
 	}
 	if affected == 0 {
 		return oops.E(oops.CodeNotFound, nil, "mcp server is not attached to this client").LogError(ctx, logger)
 	}
-
+	if server.ToolsetID.Valid && !server.RequiresUpstreamAuth.Valid {
+		if err := upstreamclientsrepo.New(dbtx).RequireHostedUpstreamAssignment(ctx, upstreamclientsrepo.RequireHostedUpstreamAssignmentParams{ServerID: server.ID, ProjectID: server.ProjectID}); err != nil {
+			return oops.E(oops.CodeUnexpected, err, "preserve hosted upstream authentication requirement").LogError(ctx, logger)
+		}
+	}
+	// The FK parent survives, but this operation revokes the typed offer that
+	// an attached agent may need to use its grant on the target server. Keep
+	// the explicit agent-detach requirement rather than silently stranding it.
+	attached, err := txRepo.HasLivePrincipalRemoteSessionBindingsForClientBinding(ctx, repo.HasLivePrincipalRemoteSessionBindingsForClientBindingParams{
+		OrganizationID: authCtx.ActiveOrganizationID, RemoteSessionClientID: clientID, UserSessionIssuerID: server.UserSessionIssuerID.UUID,
+	})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "check agent attachments before detach").LogError(ctx, logger)
+	}
+	if attached {
+		return oops.E(oops.CodeConflict, nil, agentBindingsOnReplacedClientMessage).LogWarn(ctx, logger)
+	}
 	if err := guardEMABindingsForClientUserIssuer(ctx, txRepo, authCtx.ActiveOrganizationID, uuid.Nil, clientID, server.UserSessionIssuerID.UUID); err != nil {
 		return err
 	}
-
-	// The binding is removed for every server on the issuer, in any project,
-	// so their associations with this client go with it.
-	if _, err := upstreamclientsrepo.New(dbtx).PruneRemoteSessionClientAssociations(ctx, upstreamclientsrepo.PruneRemoteSessionClientAssociationsParams{
-		RemoteSessionClientID: clientID,
-		OrganizationID:        authCtx.ActiveOrganizationID,
-	}); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "remove mcp server associations for detached client").LogError(ctx, logger)
+	if err := authclientbackfill.SyncServerAssociations(ctx, dbtx, authCtx.ActiveOrganizationID, server.ID); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "sync auth clients of the detached server").LogError(ctx, logger)
+	}
+	if err := bindingServers.Derive(ctx, dbtx); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "derive upstream issuer of the detached client's servers").LogError(ctx, logger)
 	}
 
 	if err := s.auditLogger.LogRemoteSessionClientDetachMcpServer(ctx, dbtx, audit.LogRemoteSessionClientDetachMcpServerEvent{
@@ -1110,4 +1221,51 @@ func (s *Service) RemoveClientFromMcpServer(ctx context.Context, payload *orgcli
 	}
 
 	return nil
+}
+
+// serversLosingClientAssociations is every live MCP server that has an
+// association with the client the caller is about to remove, with the project
+// it sits in. Read before the removal and before the writer scope lock,
+// because the pruning statements report only a count and the scope has to
+// name the projects it covers.
+//
+// Tombstoned associations are included: a server whose association an earlier
+// removal retired may still carry the link derived from it, and deciding it
+// again is how that is repaired rather than left for the offline backfill.
+// recheckClientAssociationScope confirms the servers discovered before the
+// scope was taken are still the servers this removal will prune. Associating a
+// server with a client takes a key-share lock on the client row, so once the
+// caller holds that row exclusively the set can no longer change; what this
+// catches is one that committed in the window between the discovery and that
+// lock. Pruning it without re-deciding it would leave the typed link behind,
+// so the caller is told to retry on the fresh set instead.
+func recheckClientAssociationScope(ctx context.Context, dbtx pgx.Tx, organizationID string, clientID uuid.UUID, discovered []uuid.UUID) *oops.ShareableError {
+	current, _, err := serversLosingClientAssociations(ctx, dbtx, organizationID, clientID)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "re-list servers losing the client")
+	}
+	if !slices.Equal(discovered, current) {
+		return oops.E(oops.CodeConflict, nil, "this client's MCP servers changed while it was being removed; reload and retry")
+	}
+	return nil
+}
+
+func serversLosingClientAssociations(ctx context.Context, dbtx pgx.Tx, organizationID string, clientID uuid.UUID) ([]uuid.UUID, []uuid.UUID, error) {
+	rows, err := upstreamclientsrepo.New(dbtx).ListServersAssociatedWithClient(ctx, upstreamclientsrepo.ListServersAssociatedWithClientParams{
+		RemoteSessionClientID: clientID,
+		OrganizationID:        conv.ToPGText(organizationID),
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("list servers losing client associations: %w", err)
+	}
+	var servers, projects []uuid.UUID
+	seen := map[uuid.UUID]bool{}
+	for _, row := range rows {
+		servers = append(servers, row.McpServerID)
+		if !seen[row.ProjectID] {
+			seen[row.ProjectID] = true
+			projects = append(projects, row.ProjectID)
+		}
+	}
+	return servers, projects, nil
 }

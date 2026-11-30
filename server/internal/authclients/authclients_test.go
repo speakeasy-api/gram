@@ -5,16 +5,23 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/auth_clients"
+	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/authclients"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/visibility"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
 
 func TestListAuthClientsRedactsValuesAndShowsSharedServers(t *testing.T) {
@@ -148,40 +155,118 @@ func TestMcpServerAuthenticationStatus(t *testing.T) {
 	ctx, ti := newTestService(t)
 	server := seedServer(t, ctx, ti.conn, ti.projectID, visibility.Public)
 	ctx = withOrgGrants(t, ctx, authz.ScopeOrgRead, authz.ScopeOrgAdmin)
+	status := func() *types.McpServerAuthentication {
+		t.Helper()
+		got, err := ti.service.GetMcpServerAuthentication(ctx, &gen.GetMcpServerAuthenticationPayload{McpServerID: server.id.String()})
+		require.NoError(t, err)
+		return got
+	}
 
-	got, err := ti.service.GetMcpServerAuthentication(ctx, &gen.GetMcpServerAuthenticationPayload{McpServerID: server.id.String()})
-	require.NoError(t, err)
-	require.Equal(t, authclients.StatusUndecided, got.Status)
-	require.Nil(t, got.RequiresUpstreamAuth)
+	got := status()
+	require.Equal(t, authclients.StatusNoAuthRequired, got.Status, "a server with no auth client and no upstream credentials needs none")
+	require.False(t, got.RequiresUpstreamAuth)
 	require.True(t, got.Public)
 
-	before := auditCount(t, ti, audit.ActionMcpServerUpstreamAuthRequirementUpdate)
-	got, err = ti.service.SetMcpServerUpstreamAuthRequirement(ctx, &gen.SetMcpServerUpstreamAuthRequirementPayload{McpServerID: server.id.String(), RequiresUpstreamAuth: true})
+	first := seedStaticClient(t, ctx, ti.conn, ti.organizationID, ti.projectID, "First")
+	second := seedStaticClient(t, ctx, ti.conn, ti.organizationID, ti.projectID, "Second")
+	associate(t, ctx, ti.conn, ti.organizationID, server, first)
+	associate(t, ctx, ti.conn, ti.organizationID, server, second)
+	got = status()
+	require.Equal(t, authclients.StatusConfigured, got.Status)
+	require.True(t, got.RequiresUpstreamAuth)
+	require.Len(t, got.Clients, 2)
+
+	_, err := ti.service.UpdateAuthClient(ctx, &gen.UpdateAuthClientPayload{ID: first.String(), Enabled: new(false)})
 	require.NoError(t, err)
-	require.Equal(t, authclients.StatusSetupIncomplete, got.Status, "required with no client is incomplete setup, not no-auth")
-	require.Equal(t, before+1, auditCount(t, ti, audit.ActionMcpServerUpstreamAuthRequirementUpdate))
+	require.Equal(t, authclients.StatusConfigured, status().Status, "one enabled client of several is enough")
+
+	_, err = ti.service.UpdateAuthClient(ctx, &gen.UpdateAuthClientPayload{ID: second.String(), Enabled: new(false)})
+	require.NoError(t, err)
+	got = status()
+	require.Equal(t, authclients.StatusNoAuthRequired, got.Status, "with every client disabled the server needs none")
+	require.False(t, got.RequiresUpstreamAuth)
+
+	_, err = ti.service.UpdateAuthClient(ctx, &gen.UpdateAuthClientPayload{ID: second.String(), Enabled: new(true)})
+	require.NoError(t, err, "enabling a client is never refused by a stored requirement")
+	require.Equal(t, authclients.StatusConfigured, status().Status)
+
+	_, err = ti.service.DetachAuthClientFromMcpServer(ctx, &gen.DetachAuthClientFromMcpServerPayload{ID: second.String(), McpServerID: server.id.String()})
+	require.NoError(t, err)
+	got = status()
+	require.Equal(t, authclients.StatusNoAuthRequired, got.Status, "a detached client no longer counts")
+	require.Len(t, got.Clients, 1)
+}
+
+func TestMcpServerAuthenticationStatusIgnoresTheStoredRequirement(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	server := seedServer(t, ctx, ti.conn, ti.projectID, visibility.Private)
+	ctx = withOrgGrants(t, ctx, authz.ScopeOrgRead, authz.ScopeOrgAdmin)
+	queries := testrepo.New(ti.conn)
+
+	require.NoError(t, queries.SetMCPServerRequiresUpstreamAuthFixture(ctx, testrepo.SetMCPServerRequiresUpstreamAuthFixtureParams{ID: server.id, RequiresUpstreamAuth: pgtype.Bool{Bool: true, Valid: true}}))
+	got, err := ti.service.GetMcpServerAuthentication(ctx, &gen.GetMcpServerAuthenticationPayload{McpServerID: server.id.String()})
+	require.NoError(t, err)
+	require.Equal(t, authclients.StatusNoAuthRequired, got.Status)
+	require.False(t, got.RequiresUpstreamAuth)
 
 	clientID := seedStaticClient(t, ctx, ti.conn, ti.organizationID, ti.projectID, "Credential")
 	associate(t, ctx, ti.conn, ti.organizationID, server, clientID)
-
+	require.NoError(t, queries.SetMCPServerRequiresUpstreamAuthFixture(ctx, testrepo.SetMCPServerRequiresUpstreamAuthFixtureParams{ID: server.id, RequiresUpstreamAuth: pgtype.Bool{Bool: false, Valid: true}}))
 	got, err = ti.service.GetMcpServerAuthentication(ctx, &gen.GetMcpServerAuthenticationPayload{McpServerID: server.id.String()})
 	require.NoError(t, err)
 	require.Equal(t, authclients.StatusConfigured, got.Status)
-	require.Len(t, got.Clients, 1)
+	require.True(t, got.RequiresUpstreamAuth)
+}
 
-	_, err = ti.service.SetMcpServerUpstreamAuthRequirement(ctx, &gen.SetMcpServerUpstreamAuthRequirementPayload{McpServerID: server.id.String(), RequiresUpstreamAuth: false})
-	requireOopsCode(t, err, oops.CodeConflict)
+// Upstream credentials that no auth client records yet are incomplete setup:
+// the migration has not reached the server, which is never read as needing
+// no authentication.
+func TestMcpServerAuthenticationStatusTellsPendingSetupFromNoAuth(t *testing.T) {
+	t.Parallel()
 
-	_, err = ti.service.UpdateAuthClient(ctx, &gen.UpdateAuthClientPayload{ID: clientID.String(), Enabled: new(false)})
+	ctx, ti := newTestService(t)
+	server := seedServer(t, ctx, ti.conn, ti.projectID, visibility.Private)
+	ctx = withOrgGrants(t, ctx, authz.ScopeOrgRead, authz.ScopeOrgAdmin)
+	require.NoError(t, testrepo.New(ti.conn).CreateRemoteMCPCredentialHeaderFixture(ctx, testrepo.CreateRemoteMCPCredentialHeaderFixtureParams{RemoteMcpServerID: server.remoteID, Value: conv.ToPGText("sealed")}))
+
+	got, err := ti.service.GetMcpServerAuthentication(ctx, &gen.GetMcpServerAuthenticationPayload{McpServerID: server.id.String()})
 	require.NoError(t, err)
+	require.Equal(t, authclients.StatusSetupIncomplete, got.Status)
+	require.False(t, got.RequiresUpstreamAuth)
 
+	clientID := seedStaticClient(t, ctx, ti.conn, ti.organizationID, ti.projectID, "Credential")
+	associate(t, ctx, ti.conn, ti.organizationID, server, clientID)
+	_, err = ti.service.DetachAuthClientFromMcpServer(ctx, &gen.DetachAuthClientFromMcpServerPayload{ID: clientID.String(), McpServerID: server.id.String()})
+	require.NoError(t, err)
 	got, err = ti.service.GetMcpServerAuthentication(ctx, &gen.GetMcpServerAuthenticationPayload{McpServerID: server.id.String()})
 	require.NoError(t, err)
-	require.Equal(t, authclients.StatusSetupIncomplete, got.Status, "a disabled client does not complete setup")
+	require.Equal(t, authclients.StatusNoAuthRequired, got.Status, "an administrator's detach is a decision, not a pending migration")
+}
 
-	got, err = ti.service.SetMcpServerUpstreamAuthRequirement(ctx, &gen.SetMcpServerUpstreamAuthRequirementPayload{McpServerID: server.id.String(), RequiresUpstreamAuth: false})
+func TestSetMcpServerUpstreamAuthRequirementIgnoresTheRequest(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	server := seedServer(t, ctx, ti.conn, ti.projectID, visibility.Private)
+	ctx = withOrgGrants(t, ctx, authz.ScopeOrgRead, authz.ScopeOrgAdmin)
+
+	got, err := ti.service.SetMcpServerUpstreamAuthRequirement(ctx, &gen.SetMcpServerUpstreamAuthRequirementPayload{McpServerID: server.id.String(), RequiresUpstreamAuth: true})
 	require.NoError(t, err)
 	require.Equal(t, authclients.StatusNoAuthRequired, got.Status)
+	require.False(t, got.RequiresUpstreamAuth)
+
+	clientID := seedStaticClient(t, ctx, ti.conn, ti.organizationID, ti.projectID, "Credential")
+	associate(t, ctx, ti.conn, ti.organizationID, server, clientID)
+	got, err = ti.service.SetMcpServerUpstreamAuthRequirement(ctx, &gen.SetMcpServerUpstreamAuthRequirementPayload{McpServerID: server.id.String(), RequiresUpstreamAuth: false})
+	require.NoError(t, err, "declaring no auth with an enabled client is no longer refused")
+	require.Equal(t, authclients.StatusConfigured, got.Status)
+	require.True(t, got.RequiresUpstreamAuth)
+
+	stored, err := testrepo.New(ti.conn).GetMCPServerRequiresUpstreamAuthFixture(ctx, server.id)
+	require.NoError(t, err)
+	require.False(t, stored.Valid, "the request writes nothing")
 }
 
 func TestSetMcpServerUpstreamAuthRequirementRequiresOrgAdmin(t *testing.T) {
@@ -193,6 +278,78 @@ func TestSetMcpServerUpstreamAuthRequirementRequiresOrgAdmin(t *testing.T) {
 	ctx = withOrgGrants(t, ctx, authz.ScopeOrgRead)
 	_, err := ti.service.SetMcpServerUpstreamAuthRequirement(ctx, &gen.SetMcpServerUpstreamAuthRequirementPayload{McpServerID: server.id.String(), RequiresUpstreamAuth: true})
 	requireOopsCode(t, err, oops.CodeForbidden)
+}
+
+func TestSetHostedNoUpstreamRequiresExactServerWriteAndPreservesSignIn(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	q := authclientbackfill.New(ti.conn)
+	issuer := uuid.New()
+	require.NoError(t, q.SeedUserSessionIssuerFixture(ctx, authclientbackfill.SeedUserSessionIssuerFixtureParams{
+		ID: issuer, ProjectID: conv.ToNullUUID(ti.projectID), Slug: "hosted-sign-in",
+	}))
+	seed := func(slug string) uuid.UUID {
+		toolset, server := uuid.New(), uuid.New()
+		require.NoError(t, q.SeedToolsetFixture(ctx, authclientbackfill.SeedToolsetFixtureParams{ID: toolset, OrganizationID: ti.organizationID, ProjectID: ti.projectID, Name: slug, Slug: slug}))
+		require.NoError(t, q.SeedHostedMCPServerFixture(ctx, authclientbackfill.SeedHostedMCPServerFixtureParams{ID: server, ProjectID: ti.projectID, Slug: conv.ToPGText(slug), ToolsetID: conv.ToNullUUID(toolset)}))
+		require.NoError(t, q.SetServerUserSessionIssuerFixture(ctx, authclientbackfill.SetServerUserSessionIssuerFixtureParams{ID: server, UserSessionIssuerID: conv.ToNullUUID(issuer)}))
+		return server
+	}
+	server, sibling := seed("hosted-target"), seed("hosted-sibling")
+	reader := withOrgGrants(t, ctx, authz.ScopeOrgRead)
+	readStatus := func(id uuid.UUID) string {
+		t.Helper()
+		result, err := ti.service.GetMcpServerAuthentication(reader, &gen.GetMcpServerAuthenticationPayload{McpServerID: id.String()})
+		require.NoError(t, err)
+		shared, err := authclients.ReadServerAuthentication(ctx, ti.conn, ti.organizationID, id)
+		require.NoError(t, err)
+		require.Equal(t, result, shared)
+		statuses, err := authclients.ReadServerAuthenticationStatuses(ctx, ti.conn, ti.organizationID, ti.projectID, []uuid.UUID{server, sibling})
+		require.NoError(t, err)
+		require.Equal(t, result.Status, statuses[id])
+		return result.Status
+	}
+	require.Equal(t, authclients.StatusSetupIncomplete, readStatus(server))
+	payload := &gen.SetMcpServerUpstreamAuthRequirementPayload{McpServerID: server.String(), RequiresUpstreamAuth: false}
+	_, err := ti.service.SetMcpServerUpstreamAuthRequirement(withOrgGrants(t, ctx, authz.ScopeOrgAdmin), payload)
+	requireOopsCode(t, err, oops.CodeForbidden)
+	admin := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeOrgAdmin, ti.organizationID), authz.NewGrant(authz.ScopeMCPWrite, server.String()))
+	got, err := ti.service.SetMcpServerUpstreamAuthRequirement(admin, payload)
+	require.NoError(t, err)
+	require.Equal(t, authclients.StatusNoAuthRequired, got.Status)
+	require.Equal(t, authclients.StatusNoAuthRequired, readStatus(server))
+	require.Equal(t, authclients.StatusSetupIncomplete, readStatus(sibling))
+	rows := mcpserversrepo.New(ti.conn)
+	for _, id := range []uuid.UUID{server, sibling} {
+		row, err := rows.GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: id, ProjectID: ti.projectID})
+		require.NoError(t, err)
+		require.Equal(t, conv.ToNullUUID(issuer), row.UserSessionIssuerID)
+		require.Equal(t, id == server, row.RequiresUpstreamAuth.Valid)
+		require.False(t, row.RequiresUpstreamAuth.Bool)
+	}
+	otherOrg, otherProject := seedOtherOrganization(t, ctx, ti.conn)
+	other := uuid.New()
+	require.NoError(t, q.SeedToolsetFixture(ctx, authclientbackfill.SeedToolsetFixtureParams{ID: other, OrganizationID: otherOrg, ProjectID: otherProject, Name: "other", Slug: "other"}))
+	require.NoError(t, q.SeedHostedMCPServerFixture(ctx, authclientbackfill.SeedHostedMCPServerFixtureParams{ID: other, ProjectID: otherProject, Slug: conv.ToPGText("other"), ToolsetID: conv.ToNullUUID(other)}))
+	_, err = ti.service.SetMcpServerUpstreamAuthRequirement(admin, &gen.SetMcpServerUpstreamAuthRequirementPayload{McpServerID: other.String(), RequiresUpstreamAuth: false})
+	requireOopsCode(t, err, oops.CodeNotFound)
+
+	provider, registration := uuid.New(), uuid.New()
+	require.NoError(t, q.SeedRemoteSessionIssuerFixture(ctx, authclientbackfill.SeedRemoteSessionIssuerFixtureParams{ID: provider, ProjectID: conv.ToNullUUID(ti.projectID), Slug: "hosted-provider", Issuer: "https://provider.example.com", Name: conv.ToPGText("Hosted provider")}))
+	require.NoError(t, q.SeedRemoteSessionClientFixture(ctx, authclientbackfill.SeedRemoteSessionClientFixtureParams{ID: registration, ProjectID: conv.ToNullUUID(ti.projectID), OrganizationID: conv.ToPGText(ti.organizationID), RemoteSessionIssuerID: provider, ClientID: "hosted-client", CredentialOwner: "subject", TokenEndpointAuthMethod: conv.ToPGText("none")}))
+	_, err = q.SeedAssociationFixture(ctx, authclientbackfill.SeedAssociationFixtureParams{ProjectID: ti.projectID, OrganizationID: ti.organizationID, McpServerID: server, RemoteSessionClientID: registration})
+	require.NoError(t, err)
+	require.NoError(t, q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{ID: server, RequiresUpstreamAuth: pgtype.Bool{Bool: true, Valid: true}}))
+	_, err = ti.service.SetMcpServerUpstreamAuthRequirement(admin, payload)
+	requireOopsCode(t, err, oops.CodeConflict)
+	stored, err := testrepo.New(ti.conn).GetMCPServerRequiresUpstreamAuthFixture(ctx, server)
+	require.NoError(t, err)
+	require.Equal(t, pgtype.Bool{Bool: true, Valid: true}, stored)
+	require.Equal(t, authclients.StatusConfigured, readStatus(server))
+	require.NoError(t, testrepo.New(ti.conn).ForceSoftDeleteRemoteSessionIssuerFixture(ctx, provider))
+	require.Equal(t, authclients.StatusSetupIncomplete, readStatus(server))
+
+	require.EqualValues(t, 1, auditCount(t, ti, audit.ActionMcpServerUpstreamAuthRequirementUpdate))
 }
 
 func auditCount(t *testing.T, ti *testInstance, action audit.Action) int64 {
@@ -250,26 +407,4 @@ func TestLegacyKeysCannotManageAuthClients(t *testing.T) {
 			requireOopsCode(t, err, oops.CodeForbidden)
 		})
 	}
-}
-
-func TestEnablingAuthClientRespectsServersWithoutUpstreamAuth(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	server := seedServer(t, ctx, ti.conn, ti.projectID, visibility.Private)
-	ctx = withOrgGrants(t, ctx, authz.ScopeOrgRead, authz.ScopeOrgAdmin)
-
-	clientID := seedStaticClient(t, ctx, ti.conn, ti.organizationID, ti.projectID, "Credential")
-	associate(t, ctx, ti.conn, ti.organizationID, server, clientID)
-
-	_, err := ti.service.UpdateAuthClient(ctx, &gen.UpdateAuthClientPayload{ID: clientID.String(), Enabled: new(false)})
-	require.NoError(t, err)
-	_, err = ti.service.SetMcpServerUpstreamAuthRequirement(ctx, &gen.SetMcpServerUpstreamAuthRequirementPayload{McpServerID: server.id.String(), RequiresUpstreamAuth: false})
-	require.NoError(t, err)
-
-	_, err = ti.service.UpdateAuthClient(ctx, &gen.UpdateAuthClientPayload{ID: clientID.String(), Enabled: new(true)})
-	requireOopsCode(t, err, oops.CodeConflict)
-
-	_, err = ti.service.UpdateAuthClient(ctx, &gen.UpdateAuthClientPayload{ID: clientID.String(), Name: new("Renamed")})
-	require.NoError(t, err, "a disabled client can still be renamed")
 }

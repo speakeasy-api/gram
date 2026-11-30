@@ -9,10 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/trace"
 	goahttp "goa.design/goa/v3/http"
@@ -42,8 +42,14 @@ const (
 	StatusConfigured      = "configured"
 	StatusSetupIncomplete = "setup_incomplete"
 	StatusNoAuthRequired  = "no_auth_required"
-	StatusUndecided       = "undecided"
 )
+
+// ManageAuthClientPermission is the single authorization check governing
+// creation, modification, header rotation, server attachment, and audience
+// updates on typed auth clients (including slack_app clients).
+func ManageAuthClientPermission(org authz.OrgRef) authz.Check {
+	return org.Admin()
+}
 
 type Service struct {
 	tracer trace.Tracer
@@ -95,7 +101,7 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 }
 
 func (s *Service) ListAuthClients(ctx context.Context, payload *gen.ListAuthClientsPayload) (*gen.ListAuthClientsResult, error) {
-	authCtx, logger, err := s.require(ctx, authz.ScopeOrgRead)
+	authCtx, logger, err := s.require(ctx, authz.OrgRef.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +145,7 @@ func (s *Service) ListAuthClients(ctx context.Context, payload *gen.ListAuthClie
 }
 
 func (s *Service) GetAuthClient(ctx context.Context, payload *gen.GetAuthClientPayload) (*types.AuthClient, error) {
-	authCtx, logger, err := s.require(ctx, authz.ScopeOrgRead)
+	authCtx, logger, err := s.require(ctx, authz.OrgRef.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +168,7 @@ func (s *Service) GetAuthClient(ctx context.Context, payload *gen.GetAuthClientP
 }
 
 func (s *Service) UpdateAuthClient(ctx context.Context, payload *gen.UpdateAuthClientPayload) (*types.AuthClient, error) {
-	authCtx, logger, err := s.require(ctx, authz.ScopeOrgAdmin)
+	authCtx, logger, err := s.require(ctx, ManageAuthClientPermission)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +185,7 @@ func (s *Service) UpdateAuthClient(ctx context.Context, payload *gen.UpdateAuthC
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
 	queries := repo.New(dbtx)
-	existing, servers, err := lockAuthClientForUpdate(ctx, dbtx, authCtx.ActiveOrganizationID, clientID)
+	existing, err := lockAuthClientForUpdate(ctx, dbtx, authCtx.ActiveOrganizationID, clientID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeNotFound, err, "auth client not found").LogError(ctx, logger)
@@ -196,16 +202,6 @@ func (s *Service) UpdateAuthClient(ctx context.Context, payload *gen.UpdateAuthC
 	enabled := conv.PtrValOr(payload.Enabled, existing.Enabled)
 	if name == existing.Name && enabled == existing.Enabled {
 		return before, nil
-	}
-
-	if enabled && !existing.Enabled {
-		// Offering servers were locked before the client, matching preparation
-		// and upstream requirement writers. Their requirements remain stable.
-		for _, srv := range servers {
-			if srv.RequiresUpstreamAuth.Valid && !srv.RequiresUpstreamAuth.Bool {
-				return nil, oops.E(oops.CodeConflict, nil, "a server that offers this auth client declares that its upstream needs no authentication; change that declaration or detach the client before enabling it").LogError(ctx, logger)
-			}
-		}
 	}
 
 	updated, err := queries.UpdateAuthClient(ctx, repo.UpdateAuthClientParams{
@@ -257,7 +253,7 @@ func (s *Service) UpdateAuthClient(ctx context.Context, payload *gen.UpdateAuthC
 }
 
 func (s *Service) DetachAuthClientFromMcpServer(ctx context.Context, payload *gen.DetachAuthClientFromMcpServerPayload) (*types.AuthClient, error) {
-	authCtx, logger, err := s.require(ctx, authz.ScopeOrgAdmin)
+	authCtx, logger, err := s.require(ctx, ManageAuthClientPermission)
 	if err != nil {
 		return nil, err
 	}
@@ -286,30 +282,11 @@ func (s *Service) DetachAuthClientFromMcpServer(ctx context.Context, payload *ge
 		return nil, oops.E(oops.CodeUnexpected, err, "lock auth client").LogError(ctx, logger)
 	}
 
-	detached, err := queries.DetachAuthClientFromServer(ctx, repo.DetachAuthClientFromServerParams{
-		AuthClientID:   clientID,
-		McpServerID:    serverID,
-		OrganizationID: authCtx.ActiveOrganizationID,
-	})
-	if err != nil {
+	if err := DetachMcpServer(ctx, dbtx, s.audit, authCtx, client, serverID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeNotFound, err, "the mcp server does not offer this auth client").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "detach auth client from mcp server").LogError(ctx, logger)
-	}
-
-	if err := s.audit.LogAuthClientDetachMcpServer(ctx, dbtx, audit.LogAuthClientMcpServerEvent{
-		OrganizationID:   authCtx.ActiveOrganizationID,
-		ProjectID:        detached.ProjectID,
-		Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
-		ActorDisplayName: authCtx.Email,
-		ActorSlug:        nil,
-		AuthClientURN:    urn.NewAuthClient(client.ID),
-		AuthClientName:   client.Name,
-		McpServerURN:     urn.NewMcpServer(serverID),
-		McpServerName:    detached.McpServerName.String,
-	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "log auth client detach").LogError(ctx, logger)
 	}
 
 	view, err := s.view(ctx, queries, authCtx.ActiveOrganizationID, client, logger)
@@ -325,7 +302,7 @@ func (s *Service) DetachAuthClientFromMcpServer(ctx context.Context, payload *ge
 }
 
 func (s *Service) GetMcpServerAuthentication(ctx context.Context, payload *gen.GetMcpServerAuthenticationPayload) (*types.McpServerAuthentication, error) {
-	authCtx, logger, err := s.require(ctx, authz.ScopeOrgRead)
+	authCtx, logger, err := s.require(ctx, authz.OrgRef.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -344,11 +321,11 @@ func (s *Service) GetMcpServerAuthentication(ctx context.Context, payload *gen.G
 		return nil, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, logger)
 	}
 
-	return s.serverAuthentication(ctx, queries, authCtx.ActiveOrganizationID, server.ID, server.ProjectID, server.Visibility, server.RequiresUpstreamAuth, logger)
+	return s.serverAuthentication(ctx, queries, authCtx.ActiveOrganizationID, server, logger)
 }
 
 func (s *Service) SetMcpServerUpstreamAuthRequirement(ctx context.Context, payload *gen.SetMcpServerUpstreamAuthRequirementPayload) (*types.McpServerAuthentication, error) {
-	authCtx, logger, err := s.require(ctx, authz.ScopeOrgAdmin)
+	authCtx, logger, err := s.require(ctx, authz.OrgRef.Admin)
 	if err != nil {
 		return nil, err
 	}
@@ -358,84 +335,27 @@ func (s *Service) SetMcpServerUpstreamAuthRequirement(ctx context.Context, paylo
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid mcp server id").LogError(ctx, logger)
 	}
 
-	dbtx, err := s.db.Begin(ctx)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, logger)
-	}
-	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
-
-	queries := repo.New(dbtx)
-	server, err := queries.LockOrganizationMCPServer(ctx, repo.LockOrganizationMCPServerParams{ID: serverID, OrganizationID: authCtx.ActiveOrganizationID})
+	queries := repo.New(s.db)
+	server, err := queries.GetOrganizationMCPServer(ctx, repo.GetOrganizationMCPServerParams{ID: serverID, OrganizationID: authCtx.ActiveOrganizationID})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeNotFound, err, "mcp server not found").LogError(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lock mcp server").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, logger)
 	}
 	if server.ToolsetID.Valid {
-		return nil, oops.E(oops.CodeBadRequest, nil, "hosted toolsets keep their own authentication; their upstream requirement cannot be set").LogError(ctx, logger)
+		if payload.RequiresUpstreamAuth {
+			return nil, oops.E(oops.CodeBadRequest, nil, "Assign an upstream registration to require authentication for this hosted server.").LogWarn(ctx, logger)
+		}
+		return s.setHostedNoUpstream(ctx, logger, authCtx, server.ProjectID, server.ID)
 	}
 
-	required := payload.RequiresUpstreamAuth
-	if !required {
-		clients, err := queries.ListServerAuthClients(ctx, repo.ListServerAuthClientsParams{
-			McpServerID:    server.ID,
-			ProjectID:      server.ProjectID,
-			OrganizationID: authCtx.ActiveOrganizationID,
-		})
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "list server auth clients").LogError(ctx, logger)
-		}
-		for _, c := range clients {
-			if c.Enabled {
-				return nil, oops.E(oops.CodeConflict, nil, "the server still offers enabled auth clients; detach or disable them before declaring that its upstream needs no authentication").LogError(ctx, logger)
-			}
-		}
-	}
-
-	if !server.RequiresUpstreamAuth.Valid || server.RequiresUpstreamAuth.Bool != required {
-		updated, err := queries.SetMCPServerRequiresUpstreamAuth(ctx, repo.SetMCPServerRequiresUpstreamAuthParams{
-			RequiresUpstreamAuth: pgtype.Bool{Bool: required, Valid: true},
-			ID:                   server.ID,
-			ProjectID:            server.ProjectID,
-			OrganizationID:       authCtx.ActiveOrganizationID,
-		})
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "set mcp server upstream auth requirement").LogError(ctx, logger)
-		}
-		if updated == 0 {
-			return nil, oops.E(oops.CodeNotFound, nil, "mcp server not found").LogError(ctx, logger)
-		}
-
-		if err := s.audit.LogMcpServerUpstreamAuthRequirementUpdate(ctx, dbtx, audit.LogMcpServerUpstreamAuthRequirementUpdateEvent{
-			OrganizationID:   authCtx.ActiveOrganizationID,
-			ProjectID:        server.ProjectID,
-			Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
-			ActorDisplayName: authCtx.Email,
-			ActorSlug:        nil,
-			McpServerURN:     urn.NewMcpServer(server.ID),
-			McpServerName:    server.Name.String,
-			McpServerSlug:    server.Slug.String,
-			RequiredBefore:   conv.FromPGBool[bool](server.RequiresUpstreamAuth),
-			RequiredAfter:    required,
-		}); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "log mcp server upstream auth requirement").LogError(ctx, logger)
-		}
-	}
-
-	view, err := s.serverAuthentication(ctx, queries, authCtx.ActiveOrganizationID, server.ID, server.ProjectID, server.Visibility, pgtype.Bool{Bool: required, Valid: true}, logger)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := dbtx.Commit(ctx); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
-	}
-
-	return view, nil
+	// The requested requirement is ignored: whether the upstream needs
+	// authentication follows from the enabled auth clients the server offers.
+	return s.serverAuthentication(ctx, queries, authCtx.ActiveOrganizationID, server, logger)
 }
 
-func (s *Service) require(ctx context.Context, scope authz.Scope) (*contextvalues.AuthContext, *slog.Logger, error) {
+func (s *Service) require(ctx context.Context, permission func(authz.OrgRef) authz.Check) (*contextvalues.AuthContext, *slog.Logger, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ActiveOrganizationID == "" {
 		return nil, nil, oops.C(oops.CodeUnauthorized)
@@ -451,15 +371,15 @@ func (s *Service) require(ctx context.Context, scope authz.Scope) (*contextvalue
 		return nil, nil, oops.E(oops.CodeForbidden, nil, "legacy API keys cannot manage the organization's auth clients").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.Check{Scope: scope, ResourceKind: "", ResourceID: authCtx.ActiveOrganizationID, Dimensions: nil}); err != nil {
+	if err := s.authz.Require(ctx, permission(authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)))); err != nil {
 		return nil, nil, err
 	}
 
 	return authCtx, logger, nil
 }
 
-func (s *Service) serverAuthentication(ctx context.Context, queries *repo.Queries, organizationID string, serverID, projectID uuid.UUID, serverVisibility string, requires pgtype.Bool, logger *slog.Logger) (*types.McpServerAuthentication, error) {
-	view, err := serverAuthenticationView(ctx, queries, organizationID, serverID, projectID, serverVisibility, requires)
+func (s *Service) serverAuthentication(ctx context.Context, queries *repo.Queries, organizationID string, server repo.ListOrganizationMCPServersByIDRow, logger *slog.Logger) (*types.McpServerAuthentication, error) {
+	view, err := serverAuthenticationView(ctx, queries, organizationID, server)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "read server authentication").LogError(ctx, logger)
 	}
@@ -476,13 +396,66 @@ func ReadServerAuthentication(ctx context.Context, db repo.DBTX, organizationID 
 	if err != nil {
 		return nil, fmt.Errorf("get mcp server: %w", err)
 	}
-	return serverAuthenticationView(ctx, queries, organizationID, server.ID, server.ProjectID, server.Visibility, server.RequiresUpstreamAuth)
+	return serverAuthenticationView(ctx, queries, organizationID, server)
 }
 
-func serverAuthenticationView(ctx context.Context, queries *repo.Queries, organizationID string, serverID, projectID uuid.UUID, serverVisibility string, requires pgtype.Bool) (*types.McpServerAuthentication, error) {
+// ReadServerAuthenticationStatuses derives the same status as an
+// individual server read, without fetching any credential metadata.
+func ReadServerAuthenticationStatuses(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, serverIDs []uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := repo.New(db).ListOrganizationMCPServersByID(ctx, repo.ListOrganizationMCPServersByIDParams{
+		OrganizationID: organizationID, Ids: serverIDs, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list organization MCP server statuses: %w", err)
+	}
+	statuses := make(map[uuid.UUID]string, len(rows))
+	for _, row := range rows {
+		statuses[row.ID] = serverAuthenticationStatus(row, row.OffersEnabledClient)
+	}
+	return statuses, nil
+}
+
+// upstreamAuthStatus is a server's upstream authentication status: configured
+// when it offers an enabled auth client, setup_incomplete when it has upstream
+// credentials and no auth-client link has ever existed, live or detached, and
+// no_auth_required otherwise.
+func upstreamAuthStatus(offersEnabledClient, pending bool) string {
+	switch {
+	case offersEnabledClient:
+		return StatusConfigured
+	case pending:
+		return StatusSetupIncomplete
+	default:
+		return StatusNoAuthRequired
+	}
+}
+
+// serverAuthenticationStatus uses hosting placement, not typed offers, for hosted servers.
+func serverAuthenticationStatus(server repo.ListOrganizationMCPServersByIDRow, offersEnabledClient bool) string {
+	if !server.ToolsetID.Valid {
+		return upstreamAuthStatus(offersEnabledClient, server.UpstreamAuthPending)
+	}
+	switch {
+	case server.HostedPlacements == 1 && server.ReachableHostedPlacements == 1 && server.HasSignIn:
+		return StatusConfigured
+	case server.HostedPlacements == 0 && !server.HostedRequiresAssignment:
+		return StatusNoAuthRequired
+	default:
+		return StatusSetupIncomplete
+	}
+}
+
+func serverAuthenticationView(ctx context.Context, queries *repo.Queries, organizationID string, server repo.ListOrganizationMCPServersByIDRow) (*types.McpServerAuthentication, error) {
+	if server.ToolsetID.Valid {
+		status := serverAuthenticationStatus(server, false)
+		return &types.McpServerAuthentication{
+			McpServerID: server.ID.String(), ProjectID: server.ProjectID.String(), Public: server.Visibility == visibility.Public,
+			RequiresUpstreamAuth: status == StatusConfigured, Status: status, Clients: []*types.AuthClient{},
+		}, nil
+	}
 	clients, err := queries.ListServerAuthClients(ctx, repo.ListServerAuthClientsParams{
-		McpServerID:    serverID,
-		ProjectID:      projectID,
+		McpServerID:    server.ID,
+		ProjectID:      server.ProjectID,
 		OrganizationID: organizationID,
 	})
 	if err != nil {
@@ -494,32 +467,16 @@ func serverAuthenticationView(ctx context.Context, queries *repo.Queries, organi
 		return nil, err
 	}
 
+	status := serverAuthenticationStatus(server, slices.ContainsFunc(clients, func(c repo.McpAuthClient) bool { return c.Enabled }))
+
 	return &types.McpServerAuthentication{
-		McpServerID:          serverID.String(),
-		ProjectID:            projectID.String(),
-		Public:               serverVisibility == visibility.Public,
-		RequiresUpstreamAuth: conv.FromPGBool[bool](requires),
-		Status:               upstreamAuthStatus(requires, clients),
+		McpServerID:          server.ID.String(),
+		ProjectID:            server.ProjectID.String(),
+		Public:               server.Visibility == visibility.Public,
+		RequiresUpstreamAuth: status == StatusConfigured,
+		Status:               status,
 		Clients:              views,
 	}, nil
-}
-
-// upstreamAuthStatus separates a server that explicitly needs no
-// authentication from one that needs it and offers no usable client: having
-// no clients is never read as needing none.
-func upstreamAuthStatus(requires pgtype.Bool, clients []repo.McpAuthClient) string {
-	switch {
-	case !requires.Valid:
-		return StatusUndecided
-	case !requires.Bool:
-		return StatusNoAuthRequired
-	}
-	for _, c := range clients {
-		if c.Enabled {
-			return StatusConfigured
-		}
-	}
-	return StatusSetupIncomplete
 }
 
 func (s *Service) view(ctx context.Context, queries *repo.Queries, organizationID string, client repo.McpAuthClient, logger *slog.Logger) (*types.AuthClient, error) {

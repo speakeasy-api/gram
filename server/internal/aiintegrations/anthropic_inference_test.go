@@ -9,11 +9,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	gen "github.com/speakeasy-api/gram/server/gen/ai_integrations"
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	"github.com/speakeasy-api/gram/server/internal/aiintegrations/repo"
+	"github.com/speakeasy-api/gram/server/internal/anthropicinference"
 	auditrepo "github.com/speakeasy-api/gram/server/internal/audit/repo"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,7 +31,7 @@ func TestInferenceSetupLifecycle(t *testing.T) {
 	require.NotNil(t, pending.ID)
 	require.False(t, pending.Enabled)
 	require.False(t, pending.HasSigningSecret)
-	resolver := NewAnthropicInferenceResolver(conn, service.store.enc)
+	resolver := NewAnthropicInferenceResolver(conn, service.store.keys)
 	binding, err := resolver.Resolve(ctx, *pending.ID)
 	require.NoError(t, err)
 	require.Equal(t, orgID, binding.OrganizationID)
@@ -45,7 +48,7 @@ func TestInferenceSetupLifecycle(t *testing.T) {
 	require.True(t, saved.HasSigningSecret)
 	row, err := service.store.repo.GetAnthropicInferenceConfig(ctx, orgID)
 	require.NoError(t, err)
-	require.NotContains(t, row.ApiKeyEncrypted, secret)
+	require.NotContains(t, row.ApiKeyEncrypted.String, secret)
 	require.NotContains(t, *saved.WebhookPath, secret)
 	binding, err = resolver.Resolve(ctx, *saved.ID)
 	require.NoError(t, err)
@@ -79,20 +82,20 @@ func TestInferenceRotationExpiresPreviousSecret(t *testing.T) {
 	rotated, err := service.UpsertAnthropicInferenceConfig(ctx, &gen.UpsertAnthropicInferenceConfigPayload{SigningSecret: &second})
 	require.NoError(t, err)
 	require.Equal(t, saved.ID, rotated.ID)
-	resolver := NewAnthropicInferenceResolver(conn, service.store.enc)
+	resolver := NewAnthropicInferenceResolver(conn, service.store.keys)
 	binding, err := resolver.Resolve(ctx, *saved.ID)
 	require.NoError(t, err)
 	require.Equal(t, []string{second, first}, binding.SigningSecrets)
 	row, err := service.store.repo.GetAnthropicInferenceConfig(ctx, orgID)
 	require.NoError(t, err)
-	secrets, err := decryptInferenceSecrets(service.store.enc, row.ApiKeyEncrypted)
+	secrets, err := decryptInferenceSecrets(ctx, service.store.keys, nil, row)
 	require.NoError(t, err)
 	secrets.PreviousExpiresAt = time.Now().Add(-time.Minute)
 	plaintext, err := json.Marshal(secrets)
 	require.NoError(t, err)
-	ciphertext, err := service.store.enc.Encrypt(plaintext)
+	ciphertext, err := testenv.NewEncryptionClient(t).Encrypt(plaintext)
 	require.NoError(t, err)
-	_, err = service.store.repo.UpdateAnthropicInferenceConfig(ctx, repo.UpdateAnthropicInferenceConfigParams{ID: row.ID, OrganizationID: orgID, ProjectID: row.ProjectID, ApiKeyEncrypted: ciphertext, Enabled: true})
+	_, err = service.store.repo.UpdateAnthropicInferenceConfig(ctx, repo.UpdateAnthropicInferenceConfigParams{PlatformCopy: conv.ToPGText(ciphertext), OrgCopy: pgtype.Text{String: "", Valid: false}, Enabled: true, ID: row.ID, OrganizationID: orgID, ProjectID: row.ProjectID, DecidedGeneration: 0})
 	require.NoError(t, err)
 	binding, err = resolver.Resolve(ctx, *saved.ID)
 	require.NoError(t, err)
@@ -132,7 +135,7 @@ func TestInferenceResolverRejectsDeletedProject(t *testing.T) {
 	ctx, conn, service, _ := newInferenceTestService(t)
 	saved, err := service.UpsertAnthropicInferenceConfig(ctx, &gen.UpsertAnthropicInferenceConfigPayload{})
 	require.NoError(t, err)
-	resolver := NewAnthropicInferenceResolver(conn, service.store.enc)
+	resolver := NewAnthropicInferenceResolver(conn, service.store.keys)
 	binding, err := resolver.Resolve(ctx, *saved.ID)
 	require.NoError(t, err)
 	require.NotEqual(t, uuid.Nil, binding.ProjectID)
@@ -140,6 +143,49 @@ func TestInferenceResolverRejectsDeletedProject(t *testing.T) {
 	require.NoError(t, err)
 	_, err = resolver.Resolve(ctx, *saved.ID)
 	require.Error(t, err)
+}
+
+func TestInferenceResolverReportsDisabledOrganization(t *testing.T) {
+	t.Parallel()
+	ctx, conn, service, orgID := newInferenceTestService(t)
+	saved, err := service.UpsertAnthropicInferenceConfig(ctx, &gen.UpsertAnthropicInferenceConfigPayload{})
+	require.NoError(t, err)
+	resolver := NewAnthropicInferenceResolver(conn, service.store.keys)
+
+	_, err = adminrepo.New(conn).AdminDisableOrganization(ctx, orgID)
+	require.NoError(t, err)
+	binding, err := resolver.Resolve(ctx, *saved.ID)
+	require.NoError(t, err, "the binding still resolves so the webhook can verify the signature before denying")
+	require.True(t, binding.OrganizationDisabled)
+
+	_, err = adminrepo.New(conn).AdminEnableOrganization(ctx, orgID)
+	require.NoError(t, err)
+	binding, err = resolver.Resolve(ctx, *saved.ID)
+	require.NoError(t, err)
+	require.False(t, binding.OrganizationDisabled)
+	require.Equal(t, orgID, binding.OrganizationID)
+}
+
+// Switching the integration off yields not found, except while the
+// organization is disabled, when signed requests must still reach the deny.
+func TestInferenceResolverDisabledOrganizationOverridesSwitchedOffIntegration(t *testing.T) {
+	t.Parallel()
+	ctx, conn, service, orgID := newInferenceTestService(t)
+	secret := "whsec_" + base64.StdEncoding.EncodeToString([]byte("EXAMPLE-inference-secret-off"))
+	enabled := false
+	saved, err := service.UpsertAnthropicInferenceConfig(ctx, &gen.UpsertAnthropicInferenceConfigPayload{SigningSecret: &secret, Enabled: &enabled})
+	require.NoError(t, err)
+	resolver := NewAnthropicInferenceResolver(conn, service.store.keys)
+
+	_, err = resolver.Resolve(ctx, *saved.ID)
+	require.ErrorIs(t, err, anthropicinference.ErrIntegrationUnavailable)
+
+	_, err = adminrepo.New(conn).AdminDisableOrganization(ctx, orgID)
+	require.NoError(t, err)
+	binding, err := resolver.Resolve(ctx, *saved.ID)
+	require.NoError(t, err)
+	require.True(t, binding.OrganizationDisabled)
+	require.Equal(t, []string{secret}, binding.SigningSecrets)
 }
 
 func TestInferenceRapidRotationsPreserveOriginalExpiry(t *testing.T) {
@@ -154,13 +200,13 @@ func TestInferenceRapidRotationsPreserveOriginalExpiry(t *testing.T) {
 		saved, err = service.UpsertAnthropicInferenceConfig(ctx, &gen.UpsertAnthropicInferenceConfigPayload{SigningSecret: &key, Enabled: conv.PtrEmpty(true)})
 		require.NoError(t, err)
 	}
-	resolver := NewAnthropicInferenceResolver(conn, service.store.enc)
+	resolver := NewAnthropicInferenceResolver(conn, service.store.keys)
 	binding, err := resolver.Resolve(ctx, *saved.ID)
 	require.NoError(t, err)
 	require.ElementsMatch(t, keys, binding.SigningSecrets)
 	row, err := service.store.repo.GetAnthropicInferenceConfig(ctx, orgID)
 	require.NoError(t, err)
-	secrets, err := decryptInferenceSecrets(service.store.enc, row.ApiKeyEncrypted)
+	secrets, err := decryptInferenceSecrets(ctx, service.store.keys, nil, row)
 	require.NoError(t, err)
 	require.Len(t, secrets.Overlap, 1)
 	originalExpiry := secrets.Overlap[0].ExpiresAt

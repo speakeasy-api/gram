@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -76,6 +77,9 @@ type Input struct {
 
 	// TracerProvider traces the risk policy cleanup the delete runs.
 	TracerProvider trace.TracerProvider
+
+	// Logger records the gateway bindings the delete removes or keeps.
+	Logger *slog.Logger
 }
 
 // Result is the tombstoned server, how many plugin attachments it lost, and
@@ -89,7 +93,7 @@ type Result struct {
 
 // Tombstone soft-deletes a locked server and its attachments; the caller audits the server delete.
 func Tombstone(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, locked Locked, input Input) (Result, error) {
-	if tx == nil || auditLogger == nil || input.TracerProvider == nil || input.OrganizationID == "" || input.ProjectID == uuid.Nil || !hasActor(ctx, input) {
+	if tx == nil || auditLogger == nil || input.TracerProvider == nil || input.Logger == nil || input.OrganizationID == "" || input.ProjectID == uuid.Nil || !hasActor(ctx, input) {
 		return Result{}, errors.New("invalid MCP server tombstone input")
 	}
 	actor := auditActor(ctx, input)

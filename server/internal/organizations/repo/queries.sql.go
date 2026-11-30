@@ -165,6 +165,40 @@ func (q *Queries) AttributePartnerSignup(ctx context.Context, arg AttributePartn
 	return result.RowsAffected(), nil
 }
 
+const backdateOrganizationCreatedAtForTest = `-- name: BackdateOrganizationCreatedAtForTest :exec
+UPDATE organization_metadata
+SET created_at = $1
+WHERE id = $2
+`
+
+type BackdateOrganizationCreatedAtForTestParams struct {
+	CreatedAt pgtype.Timestamptz
+	ID        string
+}
+
+func (q *Queries) BackdateOrganizationCreatedAtForTest(ctx context.Context, arg BackdateOrganizationCreatedAtForTestParams) error {
+	_, err := q.db.Exec(ctx, backdateOrganizationCreatedAtForTest, arg.CreatedAt, arg.ID)
+	return err
+}
+
+const backdateOrganizationUserRelationshipForTest = `-- name: BackdateOrganizationUserRelationshipForTest :exec
+UPDATE organization_user_relationships
+SET created_at = $1
+WHERE organization_id = $2
+  AND user_id = $3
+`
+
+type BackdateOrganizationUserRelationshipForTestParams struct {
+	CreatedAt      pgtype.Timestamptz
+	OrganizationID string
+	UserID         pgtype.Text
+}
+
+func (q *Queries) BackdateOrganizationUserRelationshipForTest(ctx context.Context, arg BackdateOrganizationUserRelationshipForTestParams) error {
+	_, err := q.db.Exec(ctx, backdateOrganizationUserRelationshipForTest, arg.CreatedAt, arg.OrganizationID, arg.UserID)
+	return err
+}
+
 const clearOnboardingDefaultPlaybook = `-- name: ClearOnboardingDefaultPlaybook :exec
 UPDATE onboarding_playbooks
 SET is_default = false, updated_at = clock_timestamp()
@@ -334,6 +368,7 @@ INSERT INTO organization_metadata (
     workos_updated_at,
     workos_last_event_id,
     verified_domains,
+    whitelisted,
     default_host
 ) VALUES (
     $1,
@@ -343,6 +378,7 @@ INSERT INTO organization_metadata (
     $5,
     $6,
     $7::text[],
+    TRUE,
     $8::text
 )
 RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, created_at, updated_at, disabled_at, (xmax = 0) AS inserted
@@ -636,6 +672,36 @@ func (q *Queries) DeleteOrganizationUserRelationship(ctx context.Context, arg De
 	return err
 }
 
+const deleteRetiredOnboardingPlaybookSteps = `-- name: DeleteRetiredOnboardingPlaybookSteps :execrows
+DELETE FROM onboarding_playbook_steps ps
+USING onboarding_steps s
+WHERE s.id = ps.step_id
+  AND s.slug = ANY($1::text[])
+  AND EXISTS (
+      SELECT 1
+      FROM onboarding_playbook_steps listed
+      JOIN onboarding_steps successor ON successor.id = listed.step_id
+      WHERE listed.playbook_id = ps.playbook_id
+        AND successor.slug = $2::text
+        AND successor.deleted_at IS NULL
+  )
+`
+
+type DeleteRetiredOnboardingPlaybookStepsParams struct {
+	RetiredSlugs  []string
+	SuccessorSlug string
+}
+
+// Drops the retired slugs' steps from every playbook that lists the successor
+// slug. After the repoint, that is every playbook that listed one.
+func (q *Queries) DeleteRetiredOnboardingPlaybookSteps(ctx context.Context, arg DeleteRetiredOnboardingPlaybookStepsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRetiredOnboardingPlaybookSteps, arg.RetiredSlugs, arg.SuccessorSlug)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const disableOrganizationByWorkosID = `-- name: DisableOrganizationByWorkosID :execrows
 UPDATE organization_metadata
 SET disabled_at = COALESCE(disabled_at, clock_timestamp()),
@@ -658,6 +724,88 @@ func (q *Queries) DisableOrganizationByWorkosID(ctx context.Context, arg Disable
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const disableOrganizationOverUserCap = `-- name: DisableOrganizationOverUserCap :one
+UPDATE organization_metadata AS target
+SET disabled_at = clock_timestamp(),
+    updated_at = clock_timestamp()
+WHERE target.id = $1
+  AND target.disabled_at IS NULL
+  AND target.creation_source IS NULL
+  AND target.sso_enabled IS NOT TRUE
+  AND target.scim_enabled IS NOT TRUE
+  AND COALESCE(cardinality(target.verified_domains), 0) = 0
+  AND NOT EXISTS (
+      SELECT 1
+      FROM users
+      WHERE users.admin IS TRUE
+        AND users.deleted_at IS NULL
+        AND (
+            users.id = $2::text
+            OR users.workos_id = $3::text
+        )
+  )
+  AND NOT EXISTS (
+      SELECT 1
+      FROM organization_user_relationships AS other_member
+      WHERE other_member.organization_id = target.id
+        AND other_member.deleted_at IS NULL
+        AND NOT EXISTS (
+            SELECT 1
+            FROM users AS departed
+            WHERE departed.id = other_member.user_id
+              AND departed.deleted_at IS NOT NULL
+        )
+        AND NOT (
+            COALESCE(other_member.user_id = $2::text, FALSE)
+            OR COALESCE(other_member.workos_user_id = $3::text, FALSE)
+        )
+  )
+  AND (
+      SELECT count(DISTINCT other_org.id)
+      FROM organization_user_relationships AS mine
+      JOIN organization_metadata AS other_org ON other_org.id = mine.organization_id
+      WHERE mine.deleted IS FALSE
+        AND other_org.id <> target.id
+        AND other_org.disabled_at IS NULL
+        AND (
+            mine.user_id = $2::text
+            OR mine.workos_user_id = $3::text
+        )
+  ) >= $4::int
+RETURNING target.id, target.name, target.slug, target.disabled_at
+`
+
+type DisableOrganizationOverUserCapParams struct {
+	OrganizationID   string
+	UserID           pgtype.Text
+	WorkosUserID     pgtype.Text
+	MaxOrganizations int32
+}
+
+type DisableOrganizationOverUserCapRow struct {
+	ID         string
+	Name       string
+	Slug       string
+	DisabledAt pgtype.Timestamptz
+}
+
+func (q *Queries) DisableOrganizationOverUserCap(ctx context.Context, arg DisableOrganizationOverUserCapParams) (DisableOrganizationOverUserCapRow, error) {
+	row := q.db.QueryRow(ctx, disableOrganizationOverUserCap,
+		arg.OrganizationID,
+		arg.UserID,
+		arg.WorkosUserID,
+		arg.MaxOrganizations,
+	)
+	var i DisableOrganizationOverUserCapRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.DisabledAt,
+	)
+	return i, err
 }
 
 const expireInvitationForTest = `-- name: ExpireInvitationForTest :exec
@@ -1309,41 +1457,41 @@ func (q *Queries) GetRoleAssignmentLinkedToDifferentWorkOSUser(ctx context.Conte
 }
 
 const getSetupTaskCompletionFacts = `-- name: GetSetupTaskCompletionFacts :one
-WITH default_project AS (
-    SELECT id
-    FROM projects
-    WHERE organization_id = $1
-      AND deleted IS FALSE
-    ORDER BY created_at, id
-    LIMIT 1
-)
 SELECT
     COALESCE(organization_metadata.sso_enabled, FALSE)::boolean AS sso_configured,
     COALESCE(organization_metadata.scim_enabled, FALSE)::boolean AS dsync_configured,
     (COALESCE(cardinality(organization_metadata.verified_domains), 0) > 0)::boolean AS domain_verified,
-    EXISTS (
-        SELECT 1
-        FROM plugin_github_connections
-        JOIN default_project ON default_project.id = plugin_github_connections.project_id
-        WHERE NULLIF(plugin_github_connections.marketplace_token, '') IS NOT NULL
-    ) AS marketplace_published,
     (
         SELECT COUNT(DISTINCT organization_features.feature_name) = 3
         FROM organization_features
         WHERE organization_features.organization_id = $1
           AND organization_features.feature_name IN ('logs', 'tool_io_logs', 'session_capture')
           AND organization_features.deleted IS FALSE
-    )::boolean AS logging_enabled
+    )::boolean AS logging_enabled,
+    -- Any message stored from a Claude transcript upload (Cowork sessions
+    -- shipped on Stop) in one of the organization's projects. Served by the
+    -- partial chat_messages_claude_transcript_project_idx.
+    EXISTS (
+        SELECT 1
+        FROM chat_messages
+        WHERE chat_messages.origin = 'claude-transcript'
+          AND chat_messages.project_id IN (
+              SELECT projects.id
+              FROM projects
+              WHERE projects.organization_id = $1
+                AND projects.deleted IS FALSE
+          )
+    ) AS claude_transcript_captured
 FROM organization_metadata
 WHERE organization_metadata.id = $1
 `
 
 type GetSetupTaskCompletionFactsRow struct {
-	SsoConfigured        bool
-	DsyncConfigured      bool
-	DomainVerified       bool
-	MarketplacePublished bool
-	LoggingEnabled       bool
+	SsoConfigured            bool
+	DsyncConfigured          bool
+	DomainVerified           bool
+	LoggingEnabled           bool
+	ClaudeTranscriptCaptured bool
 }
 
 func (q *Queries) GetSetupTaskCompletionFacts(ctx context.Context, organizationID string) (GetSetupTaskCompletionFactsRow, error) {
@@ -1353,8 +1501,8 @@ func (q *Queries) GetSetupTaskCompletionFacts(ctx context.Context, organizationI
 		&i.SsoConfigured,
 		&i.DsyncConfigured,
 		&i.DomainVerified,
-		&i.MarketplacePublished,
 		&i.LoggingEnabled,
+		&i.ClaudeTranscriptCaptured,
 	)
 	return i, err
 }
@@ -1815,15 +1963,15 @@ func (q *Queries) ListOnboardingPlaybooks(ctx context.Context, organizationID pg
 const listOnboardingStepMethodApplicability = `-- name: ListOnboardingStepMethodApplicability :many
 SELECT s.slug AS step_slug, m.slug AS method_slug, m.vendor AS method_vendor,
   -- Over the stack's platforms of the method's own vendor, or of every vendor
-  -- for a method that belongs to none, so an unrelated vendor in the stack
-  -- never changes the verdict. A platform the matrix does not map the method
-  -- to is unknown, which is not the same as not applicable.
+  -- for a cross-platform method, so an unrelated vendor in the stack never
+  -- changes the verdict. A platform the matrix does not map the method to is
+  -- unknown, which is not the same as not applicable.
   coalesce((
     SELECT bool_and(mp.platform_id IS NOT NULL AND mp.applicability = 'na')
     FROM support_matrix_platforms p
     LEFT JOIN support_matrix_method_platforms mp ON mp.platform_id = p.id AND mp.integration_method_id = m.id AND mp.deleted_at IS NULL
     WHERE p.deleted_at IS NULL AND p.vendor = ANY($1::text[])
-      AND (m.vendor IN ('Cross-platform', 'Others') OR p.vendor = m.vendor)
+      AND (m.vendor = 'Cross-platform' OR p.vendor = m.vendor)
   ), false)::boolean AS not_applicable_everywhere
 FROM onboarding_step_methods sm
 JOIN onboarding_steps s ON s.id = sm.step_id AND s.deleted_at IS NULL
@@ -2567,6 +2715,15 @@ func (q *Queries) LockOrganizationSlug(ctx context.Context, slug string) error {
 	return err
 }
 
+const lockUserOrganizationCap = `-- name: LockUserOrganizationCap :exec
+SELECT pg_advisory_xact_lock(hashtextextended('organization-cap:' || $1::text, 0))
+`
+
+func (q *Queries) LockUserOrganizationCap(ctx context.Context, workosUserID string) error {
+	_, err := q.db.Exec(ctx, lockUserOrganizationCap, workosUserID)
+	return err
+}
+
 const markRoleAssignmentsDeleted = `-- name: MarkRoleAssignmentsDeleted :exec
 UPDATE organization_role_assignments
 SET workos_updated_at = $1,
@@ -2753,6 +2910,49 @@ type RemoveVerifiedDomainByWorkosIDParams struct {
 func (q *Queries) RemoveVerifiedDomainByWorkosID(ctx context.Context, arg RemoveVerifiedDomainByWorkosIDParams) error {
 	_, err := q.db.Exec(ctx, removeVerifiedDomainByWorkosID, arg.Domain, arg.WorkosLastEventID, arg.WorkosID)
 	return err
+}
+
+const repointRetiredOnboardingPlaybookSteps = `-- name: RepointRetiredOnboardingPlaybookSteps :execrows
+WITH successor AS (
+    SELECT onboarding_steps.id
+    FROM onboarding_steps
+    WHERE onboarding_steps.slug = $1::text
+      AND onboarding_steps.deleted_at IS NULL
+),
+firsts AS (
+    SELECT DISTINCT ON (ps.playbook_id) ps.playbook_id, ps.step_id
+    FROM onboarding_playbook_steps ps
+    JOIN onboarding_steps s ON s.id = ps.step_id
+    WHERE s.slug = ANY($2::text[])
+    ORDER BY ps.playbook_id, ps.position
+)
+UPDATE onboarding_playbook_steps ps
+SET step_id = successor.id, updated_at = clock_timestamp()
+FROM firsts, successor
+WHERE ps.playbook_id = firsts.playbook_id
+  AND ps.step_id = firsts.step_id
+  AND NOT EXISTS (
+      SELECT 1
+      FROM onboarding_playbook_steps listed
+      WHERE listed.playbook_id = ps.playbook_id
+        AND listed.step_id = successor.id
+  )
+`
+
+type RepointRetiredOnboardingPlaybookStepsParams struct {
+	SuccessorSlug string
+	RetiredSlugs  []string
+}
+
+// Moves each playbook's first step among the retired slugs onto the successor
+// slug, keeping its position, unless the playbook already lists the
+// successor. Retired slugs match whether or not they are retired yet.
+func (q *Queries) RepointRetiredOnboardingPlaybookSteps(ctx context.Context, arg RepointRetiredOnboardingPlaybookStepsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, repointRetiredOnboardingPlaybookSteps, arg.SuccessorSlug, arg.RetiredSlugs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const retireCollidingOrganizationRoleAssignments = `-- name: RetireCollidingOrganizationRoleAssignments :exec

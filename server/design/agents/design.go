@@ -14,6 +14,16 @@ var Lifecycle = Type("AgentLifecycle", String, func() {
 	Enum("active", "suspended", "revoked")
 })
 
+var RuntimeGateway = Type("AgentRuntimeGateway", func() {
+	Description("The project gateway an agent runtime must call, resolved from the agent's bound project under agent credential-management authorization.")
+	Attribute("available", Boolean, "Whether the agent runtime may use its bound project's gateway.")
+	Attribute("url", String, "The bound project's gateway MCP URL. Set only when available.")
+	Attribute("unavailable_reason", String, "Why runtime setup is unavailable. Set only when not available.", func() {
+		Enum("project_assignment_required", "machine_access_disabled", "no_organization_issuer", "multiple_organization_issuers", "custom_domain_only", "organization_disabled", "turned_off")
+	})
+	Required("available")
+})
+
 var Permissions = Type("AgentPermissions", func() {
 	Required("read", "write", "authorize", "transfer")
 	Attribute("read", Boolean, "Whether the current human may read this agent")
@@ -53,12 +63,12 @@ var PolicySelector = Type("AgentPolicySelector", func() {
 	})
 	Attribute("resource_id", String, "The resource identifier, or '*' for all resources of this kind.")
 	Attribute("client_type", String, "Auth client type filter (mcp:auth and mcp:blocked_auth scopes only).", func() {
-		Enum("remote_session", "service_account", "static_credential", "pass_through", "ema", "*")
+		Enum("remote_session", "service_account", "static_credential", "pass_through", "ema", "slack_app", "*")
 	})
 	Attribute("connection_owner", String, "Personal connection owner filter (mcp:auth and mcp:blocked_auth scopes on remote_session clients only): a user ID, '*', or '$represented_user'.")
 	Attribute("upstream_client", String, "Upstream OAuth client filter (mcp:auth and mcp:blocked_auth scopes on remote_session clients only). Together with connection_owner it names one person's connection across every auth client sharing that upstream client.")
 	Attribute("disposition", String, "Tool disposition filter (MCP scopes only).", func() {
-		Enum("read_only", "destructive", "idempotent", "open_world")
+		Enum("read_only", "destructive", "idempotent", "open_world", "unannotated")
 	})
 	Attribute("tool", String, "Specific tool name filter (MCP scopes only).")
 	Attribute("project_id", String, "Project filter (MCP, environment, assistant, inference, mcp:auth and mcp:blocked_auth scopes).")
@@ -216,6 +226,7 @@ var _ = Service("agents", func() {
 				Minimum(1)
 				Maximum(200)
 			})
+			Attribute("project_id", String, "Keep only agents assigned to this project in the active organization.", func() { Format(FormatUUID) })
 			Attribute("search", String, "Case-insensitive substring match on the agent name.")
 			Attribute("lifecycle", ArrayOf(String), "Keep only agents in these lifecycle states.", func() {
 				Elem(func() { Enum("active", "suspended", "revoked") })
@@ -238,6 +249,7 @@ var _ = Service("agents", func() {
 			security.SessionHeader()
 			Param("cursor")
 			Param("limit")
+			Param("project_id")
 			Param("search")
 			Param("name_order")
 			Param("lifecycle")
@@ -283,6 +295,24 @@ var _ = Service("agents", func() {
 		})
 	})
 
+	Method("getRuntimeGateway", func() {
+		Description("Get the project gateway an agent runtime must call. Uses the same agent authorization as credential issuance and does not require project:read. Unscoped agents must be assigned to a project before setup.")
+		Meta("openapi:operationId", "getAgentRuntimeGateway")
+		Meta("openapi:extension:x-speakeasy-name-override", "getRuntimeGateway")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "AgentRuntimeGateway"}`)
+		Payload(func() {
+			security.SessionPayload()
+			Extend(AgentIDForm)
+		})
+		Result(RuntimeGateway)
+		HTTP(func() {
+			GET("/rpc/agents.getRuntimeGateway")
+			Param("agent_id")
+			security.SessionHeader()
+			Response(StatusOK)
+		})
+	})
+
 	Method("rename", func() {
 		Meta("openapi:operationId", "renameAgent")
 		Meta("openapi:extension:x-speakeasy-name-override", "rename")
@@ -301,7 +331,7 @@ var _ = Service("agents", func() {
 	})
 
 	Method("listDelegableGrants", func() {
-		Description("List safe allow-only credential grant candidates shared by the live agent, owner, and current authorizer. Candidates with unrepresentable exclusions are conservatively omitted. Issuance revalidates every grant.")
+		Description("List safe allow-only credential grant candidates shared by the live agent, owner, and current authorizer. Candidates with unrepresentable exclusions are conservatively omitted unless carry_exclusions is set. Issuance revalidates every grant.")
 		Meta("openapi:operationId", "listAgentDelegableGrants")
 		Meta("openapi:extension:x-speakeasy-name-override", "listDelegableGrants")
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "ListAgentDelegableGrants"}`)
@@ -310,6 +340,7 @@ var _ = Service("agents", func() {
 			Extend(AgentIDForm)
 			Attribute("toolset_id", String, "Optional MCP authorization resource identifier: the toolset ID when present, otherwise the MCP server ID. Narrows discovery to this server and its project before evaluating exclusions.", func() { Format(FormatUUID) })
 			Attribute("toolset_ids", ArrayOf(String, func() { Format(FormatUUID) }), "Optional MCP authorization resource identifiers, discovered in one request. Each narrows discovery like toolset_id; the result is the union of candidates across all of them.", func() { MaxLength(100) })
+			Attribute("carry_exclusions", Boolean, "Keep a wildcard candidate that a narrower exclusion overlaps, and return that exclusion beside it as a blocklist-scope grant, instead of omitting the candidate. Requesting both on a key needs delegated grants version 4 or later.", func() { Default(false) })
 		})
 		Result(ArrayOf(PolicyGrantForm))
 		HTTP(func() {
@@ -317,6 +348,7 @@ var _ = Service("agents", func() {
 			Param("agent_id")
 			Param("toolset_id")
 			Param("toolset_ids")
+			Param("carry_exclusions")
 			security.SessionHeader()
 			Response(StatusOK)
 		})

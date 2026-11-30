@@ -7,28 +7,43 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
+	"github.com/speakeasy-api/gram/server/internal/mcpaccess"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
+	"github.com/speakeasy-api/gram/server/internal/oauthui"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
+	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // errRemoteSessionUnroutable marks a credential no upstream on this endpoint is ever handed.
 var errRemoteSessionUnroutable = errors.New("remote session routes to no upstream on this endpoint")
+
+// errHostedValidationPlacementChanged means this card is no longer assigned to an admitted hosted server.
+var errHostedValidationPlacementChanged = errors.New("hosted connection no longer matches this endpoint")
+
+// errRemoteSessionNoUsableCredential marks a card whose grant cannot produce a token right now, so nothing was probed.
+var errRemoteSessionNoUsableCredential = errors.New("remote session has no usable credential")
 
 // errRemoteSessionVerdictNotRecorded: the upstream was dialled but the verdict could not be written.
 var errRemoteSessionVerdictNotRecorded = errors.New("remote session verdict not recorded")
@@ -36,14 +51,138 @@ var errRemoteSessionVerdictNotRecorded = errors.New("remote session verdict not 
 // errRemoteSessionMemberOffline: a keepalive found no live tunnel route; no verdict is written so a reconnect is judged promptly.
 var errRemoteSessionMemberOffline = errors.New("remote session member tunnel has no live route")
 
-// errValidationRateLimited marks a verify refused before any probe ran.
+// errValidationRateLimited marks a verify that ran no probe: rate limited, or another refresh is running.
 var errValidationRateLimited = errors.New("remote session validation rate limited")
 
 // validationRate caps verifies per consent challenge.
 var validationRate = ratelimit.PerMinute(6)
 
+// errValidationUnfinished marks a verify an outage stopped; the connect page reports it.
+var errValidationUnfinished = errors.New("remote session validation did not finish")
+
+// verifyHitStoreOutage rules out the caller's own deadline, which is no outage.
+func verifyHitStoreOutage(ctx context.Context, err error) bool {
+	return ctx.Err() == nil && oops.IsInfrastructureFailure(err)
+}
+
+// checkFailure is what a check that reached no verdict means. Its row and its
+// error page both read it, so they agree on who fixes it and whether retrying helps.
+type checkFailure struct {
+	// code is the row's reason.
+	code mcpconnectionattempts.Code
+
+	// page explains it on the error page; ReasonDefault when the card shows a notice instead.
+	page oauthui.Reason
+}
+
+// noUsableCredentialError is a card whose grant yielded no token. cause is why,
+// nil when the card is not connected or its grant expired.
+type noUsableCredentialError struct {
+	cause error
+}
+
+func (e noUsableCredentialError) Error() string { return errRemoteSessionNoUsableCredential.Error() }
+
+func (e noUsableCredentialError) Unwrap() []error {
+	return []error{errRemoteSessionNoUsableCredential, e.cause}
+}
+
+// classifyCheckFailure explains a check that reached no verdict; false when it records nothing.
+func classifyCheckFailure(ctx context.Context, err error) (checkFailure, bool) {
+	none := checkFailure{code: mcpconnectionattempts.Code{}, page: oauthui.ReasonDefault}
+	switch {
+	case err == nil, ctx.Err() != nil,
+		errors.Is(err, errValidationRateLimited), errors.Is(err, errRemoteSessionMemberOffline), errors.Is(err, errRemoteSessionVerdictNotRecorded),
+		remotesessions.RefreshFailureRecorded(err), remotesessions.RefreshStepRecorded(err):
+		// Nothing was checked, the request ended, or another row already says what happened.
+		return none, false
+	case errors.Is(err, errRemoteSessionNoUsableCredential):
+		code := noUsableCredentialCode(ctx, err)
+		return checkFailure{code: code, page: oauthui.ReasonDefault}, code != (mcpconnectionattempts.Code{})
+	case errors.Is(err, errRemoteSessionUnroutable):
+		return checkFailure{code: mcpconnectionattempts.CodeCredentialMisconfigured, page: oauthui.ReasonCheckNeedsAdmin}, true
+	}
+	code := checkFailureCode(ctx, err)
+	// A refresh another request holds is that request's row.
+	if code == (mcpconnectionattempts.Code{}) {
+		return none, false
+	}
+	return checkFailure{code: code, page: checkFailurePage(code)}, true
+}
+
+// checkFailureCode names the cause of a failed check: a store outage, a credential or member failure, or our own fault.
+func checkFailureCode(ctx context.Context, err error) mcpconnectionattempts.Code {
+	// Access to the server, or to the connection it uses, is the admin's to grant.
+	if mcpaccess.IsServerPermissionDenied(err) || errors.Is(err, errAuthClientNoAccess) {
+		return mcpconnectionattempts.CodeNoServerAccess
+	}
+	// Any other refusal is of the caller's identity: credential admission refused it.
+	if refusal, ok := errors.AsType[*oops.ShareableError](err); ok && (refusal.Code == oops.CodeForbidden || refusal.Code == oops.CodeUnauthorized) {
+		return mcpconnectionattempts.CodeSubjectNotAdmitted
+	}
+	if errors.Is(err, errHostedValidationPlacementChanged) {
+		return mcpconnectionattempts.CodeConnectionChanged
+	}
+	code := resolveFailureHappened(err)
+	if member, ok := errors.AsType[memberConnectionError](err); ok {
+		code = member.code
+	}
+	if code == mcpconnectionattempts.CodeInternalError && verifyHitStoreOutage(ctx, err) {
+		code = mcpconnectionattempts.CodeAuthCheckUnavailable
+	}
+	return code
+}
+
+// checkFailureBrowserError explains a failed check on the error page the way its row records it.
+func checkFailureBrowserError(ctx context.Context, err error) error {
+	if refreshProvenance(err) {
+		contextvalues.ClaimRefreshConnectionReference(ctx)
+	}
+	if failure, ok := classifyCheckFailure(ctx, err); ok && failure.page != oauthui.ReasonDefault {
+		return fmt.Errorf("check connection: %w", oops.WithBrowserReason(err, failure.page))
+	}
+	return err
+}
+
+// checkFailurePage suggests retrying only for our outage. A party no failed check reaches this page for gets the generic page.
+func checkFailurePage(code mcpconnectionattempts.Code) oauthui.Reason {
+	if code == mcpconnectionattempts.CodeNoServerAccess || code == mcpconnectionattempts.CodeSubjectNotAdmitted {
+		return oauthui.ReasonCheckNotAllowed
+	}
+	meaning, _ := mcpconnectionattempts.MeaningOf(code.String())
+	switch meaning.WhoFixes {
+	case mcpconnectionattempts.WhoAdmin:
+		return oauthui.ReasonCheckNeedsAdmin
+	case mcpconnectionattempts.WhoSpeakeasy:
+		if code == mcpconnectionattempts.CodeInternalError {
+			return oauthui.ReasonCheckFailed
+		}
+		return oauthui.ReasonCheckUnavailable
+	case mcpconnectionattempts.WhoProvider, mcpconnectionattempts.WhoPerson, mcpconnectionattempts.WhoApp, mcpconnectionattempts.WhoNobody:
+		// Provider outages show on the card; no failed check reaches this page for these parties.
+		return oauthui.ReasonDefault
+	default:
+		return oauthui.ReasonDefault
+	}
+}
+
+// validationUnfinishedNotice follows a Verify that reached no verdict; it says nothing about now.
+const validationUnfinishedNotice = "Your last Verify didn't finish. Try again shortly. If it keeps happening, ask your administrator to contact Speakeasy support."
+
 // validationLimitedNotice is the fixed card copy for a rate-limited verify.
 const validationLimitedNotice = "Try again in a moment"
+
+// refreshUnavailableNotice follows a Refresh that didn't finish; it says nothing about now.
+const refreshUnavailableNotice = "Your last refresh didn't finish. Try again shortly."
+
+// refreshReconnectNotice names the card's own control for a saved sign-in that can't be renewed.
+func refreshReconnectNotice(connected bool) string {
+	if connected {
+		// A connected card offers Disconnect, not Reconnect.
+		return "Your saved sign-in can't be renewed. Disconnect this service, then connect it again."
+	}
+	return "Your saved sign-in can't be used anymore. Reconnect this service to fix it."
+}
 
 // newValidationLimiter builds the per-challenge verify limiter; nil without Redis.
 func newValidationLimiter(redisClient *redis.Client, meterProvider metric.MeterProvider) *ratelimit.Limiter {
@@ -59,15 +198,21 @@ type validationTarget struct {
 	build memberProxyBuilder
 	// tunnelID is set when the upstream is reached through a tunnel, so a keepalive can skip a dial that has no route.
 	tunnelID uuid.NullUUID
+	// memberID is the gateway member dialled, nil on a direct server.
+	memberID uuid.UUID
+	// setupFailed means routing failed before the provider could be contacted.
+	setupFailed bool
 }
 
 // validateRemoteSession probes one card's grant through the runtime routing path and records the verdict.
 func (s *Service) validateRemoteSession(
 	ctx context.Context,
+	r *http.Request,
 	logger *slog.Logger,
 	endpoint *ResolvedMcpEndpoint,
 	challengeState AuthnChallengeState,
 	client remotesessions.Client,
+	offered map[uuid.UUID]uuid.UUID,
 ) error {
 	if s.validationLimiter != nil {
 		res, lerr := s.validationLimiter.Allow(ctx, challengeState.ID)
@@ -79,28 +224,80 @@ func (s *Service) validateRemoteSession(
 			return errValidationRateLimited
 		}
 	}
-	return s.probeRemoteSession(ctx, logger, endpoint, challengeState, client, nil, remotesessionmetrics.ValidationTriggerVerify)
+	return s.probeRemoteSession(ctx, consentRefreshAttribution(s.aiCatalog.SnapshotFor(ctx), r, endpoint, challengeState), logger, mcpconnectionattempts.FromRequest(r), endpoint, challengeState, client, offered, nil, remotesessionmetrics.ValidationTriggerVerify)
 }
 
 // probeRemoteSession presents the card's credential to its upstream and records
 // the verdict. Callers pace it: the consent action through the per-challenge
 // limiter, the connect path by running it once per committed grant, the
 // keepalive through its claim lease and per-host limiter.
+//
+// offered maps each registration the endpoint offers through a typed auth
+// client to the project it is served in. Such a card's credential resolves as
+// serving resolves it, from that offer, whether or not the sign-in links the
+// registration.
 func (s *Service) probeRemoteSession(
 	ctx context.Context,
+	attribution remotesessions.RefreshAttribution,
 	logger *slog.Logger,
+	fromRequest mcpconnectionattempts.Option,
 	endpoint *ResolvedMcpEndpoint,
 	challengeState AuthnChallengeState,
 	client remotesessions.Client,
+	offered map[uuid.UUID]uuid.UUID,
 	expectedGrant *remotesessions.RemoteGrant,
 	trigger remotesessionmetrics.ValidationTrigger,
-) error {
+) (retErr error) {
 	subject := *challengeState.Subject
 	logger = logger.With(attr.SlogRemoteSessionClientID(client.ID.String()))
+	skipped := new(remotesessions.SkippedClients)
+	attribution = attribution.NotingSkips(skipped)
+	defer func() {
+		if failure, ok := classifyCheckFailure(ctx, retErr); ok {
+			s.recordRemoteSessionCheck(ctx, fromRequest, endpoint, challengeState, client, trigger, failure.code, mcpconnectionattempts.FailedElsewhere())
+		}
+	}()
 
-	tokenProjectIDs, err := s.clientTokenProjectIDs(ctx, endpoint, client)
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "resolve upstream token projects for validation").LogError(ctx, logger)
+	// Direct hosted routes never borrow issuer-linked registrations. A hosted
+	// provider check needs a live sign-in on the route and an in-scope card
+	// before it can resolve member admission for the subject.
+	directHosted := isDirectHostedValidation(endpoint)
+	_, offeredByProxy := offered[client.ID]
+	clientInEndpointProject := !client.ProjectID.Valid || endpoint.ProjectID == uuid.Nil || endpoint.ProjectID == client.ProjectID.UUID
+	canCheckHosted := trigger != remotesessionmetrics.ValidationTriggerKeepalive && endpoint.UserSessionIssuerID != uuid.Nil && clientInEndpointProject
+	if directHosted && !canCheckHosted {
+		return hostedValidationPlacementChanged(ctx, logger)
+	}
+	// Keep the proxied path when a mixed gateway explicitly offers this client.
+	if canCheckHosted && (!offeredByProxy || directHosted) {
+		placement, err := s.hostedValidationPlacement(ctx, logger, endpoint, challengeState, client.ID, client.ProjectID)
+		if verifyHitStoreOutage(ctx, err) {
+			return fmt.Errorf("%w: %w", errValidationUnfinished, err)
+		}
+		if err != nil {
+			if _, ok := errors.AsType[*oops.ShareableError](err); ok {
+				return err
+			}
+			return oops.E(oops.CodeUnexpected, err, "resolve hosted validation placement").LogError(ctx, logger)
+		}
+		if placement.serverID != uuid.Nil {
+			return s.probeHostedRemoteSession(ctx, attribution, logger, fromRequest, endpoint, challengeState, client, placement, expectedGrant, skipped, trigger)
+		}
+		if directHosted || (usesTypedConsentInventory(ctx) && (endpoint.MetaMcpServerID.Valid || endpoint.IsOrganizationGateway())) {
+			return hostedValidationPlacementChanged(ctx, logger)
+		}
+	}
+
+	servedIn, offer := offered[client.ID]
+	var tokenProjectIDs []uuid.UUID
+	if offer {
+		tokenProjectIDs = []uuid.UUID{servedIn}
+	} else {
+		var err error
+		tokenProjectIDs, err = s.clientTokenProjectIDs(ctx, endpoint, client)
+		if err != nil {
+			return oops.E(oops.CodeUnexpected, err, "resolve upstream token projects for validation").LogError(ctx, logger)
+		}
 	}
 	var (
 		tokens         map[uuid.UUID]remotesessions.UpstreamToken
@@ -108,27 +305,105 @@ func (s *Service) probeRemoteSession(
 		tokenProjectID uuid.UUID
 		usable         bool
 	)
+	// Behind a gateway only the client being checked resolves: another client
+	// the issuer binds, even one for the same authorization server, says
+	// nothing about this one.
+	checked := map[uuid.UUID]bool{client.ID: true}
 	for _, projectID := range tokenProjectIDs {
-		resolved, rerr := s.remoteChallengeMgr.ResolveAvailableAccessTokens(ctx, projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject)
+		var resolved map[uuid.UUID]remotesessions.UpstreamToken
+		var rerr error
+		if offer {
+			resolved, rerr = s.remoteChallengeMgr.ResolveAuthClientAccessTokens(ctx, remotesessions.AuthClientTokenRequest{
+				Attribution:         attribution,
+				ProjectID:           projectID,
+				OrganizationID:      endpoint.OrganizationID,
+				UserSessionIssuerID: endpoint.UserSessionIssuerID,
+				Subject:             subject,
+				RegistrationID:      client.ID,
+				SkipUnusable:        true,
+			})
+			// A registration that left the project's reach since the page
+			// listed it has no credential to present.
+			if errors.Is(rerr, remotesessions.ErrChosenClientUnbound) {
+				continue
+			}
+		} else if serverID := endpoint.proxiedServerID(); serverID.Valid && !endpoint.IsOrganizationGateway() {
+			// Match runtime's server scope before checking binding ambiguity: another
+			// server's clients on the shared sign-in issuer cannot block this probe.
+			var serverTokens remotesessions.ServerAccessTokens
+			serverTokens, rerr = s.remoteChallengeMgr.ResolveServerAccessTokens(ctx, attribution, projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject, serverID.UUID, true)
+			resolved = serverTokens.Tokens
+		} else {
+			// A gateway checks ambiguity against the member's own credential set
+			// below, so only the client being checked resolves here.
+			resolved, rerr = s.remoteChallengeMgr.ResolveAssociatedAccessTokens(ctx, attribution, projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject, checked, true)
+		}
+		if verifyHitStoreOutage(ctx, rerr) {
+			logger.ErrorContext(ctx, "verify stopped by a store outage", attr.SlogError(rerr))
+			return fmt.Errorf("%w: %w", errValidationUnfinished, rerr)
+		}
 		if rerr != nil {
 			return oops.E(oops.CodeUnexpected, rerr, "resolve upstream tokens for validation").LogError(ctx, logger)
 		}
 		if candidate, ok := resolved[client.RemoteSessionIssuerID]; ok && candidate.RemoteSessionClientID == client.ID {
+			if candidate.HeldWithoutToken() {
+				// Only an outage can clear on a retry. An unreadable or refused
+				// grant gets the remedy a readable grant refused the same way gets.
+				if !candidate.SessionUnavailable() {
+					continue
+				}
+				if remotesessions.RefreshBusy(candidate.ClientCredentialErr) {
+					return errValidationRateLimited
+				}
+				switch {
+				case remotesessions.OutageAddress(candidate.ClientCredentialErr) != guardian.AddressFine:
+					logger.WarnContext(ctx, "verify stopped by a sign-in address problem", attr.SlogError(candidate.ClientCredentialErr))
+				case remotesessions.OutageKindOf(candidate.ClientCredentialErr) == remotesessions.RefreshOutageNone:
+					logger.ErrorContext(ctx, "verify stopped by a refresh failure", attr.SlogError(candidate.ClientCredentialErr))
+				default:
+					logger.WarnContext(ctx, "verify stopped by an outage", attr.SlogError(candidate.ClientCredentialErr))
+				}
+				return fmt.Errorf("%w: %w", errValidationUnfinished, candidate.ClientCredentialErr)
+			}
 			tokens, entry, tokenProjectID, usable = resolved, candidate, projectID, true
 			break
 		}
 	}
 	if !usable {
-		return oops.E(oops.CodeBadRequest, errRemoteSessionUnroutable, "Connect this service before verifying it.").LogWarn(ctx, logger)
+		// The offer reaches the registration in place of a sign-in link.
+		linked := offer
+		if !offer {
+			var err error
+			linked, err = s.clientLinkedToSignIn(ctx, endpoint, client, tokenProjectIDs)
+			if err != nil {
+				return oops.E(oops.CodeUnexpected, err, "check remote session client binding for validation").LogError(ctx, logger)
+			}
+		}
+		if reason := unservedCredentialReason(len(tokenProjectIDs), linked); reason != "" {
+			return oops.E(oops.CodeBadRequest, errRemoteSessionUnroutable, "This connection can't be checked here.").LogWarn(ctx, logger, attr.SlogReason(reason))
+		}
+		return s.noUsableCredentialRefusal(ctx, logger, endpoint, subject, client, offered, skipped, tokenProjectIDs)
 	}
 	if expectedGrant != nil && expectedGrant.RemoteSessionID != uuid.Nil &&
 		(entry.RemoteSessionID != expectedGrant.RemoteSessionID || !entry.RemoteSessionResolvedFromUpdatedAt.Equal(expectedGrant.RemoteSessionUpdatedAt)) {
 		logger.InfoContext(ctx, "new remote grant not verified: credential changed before probe")
 		return nil
 	}
-	// Route the complete credential set, just as serving does. The target resolver
-	// separately proves that this card is the credential selected for the target.
-	probeCtx, target, err := s.resolveValidationTarget(ctx, logger, endpoint, challengeState, client, tokens)
+	// The target resolver proves that this card is the credential selected for
+	// the target. A gateway member's dispatch routes from the member's own
+	// credential set, so the check reads the same set to refuse what dispatch
+	// would refuse. A card a typed auth client offers already resolved to its
+	// one registration, which is what an enforcing dispatch routes from.
+	memberTokens := func(ctx context.Context, member metaMember) (map[uuid.UUID]remotesessions.UpstreamToken, error) {
+		if offer {
+			return tokens, nil
+		}
+		if resolvesByAssociation(member) {
+			return s.remoteChallengeMgr.ResolveAssociatedAccessTokens(ctx, attribution, member.projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject, member.associatedClients, true)
+		}
+		return s.remoteChallengeMgr.ResolveAvailableAccessTokens(ctx, attribution, member.projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject)
+	}
+	probeCtx, target, err := s.resolveValidationTarget(ctx, logger, endpoint, challengeState, client, tokens, memberTokens, nil)
 	switch {
 	case errors.Is(err, errRemoteSessionUnroutable):
 		return oops.E(oops.CodeBadRequest, err, "This connection is not used by any server behind this endpoint, so it cannot be verified.").LogWarn(ctx, logger)
@@ -139,6 +414,11 @@ func (s *Service) probeRemoteSession(
 		return oops.E(oops.CodeUnexpected, err, "resolve validation target").LogError(ctx, logger)
 	}
 
+	return s.runRemoteSessionProbe(ctx, probeCtx, logger, fromRequest, endpoint, challengeState, client, entry, tokenProjectID, target, trigger)
+}
+
+func (s *Service) runRemoteSessionProbe(ctx, probeCtx context.Context, logger *slog.Logger, fromRequest mcpconnectionattempts.Option, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, client remotesessions.Client, entry remotesessions.UpstreamToken, tokenProjectID uuid.UUID, target validationTarget, trigger remotesessionmetrics.ValidationTrigger) error {
+	subject := *challengeState.Subject
 	// A keepalive never dials a tunnel with no live route, and records nothing: the member is offline, not answering.
 	if trigger == remotesessionmetrics.ValidationTriggerKeepalive && target.tunnelID.Valid && !s.tunnelHasRoute(probeCtx, target.tunnelID.UUID) {
 		return fmt.Errorf("%w: %s", errRemoteSessionMemberOffline, target.name)
@@ -171,13 +451,14 @@ func (s *Service) probeRemoteSession(
 		}
 	}()
 	probedAt := time.Now()
-	verdict, reason := s.probeUpstream(probeCtx, logger, target.build, target.name)
+	verdict, reason, failure := s.probeUpstream(probeCtx, logger, target.build, target.name)
 	<-enriched
 	ownResource := s.newResourceDisplayOwner(endpoint, challengeState).ownsOrFallsBack(ctx, logger, client)
 	issuerDisplay, _ := issuerCardBranding(client, ownResource, s.serverURL)
 	verdict, reason = combineUpstreamVerdict(verdict, reason, upstream, issuerDisplay)
 	logger = logger.With(attr.SlogRemoteSessionID(entry.RemoteSessionID.String()), attr.SlogOutcome(string(verdict)), attr.SlogOAuthValidationTrigger(string(trigger)))
 	s.validationMetrics.Record(ctx, client.IssuerURL, trigger, string(verdict))
+	s.recordRemoteSessionVerdict(ctx, fromRequest, endpoint, challengeState, client, target, entry.RemoteSessionID, verdict, failure, trigger)
 
 	written, err := s.remoteChallengeMgr.RecordRemoteSessionValidation(ctx, ref, remotesessions.RemoteSessionValidation{
 		Status: verdict,
@@ -195,7 +476,302 @@ func (s *Service) probeRemoteSession(
 	return nil
 }
 
+func isDirectHostedValidation(endpoint *ResolvedMcpEndpoint) bool {
+	return endpoint.McpServerID.Valid && endpoint.ToolsetID.Valid && !endpoint.MetaMcpServerID.Valid && !endpoint.IsOrganizationGateway()
+}
+
+type hostedValidationPlacement struct {
+	serverID  uuid.UUID
+	projectID uuid.UUID
+}
+
+// hostedValidationPlacement finds a live assignment on a server the consent
+// subject is admitted to. For gateways use the same admitted member snapshot.
+func (s *Service) hostedValidationPlacement(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, registrationID uuid.UUID, registrationProjectID uuid.NullUUID) (hostedValidationPlacement, error) {
+	var none hostedValidationPlacement
+	if isDirectHostedValidation(endpoint) {
+		p := hostedValidationPlacement{serverID: endpoint.McpServerID.UUID, projectID: endpoint.ProjectID}
+		matches, err := s.hostedValidationAssignmentMatches(ctx, endpoint.OrganizationID, p, registrationID)
+		if err != nil || !matches {
+			return none, err
+		}
+		server, err := mcpservers_repo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpservers_repo.GetMCPServerByIDAndProjectIDParams{ID: p.serverID, ProjectID: p.projectID})
+		if err != nil {
+			return none, fmt.Errorf("load hosted server for validation admission: %w", err)
+		}
+		subjectCtx, err := s.contextForSessionSubject(ctx, endpoint, *state.Subject, "consent:"+state.ID, state.ClientID)
+		if err != nil {
+			return none, fmt.Errorf("stamp hosted consent subject context: %w", err)
+		}
+		if _, err := s.authorizeProxyBackendAccess(withMandatoryAdmission(subjectCtx), logger, mandatorySurfaceConsent, endpoint.OrganizationID, p.projectID, &server); err != nil {
+			return none, fmt.Errorf("authorize hosted validation: %w", err)
+		}
+		return p, nil
+	}
+	if (!endpoint.MetaMcpServerID.Valid && !endpoint.IsOrganizationGateway()) || (registrationProjectID.Valid && endpoint.ProjectID != uuid.Nil && registrationProjectID.UUID != endpoint.ProjectID) {
+		return none, nil
+	}
+	members, err := s.consentSubjectMembers(ctx, endpoint, state)
+	if err != nil {
+		return none, err
+	}
+	var selected hostedValidationPlacement
+	for _, member := range members {
+		if member.backend != metaMemberBackendHosted || !member.associatedClients[registrationID] {
+			continue
+		}
+		p := hostedValidationPlacement{serverID: member.serverID, projectID: member.projectID}
+		matches, err := s.hostedValidationAssignmentMatches(ctx, endpoint.OrganizationID, p, registrationID)
+		if err != nil {
+			return none, err
+		}
+		if matches {
+			if selected.serverID != uuid.Nil {
+				return none, remotesessions.ErrRemoteSessionMisconfigured
+			}
+			selected = p
+		}
+	}
+	return selected, nil
+}
+
+func (s *Service) hostedValidationAssignmentMatches(ctx context.Context, organizationID string, placement hostedValidationPlacement, registrationID uuid.UUID) (bool, error) {
+	assigned, err := s.hostedRegistration(ctx, organizationID, placement.projectID, placement.serverID)
+	if errors.Is(err, remotesessions.ErrRemoteSessionMisconfigured) || errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return assigned != uuid.Nil && assigned == registrationID, err
+}
+
+func (s *Service) probeHostedRemoteSession(ctx context.Context, attribution remotesessions.RefreshAttribution, logger *slog.Logger, fromRequest mcpconnectionattempts.Option, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, client remotesessions.Client, placement hostedValidationPlacement, expectedGrant *remotesessions.RemoteGrant, skipped *remotesessions.SkippedClients, trigger remotesessionmetrics.ValidationTrigger) error {
+	subject := *state.Subject
+	tokens, err := s.remoteChallengeMgr.ResolveHostedRegistrationAccessTokens(ctx, remotesessions.AuthClientTokenRequest{
+		ProjectID: placement.projectID, OrganizationID: endpoint.OrganizationID, UserSessionIssuerID: endpoint.UserSessionIssuerID,
+		Subject: subject, RegistrationID: client.ID, SkipUnusable: true, Attribution: attribution,
+	})
+	if verifyHitStoreOutage(ctx, err) {
+		return fmt.Errorf("%w: %w", errValidationUnfinished, err)
+	}
+	if err != nil {
+		return fmt.Errorf("resolve assigned hosted registration for validation: %w", err)
+	}
+	entry, ok := assignedHostedToken(tokens, client.ID)
+	if ok && entry.SessionUnavailable() {
+		if remotesessions.RefreshBusy(entry.ClientCredentialErr) {
+			return errValidationRateLimited
+		}
+		return fmt.Errorf("%w: %w", errValidationUnfinished, entry.ClientCredentialErr)
+	}
+	if !ok || entry.Token == "" || entry.RemoteSessionID == uuid.Nil {
+		statuses, err := s.remoteChallengeMgr.AuthClientRemoteSessionStatuses(ctx, subject, placement.projectID, endpoint.OrganizationID, []uuid.UUID{client.ID})
+		if verifyHitStoreOutage(ctx, err) {
+			return fmt.Errorf("%w: read hosted registration status: %w", errValidationUnfinished, err)
+		}
+		if err != nil {
+			return fmt.Errorf("read hosted registration status: %w", err)
+		}
+		status, connected := statuses[client.ID]
+		cause := skipped.Reason(placement.projectID, client.RemoteSessionIssuerID, uuid.NullUUID{UUID: client.ID, Valid: true})
+		return oops.E(oops.CodeBadRequest, noUsableCredentialError{cause: cause}, "%s", describeNoUsableCredential(status, connected, time.Now())).LogWarn(ctx, logger)
+	}
+	if expectedGrant != nil && expectedGrant.RemoteSessionID != uuid.Nil &&
+		(entry.RemoteSessionID != expectedGrant.RemoteSessionID || !entry.RemoteSessionResolvedFromUpdatedAt.Equal(expectedGrant.RemoteSessionUpdatedAt)) {
+		return nil
+	}
+	ref := remotesessions.RemoteSessionRef{
+		ID: entry.RemoteSessionID, Subject: subject, ClientID: client.ID,
+		UpdatedAt: entry.RemoteSessionUpdatedAt, ProjectID: placement.projectID, OrganizationID: endpoint.OrganizationID,
+	}
+	return s.verifyHostedRemoteSession(ctx, logger, fromRequest, endpoint, state, client, placement, ref, trigger)
+}
+
+func hostedValidationPlacementChanged(ctx context.Context, logger *slog.Logger) error {
+	return oops.E(oops.CodeBadRequest, errHostedValidationPlacementChanged, "This connection can't be checked here.").LogWarn(ctx, logger)
+}
+
+// A hosted tool has no general MCP upstream to probe with tools/list. The
+// provider's interfaces can prove the grant inactive but cannot prove a tool
+// accepts it. Enrichment only opens the exact version named by the reference.
+func (s *Service) verifyHostedRemoteSession(ctx context.Context, logger *slog.Logger, fromRequest mcpconnectionattempts.Option, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, client remotesessions.Client, placement hostedValidationPlacement, ref remotesessions.RemoteSessionRef, trigger remotesessionmetrics.ValidationTrigger) error {
+	matches, err := s.hostedValidationAssignmentMatches(ctx, ref.OrganizationID, placement, client.ID)
+	if verifyHitStoreOutage(ctx, err) {
+		return fmt.Errorf("%w: revalidate hosted registration placement: %w", errValidationUnfinished, err)
+	}
+	if err != nil {
+		return err
+	}
+	if !matches {
+		return hostedValidationPlacementChanged(ctx, logger)
+	}
+	probedAt := time.Now()
+	upstream, err := s.remoteChallengeMgr.EnrichRemoteSession(ctx, ref)
+	if verifyHitStoreOutage(ctx, err) {
+		return fmt.Errorf("%w: enrich hosted registration: %w", errValidationUnfinished, err)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errRemoteSessionVerdictNotRecorded, oops.E(oops.CodeUnexpected, err, "enrich hosted registration").LogError(ctx, logger))
+	}
+	issuer, _ := issuerCardBranding(client, false, s.serverURL)
+	verdict, reason := combineUpstreamVerdict(remotesessions.ValidationOutcomeUnknown, "The provider did not report an inactive sign-in.", upstream, issuer)
+	s.validationMetrics.Record(ctx, client.IssuerURL, trigger, string(verdict))
+	// Unknown is not a member failure: hosted verification deliberately does
+	// not attempt a tool call. Only a provider-proved verdict is attributable.
+	if verdict == remotesessions.ValidationOutcomeInactive {
+		memberID := uuid.Nil
+		if endpoint.MetaMcpServerID.Valid || endpoint.IsOrganizationGateway() {
+			memberID = placement.serverID
+		}
+		var target validationTarget
+		target.memberID = memberID
+		var noMemberProbe probeFailure
+		s.recordRemoteSessionVerdict(ctx, fromRequest, endpoint, state, client, target, ref.ID, verdict, noMemberProbe, trigger)
+	}
+	if _, err := s.remoteChallengeMgr.RecordRemoteSessionValidation(ctx, ref, remotesessions.RemoteSessionValidation{Status: verdict, Reason: reason, At: probedAt}); err != nil {
+		return fmt.Errorf("%w: %w", errRemoteSessionVerdictNotRecorded, oops.E(oops.CodeUnexpected, err, "record hosted registration validation").LogError(ctx, logger))
+	}
+	return nil
+}
+
+// clientLinkedToSignIn reports whether the endpoint's sign-in links client in any of projectIDs, which is how token resolution reaches a registration no typed auth client offers.
+func (s *Service) clientLinkedToSignIn(ctx context.Context, endpoint *ResolvedMcpEndpoint, client remotesessions.Client, projectIDs []uuid.UUID) (bool, error) {
+	for _, projectID := range projectIDs {
+		linked, err := remotesessions_repo.New(s.db).CheckRemoteSessionClientBindingForUserSessionIssuer(ctx, remotesessions_repo.CheckRemoteSessionClientBindingForUserSessionIssuerParams{
+			RemoteSessionClientID: client.ID,
+			UserSessionIssuerID:   endpoint.UserSessionIssuerID,
+			ProjectID:             projectID,
+			OrganizationID:        endpoint.OrganizationID,
+		})
+		if err != nil {
+			return false, fmt.Errorf("check remote session client binding: %w", err)
+		}
+		if linked {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// unservedCredentialReason names why token resolution can't reach this client; empty when it can.
+func unservedCredentialReason(projects int, linked bool) string {
+	switch {
+	case projects == 0:
+		return "this client serves no project on this endpoint"
+	case !linked:
+		return "this client is not linked to the endpoint's sign-in"
+	default:
+		return ""
+	}
+}
+
+// noUsableCredentialRefusal refuses a check whose grant yielded no token. A
+// store outage reading the card stops the check like an outage; any other read
+// failure is ours. Otherwise the refusal carries token resolution's own reason,
+// or none when it gave none (the person reconnects). A registration in offered
+// reports its state from the offer, whether or not the sign-in links it.
+func (s *Service) noUsableCredentialRefusal(
+	ctx context.Context,
+	logger *slog.Logger,
+	endpoint *ResolvedMcpEndpoint,
+	subject urn.SessionSubject,
+	client remotesessions.Client,
+	offered map[uuid.UUID]uuid.UUID,
+	skipped *remotesessions.SkippedClients,
+	projectIDs []uuid.UUID,
+) error {
+	statuses, err := s.endpointRemoteSessionStatuses(ctx, subject, endpoint)
+	if err == nil {
+		statuses, err = s.withTypedRegistrationStatuses(ctx, endpoint.OrganizationID, subject, statuses, offered)
+	}
+	if verifyHitStoreOutage(ctx, err) {
+		logger.ErrorContext(ctx, "verify stopped by a store outage", attr.SlogError(err))
+		return fmt.Errorf("%w: read remote session status: %w", errValidationUnfinished, err)
+	}
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "read remote session status for validation").LogError(ctx, logger)
+	}
+	state, connected := statuses[client.ID]
+	reason := describeNoUsableCredential(state, connected, time.Now())
+	var cause error
+	// Token resolution's own reason wins: it carries whether a refresh already wrote this failure's row.
+	for _, projectID := range projectIDs {
+		if skip := skipped.Reason(projectID, client.RemoteSessionIssuerID, uuid.NullUUID{UUID: client.ID, Valid: true}); skip != nil {
+			cause = fmt.Errorf("skipped during token resolution: %w", skip)
+			break
+		}
+	}
+	return oops.E(oops.CodeBadRequest, noUsableCredentialError{cause: cause}, "%s", reason).LogWarn(ctx, logger, attr.SlogReason(reason))
+}
+
+// noWorkingSignInMessage covers a broken client setup or an unknown cause: token resolution hides which.
+const noWorkingSignInMessage = "We could not get a working sign-in for this service. Try again. If it keeps failing, disconnect it and connect again, or ask your administrator."
+
+// verifyNotice selects the card notice after a Verify that found no usable credential.
+type verifyNotice string
+
+const (
+	// verifyNoticeSignIn is the default: a broken client setup or an unknown cause.
+	verifyNoticeSignIn verifyNotice = ""
+	// verifyNoticeReconnect is a grant the person replaces by connecting again.
+	verifyNoticeReconnect verifyNotice = "reconnect"
+)
+
+// verifyNoticeMessage is the card text for a notice; an unknown value reads as the default.
+func verifyNoticeMessage(notice string) string {
+	switch verifyNotice(notice) {
+	case verifyNoticeReconnect:
+		// Shown only on a connected card, which offers Disconnect, not Reconnect.
+		return "Disconnect this service, then connect it again."
+	case verifyNoticeSignIn:
+		return noWorkingSignInMessage
+	default:
+		return noWorkingSignInMessage
+	}
+}
+
+// noUsableCredentialCode is the row's code for a check refused for no usable credential.
+func noUsableCredentialCode(ctx context.Context, err error) mcpconnectionattempts.Code {
+	if refusal, ok := errors.AsType[noUsableCredentialError](err); ok && refusal.cause != nil {
+		return checkFailureCode(ctx, refusal.cause)
+	}
+	return mcpconnectionattempts.CodeInvalidRemoteSession
+}
+
+// noUsableCredentialNotice picks the card notice from the same code the row records.
+func noUsableCredentialNotice(ctx context.Context, err error) verifyNotice {
+	code := noUsableCredentialCode(ctx, err)
+	if meaning, _ := mcpconnectionattempts.MeaningOf(code.String()); meaning.WhoFixes == mcpconnectionattempts.WhoPerson {
+		return verifyNoticeReconnect
+	}
+	return verifyNoticeSignIn
+}
+
+// describeNoUsableCredential is the log reason for a grant that yielded no token.
+func describeNoUsableCredential(state remotesessions.RemoteSessionState, connected bool, now time.Time) string {
+	lapsed := func(deadline *time.Time) bool { return deadline != nil && !deadline.After(now) }
+	switch {
+	case !connected:
+		return "no grant is stored for this subject and client"
+	case lapsed(state.AuthorizationExpiresAt):
+		return "grant authorization lifetime has ended"
+	case lapsed(state.RefreshExpiresAt):
+		return "grant refresh token lifetime has ended"
+	case lapsed(state.AccessExpiresAt) && !state.CanRefresh:
+		return "access token has expired and the grant has no refresh token"
+	default:
+		return "grant is stored but its token could not be obtained or refreshed"
+	}
+}
+
 // resolveValidationTarget finds the upstream this endpoint would hand the credential to, judged as the consent subject.
+// recheckMemberScope restricts the scheduled probe to the project that
+// supplied its offer or attachment. Interactive consent passes nil.
+type recheckMemberScope struct {
+	projectID      uuid.UUID
+	typedOffer     bool
+	serverID       uuid.UUID
+	registrationID uuid.UUID
+}
+
 func (s *Service) resolveValidationTarget(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -203,6 +779,8 @@ func (s *Service) resolveValidationTarget(
 	challengeState AuthnChallengeState,
 	client remotesessions.Client,
 	tokens map[uuid.UUID]remotesessions.UpstreamToken,
+	memberTokens func(context.Context, metaMember) (map[uuid.UUID]remotesessions.UpstreamToken, error),
+	scope *recheckMemberScope,
 ) (context.Context, validationTarget, error) {
 	var none validationTarget
 	subject := *challengeState.Subject
@@ -216,7 +794,7 @@ func (s *Service) resolveValidationTarget(
 
 	switch {
 	case endpoint.MetaMcpServerID.Valid:
-		return s.metaValidationTarget(ctx, logger, endpoint, client, tokens, sessionID, subject)
+		return s.metaValidationTarget(ctx, logger, endpoint, client, tokens, memberTokens, sessionID, subject, scope)
 	case endpoint.McpServerID.Valid:
 		return s.standaloneValidationTarget(ctx, logger, endpoint, challengeState, client, tokens)
 	default:
@@ -231,11 +809,22 @@ func (s *Service) metaValidationTarget(
 	endpoint *ResolvedMcpEndpoint,
 	client remotesessions.Client,
 	tokens map[uuid.UUID]remotesessions.UpstreamToken,
+	memberTokens func(context.Context, metaMember) (map[uuid.UUID]remotesessions.UpstreamToken, error),
 	sessionID string,
 	subject urn.SessionSubject,
+	scope *recheckMemberScope,
 ) (context.Context, validationTarget, error) {
 	var none validationTarget
-	rows, claimed, err := s.claimingMetaMembers(ctx, endpoint, client)
+	var rows []metamcprepo.ListMetaMCPMembersForRemoteSessionClientRow
+	var claimed bool
+	var err error
+	if scope == nil {
+		rows, claimed, err = s.claimingMetaMembers(ctx, endpoint, client)
+	} else {
+		scopedClient := client
+		scopedClient.ProjectID = conv.ToNullUUID(scope.projectID)
+		rows, claimed, err = s.claimingMetaMembersForValidation(ctx, endpoint, scopedClient, scope.typedOffer)
+	}
 	if err != nil {
 		return ctx, none, fmt.Errorf("resolve claiming meta MCP members: %w", err)
 	}
@@ -245,6 +834,9 @@ func (s *Service) metaValidationTarget(
 	entry := tokens[client.RemoteSessionIssuerID]
 	targetID := uuid.Nil
 	for _, row := range rows {
+		if scope != nil && row.McpServerID != scope.serverID {
+			continue
+		}
 		// The dispatch selectors: a tunneled member takes only its own issuer's entry (tunneledIssuerToken).
 		routes := grantRoutesToUpstream(entry.Resource, row.UpstreamUrl, false)
 		if row.Tunneled {
@@ -260,7 +852,17 @@ func (s *Service) metaValidationTarget(
 		return ctx, none, errRemoteSessionUnroutable
 	}
 
-	ctx, members, err := s.resolveEndpointMemberSnapshot(ctx, logger, mandatorySurfaceConsent, endpoint)
+	var members []metaMember
+	switch {
+	case scope == nil:
+		ctx, members, err = s.resolveEndpointMemberSnapshot(ctx, logger, mandatorySurfaceConsent, endpoint)
+	case endpoint.IsOrganizationGateway():
+		// The SQL placement already pins the issuer, tenant, and member.
+		// Use the authorized member snapshot without reading browser inventory.
+		ctx, members, _, err = s.resolveOrganizationMemberSnapshotWithRecheck(ctx, logger, mandatorySurfaceConsent, endpoint.OrganizationID, true, endpoint.UserSessionIssuerID, scope.projectID, false, scope)
+	default:
+		ctx, members, _, err = s.resolveMetaMemberSnapshot(ctx, logger, mandatorySurfaceConsent, endpoint.OrganizationID, endpoint.MetaMcpServerID.UUID, endpoint.ProjectID)
+	}
 	if err != nil {
 		return ctx, none, fmt.Errorf("resolve meta MCP member snapshot: %w", err)
 	}
@@ -276,9 +878,9 @@ func (s *Service) metaValidationTarget(
 	if !found {
 		return ctx, none, errRemoteSessionUnroutable
 	}
-	if member.associatedClients != nil {
-		// The member claimed this client by association, so a credential that
-		// chose it routes by the client's own issuer.
+	if scope != nil || member.associatedClients != nil {
+		// A confirmed claim by offer or association routes by the client's
+		// own issuer, not the member's old provider stamp.
 		member.remoteSessionIssuerID = uuid.NullUUID{UUID: client.RemoteSessionIssuerID, Valid: true}
 	}
 	name := conv.Default(member.name, member.slug)
@@ -288,9 +890,13 @@ func (s *Service) metaValidationTarget(
 	}
 	// No inbound negotiation occurred; the SDK chooses the outbound revision.
 	gate := metaGateContext{
-		discoveryMode: "progressive",
-		projectID:     endpoint.ProjectID,
-		metaServerID:  endpoint.MetaMcpServerID.UUID,
+		caller:           emptyGatewayCaller(),
+		fromRequest:      mcpconnectionattempts.FromRequest(nil),
+		skippedUpstreams: nil,
+		request:          nil,
+		discoveryMode:    "progressive",
+		projectID:        endpoint.ProjectID,
+		metaServerID:     endpoint.MetaMcpServerID.UUID,
 		// Agent keys reach no consent page.
 		agentID:             uuid.Nil,
 		organizationGateway: endpoint.IsOrganizationGateway(),
@@ -306,10 +912,12 @@ func (s *Service) metaValidationTarget(
 		chainUpstream:       nil,
 		catalog:             nil,
 		consentDiagnostics:  nil,
+		catalogRecoveryOnly: false,
 		catalogRef:          nil,
 		authentication:      nil,
 		unapprovedMembers:   nil,
 		hiddenMembers:       nil,
+		deniedMembers:       nil,
 		execute:             false,
 		authenticated:       subject.Kind != urn.SessionSubjectKindAnonymous,
 		sessionID:           sessionID,
@@ -319,7 +927,10 @@ func (s *Service) metaValidationTarget(
 		apiKeyID:            "",
 		protocolVersion:     mcpversions.Resolution{Declared: "", InEffect: mcpversions.DefaultInEffect},
 		// Consent probes never call connection_status.
-		connectURL: "",
+		connectURL:        "",
+		agentFix:          nil,
+		skillsOverMCP:     nil,
+		servedCredentials: nil,
 	}
 	switch subject.Kind {
 	case urn.SessionSubjectKindUser:
@@ -331,26 +942,31 @@ func (s *Service) metaValidationTarget(
 	}
 	ctx = s.memberAttributionContext(ctx, logger, &gate)
 	// routeMetaMember, not dialMetaMember: a probe is not a dispatch to count.
-	dial, _, err := s.routeMetaMember(ctx, logger, gate, member, gate.callerIdentity())
+	dial, _, err := s.routeMetaMember(ctx, logger, gate, member, gate.callerIdentity(), false)
 	if err != nil {
 		if errors.Is(err, errAmbiguousMemberCredential) {
 			return ctx, none, fmt.Errorf("%w: %w", errRemoteSessionUnroutable, err)
 		}
 		if memberErr, ok := errors.AsType[*metaMemberError](err); ok {
 			// An unservable member is the probe's failure to report, not a reason to refuse the check.
-			return ctx, validationTarget{name: name, build: func(context.Context) (*proxy.Proxy, error) { return nil, memberErr }, tunnelID: member.tunneledServerID}, nil
+			return ctx, validationTarget{name: name, build: func(context.Context) (*proxy.Proxy, error) { return nil, memberErr }, tunnelID: member.tunneledServerID, memberID: member.serverID, setupFailed: true}, nil
 		}
 		return ctx, none, fmt.Errorf("dial meta MCP member: %w", err)
 	}
 	if dial.anonymous {
 		return ctx, none, errRemoteSessionUnroutable
 	}
-	// The dial proves this card matches the actual backend. Check the complete
-	// set for ambiguity without loading and authorizing that backend twice.
-	if _, err := routeMetaMemberToken(tokens, member, entry.Resource); err != nil {
+	// The dial proves this card matches the actual backend. Check the member's
+	// own credential set for ambiguity without loading and authorizing that
+	// backend twice.
+	routable, err := memberTokens(ctx, member)
+	if err != nil {
+		return ctx, none, fmt.Errorf("resolve member credentials for validation: %w", err)
+	}
+	if _, err := routeMetaMemberToken(routable, member, entry.Resource); err != nil {
 		return ctx, none, fmt.Errorf("%w: %w", errRemoteSessionUnroutable, err)
 	}
-	return ctx, validationTarget{name: name, build: probeProxyBuilder(dial.build), tunnelID: member.tunneledServerID}, nil
+	return ctx, validationTarget{name: name, build: probeProxyBuilder(dial.build), tunnelID: member.tunneledServerID, memberID: member.serverID, setupFailed: false}, nil
 }
 
 // standaloneValidationTarget dials a proxied endpoint's own backend, routed as serveRemoteBackend and serveTunneledBackend route it.
@@ -402,7 +1018,7 @@ func (s *Service) standaloneValidationTarget(
 		if berr != nil {
 			return ctx, none, fmt.Errorf("build remote backend proxy for validation: %w", berr)
 		}
-		return ctx, validationTarget{name: name, build: probeProxyBuilder(build), tunnelID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}}, nil
+		return ctx, validationTarget{name: name, build: probeProxyBuilder(build), tunnelID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, memberID: uuid.Nil, setupFailed: false}, nil
 	}
 	// One state-derived affinity key pins the handshake and its close to a single gateway.
 	affinity := tunnelrouting.HashedClientAffinityKey("consent-validate", challengeState.ID)
@@ -422,7 +1038,7 @@ func (s *Service) standaloneValidationTarget(
 			return nil, fmt.Errorf("build tunnel proxy: %w", berr)
 		}
 		return p, nil
-	}), tunnelID: server.TunneledMcpServerID}, nil
+	}), tunnelID: server.TunneledMcpServerID, memberID: uuid.Nil, setupFailed: false}, nil
 }
 
 // tunnelHasRoute is one route-store read: whether any gateway currently holds the tunnel; a store error reads as no route.

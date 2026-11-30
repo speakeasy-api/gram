@@ -25,6 +25,7 @@ import (
 	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgserving"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	featuresrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -56,7 +57,8 @@ const (
 	// is served on refuses the organization's requests.
 	UnavailabilityCustomDomainOnly Unavailability = "custom_domain_only"
 
-	// UnavailabilityOrganizationDisabled means the organization is disabled.
+	// UnavailabilityOrganizationDisabled means Speakeasy serves none of the
+	// organization's MCP servers: it is disabled, or it is not whitelisted.
 	UnavailabilityOrganizationDisabled Unavailability = "organization_disabled"
 
 	// UnavailabilityTurnedOff means an organization admin turned the gateway
@@ -64,34 +66,58 @@ const (
 	UnavailabilityTurnedOff Unavailability = "turned_off"
 )
 
+// LacksSingleIssuer reports whether u is only that the organization does not
+// own exactly one organization-level issuer. A caller that has already
+// signed the user in needs no issuer, so it can serve the gateway anyway.
+func (u Unavailability) LacksSingleIssuer() bool {
+	return u == UnavailabilityNoOrganizationIssuer || u == UnavailabilityMultipleOrganizationIssuers
+}
+
 // Availability returns the issuer an organization's gateway signs users in
 // through, or why the organization is not served one. Every surface that
 // offers the gateway asks this, so none offers a URL the gateway refuses.
 // Every read is uncached, so turning the gateway off takes effect on the next
 // request.
 func Availability(ctx context.Context, db usersessionsrepo.DBTX, organization orgrepo.OrganizationMetadatum) (uuid.UUID, Unavailability, error) {
-	if organization.DisabledAt.Valid {
-		return uuid.Nil, UnavailabilityOrganizationDisabled, nil
+	return availability(ctx, db, organization, featuresrepo.New(db).IsFeatureEnabled)
+}
+
+func availability(ctx context.Context, db usersessionsrepo.DBTX, organization orgrepo.OrganizationMetadatum, isTurnedOff func(context.Context, featuresrepo.IsFeatureEnabledParams) (bool, error)) (uuid.UUID, Unavailability, error) {
+	unavailable, err := served(ctx, db, organization, isTurnedOff)
+	if err != nil || unavailable != UnavailabilityNone {
+		return uuid.Nil, unavailable, err
 	}
-	turnedOff, err := featuresrepo.New(db).IsFeatureEnabled(ctx, featuresrepo.IsFeatureEnabledParams{
+	return Resolve(ctx, usersessionsrepo.New(db), organization.ID)
+}
+
+// served is every reason an organization is not served a gateway except its
+// issuers.
+func served(ctx context.Context, db usersessionsrepo.DBTX, organization orgrepo.OrganizationMetadatum, isTurnedOff func(context.Context, featuresrepo.IsFeatureEnabledParams) (bool, error)) (Unavailability, error) {
+	// An organization whose MCP servers are not served gets no gateway either.
+	// Not being whitelisted reports as disabled: the dashboard of such an
+	// organization is behind the demo gate, so no other reason would be shown.
+	if orgserving.Check(organization) != orgserving.RefusalNone {
+		return UnavailabilityOrganizationDisabled, nil
+	}
+	turnedOff, err := isTurnedOff(ctx, featuresrepo.IsFeatureEnabledParams{
 		OrganizationID: organization.ID,
 		FeatureName:    string(productfeatures.FeatureOrganizationGatewayDisabled),
 	})
 	if err != nil {
-		return uuid.Nil, UnavailabilityNone, fmt.Errorf("read organization gateway setting: %w", err)
+		return UnavailabilityNone, fmt.Errorf("read organization gateway setting: %w", err)
 	}
 	if turnedOff {
-		return uuid.Nil, UnavailabilityTurnedOff, nil
+		return UnavailabilityTurnedOff, nil
 	}
 	domain, err := customdomainsrepo.New(db).GetCustomDomainByOrganization(ctx, organization.ID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return uuid.Nil, UnavailabilityNone, fmt.Errorf("load custom domain: %w", err)
+		return UnavailabilityNone, fmt.Errorf("load custom domain: %w", err)
 	case len(domain.IpAllowlist) > 0:
-		return uuid.Nil, UnavailabilityCustomDomainOnly, nil
+		return UnavailabilityCustomDomainOnly, nil
 	}
-	return Resolve(ctx, usersessionsrepo.New(db), organization.ID)
+	return UnavailabilityNone, nil
 }
 
 // IssuerLister lists an organization's organization-level user session
@@ -126,4 +152,10 @@ func Resolve(ctx context.Context, issuers IssuerLister, organizationID string) (
 // URL is the organization gateway's MCP URL under baseURL.
 func URL(baseURL *url.URL, organizationSlug string) string {
 	return baseURL.JoinPath(mcproute.OrganizationGateway.String(), organizationSlug).String()
+}
+
+// ProjectURL is the MCP URL under baseURL of the organization gateway
+// restricted to one project.
+func ProjectURL(baseURL *url.URL, organizationSlug, projectSlug string) string {
+	return baseURL.JoinPath(mcproute.OrganizationGateway.String(), organizationSlug, "projects", projectSlug).String()
 }

@@ -1,16 +1,18 @@
 // The organization gateway MCP surface: one URL per organization, signed in
 // to through the organization's own user session issuer, whose members are
-// every server in the organization the signed-in user can reach. Like the
-// agent gateway it has no stored row and reuses the meta-server runtime
-// wholesale; what is particular to it is how the organization and its issuer
+// every server in the organization the signed-in user can reach. It has no
+// stored row and reuses the meta-server runtime wholesale; what is particular
+// to it is how the organization and its issuer
 // are found and that upstream credentials resolve per member project.
 
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"github.com/speakeasy-api/gram/server/internal/hiddenmcpservers"
 	"net/http"
 	"slices"
 	"strings"
@@ -25,18 +27,20 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
-	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpmetadata"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/visibility"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	orgsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orggateway"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 // OrganizationGatewayRoute is the organization gateway's path, addressed by
@@ -54,20 +58,18 @@ const OrganizationGatewayRoute = "/" + string(mcproute.OrganizationGateway) + "/
 // ProjectGatewayRoute restricts the derived gateway to one project.
 const ProjectGatewayRoute = OrganizationGatewayRoute + "/projects/{projectSlug}"
 
-// organizationGatewayNamespace derives the synthetic meta-server id an
-// organization gateway reports. There is no meta_mcp_servers row behind it,
-// so it must never be used to read one back; it exists so telemetry, session
-// records, and cached challenges group per organization.
-var organizationGatewayNamespace = uuid.MustParse("a6e17a1e-0000-4000-8000-000000000002")
-
-func organizationGatewayID(organizationID string) uuid.UUID {
-	return uuid.NewSHA1(organizationGatewayNamespace, []byte(organizationID))
-}
-
 // IsOrganizationGateway reports whether the endpoint is a derived organization
 // or project gateway rather than a stored server or gateway.
 func (e *ResolvedMcpEndpoint) IsOrganizationGateway() bool {
 	return e.RouteBase == mcproute.OrganizationGateway
+}
+
+func (e *ResolvedMcpEndpoint) IsProjectGateway() bool {
+	return e.IsOrganizationGateway() && e.ProjectID != uuid.Nil
+}
+
+func (e *ResolvedMcpEndpoint) IsOrganizationWideGateway() bool {
+	return e.IsOrganizationGateway() && e.ProjectID == uuid.Nil
 }
 
 // organizationGateway is a resolved organization gateway: the synthetic rows
@@ -93,7 +95,7 @@ func (s *Service) ServeOrganizationGateway(w http.ResponseWriter, r *http.Reques
 		attr.SlogMetaMcpServerID(gateway.metaServer.ID.String()),
 	)
 
-	membership := metaMembership{agentID: uuid.Nil, organization: true}
+	membership := metaMembership{organization: true}
 	if err := s.serveResolvedMetaMCPEndpoint(w, r, logger, gateway.endpoint, gateway.metaServer, membership, gateway.resolved); err != nil {
 		return fmt.Errorf("serve organization gateway: %w", err)
 	}
@@ -104,28 +106,41 @@ func (s *Service) ServeOrganizationGateway(w http.ResponseWriter, r *http.Reques
 // route segment shadows.
 const shadowedEndpointSlug = "gateway"
 
-// shadowedEndpointHandler serves POST /mcp/gateway/{name} for one of an
-// endpoint's own POST routes. It is the endpoint's own route when an endpoint
-// whose slug is "gateway" resolves on this host, and otherwise the
-// organization gateway of the organization named name. Each answers with its
-// own error shape: OAuth errors for the endpoint's routes, JSON-RPC errors
-// for the gateway.
-func (s *Service) shadowedEndpointHandler(name string, serve func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
-	endpointRoute := oauthRouteHandler(s.logger, http.MethodPost, "/"+name, serve)
-	gatewayRoute := oops.MCPErrHandle(s.logger, s.ServeOrganizationGateway)
+// shadowedEndpointHandler serves a request at /mcp/gateway/{name} for one of
+// an endpoint's own routes one segment below its slug. It is the endpoint's
+// own route when an endpoint whose slug is "gateway" resolves on this host,
+// and otherwise the organization gateway route of the organization named
+// name. Each answers with its own error shape.
+func (s *Service) shadowedEndpointHandler(name string, endpointRoute, gatewayRoute http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rctx := chi.RouteContext(r.Context())
 		if rctx == nil {
 			rctx = chi.NewRouteContext()
 			r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 		}
-		if _, err := s.loadResolvedMcpEndpointBySlug(r.Context(), s.logger, shadowedEndpointSlug, mcproute.MCP, mcpmetrics.LegacyFallbackOrgGatewayProbe); err == nil {
+		if _, err := s.LoadResolvedMcpEndpointBySlug(r.Context(), s.logger, shadowedEndpointSlug, mcproute.MCP); err == nil {
 			rctx.URLParams.Add("mcpSlug", shadowedEndpointSlug)
 			endpointRoute.ServeHTTP(w, r)
 			return
 		}
 		rctx.URLParams.Add("mcpSlug", name)
 		gatewayRoute.ServeHTTP(w, r)
+	}
+}
+
+// handleOrganizationGatewayGet answers GET at an organization gateway's URL.
+// A browser gets the gateway's landing page. Anything else gets the answer a
+// stored gateway gives, since the gateway serves Streamable HTTP over POST
+// only and opens no standalone stream.
+func (s *Service) handleOrganizationGatewayGet(metadataService *mcpmetadata.Service) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if wantsHTML, _ := getServerAccept(r.Header.Get("Accept")); wantsHTML {
+			if err := metadataService.ServeOrganizationGatewayPage(w, r, chi.URLParam(r, "mcpSlug")); err != nil {
+				return fmt.Errorf("serve organization gateway page: %w", err)
+			}
+			return nil
+		}
+		return oops.E(oops.CodeMethodNotAllowed, nil, getServerMethodNotAllowedMessage)
 	}
 }
 
@@ -164,21 +179,36 @@ func (s *Service) organizationGatewayOAuthRoutes() []organizationGatewayOAuthRou
 	return routes
 }
 
-// shadowedEndpointRoute is one of an endpoint's own POST routes one segment
-// below its slug. For an endpoint whose slug is "gateway", chi would otherwise
-// match the organization gateway's route first, with the route name in the
-// slug position.
+// shadowedEndpointRoute is one of an endpoint's own routes one segment below
+// its slug. For an endpoint whose slug is "gateway", chi would otherwise match
+// the organization gateway's route first, with the route name in the slug
+// position.
 type shadowedEndpointRoute struct {
-	name  string
-	serve func(http.ResponseWriter, *http.Request) error
+	name    string
+	handler http.Handler
 }
 
-func (s *Service) shadowedEndpointRoutes() []shadowedEndpointRoute {
+// shadowedEndpointPostRoutes are shadowed by POST at the organization
+// gateway's URL, on the public listener and the authentication host.
+func (s *Service) shadowedEndpointPostRoutes() []shadowedEndpointRoute {
 	return []shadowedEndpointRoute{
-		{"register", s.HandleRegister},
-		{"token", s.HandleToken},
-		{"revoke", s.HandleRevoke},
-		{"connect", s.HandleConsent},
+		{"register", oauthRouteHandler(s.logger, http.MethodPost, "/register", s.HandleRegister)},
+		{"token", oauthRouteHandler(s.logger, http.MethodPost, "/token", s.HandleToken)},
+		{"revoke", oauthRouteHandler(s.logger, http.MethodPost, "/revoke", s.HandleRevoke)},
+		{"connect", oauthRouteHandler(s.logger, http.MethodPost, "/connect", s.HandleConsent)},
+	}
+}
+
+// shadowedEndpointGetRoutes are shadowed by GET at the organization gateway's
+// URL, which only the public listener serves. Each keeps the error handler
+// Attach mounts it with.
+func (s *Service) shadowedEndpointGetRoutes(metadataService *mcpmetadata.Service) []shadowedEndpointRoute {
+	return []shadowedEndpointRoute{
+		{"install", oops.ErrHandle(s.logger, metadataService.ServeInstallPage)},
+		{"authorize", oops.BrowserErrHandle(s.logger, s.HandleAuthorize)},
+		{"idp_callback", oops.BrowserErrHandle(s.logger, s.HandleIDPCallback)},
+		{"connect", oops.BrowserErrHandle(s.logger, s.HandleConsent)},
+		{"remote_login_callback", oops.BrowserErrHandle(s.logger, s.HandleRemoteLoginCallback)},
 	}
 }
 
@@ -186,11 +216,17 @@ func (s *Service) shadowedEndpointRoutes() []shadowedEndpointRoute {
 // surface under it on the public listener. Each OAuth route resolves the
 // gateway first and hands it to the handler stored endpoints use, so the two
 // cannot drift apart in what they serve.
-func attachOrganizationGateway(mux goahttp.Muxer, service *Service) {
-	o11y.AttachHandler(mux, http.MethodPost, ProjectGatewayRoute, oops.MCPErrHandle(service.logger, service.ServeOrganizationGateway).ServeHTTP)
-	o11y.AttachHandler(mux, http.MethodPost, OrganizationGatewayRoute, oops.MCPErrHandle(service.logger, service.ServeOrganizationGateway).ServeHTTP)
-	for _, route := range service.shadowedEndpointRoutes() {
-		o11y.AttachHandler(mux, http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route.name, route.serve))
+func attachOrganizationGateway(mux goahttp.Muxer, service *Service, metadataService *mcpmetadata.Service) {
+	gatewayPost := oops.MCPErrHandle(service.logger, service.ServeOrganizationGateway)
+	gatewayGet := oops.MCPErrHandle(service.logger, service.handleOrganizationGatewayGet(metadataService))
+	o11y.AttachHandler(mux, http.MethodPost, ProjectGatewayRoute, gatewayPost.ServeHTTP)
+	o11y.AttachHandler(mux, http.MethodPost, OrganizationGatewayRoute, gatewayPost.ServeHTTP)
+	o11y.AttachHandler(mux, http.MethodGet, OrganizationGatewayRoute, gatewayGet.ServeHTTP)
+	for _, route := range service.shadowedEndpointPostRoutes() {
+		o11y.AttachHandler(mux, http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route.name, route.handler, gatewayPost))
+	}
+	for _, route := range service.shadowedEndpointGetRoutes(metadataService) {
+		o11y.AttachHandler(mux, http.MethodGet, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route.name, route.handler, gatewayGet))
 	}
 	for _, route := range service.organizationGatewayOAuthRoutes() {
 		o11y.AttachHandler(mux, route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path))).ServeHTTP)
@@ -202,8 +238,9 @@ func attachOrganizationGateway(mux goahttp.Muxer, service *Service) {
 // organization issuer that opts in to it announces as the gateway's
 // authorization server.
 func attachOrganizationGatewayAuthenticationHost(host *AuthenticationHost, service *Service) {
-	for _, route := range service.shadowedEndpointRoutes() {
-		host.Handle(http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route.name, route.serve))
+	gatewayPost := oops.MCPErrHandle(service.logger, service.ServeOrganizationGateway)
+	for _, route := range service.shadowedEndpointPostRoutes() {
+		host.Handle(http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route.name, route.handler, gatewayPost))
 	}
 	for _, route := range service.organizationGatewayOAuthRoutes() {
 		if route.onAuthenticationHost {
@@ -268,7 +305,7 @@ func (s *Service) loadOrganizationGateway(ctx context.Context, gatewaySlug strin
 	}
 	logger := s.logger.With(attr.SlogOrganizationID(organization.ID))
 
-	issuerID, unavailable, err := orggateway.Availability(ctx, s.db, organization)
+	metaServer, endpoint, unavailable, err := s.organizationGatewayRows(ctx, organization, orggateway.Availability)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "resolve organization gateway issuer").LogError(ctx, logger)
 	}
@@ -277,10 +314,43 @@ func (s *Service) loadOrganizationGateway(ctx context.Context, gatewaySlug strin
 		return nil, oops.C(oops.CodeNotFound)
 	}
 
+	if scoped {
+		project, err := projectsrepo.New(s.db).GetProjectBySlug(ctx, projectsrepo.GetProjectBySlugParams{Slug: projectSlug, OrganizationID: organization.ID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, oops.C(oops.CodeNotFound)
+		}
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "load gateway project").LogError(ctx, logger)
+		}
+		metaServer.ID = orggateway.ProjectGatewayID(organization.ID, project.ID)
+		metaServer.ProjectID = project.ID
+		metaServer.Name = project.Name
+		endpoint.ProjectID = project.ID
+		endpoint.Slug = gatewaySlug
+	}
+	resolved := NewResolvedMcpEndpointFromMetaMcpServer(endpoint, metaServer, organization.ID, mcproute.OrganizationGateway)
+	if err := s.RequireUserSessionIssuer(ctx, resolved); err != nil {
+		return nil, err
+	}
+
+	return &organizationGateway{metaServer: metaServer, endpoint: endpoint, resolved: resolved}, nil
+}
+
+// organizationGatewayRows builds the synthetic rows an organization's gateway
+// is shaped around, or reports why availability serves the organization none.
+func (s *Service) organizationGatewayRows(ctx context.Context, organization orgsrepo.OrganizationMetadatum, availability gatewayAvailability) (*metamcprepo.MetaMcpServer, *mcpendpointsrepo.McpEndpoint, orggateway.Unavailability, error) {
+	issuerID, unavailable, err := availability(ctx, s.db, organization)
+	if err != nil {
+		return nil, nil, unavailable, fmt.Errorf("resolve organization gateway availability: %w", err)
+	}
+	if unavailable != orggateway.UnavailabilityNone {
+		return nil, nil, unavailable, nil
+	}
+
 	// Synthetic, never persisted: only the fields the meta runtime reads are
 	// meaningful; the rest are zeroed rather than invented.
 	metaServer := &metamcprepo.MetaMcpServer{
-		ID:                  organizationGatewayID(organization.ID),
+		ID:                  orggateway.GatewayID(organization.ID),
 		OrganizationID:      organization.ID,
 		ProjectID:           uuid.Nil,
 		UserSessionIssuerID: uuid.NullUUID{UUID: issuerID, Valid: true},
@@ -295,48 +365,39 @@ func (s *Service) loadOrganizationGateway(ctx context.Context, gatewaySlug strin
 		DeletedAt:         pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		Deleted:           false,
 	}
-	endpoint := &mcpendpointsrepo.McpEndpoint{ //nolint:exhaustruct // synthetic: only the fields the meta runtime reads are meaningful
+	endpoint := &mcpendpointsrepo.McpEndpoint{ //nolint:exhaustruct_v5 // synthetic: only the fields the meta runtime reads are meaningful
 		ProjectID: uuid.Nil,
 		Slug:      organization.Slug,
 	}
-
-	if scoped {
-		project, err := projectsrepo.New(s.db).GetProjectBySlug(ctx, projectsrepo.GetProjectBySlugParams{Slug: projectSlug, OrganizationID: organization.ID})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.C(oops.CodeNotFound)
-		}
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "load gateway project").LogError(ctx, logger)
-		}
-		metaServer.ID = uuid.NewSHA1(organizationGatewayNamespace, []byte(organization.ID+"/projects/"+project.ID.String()))
-		metaServer.ProjectID = project.ID
-		metaServer.Name = project.Name
-		endpoint.ProjectID = project.ID
-		endpoint.Slug = gatewaySlug
-	}
-	resolved := NewResolvedMcpEndpointFromMetaMcpServer(endpoint, metaServer, organization.ID, mcproute.OrganizationGateway)
-	if err := s.RequireUserSessionIssuer(ctx, resolved); err != nil {
-		return nil, err
-	}
-
-	return &organizationGateway{metaServer: metaServer, endpoint: endpoint, resolved: resolved}, nil
+	return metaServer, endpoint, orggateway.UnavailabilityNone, nil
 }
 
-// projectTokenCache resolves a derived gateway's upstream credentials one
-// member project at a time, on first use, and keeps them for the rest of the
-// request.
+// gatewayAvailability is orggateway.Availability or one of its variants.
+type gatewayAvailability func(context.Context, usersessionsrepo.DBTX, orgsrepo.OrganizationMetadatum) (uuid.UUID, orggateway.Unavailability, error)
+
+// projectTokenCache resolves a derived gateway's upstream credentials on
+// first use and keeps them for the rest of the request, whose organization,
+// sign-in and subject are fixed. Hosted members and proxied members with
+// associations resolve by exact member; the remaining members use their project.
+//
+// A proxied member resolves only the clients associated with it. The issuer
+// binds clients for every server that signs in through it, possibly several
+// for one authorization server, and a member's credential is decided by its
+// associations, not by which clients happen to share its issuer.
 //
 // Remote session clients are bound per project: two projects may each bind
 // their own client for one authorization server to the same organization
 // issuer, so one organization-wide token map could not say which client's
-// token belongs to which member. Resolving per project gives each member
-// exactly the clients its own project, its organization, and the platform
-// bind, which is what the member would get on its own endpoint.
+// token belongs to which member. Resolving per project gives a member with no
+// associations exactly the clients its own project, its organization, and
+// the platform bind, which is what the member would get on its own endpoint.
 type projectTokenCache struct {
-	resolve func(ctx context.Context, projectID uuid.UUID) (map[uuid.UUID]remotesessions.UpstreamToken, error)
+	resolve       func(ctx context.Context, projectID uuid.UUID) (map[uuid.UUID]remotesessions.UpstreamToken, error)
+	resolveMember func(ctx context.Context, member metaMember) (map[uuid.UUID]remotesessions.UpstreamToken, error)
 
 	mu        sync.Mutex
 	byProject map[uuid.UUID]map[uuid.UUID]remotesessions.UpstreamToken
+	byMember  map[memberTokenKey]map[uuid.UUID]remotesessions.UpstreamToken
 }
 
 func (c *projectTokenCache) get(ctx context.Context, projectID uuid.UUID) (map[uuid.UUID]remotesessions.UpstreamToken, error) {
@@ -354,22 +415,73 @@ func (c *projectTokenCache) get(ctx context.Context, projectID uuid.UUID) (map[u
 	return tokens, nil
 }
 
+type memberTokenKey struct {
+	projectID uuid.UUID
+	serverID  uuid.UUID
+}
+
+// getMember resolves a member's credentials without falling back to the
+// project's potentially broader credentials.
+func (c *projectTokenCache) getMember(ctx context.Context, member metaMember) (map[uuid.UUID]remotesessions.UpstreamToken, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	key := memberTokenKey{projectID: member.projectID, serverID: member.serverID}
+	if tokens, ok := c.byMember[key]; ok {
+		return tokens, nil
+	}
+	if c.resolveMember == nil {
+		return nil, errors.New("member credential resolver is not configured")
+	}
+	tokens, err := c.resolveMember(ctx, member)
+	if err != nil {
+		return nil, err
+	}
+	if c.byMember == nil {
+		c.byMember = map[memberTokenKey]map[uuid.UUID]remotesessions.UpstreamToken{}
+	}
+	c.byMember[key] = tokens
+	return tokens, nil
+}
+
+// resolvesByAssociation reports whether a member's credentials come from its
+// associated clients alone: a proxied member with at least one association.
+func resolvesByAssociation(member metaMember) bool {
+	return member.backend == metaMemberBackendProxied && len(member.associatedClients) > 0
+}
+
 // newOrganizationGatewayTokens resolves upstream credentials for the
 // authenticated subject the way a member's own endpoint would: partially,
-// so a member whose provider is not connected degrades on its own. A stored
-// gateway uses it too, for its hosted members, so the issuer's clients
-// resolve only when one needs them.
-func (s *Service) newOrganizationGatewayTokens(endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject) *projectTokenCache {
+// so a member whose provider is not connected degrades on its own. Stored
+// gateways also use this cache for exact hosted placements.
+func (s *Service) newOrganizationGatewayTokens(ctx context.Context, r *http.Request, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject, skipped *remotesessions.SkippedClients) *projectTokenCache {
+	// One snapshot attributes every resolution in this request.
+	catalog := s.aiCatalog.SnapshotFor(ctx)
 	return &projectTokenCache{
 		resolve: func(ctx context.Context, projectID uuid.UUID) (map[uuid.UUID]remotesessions.UpstreamToken, error) {
-			tokens, err := s.remoteChallengeMgr.ResolveAvailableAccessTokens(ctx, projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject)
+			tokens, err := s.remoteChallengeMgr.ResolveAvailableAccessTokens(ctx, remotesessions.RefreshIn(connectionScope(endpoint, requestApp(ctx, catalog))).NotingSkips(skipped).FromRequest(r), projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject)
 			if err != nil {
 				return nil, oops.E(oops.CodeUnexpected, err, "resolve remote session").LogError(ctx, s.logger)
 			}
 			return tokens, nil
 		},
+		resolveMember: func(ctx context.Context, member metaMember) (map[uuid.UUID]remotesessions.UpstreamToken, error) {
+			if member.backend == metaMemberBackendHosted {
+				tokens, err := s.hostedUpstreamTokens(ctx, remotesessions.RefreshIn(connectionScope(endpoint, requestApp(ctx, catalog))).NotingSkips(skipped).FromRequest(r), endpoint.OrganizationID, member.projectID, member.serverID, endpoint.UserSessionIssuerID, subject, true)
+				if err != nil {
+					return nil, oops.E(oops.CodeUnexpected, err, "resolve hosted member sign-in").LogError(ctx, s.logger)
+				}
+				return tokens, nil
+			}
+			tokens, err := s.remoteChallengeMgr.ResolveAssociatedAccessTokens(ctx, remotesessions.RefreshIn(connectionScope(endpoint, requestApp(ctx, catalog))).NotingSkips(skipped).FromRequest(r), member.projectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject, member.associatedClients, true)
+			if err != nil {
+				return nil, oops.E(oops.CodeUnexpected, err, "resolve member remote session").LogError(ctx, s.logger)
+			}
+			return tokens, nil
+		},
 		mu:        sync.Mutex{},
 		byProject: map[uuid.UUID]map[uuid.UUID]remotesessions.UpstreamToken{},
+		byMember:  map[memberTokenKey]map[uuid.UUID]remotesessions.UpstreamToken{},
 	}
 }
 
@@ -384,9 +496,23 @@ func (g *metaGateContext) memberTokens(ctx context.Context, member metaMember) (
 	if g.projectTokens == nil {
 		return g.tokens, nil
 	}
+	if member.backend == metaMemberBackendHosted {
+		tokens, err := g.projectTokens.getMember(ctx, member)
+		if err != nil && !errors.Is(err, remotesessions.ErrNoValidToken) && !errors.Is(err, remotesessions.ErrClientCredentialMisconfigured) && !errors.Is(err, remotesessions.ErrClientCredentialUnavailable) {
+			return nil, memberCredentialLoadError(member, err)
+		}
+		return tokens, err
+	}
+	if resolvesByAssociation(member) {
+		tokens, err := g.projectTokens.getMember(ctx, member)
+		if err != nil {
+			return nil, memberCredentialLoadError(member, err)
+		}
+		return tokens, nil
+	}
 	tokens, err := g.projectTokens.get(ctx, member.projectID)
 	if err != nil {
-		return nil, &metaMemberError{message: fmt.Sprintf("server %q could not load its connection credentials; retry shortly", member.slug)}
+		return nil, memberCredentialLoadError(member, err)
 	}
 	return tokens, nil
 }
@@ -400,17 +526,17 @@ func (g *metaGateContext) memberTokens(ctx context.Context, member metaMember) (
 // rest would show a person connections, and the services behind them, for
 // servers their access does not include.
 //
-// Where typed auth client resolution is enforced, the registrations its
-// servers offer through typed auth clients are listed too, whether or not the
-// sign-in links them.
+// Registrations offered by typed auth clients are listed independently of
+// sign-in links. Direct proxied servers and a gateway's proxied members
+// offer only these registrations; a gateway keeps its sign-in's clients for
+// the hosted members that use them.
 func (s *Service) listEndpointClients(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState) ([]remotesessions.Client, error) {
 	clients, _, err := s.listEndpointClientsAndRegistrations(ctx, endpoint, challengeState)
 	return clients, err
 }
 
 // listEndpointClientsAndRegistrations shares one lazy member snapshot between
-// sign-in filtering and typed registration discovery. Disabled enforcement
-// does not trigger member discovery just to return an empty registration map.
+// hosted sign-in filtering and typed registration discovery.
 func (s *Service) listEndpointClientsAndRegistrations(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState) ([]remotesessions.Client, map[uuid.UUID]uuid.UUID, error) {
 	var members []metaMember
 	var membersErr error
@@ -422,11 +548,35 @@ func (s *Service) listEndpointClientsAndRegistrations(ctx context.Context, endpo
 		}
 		return members, membersErr
 	}
+	loadTypedRegistrations := func() (map[uuid.UUID]uuid.UUID, error) {
+		typed, err := s.typedConsentRegistrations(ctx, endpoint, loadMembers)
+		if err != nil {
+			return nil, err
+		}
+		// A workload reconnect authorizes connecting only its bound client.
+		// Filter before loading typed cards, even those not linked to the issuer.
+		if reconnect := challengeState.WorkloadReconnect; reconnect != nil {
+			for id := range typed {
+				if id != reconnect.ClientID {
+					delete(typed, id)
+				}
+			}
+		}
+		return typed, nil
+	}
+	if directProxiedConsent(endpoint) && usesTypedConsentInventory(ctx) {
+		typed, err := loadTypedRegistrations()
+		if err != nil {
+			return nil, nil, err
+		}
+		clients, err := s.withTypedRegistrationClients(ctx, endpoint.OrganizationID, nil, typed)
+		return clients, typed, err
+	}
 	clients, err := s.listSignInClients(ctx, endpoint, challengeState, loadMembers)
 	if err != nil {
 		return nil, nil, err
 	}
-	typed, err := s.typedConsentRegistrations(ctx, endpoint, loadMembers)
+	typed, err := loadTypedRegistrations()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -437,25 +587,64 @@ func (s *Service) listEndpointClientsAndRegistrations(ctx context.Context, endpo
 // listSignInClients is the clients the endpoint's sign-in links that
 // listEndpointClients offers.
 func (s *Service) listSignInClients(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, loadMembers func() ([]metaMember, error)) ([]remotesessions.Client, error) {
-	if endpoint.IsOrganizationGateway() {
-		clients, err := s.remoteChallengeMgr.ListOrganizationClients(ctx, endpoint.OrganizationID, endpoint.UserSessionIssuerID)
-		if err != nil {
-			return nil, fmt.Errorf("list organization remote session clients: %w", err)
-		}
-		if len(clients) == 0 {
-			return nil, nil
-		}
+	if endpoint.ToolsetID.Valid && endpoint.McpServerID.Valid {
+		return s.hostedSignInClients(ctx, endpoint.OrganizationID, endpoint.ProjectID, endpoint.McpServerID.UUID)
+	}
+	if endpoint.IsOrganizationGateway() || endpoint.MetaMcpServerID.Valid {
 		members, err := loadMembers()
 		if err != nil {
 			return nil, err
 		}
-		reachable := make([]remotesessions.Client, 0, len(clients))
-		for _, client := range clients {
-			if clientServesAnyMember(client, members) {
-				reachable = append(reachable, client)
+		var clients []remotesessions.Client
+		seen := make(map[uuid.UUID]bool)
+		byProject := make(map[uuid.UUID][]uuid.UUID)
+		for _, member := range members {
+			if member.backend != metaMemberBackendHosted {
+				continue
+			}
+			for registration := range member.associatedClients {
+				byProject[member.projectID] = append(byProject[member.projectID], registration)
 			}
 		}
-		return reachable, nil
+		for project, ids := range byProject {
+			assigned, err := s.remoteChallengeMgr.ListAuthClientRegistrations(ctx, project, endpoint.OrganizationID, ids)
+			if err != nil {
+				return nil, fmt.Errorf("read hosted gateway registrations: %w", err)
+			}
+			for _, client := range assigned {
+				if !seen[client.ID] {
+					seen[client.ID] = true
+					clients = append(clients, client)
+				}
+			}
+		}
+		slices.SortFunc(clients, func(a, b remotesessions.Client) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+		if usesTypedConsentInventory(ctx) {
+			return clients, nil
+		}
+		// Compatibility inventory is still needed for proxied members outside
+		// typed consent. It cannot add or authorize a hosted registration.
+		proxied := slices.DeleteFunc(slices.Clone(members), func(member metaMember) bool {
+			return member.backend == metaMemberBackendHosted || member.backend == metaMemberBackendPlatform
+		})
+		if len(proxied) == 0 {
+			return clients, nil
+		}
+		var legacy []remotesessions.Client
+		if endpoint.IsOrganizationGateway() {
+			legacy, err = s.remoteChallengeMgr.ListOrganizationClients(ctx, endpoint.OrganizationID, endpoint.UserSessionIssuerID)
+		} else {
+			legacy, err = s.remoteChallengeMgr.ListClients(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("list proxied gateway sign-in clients: %w", err)
+		}
+		for _, client := range legacy {
+			if !seen[client.ID] && clientServesSignInMember(ctx, client, proxied) {
+				clients = append(clients, client)
+			}
+		}
+		return clients, nil
 	}
 	clients, err := s.remoteChallengeMgr.ListClients(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID)
 	if err != nil {
@@ -466,10 +655,9 @@ func (s *Service) listSignInClients(ctx context.Context, endpoint *ResolvedMcpEn
 	}
 	// The issuer may bind clients for other servers sharing it. Consent offers
 	// a proxied server only the clients configured for it, and a gateway only
-	// those of the members the subject reaches. A hosted server keeps serving
-	// from every client its issuer binds.
-	switch {
-	case endpoint.McpServerID.Valid && !endpoint.ToolsetID.Valid:
+	// those of the members the subject reaches. Hosted placements are handled
+	// separately above.
+	if directProxiedConsent(endpoint) && !usesTypedConsentInventory(ctx) {
 		associated, err := s.serverAssociatedClients(ctx, endpoint.OrganizationID, []uuid.UUID{endpoint.McpServerID.UUID})
 		if err != nil {
 			return nil, err
@@ -478,12 +666,6 @@ func (s *Service) listSignInClients(ctx context.Context, endpoint *ResolvedMcpEn
 		return slices.DeleteFunc(clients, func(client remotesessions.Client) bool {
 			return !own[client.ID] || (challengeState.WorkloadReconnect != nil && client.ID != challengeState.WorkloadReconnect.ClientID)
 		}), nil
-	case endpoint.MetaMcpServerID.Valid:
-		members, err := loadMembers()
-		if err != nil {
-			return nil, err
-		}
-		return slices.DeleteFunc(clients, func(client remotesessions.Client) bool { return !clientServesAnyMember(client, members) }), nil
 	}
 	return clients, nil
 }
@@ -505,21 +687,25 @@ func (s *Service) consentSubjectMembers(ctx context.Context, endpoint *ResolvedM
 	if err != nil {
 		return nil, fmt.Errorf("resolve gateway members: %w", err)
 	}
-	if err := s.withTypedMemberRegistrations(ctx, endpoint.OrganizationID, members); err != nil {
-		return nil, err
+	if binding := challengeState.CodeReconnect; binding != nil && !binding.reviewReady() {
+		hidden, err := hiddenmcpservers.HiddenServerIDs(ctx, s.db, endpoint.OrganizationID, binding.UserID)
+		if err != nil {
+			return nil, fmt.Errorf("check connection visibility: %w", err)
+		}
+		for _, member := range members {
+			if member.serverID == binding.ServerID && member.slug == binding.Server && !hidden[member.serverID] {
+				return []metaMember{member}, nil
+			}
+		}
+		return nil, oops.E(oops.CodeForbidden, nil, "The requested server is no longer available. Request a new connection link.")
 	}
 	return members, nil
 }
 
-// clientServesAnyMember reports whether a client authenticates for at least
-// one member, by memberUsesClient.
-func clientServesAnyMember(client remotesessions.Client, members []metaMember) bool {
-	for _, member := range members {
-		if memberUsesClient(member, client.ID, client.RemoteSessionIssuerID, client.ProjectID) {
-			return true
-		}
-	}
-	return false
+func clientServesSignInMember(ctx context.Context, client remotesessions.Client, members []metaMember) bool {
+	return slices.ContainsFunc(members, func(member metaMember) bool {
+		return (!usesTypedConsentInventory(ctx) || member.backend != metaMemberBackendProxied) && memberUsesClient(member, client.ID, client.RemoteSessionIssuerID, client.ProjectID)
+	})
 }
 
 // endpointRemoteSessionStatuses is the subject's remote session state on
@@ -572,6 +758,7 @@ func (s *Service) clientTokenProjectIDs(ctx context.Context, endpoint *ResolvedM
 	rows, err := metamcprepo.New(s.db).ListOrganizationMCPServersForRemoteSessionClient(ctx, metamcprepo.ListOrganizationMCPServersForRemoteSessionClientParams{
 		OrganizationID:        endpoint.OrganizationID,
 		ProjectID:             uuid.NullUUID{UUID: endpoint.ProjectID, Valid: endpoint.ProjectID != uuid.Nil},
+		TypedOffers:           usesTypedConsentInventory(ctx),
 		RemoteSessionClientID: client.ID,
 	})
 	if err != nil {

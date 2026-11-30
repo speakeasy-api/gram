@@ -4,13 +4,14 @@ use std::sync::Arc;
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Json, Router, middleware};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, Notify};
 use tracing::Instrument;
 
 use crate::errors::RunnerError;
 use crate::http_layer::TokenRegistry;
+use crate::peer_guard::{PeerAddrs, reject_same_host};
 use crate::runtime::{
     AppState, DEFAULT_THREAD_IDLE_TTL, build_host, ensure_thread, lookup_thread, snapshot_threads,
 };
@@ -47,23 +48,31 @@ pub async fn serve(config: ServeConfig) -> Result<(), std::io::Error> {
     .await
     .map_err(std::io::Error::other)?;
 
-    let app = Router::new()
-        .route("/healthz", get(healthz))
+    let listener = TcpListener::bind(config.addr).await?;
+    let shutdown_wait = shutdown.clone();
+    axum::serve(
+        listener,
+        router(host).into_make_service_with_connect_info::<PeerAddrs>(),
+    )
+    .with_graceful_shutdown(async move {
+        shutdown_wait.notified().await;
+        tracing::info!("graceful shutdown requested — draining in-flight requests");
+    })
+    .await?;
+    Ok(())
+}
+
+/// The runner API. Everything but `/healthz` rejects callers inside the
+/// runtime's own pod; see [`crate::peer_guard`].
+fn router(host: AppState) -> Router {
+    Router::new()
         .route("/state", get(state_handler))
         .route("/threads/{thread_id}/turn", post(thread_turn))
         .route("/threads/{thread_id}/interrupt", post(thread_interrupt))
+        .route_layer(middleware::from_fn(reject_same_host))
+        .route("/healthz", get(healthz))
         .layer(DefaultBodyLimit::max(TURN_BODY_LIMIT_BYTES))
-        .with_state(host);
-
-    let listener = TcpListener::bind(config.addr).await?;
-    let shutdown_wait = shutdown.clone();
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            shutdown_wait.notified().await;
-            tracing::info!("graceful shutdown requested — draining in-flight requests");
-        })
-        .await?;
-    Ok(())
+        .with_state(host)
 }
 
 async fn healthz() -> &'static str {
@@ -130,6 +139,9 @@ async fn thread_turn(
     Json(request): Json<ThreadTurnRequest>,
 ) -> Result<Json<ThreadTurnResponse>, (StatusCode, String)> {
     let span = tracing::info_span!("thread_turn", thread_id = %thread_id);
+    // The backend's runner client sends W3C trace context; adopting it ties
+    // this turn's runner spans to the dispatching backend trace.
+    crate::telemetry::set_parent_from_headers(&span, &headers);
     thread_turn_inner(host, thread_id, headers, request)
         .instrument(span)
         .await
@@ -153,9 +165,11 @@ async fn thread_turn_inner(
         .ok_or((StatusCode::UNAUTHORIZED, "missing auth_token".into()))?;
     // Authenticate every invocation, including warm turns and duplicate requests,
     // before allocating admission/thread entries. Tokens remain opaque.
+    let bootstrap_started_at = std::time::Instant::now();
     let bootstrap = host
         .gram_client
         .fetch_bootstrap(&thread_id, &TokenRegistry::new(token.clone()))
+        .instrument(tracing::info_span!("runner.fetch_bootstrap"))
         .await
         .map_err(|error| {
             let status = match error {
@@ -238,13 +252,26 @@ async fn thread_turn_inner(
         return Ok(Json(ThreadTurnResponse::deduped()));
     }
 
-    let thread = match ensure_thread(&host, &thread_id, bootstrap, token.clone()).await {
+    let thread = match ensure_thread(
+        &host,
+        &thread_id,
+        bootstrap,
+        bootstrap_started_at,
+        token.clone(),
+    )
+    .await
+    {
         Ok(thread) => thread,
         Err(error) => {
             if let Some(key) = &idempotency_key {
                 host.seen.remove(key);
             }
-            return Err((StatusCode::SERVICE_UNAVAILABLE, error.to_string()));
+            let status = if matches!(error, RunnerError::InvocationBusy) {
+                StatusCode::TOO_MANY_REQUESTS
+            } else {
+                StatusCode::SERVICE_UNAVAILABLE
+            };
+            return Err((status, error.to_string()));
         }
     };
 
@@ -290,6 +317,130 @@ mod tests {
             serde_json::json!({"input":"test", "auth_token":token, "assistant_id":hint}),
         )
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn runner_api_rejects_callers_on_the_same_host() {
+        let host = build_host(
+            Arc::new(SpanIdentity::default()),
+            "http://127.0.0.1:1".into(),
+            String::new(),
+            DEFAULT_THREAD_IDLE_TTL,
+        )
+        .await
+        .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router(host).into_make_service_with_connect_info::<PeerAddrs>(),
+            )
+            .await
+            .unwrap();
+        });
+        let client = reqwest::Client::new();
+
+        let health = client
+            .get(format!("http://{addr}/healthz"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
+
+        let state = client
+            .get(format!("http://{addr}/state"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(state.status(), StatusCode::FORBIDDEN);
+
+        let interrupt = client
+            .post(format!("http://{addr}/threads/T/interrupt"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(interrupt.status(), StatusCode::FORBIDDEN);
+
+        let turn = client
+            .post(format!("http://{addr}/threads/T/turn"))
+            .json(&serde_json::json!({"input": "test", "auth_token": "opaque-valid"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(turn.status(), StatusCode::FORBIDDEN);
+
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn busy_reasoning_effort_mismatch_returns_http_429() {
+        let bootstrap_app = Router::new().route(
+            "/rpc/assistants.getThreadBootstrap",
+            post(|headers: HeaderMap| async move {
+                assert_eq!(headers.get("authorization").unwrap(), "Bearer opaque-valid");
+                Json(serde_json::json!({
+                    "assistant_id": "assistant", "project_id": "project", "model": "test",
+                    "chat_id": "chat", "reasoning_effort": "high",
+                    "completions_url": "http://127.0.0.1/completions"
+                }))
+            }),
+        );
+        let bootstrap_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let bootstrap_addr = bootstrap_listener.local_addr().unwrap();
+        let bootstrap_task = tokio::spawn(async move {
+            axum::serve(bootstrap_listener, bootstrap_app)
+                .await
+                .unwrap();
+        });
+        let host = build_host(
+            Arc::new(SpanIdentity::default()),
+            format!("http://{bootstrap_addr}"),
+            String::new(),
+            DEFAULT_THREAD_IDLE_TTL,
+        )
+        .await
+        .unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let busy = Arc::new(ConfiguredThread {
+            thread_id: "T".into(),
+            chat_id: "chat".into(),
+            reasoning_effort: "medium".into(),
+            idle_since: Arc::new(std::sync::Mutex::new(None)),
+            inbox_tx: tx,
+            task_handle: std::sync::Mutex::new(None),
+            cancellation: CancellationController::new(),
+        });
+        let cell = Arc::new(tokio::sync::OnceCell::new());
+        assert!(cell.set(busy.clone()).is_ok());
+        host.threads.insert("T".into(), cell);
+
+        let app = Router::new()
+            .route("/threads/{thread_id}/turn", post(thread_turn))
+            .with_state(host.clone());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let response = reqwest::Client::new()
+            .post(format!("http://{addr}/threads/T/turn"))
+            .header(IDEMPOTENCY_HEADER, "retryable-event")
+            .json(&serde_json::json!({"input": "test", "auth_token": "opaque-valid"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.text().await.unwrap(), "assistant invocation busy");
+        assert!(Arc::ptr_eq(
+            host.threads.get("T").unwrap().get().unwrap(),
+            &busy
+        ));
+        assert!(
+            host.seen.is_empty(),
+            "busy effort changes must remain retryable"
+        );
+        assert!(rx.try_recv().is_err(), "no input may reach the busy driver");
+        task.abort();
+        bootstrap_task.abort();
     }
 
     #[tokio::test]
@@ -362,6 +513,7 @@ mod tests {
                 id: "same-id".into(),
                 url: "http://127.0.0.1/mcp".into(),
                 headers: invalid_headers,
+                is_gateway: false,
             }]);
             let rejected =
                 thread_turn_inner(host.clone(), "T".into(), headers.clone(), invalid_config)
@@ -377,6 +529,7 @@ mod tests {
         let warm = Arc::new(ConfiguredThread {
             thread_id: "T".into(),
             chat_id: "chat".into(),
+            reasoning_effort: "medium".into(),
             idle_since: Arc::new(std::sync::Mutex::new(Some(std::time::Instant::now()))),
             inbox_tx: tx,
             task_handle: std::sync::Mutex::new(None),

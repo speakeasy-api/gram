@@ -1,5 +1,11 @@
 // oxlint-disable react/only-export-components -- compound component (Object.assign) pattern
-import React, { Fragment, useEffect, useState, type ReactNode } from "react";
+import React, {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -207,13 +213,27 @@ function ToolbarSearch({
   className,
 }: ToolbarSearchProps): JSX.Element {
   const [local, setLocal] = useState(value);
+  // Values sent this burst that the parent hasn't rendered; their echoes are stale.
+  const sent = useRef<string[]>([]);
 
   // Sync when value changes externally (back/forward, clear-all).
-  useEffect(() => setLocal(value), [value]);
+  useEffect(() => {
+    const i = sent.current.lastIndexOf(value);
+    if (i === -1) {
+      sent.current = [];
+      setLocal(value);
+    } else {
+      sent.current =
+        i === sent.current.length - 1 ? [] : sent.current.slice(i + 1);
+    }
+  }, [value]);
 
   useEffect(() => {
-    if (local === value) return;
-    const timer = setTimeout(() => onChange(local), debounceMs);
+    if (local === (sent.current.at(-1) ?? value)) return;
+    const timer = setTimeout(() => {
+      sent.current = local === value ? [] : [...sent.current, local];
+      onChange(local);
+    }, debounceMs);
     return () => clearTimeout(timer);
   }, [local, value, debounceMs, onChange]);
 
@@ -274,6 +294,16 @@ interface ToolbarFiltersProps {
    */
   extraChips?: ReactNode;
   projectSlug?: string;
+  /** Off: no count on "More filters" (the set filters already show as chips). */
+  showSheetCount?: boolean;
+  /** Off: the page places its own reset control. */
+  showClearAll?: boolean;
+  /** Replaces the standard filter sheet. */
+  renderSheet?: (sheet: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    accents: Record<string, string>;
+  }) => ReactNode;
 }
 
 function ToolbarFilters({
@@ -289,6 +319,9 @@ function ToolbarFilters({
   customBuilder,
   extraChips,
   projectSlug,
+  showSheetCount = true,
+  showClearAll = true,
+  renderSheet,
 }: ToolbarFiltersProps): JSX.Element {
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -391,7 +424,7 @@ function ToolbarFilters({
         >
           <SlidersHorizontal className="size-4" />
           <span className="text-eyebrow">More filters</span>
-          {sheetCount > 0 && (
+          {showSheetCount && sheetCount > 0 && (
             <Badge variant="neutral" className="ml-1 px-1.5">
               {sheetCount}
             </Badge>
@@ -399,7 +432,7 @@ function ToolbarFilters({
         </Button>
       )}
 
-      {hasClearable && (
+      {showClearAll && hasClearable && (
         <Button
           variant="tertiary"
           onClick={onClearAll}
@@ -410,21 +443,25 @@ function ToolbarFilters({
         </Button>
       )}
 
-      <FilterSheet
-        open={sheetOpen}
-        onOpenChange={setSheetOpen}
-        schema={schema}
-        values={values}
-        optionsById={optionsById}
-        onChange={onChange}
-        onClearAll={onClearAll}
-        accents={accents}
-        projectSlug={projectSlug}
-        customFilters={customFilters}
-        onEditCustomFilter={onEditCustomFilter}
-        onRemoveCustomFilter={onRemoveCustomFilter}
-        customBuilder={customBuilder}
-      />
+      {renderSheet ? (
+        renderSheet({ open: sheetOpen, onOpenChange: setSheetOpen, accents })
+      ) : (
+        <FilterSheet
+          open={sheetOpen}
+          onOpenChange={setSheetOpen}
+          schema={schema}
+          values={values}
+          optionsById={optionsById}
+          onChange={onChange}
+          onClearAll={onClearAll}
+          accents={accents}
+          projectSlug={projectSlug}
+          customFilters={customFilters}
+          onEditCustomFilter={onEditCustomFilter}
+          onRemoveCustomFilter={onRemoveCustomFilter}
+          customBuilder={customBuilder}
+        />
+      )}
     </div>
   );
 }

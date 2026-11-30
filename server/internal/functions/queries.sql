@@ -6,7 +6,9 @@ SELECT
   , fa.app_url
   , fa.runner_version
   , access.id AS access_id
+  , access.organization_id
   , access.encryption_key
+  , access.encryption_key_org_encrypted
   , access.bearer_format
 FROM fly_apps fa
 LEFT JOIN functions_access access
@@ -171,3 +173,27 @@ WHERE
   AND df.id = @function_id
   AND a.id = @asset_id
   AND a.deleted IS FALSE;
+
+-- name: GetRunnerKeyForAuth :one
+-- The newest live runner key of one function, read to authenticate a runner
+-- token. A deleted project yields no row, so its runners stop authenticating.
+-- organization_disabled reports whether the organization that owns the
+-- project is disabled, so that its runners stop authenticating too. The
+-- organization is reached through the project because functions_access rows
+-- stored before organization_id existed hold NULL there. An organization with
+-- no metadata row cannot have been disabled, so it reads as not disabled.
+SELECT
+    access.organization_id
+  , access.encryption_key
+  , access.encryption_key_org_encrypted
+  , (om.disabled_at IS NOT NULL)::boolean AS organization_disabled
+FROM functions_access access
+INNER JOIN projects p ON p.id = access.project_id AND p.deleted IS FALSE
+LEFT JOIN organization_metadata om ON om.id = p.organization_id
+WHERE
+  access.project_id = @project_id
+  AND access.deployment_id = @deployment_id
+  AND access.function_id = @function_id
+  AND access.deleted IS FALSE
+ORDER BY access.seq DESC
+LIMIT 1;

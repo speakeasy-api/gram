@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	assistantsrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
@@ -694,7 +696,7 @@ func newSkillsVerticalFixture(t *testing.T, ctx context.Context, name string, op
 	runtime := NewRuntimeWithLifecycle(
 		logger, &testAuthenticator{principal: principal}, testGate{enabled: true}, runtimeAuthorizer,
 		"", "test-cursor-key", nil, nil, nil, nil, nil, nil, nil, nil, skillsSurface, nil, nil, nil, CatalogDescriptor{},
-	)
+	).WithAICatalog(aivendorstest.NewStore())
 	server := httptest.NewServer(runtime.Handler())
 	t.Cleanup(server.Close)
 
@@ -971,6 +973,10 @@ func TestPostgresSkillMCPTargetsResolvesPastTheLookupCap(t *testing.T) {
 	byID, err := targets.SkillMCPTargets(ctx, principal.OrganizationID, project.ID, SkillMCPTargetServer, last[0].ID)
 	require.NoError(t, err)
 	require.Equal(t, last, byID)
+
+	byUpperID, err := targets.SkillMCPTargets(ctx, principal.OrganizationID, project.ID, SkillMCPTargetGateway, strings.ToUpper(gatewayID.String()))
+	require.NoError(t, err)
+	require.Equal(t, gateways, byUpperID, "an id matches whatever its letter case")
 
 	wrongKind, err := targets.SkillMCPTargets(ctx, principal.OrganizationID, project.ID, SkillMCPTargetServer, "Team Gateway")
 	require.NoError(t, err)

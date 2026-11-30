@@ -25,7 +25,8 @@ import { useMetaMcpMembers } from "@gram/client/react-query/metaMcpMembers.js";
 import { useMetaMcpServers } from "@gram/client/react-query/metaMcpServers.js";
 import { useRiskListMcpPlatformToolsets } from "@gram/client/react-query/riskListMcpPlatformToolsets.js";
 import { useQueries } from "@tanstack/react-query";
-import { ChevronDown, Info, Loader2, Network, Server, X } from "lucide-react";
+import { ChevronDown, Info, Network, Server, X } from "lucide-react";
+import { Spinner } from "@/components/ui/Spinner";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { pluralize } from "@/lib/format";
@@ -113,11 +114,7 @@ export function PolicyMCPScopePicker({
     undefined,
     { throwOnError: false },
   );
-  // Built-in servers, such as the approvals server, are served before any
-  // policy runs, so no policy can scope them.
-  const concreteServers = (serversQuery.data?.mcpServers ?? []).filter(
-    (server) => !server.builtinBackend,
-  );
+  const concreteServers = serversQuery.data?.mcpServers ?? [];
   const remoteServers = concreteServers.filter(
     (server) => !server.toolsetId && !!server.remoteMcpServerId,
   );
@@ -232,6 +229,11 @@ export function PolicyMCPScopePicker({
       .toLocaleLowerCase()
       .includes(search.trim().toLocaleLowerCase()),
   );
+  const nameCounts = new Map<string, number>();
+  for (const server of pickerServers) {
+    const key = server.name.toLocaleLowerCase();
+    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+  }
   const loading =
     serversQuery.isLoading ||
     gatewaysQuery.isLoading ||
@@ -586,7 +588,7 @@ export function PolicyMCPScopePicker({
                 </label>
                 {loading ? (
                   <Text small muted className="flex items-center gap-2 p-3">
-                    <Loader2 className="size-4 animate-spin" />
+                    <Spinner className="mr-0" />
                     Loading MCP servers...
                   </Text>
                 ) : null}
@@ -615,6 +617,15 @@ export function PolicyMCPScopePicker({
                             : value.toolAnnotations.length === 0
                               ? "ALL"
                               : `${ruleTools(server).length}/${server.tools.length}`;
+                  const hasDuplicateName =
+                    (nameCounts.get(server.name.toLocaleLowerCase()) ?? 0) > 1;
+                  const checkboxLabel = hasDuplicateName
+                    ? `${server.name} (${server.slug ?? server.id})`
+                    : server.name;
+                  const secondaryLabel = hasDuplicateName
+                    ? (server.slug ??
+                      (server.kind === "gateway" ? "Gateway" : null))
+                    : null;
                   return (
                     <div
                       key={server.id}
@@ -633,7 +644,7 @@ export function PolicyMCPScopePicker({
                       )}
                     >
                       <Checkbox
-                        aria-label={server.name}
+                        aria-label={checkboxLabel}
                         checked={
                           selection.kind === "custom" &&
                           selection.tools.length < server.tools.length
@@ -653,8 +664,15 @@ export function PolicyMCPScopePicker({
                       ) : (
                         <Server className="text-muted-foreground size-4" />
                       )}
-                      <span className="min-w-0 flex-1 truncate text-sm">
-                        {server.name}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm">
+                          {server.name}
+                        </span>
+                        {secondaryLabel ? (
+                          <span className="text-muted-foreground block truncate font-mono text-[11px]">
+                            {secondaryLabel}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="text-muted-foreground font-mono text-xs">
                         {count}
@@ -806,7 +824,7 @@ function FocusedServerPane({
             <div className="border-border border">
               {gatewayMembersLoading ? (
                 <Text small muted className="flex items-center gap-2 p-3">
-                  <Loader2 className="size-4 animate-spin" /> Loading members...
+                  <Spinner className="mr-0" /> Loading members...
                 </Text>
               ) : gatewayMembers.length > 0 ? (
                 gatewayMembers.map((member) => (
@@ -985,7 +1003,7 @@ function EmptyToolListNotice({
   if (server.toolsLoading) {
     return (
       <Text small muted className="flex items-center gap-2 p-3">
-        <Loader2 className="size-4 animate-spin" /> Loading tools...
+        <Spinner className="mr-0" /> Loading tools...
       </Text>
     );
   }

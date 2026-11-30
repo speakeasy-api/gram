@@ -1,3 +1,4 @@
+import { Spinner } from "@/components/ui/Spinner";
 import { GatewayAttachmentStatus } from "@/pages/mcp/gateway/GatewayAttachmentStatus";
 import { useGatewayCreation } from "@/pages/mcp/gateway/useGatewayCreation";
 import { CodeBlock } from "@/components/code";
@@ -11,7 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/Stack";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import type { TunneledMcpServer } from "@gram/client/models/components/tunneledmcpserver.js";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { NewServerGuardrailSection } from "@/pages/security/server-guardrails/NewServerGuardrailSection";
@@ -20,7 +21,11 @@ import {
   useNewServerGuardrail,
   type NewServerGuardrailOutcome,
 } from "@/pages/security/server-guardrails/useNewServerGuardrail";
-import { RESOURCE_IDENTIFIER_EXPLAINER } from "./copy";
+import { TechnicalDetails } from "@/components/technical-details";
+import {
+  RESOURCE_IDENTIFIER_EXPLAINER,
+  RESOURCE_IDENTIFIER_TECHNICAL,
+} from "./copy";
 import { useCreateTunneledMcpSource } from "./hooks";
 import { TunneledMcpSetupTabs } from "./TunneledMcpSetupTabs";
 import { UserSessionIssuerSelect } from "@/components/user-session-issuer-select";
@@ -278,6 +283,9 @@ export default function CreateTunneledMcp(): JSX.Element {
               <Text muted small>
                 {`${RESOURCE_IDENTIFIER_EXPLAINER} Leave blank if unknown — it can be recorded later in the source settings.`}
               </Text>
+              <TechnicalDetails>
+                {RESOURCE_IDENTIFIER_TECHNICAL}
+              </TechnicalDetails>
             </Stack>
 
             <Stack gap={1}>
@@ -291,7 +299,7 @@ export default function CreateTunneledMcp(): JSX.Element {
 
             <Stack gap={1}>
               <label className="text-sm leading-none font-medium">
-                User session issuer
+                MCP sign-in
               </label>
               <UserSessionIssuerSelect
                 issuers={issuerQuery.organizationIssuers}
@@ -301,12 +309,13 @@ export default function CreateTunneledMcp(): JSX.Element {
                 disabled={issuerQuery.isLoading || issuerQuery.isError}
               />
               <Text muted small>
-                Organization issuers are shared across projects. Creating a
-                project-specific issuer is available for exceptional setups.
+                Use an organization-wide MCP sign-in if one is available, or
+                create one for this project.
               </Text>
               {issuerQuery.isError ? (
                 <Alert variant="error" dismissible={false}>
-                  Failed to load organization user session issuers.
+                  Couldn&apos;t load your organization&apos;s MCP sign-ins.
+                  Refresh the page to try again.
                 </Alert>
               ) : null}
             </Stack>
@@ -327,7 +336,7 @@ export default function CreateTunneledMcp(): JSX.Element {
             <Button type="submit" variant="primary" disabled={submitDisabled}>
               {createSource.isPending ? (
                 <Button.LeftIcon>
-                  <Loader2 className="size-4 animate-spin" />
+                  <Spinner className="mr-0 size-4" />
                 </Button.LeftIcon>
               ) : null}
               <Button.Text>

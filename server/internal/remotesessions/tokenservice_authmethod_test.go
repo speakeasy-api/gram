@@ -102,7 +102,7 @@ func setupRefreshFixture(t *testing.T, authMethod string, clientSecret string, s
 		require.NoError(t, encErr)
 		secretPG = conv.ToPGText(secretCiphertext)
 	}
-	client, err := q.CreateRemoteSessionClient(ctx, repo.CreateRemoteSessionClientParams{
+	client, err := q.CreateRemoteSessionClientFixture(ctx, repo.CreateRemoteSessionClientFixtureParams{
 		ProjectID:               conv.ToNullUUID(*authCtx.ProjectID),
 		OrganizationID:          conv.ToPGTextEmpty(authCtx.ActiveOrganizationID),
 		RemoteSessionIssuerID:   issuer.ID,
@@ -114,11 +114,7 @@ func setupRefreshFixture(t *testing.T, authMethod string, clientSecret string, s
 	})
 	require.NoError(t, err)
 
-	err = q.AttachRemoteSessionClientToUserSessionIssuer(ctx, repo.AttachRemoteSessionClientToUserSessionIssuerParams{
-		RemoteSessionClientID: client.ID,
-		UserSessionIssuerID:   userIssuer,
-	})
-	require.NoError(t, err)
+	placeClientForSignIn(t, ctx, ti.conn, client.ID, userIssuer)
 
 	subject := urn.NewUserSubject("refresh-subject-" + methodSlug)
 	seedExpiredRemoteSession(t, ctx, ti, enc, subject, userIssuer, client.ID)
@@ -138,7 +134,7 @@ func seedExpiredRemoteSession(t *testing.T, ctx context.Context, ti *testInstanc
 	require.NoError(t, err)
 	refreshEncStr := refreshEnc
 
-	_, err = repo.New(ti.conn).UpsertRemoteSession(ctx, repo.UpsertRemoteSessionParams{
+	_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn:            subject,
 		UserSessionIssuerID:   userIssuerID,
 		RemoteSessionClientID: clientID,
@@ -159,7 +155,7 @@ func TestResolveAccessToken_RefreshUsesClientSecretPost(t *testing.T) {
 	var spy upstreamSpy
 	ctx, mgr, clientID, subject, externalCID := setupRefreshFixture(t, "client_secret_post", clientSecret, &spy)
 
-	tok, err := mgr.ResolveAccessToken(ctx, clientID, subject, "")
+	tok, err := mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, clientID, subject, "")
 	require.NoError(t, err)
 	require.NoError(t, spy.handlerErr)
 	require.Equal(t, "refreshed-access", tok)
@@ -175,7 +171,7 @@ func TestResolveAccessToken_RefreshUsesClientSecretBasic(t *testing.T) {
 	var spy upstreamSpy
 	ctx, mgr, clientID, subject, _ := setupRefreshFixture(t, "client_secret_basic", "basic-secret", &spy)
 
-	tok, err := mgr.ResolveAccessToken(ctx, clientID, subject, "")
+	tok, err := mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, clientID, subject, "")
 	require.NoError(t, err)
 	require.NoError(t, spy.handlerErr)
 	require.Equal(t, "refreshed-access", tok)
@@ -195,7 +191,7 @@ func TestResolveAccessToken_RefreshMissingSecretForBasicFailsFast(t *testing.T) 
 	var spy upstreamSpy
 	ctx, mgr, clientID, subject, _ := setupRefreshFixture(t, "client_secret_basic", "", &spy)
 
-	tok, err := mgr.ResolveAccessToken(ctx, clientID, subject, "")
+	tok, err := mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, clientID, subject, "")
 	require.NoError(t, err, "misconfiguration is a no-token signal, not a transport error")
 	require.Empty(t, tok, "no token must be resolved for a misconfigured client")
 	require.Nil(t, spy.form, "the upstream token endpoint must not be contacted")
@@ -210,7 +206,7 @@ func TestResolveAccessToken_RefreshNoMethodNoSecretIsPublic(t *testing.T) {
 	var spy upstreamSpy
 	ctx, mgr, clientID, subject, externalCID := setupRefreshFixture(t, "", "", &spy)
 
-	tok, err := mgr.ResolveAccessToken(ctx, clientID, subject, "")
+	tok, err := mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, clientID, subject, "")
 	require.NoError(t, err)
 	require.NoError(t, spy.handlerErr)
 	require.Equal(t, "refreshed-access", tok)

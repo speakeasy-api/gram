@@ -9,6 +9,7 @@ package mcp
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -16,7 +17,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -70,6 +70,8 @@ type consentAuthClientOption struct {
 	// registrationID is the OAuth registration the client authenticates
 	// through, recorded with the pick.
 	registrationID uuid.NullUUID
+	// unavailable marks an outage; the option can still be picked explicitly.
+	unavailable bool
 }
 
 // TypeLabel names how the client authenticates, in the person's words.
@@ -164,23 +166,43 @@ type consentAuthServer struct {
 	projectID uuid.UUID
 }
 
+type typedConsentAuthKey struct{}
+
+func withTypedConsentAuth(ctx context.Context) context.Context {
+	return context.WithValue(ctx, typedConsentAuthKey{}, true)
+}
+
+func (s *Service) typedConsentAuth(ctx context.Context, organizationID string) (bool, error) {
+	if typed, _ := ctx.Value(typedConsentAuthKey{}).(bool); typed {
+		return true, nil
+	}
+	typed, err := s.authEnforcement.Enforced(ctx, organizationID)
+	if err != nil {
+		return false, fmt.Errorf("read upstream auth enforcement: %w", err)
+	}
+	return typed, nil
+}
+
 // consentAuthChoicesEnforced reports whether the organization chooses
 // upstream authentication through typed auth clients. Elsewhere the consent
 // screen keeps choosing through its service cards.
 func (s *Service) consentAuthChoicesEnforced(ctx context.Context, organizationID string) (bool, error) {
-	mode, err := s.authClientMode(ctx, organizationID)
+	enforced, err := s.authEnforcement.Enforced(ctx, organizationID)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("read upstream auth enforcement: %w", err)
 	}
-	return mode == feature.AuthClientResolverEnforced, nil
+	return enforced, nil
 }
 
 // consentAuthChoices decides, for each server, the clients this person may
 // choose from, their state, and which one is selected: the person's pick when
 // it is still usable, otherwise the client they last approved for the server,
 // otherwise the first usable one in the fixed preselection order. Nothing is
-// selected that cannot be approved now.
-func (s *Service) consentAuthChoices(ctx context.Context, organizationID string, subject urn.SessionSubject, servers []consentAuthServer, cards []remoteSessionCard, picked map[uuid.UUID]uuid.UUID) (map[uuid.UUID]*consentServerAuth, error) {
+// selected that cannot be approved now. With deferPersonal, personal and
+// identity-provider clients the resolver accepts are left in
+// consentClientConnect for the caller to judge, as a browserless caller has
+// no consent cards; cards is then unused.
+func (s *Service) consentAuthChoices(ctx context.Context, organizationID string, subject urn.SessionSubject, servers []consentAuthServer, cards []remoteSessionCard, picked map[uuid.UUID]uuid.UUID, deferPersonal bool) (map[uuid.UUID]*consentServerAuth, error) {
 	if len(servers) == 0 {
 		return map[uuid.UUID]*consentServerAuth{}, nil
 	}
@@ -189,9 +211,13 @@ func (s *Service) consentAuthChoices(ctx context.Context, organizationID string,
 		ids = append(ids, server.id)
 	}
 	queries := upstreamclientsrepo.New(s.db)
-	rows, err := queries.ListServerConsentAuthClients(ctx, upstreamclientsrepo.ListServerConsentAuthClientsParams{OrganizationID: organizationID, McpServerIds: ids})
+	offers, err := s.configuredAuthOffers(ctx, organizationID, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list consent auth clients: %w", err)
+	}
+	unavailable := make(map[string]bool)
+	for _, card := range cards {
+		unavailable[card.ClientID] = cardStatus(card) == gatewayServerUnavailable
 	}
 	remembered := map[uuid.UUID]uuid.UUID{}
 	rememberedRows, err := queries.ListRememberedAuthClients(ctx, upstreamclientsrepo.ListRememberedAuthClientsParams{SubjectUrn: subject.String(), OrganizationID: organizationID, McpServerIds: ids})
@@ -199,12 +225,9 @@ func (s *Service) consentAuthChoices(ctx context.Context, organizationID string,
 		return nil, fmt.Errorf("list remembered auth clients: %w", err)
 	}
 	for _, row := range rememberedRows {
-		remembered[row.McpServerID] = row.AuthClientID
-	}
-
-	byServer := map[uuid.UUID][]upstreamclientsrepo.ListServerConsentAuthClientsRow{}
-	for _, row := range rows {
-		byServer[row.McpServerID] = append(byServer[row.McpServerID], row)
+		if row.AuthClientID.Valid {
+			remembered[row.McpServerID] = row.AuthClientID.UUID
+		}
 	}
 
 	// A personal connection or identity-provider sign-in belongs to a person;
@@ -213,27 +236,21 @@ func (s *Service) consentAuthChoices(ctx context.Context, organizationID string,
 
 	choices := make(map[uuid.UUID]*consentServerAuth, len(servers))
 	for _, server := range servers {
-		serverRows := byServer[server.id]
+		offer, known := offers[server.id]
 		auth := &consentServerAuth{ServerID: server.id, Status: consentAuthChoose, Options: nil}
 		choices[server.id] = auth
 
-		var requires *bool
-		if len(serverRows) > 0 && serverRows[0].RequiresUpstreamAuth.Valid {
-			requires = &serverRows[0].RequiresUpstreamAuth.Bool
-		}
-		offered := slices.DeleteFunc(slices.Clone(serverRows), func(row upstreamclientsrepo.ListServerConsentAuthClientsRow) bool {
-			return !row.AuthClientID.Valid
-		})
+		offered := offer.clients
 		switch {
-		case requires != nil && !*requires:
-			auth.Status = consentAuthNoAuth
-			continue
-		case len(offered) == 0 && requires != nil:
+		case len(offered) > 0:
+		case !known || offer.pending:
+			// Upstream credentials no auth client records yet are incomplete
+			// setup, never a server needing none.
 			auth.Status = consentAuthSetupIncomplete
 			continue
-		case len(offered) == 0:
-			// Undecided with nothing offered serves without upstream
-			// authentication, as the resolver does.
+		default:
+			// A server offering no enabled client needs no upstream
+			// authentication.
 			auth.Status = consentAuthNoAuth
 			continue
 		}
@@ -248,6 +265,11 @@ func (s *Service) consentAuthChoices(ctx context.Context, organizationID string,
 			if err != nil {
 				return nil, fmt.Errorf("resolve consent auth client: %w", err)
 			}
+			// Browser consent can only preview choices that exact serving accepts.
+			// Browserless callers apply their own serving policy.
+			if !deferPersonal {
+				res = enforcedCompatibility(res)
+			}
 			if res.outcome == authClientNoAccess {
 				denied++
 				continue
@@ -260,10 +282,13 @@ func (s *Service) consentAuthChoices(ctx context.Context, organizationID string,
 				ConnectClientID: "",
 				Selected:        false,
 				registrationID:  row.RemoteSessionClientID,
+				unavailable:     row.RemoteSessionClientID.Valid && unavailable[row.RemoteSessionClientID.UUID.String()],
 			}
 			switch {
 			case res.outcome == authClientGap:
 				option.State = consentClientSetup
+			case (clientType == authz.AuthClientTypeRemoteSession || clientType == authz.AuthClientTypeEMA) && deferPersonal:
+				option.State = consentClientConnect
 			case clientType == authz.AuthClientTypeRemoteSession || clientType == authz.AuthClientTypeEMA:
 				option.State, option.ConnectClientID = personalReadiness(clientType, row.RemoteSessionClientID, cards)
 			}
@@ -293,24 +318,34 @@ func personalReadiness(clientType string, registrationID uuid.NullUUID, cards []
 			continue
 		}
 		status := cardStatus(card)
+		if status == gatewayServerUnavailable && card.reconnectsDespiteOutage() {
+			status = gatewayServerReconnect
+		}
+		// A broken provider address needs administrator repair, not approval
+		// or another attempt by the person. Ordinary outages remain eligible
+		// while the connection itself is valid.
+		if card.SignInAddress {
+			return consentClientSetup, ""
+		}
 		if clientType == authz.AuthClientTypeEMA {
 			switch status {
-			case gatewayServerChained, gatewayServerChainPending:
+			case gatewayServerChained, gatewayServerChainPending, gatewayServerUnavailable:
 				return consentClientReady, ""
 			case gatewayServerReconnect:
 				return consentClientReconnect, card.ClientID
 			case gatewayServerNotConnected:
 				return consentClientConnect, card.ClientID
-			case gatewayServerConnected, gatewayServerNoSignIn, gatewayServerNotSetUp, gatewayServerUnavailable, gatewayServerNoAccess:
+			case gatewayServerConnected, gatewayServerNoSignIn, gatewayServerNotSetUp, gatewayServerNoAccess:
 			}
 			return consentClientSetup, ""
 		}
 		switch status {
-		case gatewayServerConnected, gatewayServerChained, gatewayServerChainPending:
+		case gatewayServerConnected, gatewayServerChained, gatewayServerChainPending, gatewayServerUnavailable:
+			// An outage leaves the connection in place: it can still be chosen.
 			return consentClientReady, ""
 		case gatewayServerReconnect:
 			return consentClientReconnect, card.ClientID
-		case gatewayServerNotConnected, gatewayServerNoSignIn, gatewayServerNotSetUp, gatewayServerUnavailable, gatewayServerNoAccess:
+		case gatewayServerNotConnected, gatewayServerNoSignIn, gatewayServerNotSetUp, gatewayServerNoAccess:
 		}
 		return consentClientConnect, card.ClientID
 	}
@@ -319,27 +354,42 @@ func personalReadiness(clientType string, registrationID uuid.NullUUID, cards []
 
 // selectConsentAuthClient marks the option the credential will record. A pick
 // or a remembered choice applies only while it is still usable; otherwise
-// the fixed order decides: identity provider, then shared clients by name,
+// healthy options come before outages. Within each group, the fixed order
+// is identity provider, then shared clients by name,
 // then the person's own account, then the app's own credential.
 func selectConsentAuthClient(auth *consentServerAuth, picked, remembered uuid.UUID) {
 	slices.SortStableFunc(auth.Options, func(a, b consentAuthClientOption) int {
 		return cmp.Or(cmp.Compare(preselectionRank(a.Type), preselectionRank(b.Type)), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID.String(), b.ID.String()))
 	})
+	selectOption := func(option *consentAuthClientOption) {
+		// Sharing a registration does not make two typed offers equivalent.
+		// A remembered choice may prefill other reviews, but it is not an
+		// explicit pick for this review when both offers are usable.
+		if option.ID != picked && option.registrationID.Valid && slices.ContainsFunc(auth.Options, func(other consentAuthClientOption) bool {
+			return other.ID != option.ID && other.Usable() && other.registrationID == option.registrationID
+		}) {
+			return
+		}
+		option.Selected = true
+	}
+
 	for _, want := range []uuid.UUID{picked, remembered} {
 		if want == uuid.Nil {
 			continue
 		}
 		for i := range auth.Options {
 			if auth.Options[i].ID == want && auth.Options[i].Usable() {
-				auth.Options[i].Selected = true
+				selectOption(&auth.Options[i])
 				return
 			}
 		}
 	}
-	for i := range auth.Options {
-		if auth.Options[i].Usable() {
-			auth.Options[i].Selected = true
-			return
+	for _, unavailable := range []bool{false, true} {
+		for i := range auth.Options {
+			if auth.Options[i].Usable() && auth.Options[i].unavailable == unavailable {
+				selectOption(&auth.Options[i])
+				return
+			}
 		}
 	}
 }
@@ -361,15 +411,11 @@ func preselectionRank(clientType string) int {
 
 // directConsentAuthChoice is the upstream credential choice of a direct
 // proxied server's consent page, with picked selected when it is usable. It
-// is nil for gateways, hosted servers, first-party pages and organizations
-// where typed auth client resolution is not enforced.
+// is nil for gateways, hosted servers, first-party pages, and challenges
+// without a subject.
 func (s *Service) directConsentAuthChoice(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, cards []remoteSessionCard, picked uuid.UUID) (*consentServerAuth, error) {
 	if challengeState.FirstParty || challengeState.Subject == nil || !endpoint.McpServerID.Valid || endpoint.ToolsetID.Valid || endpoint.MetaMcpServerID.Valid {
 		return nil, nil
-	}
-	enforced, err := s.consentAuthChoicesEnforced(ctx, endpoint.OrganizationID)
-	if err != nil || !enforced {
-		return nil, err
 	}
 	// Permission is judged for the consenting person, as their requests will
 	// be.
@@ -378,40 +424,67 @@ func (s *Service) directConsentAuthChoice(ctx context.Context, endpoint *Resolve
 		return nil, fmt.Errorf("stamp consent subject context: %w", err)
 	}
 	serverID := endpoint.McpServerID.UUID
-	choices, err := s.consentAuthChoices(withMandatoryAdmission(subjectCtx), endpoint.OrganizationID, *challengeState.Subject, []consentAuthServer{{id: serverID, projectID: endpoint.ProjectID}}, cards, map[uuid.UUID]uuid.UUID{serverID: picked})
+	choices, err := s.consentAuthChoices(withTypedConsentAuth(withMandatoryAdmission(subjectCtx)), endpoint.OrganizationID, *challengeState.Subject, []consentAuthServer{{id: serverID, projectID: endpoint.ProjectID}}, cards, map[uuid.UUID]uuid.UUID{serverID: picked}, false)
 	if err != nil {
 		return nil, err
 	}
 	return choices[serverID], nil
 }
 
+// errConsentNoUsableConnection refuses an approval no connection could serve.
+var errConsentNoUsableConnection = errors.New("no connection can serve this approval")
+
+// consentCardsApprovable is the rule for approving through service cards.
+func consentCardsApprovable(cards []remoteSessionCard) bool {
+	return len(cards) == 0 || slices.ContainsFunc(cards, func(card remoteSessionCard) bool {
+		return (card.Connected && !card.connectionDown()) || card.Chained
+	})
+}
+
 // consentDirectAuthClientPick validates the credential posted with a direct
 // server's approval against the choices computed again now, and returns it as
-// the grant's typed pick. The registration it names replaces the card-derived
-// pick in upstreamPicks; a headers-only client removes it. A pick that is no
-// longer usable, or a missing one where a choice is required, is
-// errConsentConfigurationChanged. It returns nil where the page offers no
-// typed choice.
+// the grant's typed pick and its registration. Hosted endpoints retain the
+// card-based rule; proxied servers never infer a credential from their cards.
 func (s *Service) consentDirectAuthClientPick(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, posted string, upstreamPicks map[uuid.UUID]uuid.UUID, cards []remoteSessionCard) (map[uuid.UUID]uuid.UUID, error) {
 	picked := uuid.Nil
 	if posted != "" {
 		parsed, err := uuid.Parse(posted)
-		if err != nil {
+		if err != nil || parsed == uuid.Nil {
 			return nil, errConsentConfigurationChanged
 		}
 		picked = parsed
 	}
 	auth, err := s.directConsentAuthChoice(ctx, endpoint, challengeState, cards, picked)
-	if err != nil || auth == nil {
+	if err != nil {
 		return nil, err
 	}
+	if auth == nil {
+		// An agent's attached connection is stored under its owner, so its own cards can't decide.
+		agent := challengeState.Subject != nil && challengeState.Subject.Kind == urn.SessionSubjectKindAgent
+		if !endpoint.MetaMcpServerID.Valid && !agent && !consentCardsApprovable(cards) {
+			return nil, errConsentNoUsableConnection
+		}
+		return nil, nil
+	}
 	if !auth.Approvable() {
+		if picked == uuid.Nil && auth.Status == consentAuthChoose {
+			return nil, errConsentNoUsableConnection
+		}
 		return nil, errConsentConfigurationChanged
 	}
 	selected := auth.Selected()
 	if selected == nil {
-		// No upstream authentication: nothing to pick, and no card's client
-		// is recorded for the server.
+		if picked != uuid.Nil {
+			return nil, errConsentConfigurationChanged
+		}
+		resolved, err := s.resolveNoAuthChoice(withTypedConsentAuth(ctx), endpoint.OrganizationID, endpoint.McpServerID.UUID)
+		if err != nil {
+			return nil, err
+		}
+		if enforcedCompatibility(resolved).outcome != authClientNoAuth {
+			return nil, errConsentNoUsableConnection
+		}
+		// No upstream authentication: no registration is recorded.
 		delete(upstreamPicks, endpoint.McpServerID.UUID)
 		return nil, nil
 	}
@@ -435,12 +508,7 @@ const gatewayAuthClientParam = "auth_client."
 
 // gatewayConsentAuthChoices is each proxied member's upstream credential
 // choice on a gateway's consent page, with the picks the page's query names.
-// It is nil where typed auth client resolution is not enforced.
 func (s *Service) gatewayConsentAuthChoices(ctx context.Context, r *http.Request, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject, members []metaMember, cards []remoteSessionCard) (map[uuid.UUID]*consentServerAuth, error) {
-	enforced, err := s.consentAuthChoicesEnforced(ctx, endpoint.OrganizationID)
-	if err != nil || !enforced {
-		return nil, err
-	}
 	servers := make([]consentAuthServer, 0, len(members))
 	picked := map[uuid.UUID]uuid.UUID{}
 	query := r.URL.Query()
@@ -455,18 +523,16 @@ func (s *Service) gatewayConsentAuthChoices(ctx context.Context, r *http.Request
 			}
 		}
 	}
-	return s.consentAuthChoices(ctx, endpoint.OrganizationID, subject, servers, cards, picked)
+	return s.consentAuthChoices(withTypedConsentAuth(ctx), endpoint.OrganizationID, subject, servers, cards, picked, false)
 }
 
-// resolveMemberAuthChoice is the resolution a gateway member's credential
-// choice gives its discovery: the selected client, no upstream
-// authentication, or a refusal that leaves the member unavailable.
 func (s *Service) resolveMemberAuthChoice(ctx context.Context, endpoint *ResolvedMcpEndpoint, member metaMember, auth *consentServerAuth, subject urn.SessionSubject) (authClientResolution, error) {
 	switch {
 	case auth == nil:
 		return gapResolution(authClientReasonMissingChoice), nil
 	case auth.Status == consentAuthNoAuth:
-		return s.resolveAuthClientForConsent(ctx, endpoint.OrganizationID, member.serverID, member.projectID, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, subject)
+		resolved, err := s.resolveNoAuthChoice(withTypedConsentAuth(ctx), endpoint.OrganizationID, member.serverID)
+		return enforcedCompatibility(resolved), err
 	case auth.Status == consentAuthNoAccess:
 		res := gapResolution(authClientReasonNotPermitted)
 		res.outcome = authClientNoAccess
@@ -474,7 +540,8 @@ func (s *Service) resolveMemberAuthChoice(ctx context.Context, endpoint *Resolve
 		return res, nil
 	}
 	if selected := auth.Selected(); selected != nil {
-		return s.resolveAuthClientChoiceForConsent(ctx, endpoint.OrganizationID, member.serverID, member.projectID, selected.ID, subject)
+		resolved, err := s.resolveAuthClientChoiceForConsent(withTypedConsentAuth(ctx), endpoint.OrganizationID, member.serverID, member.projectID, selected.ID, subject)
+		return enforcedCompatibility(resolved), err
 	}
 	return gapResolution(authClientReasonSetup), nil
 }

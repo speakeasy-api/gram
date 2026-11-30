@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"time"
@@ -14,6 +15,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/otel/dialect"
 	"github.com/speakeasy-api/gram/server/internal/otelpub"
+	"github.com/speakeasy-api/gram/server/internal/shutdowndrain"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 const (
@@ -50,6 +53,8 @@ type toolCall struct {
 	externalUserID  string
 	userID          string
 	userEmail       string
+
+	agentID string
 }
 
 func (c toolCall) record(end time.Time, statusCode int, resultIsError bool, failure *oops.ShareableError) log.Record {
@@ -85,9 +90,21 @@ func (c toolCall) record(end time.Time, statusCode int, resultIsError bool, fail
 			attrs = append(attrs, kv)
 		}
 	}
+	if c.agentID != "" {
+		attrs = append(attrs,
+			attr.AuthorizationActorTypeKey.String(string(urn.PrincipalTypeAgent)),
+			attr.AuthorizationActorIDKey.String(c.agentID),
+		)
+	}
 	if failure != nil {
-		// A shareable error's text is what the client was told.
-		attrs = append(attrs, attr.ErrorMessage(failure.Error()))
+		// The same text the call's Tool logs row records.
+		attrs = append(attrs, attr.ErrorMessage(toolCallFailureMessage(failure)))
+		// A call abandoned at shutdown failed because of a deploy, not the
+		// tool, so the record names the interrupt the way the telemetry log
+		// does.
+		if errors.Is(failure, shutdowndrain.ErrInterrupted) {
+			attrs = append(attrs, attr.ToolCallInterruptReason(string(oops.MCPErrorDataReasonServerShutdown)))
+		}
 	}
 
 	var record log.Record

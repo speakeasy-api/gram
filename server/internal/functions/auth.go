@@ -11,12 +11,14 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"goa.design/goa/v3/security"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/constants"
-	deprepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
+	"github.com/speakeasy-api/gram/server/internal/functions/repo"
+	"github.com/speakeasy-api/gram/server/internal/functions/runnerkeys"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
@@ -80,14 +82,14 @@ type ReadResourcePayload struct {
 	Environment map[string]string `json:"environment,omitempty,omitzero"`
 }
 
-func jwtAuth(ctx context.Context, logger *slog.Logger, db deprepo.DBTX, enc *encryption.Client, token string, scheme *security.JWTScheme) (context.Context, error) {
+func jwtAuth(ctx context.Context, logger *slog.Logger, db repo.DBTX, keys *runnerkeys.Keys, token string, scheme *security.JWTScheme) (context.Context, error) {
 	logger = logger.With(attr.SlogComponent("functions_auth"))
 
 	if scheme == nil || scheme.Name != constants.FunctionTokenSecurityScheme {
 		return ctx, oops.E(oops.CodeUnauthorized, nil, "auth scheme not supported")
 	}
 
-	dr := deprepo.New(db)
+	fr := repo.New(db)
 
 	t, err := jwt.Parse(token, func(t *jwt.Token) (any, error) {
 		if t.Method.Alg() != jwt.SigningMethodHS256.Alg() {
@@ -99,24 +101,35 @@ func jwtAuth(ctx context.Context, logger *slog.Logger, db deprepo.DBTX, enc *enc
 			return nil, fmt.Errorf("parse subject claim: %w", err)
 		}
 
-		rows, err := dr.GetFunctionCredentialsBatch(ctx, deprepo.GetFunctionCredentialsBatchParams{
+		row, err := fr.GetRunnerKeyForAuth(ctx, repo.GetRunnerKeyForAuthParams{
 			ProjectID:    projectID,
 			DeploymentID: deploymentID,
-			FunctionIds:  []uuid.UUID{functionID},
+			FunctionID:   functionID,
 		})
-		if err != nil {
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return nil, errors.New("function credentials not found")
+		case err != nil:
 			return nil, fmt.Errorf("get function credentials: %w", err)
 		}
-		if len(rows) == 0 {
-			return nil, fmt.Errorf("function credentials not found")
+
+		// A disabled organization's runners stop authenticating until it is
+		// enabled again. Refused before the key is opened, so these tokens
+		// cost no key unsealing.
+		if row.OrganizationDisabled {
+			return nil, errors.New("organization is disabled")
 		}
 
-		unsealed, err := enc.Decrypt(string(rows[0].EncryptionKey.Reveal()))
+		key, err := keys.Open(ctx, runnerkeys.Stored{
+			OrganizationID: row.OrganizationID,
+			Platform:       row.EncryptionKey,
+			Org:            row.EncryptionKeyOrgEncrypted,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("unseal function encryption key: %w", err)
 		}
 
-		return []byte(unsealed), nil
+		return key, nil
 	}, jwt.WithExpirationRequired(), jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 	if err != nil {
 		err = fmt.Errorf("parse runner jwt: %w", err)

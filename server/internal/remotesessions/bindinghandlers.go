@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 // SetBindingAuthorizer wires the human-only agent management authorizer without
@@ -60,9 +61,9 @@ func bindingHuman(ctx context.Context) (*contextvalues.AuthContext, error) {
 	if _, ok := contextvalues.GetActingSurface(ctx); ok {
 		return nil, oops.C(oops.CodeForbidden)
 	}
-	if _, ok := contextvalues.GetRBACScopeOverride(ctx); ok {
-		return nil, oops.C(oops.CodeForbidden)
-	}
+	// A platform admin's role preview (X-Gram-Scope-Override) is not refused
+	// here: the binding authorizer checks it together with the live grants, so
+	// it can only narrow what this person may do, as on every other agent page.
 	return auth, nil
 }
 
@@ -140,6 +141,39 @@ func (s *Service) ListBindings(ctx context.Context, payload *gen.ListBindingsPay
 	return &gen.ListBindingsResult{Items: items}, nil
 }
 
+func (op *bindingOperation) lockAttachmentIssuer(ctx context.Context) error {
+	issuer := repo.GetUserSessionIssuerForProjectParams{ID: op.issuerID, ProjectID: op.projectID, OrganizationID: op.organizationID}
+	if _, err := op.queries.GetUserSessionIssuerForProject(ctx, issuer); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return oops.C(oops.CodeNotFound)
+		}
+		return oops.E(oops.CodeUnexpected, err, "check attachment sign-in issuer")
+	}
+	// Legacy writers take the same stable issuer advisory lock. Validate
+	// before the lock and recheck under a row lock afterwards.
+	if err := usersessionsrepo.New(op.tx).LockUserSessionIssuerForOwnerBinding(ctx, op.issuerID); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "serialize attachment sign-in issuer")
+	}
+	_, err := op.queries.LockPrincipalAttachmentIssuer(ctx, repo.LockPrincipalAttachmentIssuerParams{ProjectID: op.projectID, OrganizationID: op.organizationID, UserSessionIssuerID: op.issuerID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return oops.C(oops.CodeNotFound)
+	}
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "lock attachment sign-in issuer")
+	}
+	return nil
+}
+
+func (op *bindingOperation) lockAttachmentRegistration(ctx context.Context, clientID uuid.UUID) error {
+	if _, err := op.queries.LockRegistrationForAttachmentPublication(ctx, clientID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return oops.E(oops.CodeConflict, err, "attachment registration is no longer available")
+		}
+		return oops.E(oops.CodeUnexpected, err, "lock attachment registration")
+	}
+	return nil
+}
+
 func (s *Service) AttachBinding(ctx context.Context, payload *gen.AttachBindingPayload) (*gen.PrincipalRemoteSessionBinding, error) {
 	op, err := s.beginBindingOperation(ctx, payload.PrincipalID, payload.UserSessionIssuerID, true)
 	if err != nil {
@@ -150,21 +184,31 @@ func (s *Service) AttachBinding(ctx context.Context, payload *gen.AttachBindingP
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid remote_session_id")
 	}
+	if err := op.lockAttachmentIssuer(ctx); err != nil {
+		return nil, err
+	}
 	candidates, err := op.candidates(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "validate attachment candidate")
 	}
 	var generation int64
+	var clientID uuid.UUID
+	var account string
 	var sessionView *types.RemoteSession
 	for _, candidate := range candidates {
 		if candidate.RemoteSession.ID == sessionID {
 			generation = candidate.RemoteSession.GrantGeneration
+			clientID = candidate.RemoteSession.RemoteSessionClientID
+			account = upstreamAccount(candidate.RemoteSession)
 			sessionView = mv.BuildRemoteSessionView(candidate.RemoteSession, conv.FromPGText[string](candidate.SubjectDisplayName), conv.FromPGText[string](candidate.SubjectEmail))
 			break
 		}
 	}
 	if sessionView == nil {
 		return nil, oops.C(oops.CodeNotFound)
+	}
+	if err := op.lockAttachmentRegistration(ctx, clientID); err != nil {
+		return nil, err
 	}
 	row, err := op.queries.AttachPrincipalRemoteSessionBinding(ctx, repo.AttachPrincipalRemoteSessionBindingParams{
 		ProjectID: op.projectID, OrganizationID: op.organizationID, PrincipalID: op.principalID, UserSessionIssuerID: op.issuerID, SubjectUrn: op.subject.String(), RemoteSessionID: sessionID,
@@ -175,10 +219,10 @@ func (s *Service) AttachBinding(ctx context.Context, payload *gen.AttachBindingP
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "attach remote session")
 	}
-	if row.GrantGeneration != generation {
+	if row.GrantGeneration != generation || row.RemoteSessionClientID != clientID {
 		return nil, oops.E(oops.CodeConflict, nil, "session changed while attaching; retry")
 	}
-	if err := s.logBinding(ctx, op, audit.ActionRemoteSessionAttach, row.ID, row.RemoteSessionID, row.RemoteSessionClientID, row.GrantGeneration); err != nil {
+	if err := s.logBinding(ctx, op, audit.ActionRemoteSessionAttach, audit.ActionAgentConnectionAttach, row.ID, row.RemoteSessionID, row.RemoteSessionClientID, row.GrantGeneration, account); err != nil {
 		return nil, err
 	}
 	if err := op.tx.Commit(ctx); err != nil {
@@ -208,7 +252,7 @@ func (s *Service) DetachBinding(ctx context.Context, payload *gen.DetachBindingP
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "detach remote session")
 	}
-	if err := s.logBinding(ctx, op, audit.ActionRemoteSessionDetach, id, row.RemoteSessionID, row.RemoteSessionClientID, row.GrantGeneration); err != nil {
+	if err := s.logBinding(ctx, op, audit.ActionRemoteSessionDetach, audit.ActionAgentConnectionDetach, id, row.RemoteSessionID, row.RemoteSessionClientID, row.GrantGeneration, row.UpstreamAccount); err != nil {
 		return err
 	}
 	if err := op.tx.Commit(ctx); err != nil {
@@ -217,11 +261,22 @@ func (s *Service) DetachBinding(ctx context.Context, payload *gen.DetachBindingP
 	return nil
 }
 
+// upstreamAccount names the account a connection signed in as: its email, or
+// its display name when the upstream reports no email.
+func upstreamAccount(session repo.RemoteSession) string {
+	if session.UpstreamEmail.Valid {
+		return session.UpstreamEmail.String
+	}
+	return session.UpstreamDisplayName.String
+}
+
 func bindingView(id, principalID, issuerID, clientID, sessionID uuid.UUID) *gen.PrincipalRemoteSessionBinding {
 	return &gen.PrincipalRemoteSessionBinding{ID: id.String(), PrincipalID: principalID.String(), UserSessionIssuerID: issuerID.String(), RemoteSessionClientID: clientID.String(), RemoteSessionID: sessionID.String(), RemoteSession: nil}
 }
 
-func (s *Service) logBinding(ctx context.Context, op *bindingOperation, action audit.Action, bindingID, sessionID, clientID uuid.UUID, generation int64) error {
+// logBinding records a binding change twice: on the connection, and on the
+// agent it is attached to, as agentAction, so the agent's history shows it.
+func (s *Service) logBinding(ctx context.Context, op *bindingOperation, action, agentAction audit.Action, bindingID, sessionID, clientID uuid.UUID, generation int64, upstreamAccount string) error {
 	auth, err := bindingHuman(ctx)
 	if err != nil {
 		return err
@@ -233,6 +288,28 @@ func (s *Service) logBinding(ctx context.Context, op *bindingOperation, action a
 		Metadata:         audit.RemoteSessionBindingMetadata{BindingID: bindingID, PrincipalID: op.principalID, UserSessionIssuerID: op.issuerID, RemoteSessionClientID: clientID, GrantGeneration: generation},
 	}); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "log remote session binding")
+	}
+	agentName, err := op.queries.GetBindingAgentName(ctx, repo.GetBindingAgentNameParams{ID: op.principalID, OrganizationID: op.organizationID})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "read attached agent")
+	}
+	if err := s.auditLogger.LogAgentConnection(ctx, op.tx, audit.LogAgentConnectionEvent{
+		OrganizationID:   op.organizationID,
+		ProjectID:        op.projectID,
+		AgentURN:         urn.NewAgentIdentity(op.principalID.String()),
+		Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, auth.UserID),
+		ActorDisplayName: auth.Email,
+		Action:           agentAction,
+		Name:             agentName,
+		Metadata: audit.AgentConnectionMetadata{
+			BindingID:             bindingID,
+			RemoteSessionID:       sessionID,
+			RemoteSessionClientID: clientID,
+			UserSessionIssuerID:   op.issuerID,
+			UpstreamAccount:       upstreamAccount,
+		},
+	}); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "log agent connection")
 	}
 	return nil
 }

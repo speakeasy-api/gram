@@ -209,6 +209,7 @@ filtered AS (
             OR (sqlc.arg('disabled_status')::text = 'active' AND om.disabled_at IS NULL)
             OR (sqlc.arg('disabled_status')::text = 'disabled' AND om.disabled_at IS NOT NULL)
         )
+        AND (sqlc.narg('whitelisted')::boolean IS NULL OR om.whitelisted = sqlc.narg('whitelisted')::boolean)
         -- Keep ID-shaped cursors compatible, but seek in the default creation
         -- order, not ID order. Resolve the anchor outside the filters so changes
         -- to its account/disabled state do not break an existing cursor. A
@@ -349,6 +350,7 @@ filtered AS (
             OR (sqlc.arg('disabled_status')::text = 'active' AND om.disabled_at IS NULL)
             OR (sqlc.arg('disabled_status')::text = 'disabled' AND om.disabled_at IS NOT NULL)
         )
+        AND (sqlc.narg('whitelisted')::boolean IS NULL OR om.whitelisted = sqlc.narg('whitelisted')::boolean)
 )
 SELECT count(*)::bigint FROM filtered
 WHERE coalesce(cardinality(sqlc.arg('trial_states')::text[]), 0) = 0 OR trial_state = ANY(sqlc.arg('trial_states')::text[]);
@@ -434,6 +436,22 @@ SET disabled_at = COALESCE(disabled_at, clock_timestamp()),
     updated_at = clock_timestamp()
 WHERE id = @id;
 
+-- name: AdminResolveOrganizations :many
+-- Read-only lookup of organizations by id and by slug. An id is matched only against
+-- id and a slug only against slug, so one organization's slug that equals
+-- another's id cannot cross over; the caller sorts rows back to the identifier
+-- that found them.
+SELECT
+    id,
+    name,
+    slug,
+    gram_account_type AS account_type,
+    whitelisted,
+    disabled_at
+FROM organization_metadata
+WHERE id = ANY(@ids::text[])
+   OR slug = ANY(@slugs::text[]);
+
 -- name: AdminEnableOrganization :execrows
 -- Undo of AdminDisableOrganization, and likewise blind to workos_last_event_id.
 -- Idempotent — enabling an already-active organization is a no-op beyond
@@ -516,6 +534,7 @@ SELECT
     m.name,
     m.slug,
     t.name AS toolset_name,
+    r.url AS upstream_url,
     m.visibility,
     m.toolset_id,
     m.remote_mcp_server_id,
@@ -530,6 +549,7 @@ SELECT
 FROM mcp_servers m
 JOIN projects p ON p.id = m.project_id
 LEFT JOIN toolsets t ON t.id = m.toolset_id
+LEFT JOIN remote_mcp_servers r ON r.id = m.remote_mcp_server_id AND r.project_id = m.project_id AND r.deleted IS FALSE
 LEFT JOIN mcp_endpoints e ON e.mcp_server_id = m.id AND e.deleted IS FALSE
 LEFT JOIN custom_domains d ON d.id = e.custom_domain_id AND d.deleted IS FALSE
     AND d.organization_id = p.organization_id
@@ -612,6 +632,8 @@ SELECT
     t.ends_at AS trial_ends_at,
     t.converted_at AS trial_converted_at,
     t.demoted_at AS trial_demoted_at,
+    tpm.updated_at AS trial_card_added_at,
+    tpm.rejection_reason AS trial_card_rejection_reason,
     om.creation_source,
     om.adoption_dashboard_url,
     om.created_at,
@@ -624,6 +646,7 @@ SELECT
     )::bigint AS member_count
 FROM organization_metadata om
 LEFT JOIN trials t ON t.organization_id = om.id
+LEFT JOIN trial_payment_methods tpm ON tpm.organization_id = om.id
 LEFT JOIN billing_metadata bm ON bm.organization_id = om.id
 WHERE om.id = sqlc.arg('id')::text
    OR (sqlc.arg('allow_slug')::boolean AND om.slug = sqlc.arg('id')::text)
@@ -733,10 +756,22 @@ WHERE deleted_at IS NULL
   );
 
 -- name: SeedSupportMethods :exec
+-- The catalog owns a method's name, vendor, plan notes and order, so those
+-- follow the file on every start; staff edit a method's facts and platform
+-- mappings, never the method itself.
 INSERT INTO support_matrix_integration_methods (slug, name, vendor, plan_notes, sort_order)
 SELECT value->>'id', value->>'name', value->>'vendor', value->>'plans', ordinality::integer
 FROM jsonb_array_elements(sqlc.arg(catalog)::jsonb->'methods') WITH ORDINALITY
-ON CONFLICT (slug) DO NOTHING;
+ON CONFLICT (slug) DO UPDATE SET
+    name = EXCLUDED.name,
+    vendor = EXCLUDED.vendor,
+    plan_notes = EXCLUDED.plan_notes,
+    sort_order = EXCLUDED.sort_order,
+    updated_at = clock_timestamp()
+WHERE support_matrix_integration_methods.name IS DISTINCT FROM EXCLUDED.name
+   OR support_matrix_integration_methods.vendor IS DISTINCT FROM EXCLUDED.vendor
+   OR support_matrix_integration_methods.plan_notes IS DISTINCT FROM EXCLUDED.plan_notes
+   OR support_matrix_integration_methods.sort_order IS DISTINCT FROM EXCLUDED.sort_order;
 
 -- name: SeedSupportCapabilities :exec
 INSERT INTO support_matrix_capabilities (slug, name, category, sort_order)
@@ -940,8 +975,7 @@ ALTER TABLE organization_features ADD CONSTRAINT test_reject_entitlements CHECK 
 -- outright: it counts as one, and any other wrapper of that toolset as two.
 -- url_slug is the slug in the /mcp/<slug> path clients call: the primary live
 -- endpoint's (custom domain first, as endpointaddr.PrimaryEndpoint ranks them;
--- a domain root has no such path), else the server's own slug; the caller falls
--- back to the toolset's legacy alias when no other wrapper shares that toolset.
+-- a domain root has no such path), else the server's own slug.
 SELECT
     m.id,
     COALESCE(m.name, t.name, m.slug, m.id::text)::text AS name,
@@ -1029,9 +1063,9 @@ FROM user_sessions
 WHERE user_session_issuer_id = @user_session_issuer_id;
 
 -- name: AdminListIssuerRemoteSessionClients :many
--- Live remote session clients attached to the issuer, with their upstream
--- issuer. Only the columns the health report exposes: no secrets, JWKS bodies
--- or error text.
+-- Live registrations with consent provenance under this downstream issuer,
+-- or used directly for its trusted login. Offered clients are reported by the
+-- separate upstream authentication section. Never expose secrets or errors.
 SELECT
     c.id,
     (c.client_id_metadata_uri IS NOT NULL)::boolean AS is_cimd,
@@ -1057,17 +1091,24 @@ SELECT
     r.metadata_fetched_at AS issuer_metadata_fetched_at,
     r.metadata_last_error_at AS issuer_metadata_last_error_at,
     r.jwks_last_error_at AS issuer_jwks_last_error_at
-FROM remote_session_client_user_session_issuers a
-JOIN remote_session_clients c ON c.id = a.remote_session_client_id AND c.deleted IS FALSE
+FROM user_session_issuers AS usi
+JOIN remote_session_clients AS c ON c.deleted IS FALSE AND (
+  c.id = usi.trusted_remote_session_client_id OR EXISTS (
+    SELECT 1 FROM remote_sessions AS s
+    WHERE s.remote_session_client_id = c.id AND s.user_session_issuer_id = usi.id
+      AND s.deleted IS FALSE
+  )
+)
 JOIN remote_session_issuers r ON r.id = c.remote_session_issuer_id AND r.deleted IS FALSE
-WHERE a.user_session_issuer_id = @user_session_issuer_id
+WHERE usi.id = @user_session_issuer_id
+  AND (c.project_id = @project_id::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = @organization_id::text)))
+  AND (r.project_id = @project_id::uuid OR (r.project_id IS NULL AND (r.organization_id IS NULL OR r.organization_id = @organization_id::text)))
 ORDER BY c.created_at, c.id;
 
 -- name: AdminRemoteSessionStats :many
 -- Per client: distinct users with a live upstream session, fresh
--- authorizations beyond each session's first, and the first link. Keyed on
--- the client alone: a session is one per (subject, client), and its
--- user_session_issuer_id records only which issuer first linked it.
+-- authorizations beyond each session's first, and the first link. Scope
+-- the stats to this downstream issuer's recorded consent provenance.
 SELECT
     remote_session_client_id,
     count(DISTINCT subject_urn) FILTER (WHERE deleted IS FALSE)::bigint AS linked_subjects,
@@ -1075,18 +1116,20 @@ SELECT
     min(created_at)::timestamptz AS first_linked_at
 FROM remote_sessions
 WHERE remote_session_client_id = ANY(@remote_session_client_ids::uuid[])
+  AND user_session_issuer_id = @user_session_issuer_id
 GROUP BY remote_session_client_id;
 
 -- name: AdminRemoteSessionValidationCounts :many
 -- Live sessions per client and last validation status. Sessions never
--- validated have a NULL status and are left out. Keyed on the client alone,
--- as AdminRemoteSessionStats is.
+-- validated have a NULL status and are left out. Use the same provenance
+-- scope as AdminRemoteSessionStats.
 SELECT
     remote_session_client_id,
     validation_status::text AS validation_status,
     count(*)::bigint AS sessions
 FROM remote_sessions
 WHERE remote_session_client_id = ANY(@remote_session_client_ids::uuid[])
+  AND user_session_issuer_id = @user_session_issuer_id
   AND deleted IS FALSE
   AND validation_status IS NOT NULL
 GROUP BY remote_session_client_id, validation_status;
@@ -1202,11 +1245,609 @@ SELECT id, name, slug
 FROM organization_metadata
 WHERE id = ANY(@ids::text[]);
 
--- name: AdminBackfillMCPAuthFromConnect :execrows
--- Grants unrestricted mcp:auth to every principal holding any mcp:connect
--- grant, whatever its selectors.
-INSERT INTO principal_grants (organization_id, principal_urn, scope, selectors)
-SELECT DISTINCT g.organization_id, g.principal_urn, 'mcp:auth', '{"resource_kind":"mcp_auth_client","resource_id":"*"}'::jsonb
-FROM principal_grants AS g
-WHERE g.scope = 'mcp:connect'
-ON CONFLICT (organization_id, principal_urn, scope, selectors) DO NOTHING;
+-- name: AdminBackfillMCPConnectFromReadWrite :one
+-- Makes the connect access that mcp:read and mcp:write imply explicit, ahead
+-- of removing that implication. Every unexpired mcp:read or mcp:write grant
+-- gets an mcp:connect grant for the same principal and selectors, every
+-- dimension included. Effect is ignored, as grant loading ignores it.
+--
+-- The copy lasts as long as the access it mirrors: the latest expiry among the
+-- grants it is copied from, or permanent when any of them is. An existing
+-- connect grant on the same selectors is kept, and only extended when it would
+-- otherwise end before the access it mirrors.
+--
+-- A connect grant still provisioned by the default auth permission backfill is
+-- inferred and never outranks an inherited block, while the read or write
+-- grant it now stands in for does. Taking it over, as an explicit grant write
+-- does, keeps that precedence. It is not taken over when a temporary grant
+-- would make a permanent connect grant explicit for good.
+--
+-- created_before, when set, limits the copy to grants written before it, so a
+-- rerun after the implication is removed leaves view-only grants alone.
+-- Writes nothing that is already in place, so it is safe to run again.
+--
+-- The source rows are locked FOR SHARE, so a revocation racing the backfill
+-- either commits first, and its grant is skipped, or waits until the backfill
+-- commits, as if it had run after it. A revoked grant is never copied.
+WITH locked AS (
+  SELECT g.organization_id, g.principal_urn, g.selectors, g.expires_at
+  FROM principal_grants AS g
+  WHERE g.scope IN ('mcp:read', 'mcp:write')
+    AND (g.expires_at IS NULL OR g.expires_at > clock_timestamp())
+    AND (sqlc.narg('created_before')::timestamptz IS NULL OR g.created_at < sqlc.narg('created_before')::timestamptz)
+  FOR SHARE
+),
+sources AS (
+  SELECT
+    l.organization_id,
+    l.principal_urn,
+    l.selectors,
+    CASE WHEN bool_or(l.expires_at IS NULL) THEN NULL ELSE max(l.expires_at) END AS expires_at
+  FROM locked AS l
+  GROUP BY l.organization_id, l.principal_urn, l.selectors
+),
+written AS (
+  INSERT INTO principal_grants (organization_id, principal_urn, scope, selectors, expires_at)
+  SELECT s.organization_id, s.principal_urn, 'mcp:connect', s.selectors, s.expires_at
+  FROM sources AS s
+  ON CONFLICT (organization_id, principal_urn, scope, selectors) DO UPDATE
+  SET expires_at = EXCLUDED.expires_at, updated_at = clock_timestamp()
+  WHERE principal_grants.expires_at IS NOT NULL
+    AND (EXCLUDED.expires_at IS NULL OR EXCLUDED.expires_at > principal_grants.expires_at)
+  RETURNING (xmax = 0) AS inserted
+),
+taken_over AS (
+  UPDATE auth_permission_provisions AS p
+  SET taken_over_at = clock_timestamp(), updated_at = clock_timestamp()
+  FROM sources AS s
+  WHERE p.organization_id = s.organization_id
+    AND p.principal_urn = s.principal_urn
+    AND p.scope = 'mcp:connect'
+    AND p.selectors = s.selectors
+    AND p.taken_over_at IS NULL
+    AND (
+      s.expires_at IS NULL
+      OR NOT EXISTS (
+        SELECT 1
+        FROM principal_grants AS c
+        WHERE c.organization_id = s.organization_id
+          AND c.principal_urn = s.principal_urn
+          AND c.scope = 'mcp:connect'
+          AND c.selectors = s.selectors
+          AND c.expires_at IS NULL
+      )
+    )
+  RETURNING p.id
+)
+SELECT
+  (SELECT count(*) FROM written WHERE inserted)::bigint AS inserted,
+  (SELECT count(*) FROM written WHERE NOT inserted)::bigint AS extended,
+  (SELECT count(*) FROM taken_over)::bigint AS taken_over;
+
+-- name: AdminInsertPrincipalGrantFixture :exec
+-- Test fixture: writes a grant row as stored, including temporary, expired
+-- and backdated rows no single writer produces together.
+INSERT INTO principal_grants (organization_id, principal_urn, scope, selectors, expires_at, created_at)
+VALUES (
+  @organization_id,
+  @principal_urn,
+  @scope,
+  @selectors,
+  sqlc.narg('expires_at')::timestamptz,
+  COALESCE(sqlc.narg('created_at')::timestamptz, clock_timestamp())
+);
+
+-- name: AdminInsertAuthPermissionProvisionFixture :exec
+-- Test fixture: records a grant as provisioned by the default auth
+-- permission backfill.
+INSERT INTO auth_permission_provisions (organization_id, principal_urn, scope, selectors, kind)
+VALUES (@organization_id, @principal_urn, @scope, @selectors, 'attachment');
+
+-- name: AdminGetConnectGrantExpiryFixture :one
+-- Test fixture: reads the expiry of one principal's connect grant.
+SELECT expires_at
+FROM principal_grants
+WHERE organization_id = @organization_id
+  AND principal_urn = @principal_urn
+  AND scope = 'mcp:connect'
+  AND selectors = @selectors;
+
+-- name: AdminBackdateUserSessionFixture :exec
+-- Test fixture: no writer backdates a session.
+UPDATE user_sessions SET created_at = @created_at WHERE id = @id;
+
+-- name: AdminListPlatformMCPFeedback :many
+-- Expired rows wait for the next submission in their organization to delete
+-- them, so this read hides them itself.
+SELECT
+    f.id,
+    f.organization_id,
+    om.name AS organization_name,
+    om.slug AS organization_slug,
+    f.subject_urn,
+    u.email AS user_email,
+    f.category,
+    f.rating,
+    f.success,
+    f.tool_name,
+    f.failure_category,
+    f.note,
+    f.delivery_state,
+    f.created_at,
+    f.expires_at
+FROM platform_mcp_feedback AS f
+LEFT JOIN organization_metadata AS om ON om.id = f.organization_id
+LEFT JOIN users AS u ON 'user:' || u.id = f.subject_urn
+    AND u.deleted_at IS NULL
+    AND u.workos_deleted_at IS NULL
+WHERE f.expires_at > clock_timestamp()
+ORDER BY f.created_at DESC, f.id DESC
+LIMIT @row_limit;
+
+-- name: AdminInsertPlatformMCPFeedbackFixture :exec
+-- Test fixture: the Platform MCP writer sets its own timestamps and rate limits.
+INSERT INTO platform_mcp_feedback (organization_id, subject_urn, category, rating, tool_name, note, idempotency_key, input_hash, created_at, expires_at)
+VALUES (@organization_id, @subject_urn, @category, @rating, @tool_name, @note, @idempotency_key, 'fixture', @created_at, @expires_at);
+
+-- name: AdminListCustomDomains :many
+-- Staff-wide read across organizations. A domain with no observed routing
+-- method matches the unknown filter, since no supported method was observed.
+SELECT
+    d.id,
+    d.organization_id,
+    om.name AS organization_name,
+    om.slug AS organization_slug,
+    d.domain,
+    d.verified,
+    d.activated,
+    d.dns_target_token,
+    d.dns_routing_method,
+    d.dns_configuration_status,
+    d.dns_checked_at,
+    d.health_status,
+    d.health_issue,
+    d.health_checked_at,
+    d.created_at
+FROM custom_domains d
+JOIN organization_metadata om ON om.id = d.organization_id
+WHERE d.deleted IS FALSE
+  AND (sqlc.narg(organization_id)::text IS NULL OR d.organization_id = sqlc.narg(organization_id)::text)
+  AND (
+    sqlc.narg(dns_routing_method)::text IS NULL
+    OR COALESCE(d.dns_routing_method, 'unknown') = sqlc.narg(dns_routing_method)::text
+  )
+ORDER BY d.domain, d.id;
+
+-- name: AdminListOrganizationAssistants :many
+-- Every live assistant of an organization with its creator's membership, for
+-- the staff identity and runtime migrations. Identity state is read
+-- separately through assistantidentity.States, its single definition.
+SELECT
+    a.id,
+    a.project_id,
+    p.slug AS project_slug,
+    p.name AS project_name,
+    a.name,
+    a.status,
+    a.runtime_version,
+    a.created_by_user_id,
+    u.email AS created_by_user_email,
+    (u.id IS NOT NULL AND u.deleted_at IS NULL AND EXISTS (
+        SELECT 1 FROM organization_user_relationships r
+        WHERE r.organization_id = a.organization_id
+          AND r.user_id = a.created_by_user_id
+          AND r.deleted_at IS NULL
+    ))::boolean AS creator_active,
+    a.created_at
+FROM assistants a
+JOIN projects p ON p.id = a.project_id AND p.organization_id = a.organization_id AND p.deleted IS FALSE
+LEFT JOIN users u ON u.id = a.created_by_user_id
+WHERE a.organization_id = @organization_id
+  AND a.deleted IS FALSE
+ORDER BY p.name, a.name, a.id;
+
+-- name: AdminListAssistantOrganizations :many
+SELECT o.id, o.name, o.slug, count(*)::bigint AS assistants
+FROM organization_metadata o
+JOIN projects p ON p.organization_id = o.id AND p.deleted IS FALSE
+JOIN assistants a ON a.organization_id = o.id AND a.project_id = p.id AND a.deleted IS FALSE
+GROUP BY o.id, o.name, o.slug
+ORDER BY lower(o.name), o.id;
+
+-- name: AdminListAssistantAgentNames :many
+WITH bound AS (
+ SELECT a.id AS assistant_id, a.project_id, a.name, g.id AS agent_id, g.name AS agent_name,
+ g.owner_user_id, g.owner_reassignment_required_at, g.owner_reassignment_reason,
+ CASE WHEN g.revoked_at IS NOT NULL THEN 'revoked' WHEN g.suspended_at IS NOT NULL THEN 'suspended' ELSE 'active' END::text AS lifecycle
+ FROM assistants a
+ JOIN projects p ON p.id = a.project_id AND p.organization_id = a.organization_id AND p.deleted IS FALSE
+ JOIN assistant_agent_bindings b ON b.assistant_id = a.id AND b.project_id = a.project_id AND b.organization_id = a.organization_id AND b.deleted IS FALSE
+ JOIN agents g ON g.id = b.agent_id AND g.organization_id = a.organization_id AND g.project_id = a.project_id AND g.deleted IS FALSE
+ WHERE a.organization_id = @organization_id AND a.deleted IS FALSE
+)
+SELECT bound.*, CASE
+ WHEN agent_name <> 'Assistant ' || assistant_id::text OR agent_name = name THEN 'not_needed'
+ WHEN EXISTS (SELECT 1 FROM agents other WHERE other.organization_id = @organization_id AND other.deleted IS FALSE AND other.id <> bound.agent_id AND lower(other.name) = lower(bound.name))
+ OR EXISTS (SELECT 1 FROM bound other WHERE other.agent_id <> bound.agent_id AND other.agent_name = 'Assistant ' || other.assistant_id::text AND lower(other.name) = lower(bound.name)) THEN 'conflict'
+ ELSE 'pending' END::text AS repair_state
+FROM bound ORDER BY assistant_id;
+
+-- name: AdminLockAssistantAgentNames :exec
+SELECT a.id FROM assistants a
+JOIN projects p ON p.id = a.project_id AND p.organization_id = a.organization_id AND p.deleted IS FALSE
+JOIN assistant_agent_bindings b ON b.assistant_id = a.id AND b.project_id = a.project_id AND b.organization_id = a.organization_id AND b.deleted IS FALSE
+JOIN agents g ON g.id = b.agent_id AND g.organization_id = a.organization_id AND g.project_id = a.project_id AND g.deleted IS FALSE
+WHERE a.organization_id = @organization_id AND a.deleted IS FALSE
+ORDER BY a.id FOR UPDATE OF a, p, b, g;
+
+-- name: AdminRepairAssistantAgentName :execrows
+UPDATE agents SET name = @name, updated_at = clock_timestamp()
+WHERE id = @agent_id AND organization_id = @organization_id AND project_id = @project_id
+AND deleted IS FALSE AND name = @old_name;
+
+-- name: AdminListAssistantBuiltinGrantTargets :many
+-- Every live assistant of an organization with a live bound dedicated agent,
+-- plus whether it is the project's managed assistant. Locked in assistant ID
+-- order so concurrent backfills serialize cleanly.
+SELECT
+    a.id AS assistant_id,
+    a.project_id,
+    a.name,
+    g.id AS agent_id,
+    g.name AS agent_name,
+    EXISTS (
+        SELECT 1
+        FROM project_managed_assistants pma
+        WHERE pma.project_id = a.project_id
+          AND pma.assistant_id = a.id
+    )::boolean AS is_managed,
+    COALESCE(
+        (
+            SELECT array_agg(DISTINCT ti.auth_client_id ORDER BY ti.auth_client_id)
+            FROM trigger_instances ti
+            WHERE ti.project_id = a.project_id
+              AND ti.definition_slug = 'slack'
+              AND ti.target_kind = 'assistant'
+              AND ti.target_ref = a.id::text
+              AND ti.auth_client_id IS NOT NULL
+              AND ti.deleted IS FALSE
+        ),
+        ARRAY[]::uuid[]
+    )::uuid[] AS slack_auth_client_ids
+FROM assistants a
+JOIN projects p ON p.id = a.project_id AND p.organization_id = a.organization_id AND p.deleted IS FALSE
+JOIN assistant_agent_bindings b ON b.assistant_id = a.id AND b.project_id = a.project_id AND b.organization_id = a.organization_id AND b.deleted IS FALSE
+JOIN agents g ON g.id = b.agent_id AND g.organization_id = a.organization_id AND g.project_id = a.project_id AND g.deleted IS FALSE
+WHERE a.organization_id = @organization_id
+  AND a.deleted IS FALSE
+ORDER BY a.id
+FOR UPDATE OF a, b, g;
+
+-- name: AdminGetMCPServerSourceToolset :one
+SELECT t.slug, COALESCE(s.tool_variations_group_id, t.tool_variations_group_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS variations_group_id
+FROM mcp_servers s
+JOIN projects p ON p.id = s.project_id AND p.deleted IS FALSE
+JOIN organization_metadata o ON o.id = p.organization_id AND o.disabled_at IS NULL
+LEFT JOIN toolsets t ON t.id = s.toolset_id AND t.project_id = p.id
+    AND t.organization_id = o.id AND t.deleted IS FALSE
+WHERE s.id = @server_id AND s.project_id = @project_id
+    AND o.id = @organization_id AND s.deleted IS FALSE
+    AND (s.toolset_id IS NULL OR t.id IS NOT NULL);
+
+-- name: AdminListMCPServerOpenAPISources :many
+SELECT DISTINCT a.id, a.name, a.url, a.content_type
+FROM http_tool_definitions h
+JOIN deployments_openapiv3_assets d ON d.id = h.openapiv3_document_id
+JOIN assets a ON a.id = d.asset_id
+WHERE h.id = ANY(@tool_ids::uuid[]) AND h.project_id = @project_id
+    AND a.project_id = @project_id AND a.deleted IS FALSE
+    AND h.deleted IS FALSE
+ORDER BY a.name, a.id;
+
+-- name: AdminListHooksPublishState :many
+-- One row per marketplace repository: its organization and the hooks generator
+-- version it last published. Feeds the hooks release progress counts.
+SELECT
+    p.organization_id,
+    o.slug AS organization_slug,
+    COALESCE(c.published_hooks_version, '')::text AS published_hooks_version
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+JOIN organization_metadata o ON o.id = p.organization_id;
+
+-- name: AdminListTailscaleOAuthMigrationOrganizations :many
+-- Organizations with saved network ingress credentials in either copy,
+-- soft-deleted ingresses included, for the temporary Tailscale OAuth client
+-- move to organization keys.
+SELECT DISTINCT o.id, o.name, o.slug
+FROM network_ingresses AS n
+JOIN organization_metadata AS o ON o.id = n.organization_id
+WHERE n.credentials_encrypted IS NOT NULL
+   OR n.credentials_org_encrypted IS NOT NULL
+ORDER BY o.name, o.id;
+
+-- name: AdminGetTailscaleOAuthMigrationOrganization :one
+-- The organization a Tailscale OAuth client migration step targets.
+SELECT o.id, o.name, o.slug
+FROM organization_metadata AS o
+WHERE o.id = @id;
+
+-- name: AdminListOrganizationEncryptionTransitions :many
+-- Every organization with its transition state for one use case. An
+-- organization without a transition row for the use case is in platform_key,
+-- so the LEFT JOIN reports it there and the state filter matches it.
+--
+-- The caller reads which organizations have values from the use case's copy
+-- stores and passes them as three parallel arrays. with_values_only keeps just
+-- those organizations; sort_by_last_written lists the most recently written
+-- first, then every other organization oldest first. Pages with LIMIT and
+-- OFFSET: the list is staff-only and small.
+WITH organizations_with_values AS (
+  SELECT v.organization_id, v.value_count, v.last_written_at
+  FROM ROWS FROM (
+    unnest(@value_organization_ids::text[]),
+    unnest(@value_counts::bigint[]),
+    unnest(@value_last_written_at::timestamptz[])
+  ) AS v(organization_id, value_count, last_written_at)
+)
+SELECT
+  om.id AS organization_id,
+  om.name,
+  om.slug,
+  (om.disabled_at IS NOT NULL)::boolean AS disabled,
+  COALESCE(t.state, 'platform_key')::text AS state,
+  t.state_changed_at,
+  t.platform_copies_cleared_at,
+  t.last_backfill_started_at,
+  t.last_backfill_completed_at,
+  t.last_backfill_remaining_count,
+  t.last_backfill_unreadable_count,
+  t.last_backfill_error,
+  t.last_verified_at,
+  COALESCE(v.value_count, 0)::bigint AS value_count,
+  v.last_written_at::timestamptz AS last_written_at
+FROM organization_metadata om
+LEFT JOIN organization_encryption_transitions t
+  ON t.organization_id = om.id
+  AND t.use_case = @use_case
+LEFT JOIN organizations_with_values v ON v.organization_id = om.id
+WHERE (NOT @with_values_only::boolean OR v.organization_id IS NOT NULL)
+  AND (
+    sqlc.narg('state')::text IS NULL
+    OR COALESCE(t.state, 'platform_key') = sqlc.narg('state')::text
+  )
+ORDER BY
+  CASE WHEN @sort_by_last_written::boolean THEN v.last_written_at END DESC NULLS LAST,
+  om.created_at,
+  om.id
+LIMIT @limit_value
+OFFSET @offset_value;
+
+-- name: AdminCountOrganizationEncryptionTransitionStates :many
+-- How many organizations are in each transition state for one use case,
+-- counting organizations without a row as platform_key. with_values_only
+-- counts just the organizations in value_organization_ids, as
+-- AdminListOrganizationEncryptionTransitions lists them.
+SELECT
+  COALESCE(t.state, 'platform_key')::text AS state,
+  count(*) AS organizations
+FROM organization_metadata om
+LEFT JOIN organization_encryption_transitions t
+  ON t.organization_id = om.id
+  AND t.use_case = @use_case
+WHERE NOT @with_values_only::boolean
+   OR om.id = ANY(@value_organization_ids::text[])
+GROUP BY 1
+ORDER BY 1;
+
+-- name: AdminTryLockSecretBackfill :one
+-- Takes the transaction-level lock that keeps two runs of one secret backfill
+-- from overlapping, on any admin replica. It reports false, without waiting,
+-- when another run holds it. The lock is released when the transaction ends.
+SELECT pg_try_advisory_xact_lock(hashtextextended('secret-backfill:' || @backfill::text, 0)) AS locked;
+
+-- name: AdminListAssistantSlackMigrationTargets :many
+-- Every live assistant in live projects of an organization, with its live bound
+-- dedicated agent ID when present. Locked in assistant ID order so concurrent
+-- Slack migrations serialize cleanly.
+SELECT
+    a.id AS assistant_id,
+    a.project_id,
+    a.name,
+    g.id AS agent_id
+FROM assistants a
+JOIN projects p
+  ON p.id = a.project_id
+ AND p.organization_id = a.organization_id
+ AND p.deleted IS FALSE
+LEFT JOIN assistant_agent_bindings b
+  ON b.assistant_id = a.id
+ AND b.project_id = a.project_id
+ AND b.organization_id = a.organization_id
+ AND b.deleted IS FALSE
+LEFT JOIN agents g
+  ON g.id = b.agent_id
+ AND g.organization_id = a.organization_id
+ AND g.project_id = a.project_id
+ AND g.deleted IS FALSE
+WHERE a.organization_id = @organization_id
+  AND a.deleted IS FALSE
+ORDER BY a.id
+FOR UPDATE OF a;
+
+-- name: AdminListAssistantSlackTriggers :many
+-- Every live Slack trigger instance targeting one assistant in a project.
+SELECT
+    ti.id,
+    ti.organization_id,
+    ti.project_id,
+    ti.definition_slug,
+    ti.name,
+    ti.environment_id,
+    ti.auth_client_id,
+    ti.target_kind,
+    ti.target_ref,
+    ti.target_display,
+    ti.config_json,
+    ti.status,
+    ti.created_at,
+    ti.updated_at
+FROM trigger_instances ti
+WHERE ti.organization_id = @organization_id
+  AND ti.project_id = @project_id
+  AND ti.definition_slug = 'slack'
+  AND ti.target_kind = 'assistant'
+  AND ti.target_ref = @assistant_id::text
+  AND ti.deleted IS FALSE
+ORDER BY ti.created_at, ti.id
+FOR UPDATE OF ti;
+
+-- name: AdminListAssistantSlackToolsets :many
+-- Every hosted toolset attached to one assistant whose latest version includes
+-- at least one tools:platform:slack:* tool URN.
+SELECT
+    ams.mcp_server_id,
+    ams.environment_id AS attachment_environment_id,
+    ts.id AS toolset_id,
+    ts.name AS toolset_name,
+    ts.slug AS toolset_slug,
+    ts.default_environment_slug,
+    latest.tool_urns::text[] AS tool_urns
+FROM assistant_mcp_servers ams
+JOIN mcp_servers ms
+  ON ms.id = ams.mcp_server_id
+ AND ms.project_id = ams.project_id
+ AND ms.deleted IS FALSE
+JOIN toolsets ts
+  ON ts.id = ms.toolset_id
+ AND ts.project_id = ams.project_id
+ AND ts.organization_id = @organization_id
+ AND ts.deleted IS FALSE
+JOIN LATERAL (
+    SELECT tv.tool_urns
+    FROM toolset_versions tv
+    WHERE tv.toolset_id = ts.id
+      AND tv.deleted IS FALSE
+    ORDER BY tv.version DESC
+    LIMIT 1
+) latest ON TRUE
+WHERE ams.assistant_id = @assistant_id
+  AND ams.project_id = @project_id
+  AND EXISTS (
+      SELECT 1
+      FROM unnest(latest.tool_urns) AS u(tool_urn)
+      WHERE u.tool_urn LIKE 'tools:platform:slack:%'
+  )
+ORDER BY ts.id;
+
+-- name: AdminGetEnvironmentIDBySlug :one
+SELECT e.id
+FROM environments e
+WHERE e.organization_id = @organization_id
+  AND e.project_id = @project_id
+  AND e.slug = @slug
+  AND e.deleted IS FALSE;
+
+-- name: AdminListEnvironmentSlackEntries :many
+-- Reads encrypted Slack environment entries for one environment in a project.
+SELECT
+    ee.name,
+    ee.value
+FROM environment_entries ee
+JOIN environments e
+  ON e.id = ee.environment_id
+ AND e.organization_id = @organization_id
+ AND e.project_id = @project_id
+ AND e.deleted IS FALSE
+WHERE ee.environment_id = @environment_id
+  AND upper(ee.name) IN ('SLACK_BOT_TOKEN', 'SLACK_USER_TOKEN', 'SLACK_SIGNING_SECRET', 'SLACK_TOKEN')
+ORDER BY ee.name;
+
+-- name: AdminFindAgentSlackAuthClient :one
+-- Finds an existing live, enabled slack_app auth client in the assistant's
+-- project (or org-shared) that the assistant's backing agent already holds
+-- mcp:auth on.
+SELECT ac.id
+FROM mcp_auth_clients ac
+JOIN principal_grants pg
+  ON pg.organization_id = ac.organization_id
+ AND pg.principal_urn = concat('agent:', @agent_id::uuid)
+ AND pg.scope = 'mcp:auth'
+ AND pg.selectors->>'resource_kind' = 'mcp_auth_client'
+ AND pg.selectors->>'resource_id' = ac.id::text
+ AND (pg.expires_at IS NULL OR pg.expires_at > clock_timestamp())
+WHERE ac.organization_id = @organization_id
+  AND (ac.project_id = @project_id OR ac.project_id IS NULL)
+  AND ac.client_type = 'slack_app'
+  AND ac.enabled IS TRUE
+  AND ac.deleted IS FALSE
+ORDER BY ac.created_at, ac.id
+LIMIT 1;
+
+-- name: AdminListAgentSlackAuthClientGrants :many
+-- Lists all mcp:auth policy grants held by an agent targeting slack_app auth
+-- clients in the organization so migration can consolidate onto one client.
+SELECT
+    pg.id AS grant_id,
+    ac.id AS auth_client_id
+FROM principal_grants pg
+JOIN mcp_auth_clients ac
+  ON ac.organization_id = pg.organization_id
+ AND ac.id::text = pg.selectors->>'resource_id'
+ AND ac.client_type = 'slack_app'
+WHERE pg.organization_id = @organization_id
+  AND pg.principal_urn = concat('agent:', @agent_id::uuid)
+  AND pg.scope = 'mcp:auth'
+  AND pg.selectors->>'resource_kind' = 'mcp_auth_client'
+ORDER BY pg.id;
+
+-- name: AdminRepointSlackTriggerToAuthClient :one
+UPDATE trigger_instances
+SET
+    auth_client_id = @auth_client_id,
+    environment_id = NULL,
+    updated_at = clock_timestamp()
+WHERE id = @id
+  AND organization_id = @organization_id
+  AND project_id = @project_id
+  AND deleted IS FALSE
+RETURNING
+    id,
+    organization_id,
+    project_id,
+    definition_slug,
+    name,
+    environment_id,
+    auth_client_id,
+    target_kind,
+    target_ref,
+    target_display,
+    config_json,
+    status,
+    created_at,
+    updated_at;
+
+-- name: AdminDetachAssistantMCPServer :execrows
+DELETE FROM assistant_mcp_servers
+WHERE assistant_id = @assistant_id
+  AND mcp_server_id = @mcp_server_id
+  AND project_id = @project_id;
+
+-- name: AdminCountToolsetExternalReferences :one
+-- Counts live references to a hosted toolset / MCP server across assistants,
+-- plugins, meta MCP servers, Slack apps, and offered auth clients so migration
+-- only soft-deletes toolsets that nothing else uses.
+SELECT (
+    (SELECT count(*) FROM assistant_mcp_servers ams
+     JOIN assistants a ON a.id = ams.assistant_id AND a.deleted IS FALSE
+     WHERE ams.mcp_server_id = @mcp_server_id AND ams.project_id = @project_id)
+    + (SELECT count(*) FROM plugin_servers ps
+       WHERE ps.mcp_server_id = @mcp_server_id AND ps.deleted IS FALSE)
+    + (SELECT count(*) FROM meta_mcp_server_members m
+       WHERE m.mcp_server_id = @mcp_server_id AND m.project_id = @project_id AND m.deleted IS FALSE)
+    + (SELECT count(*) FROM slack_app_toolsets sat
+       JOIN slack_apps sa ON sa.id = sat.slack_app_id AND sa.deleted IS FALSE
+       WHERE sat.toolset_id = @toolset_id)
+    + (SELECT count(*) FROM mcp_server_auth_clients msac
+       WHERE msac.mcp_server_id = @mcp_server_id AND msac.project_id = @project_id AND msac.deleted IS FALSE)
+)::bigint AS ref_count;

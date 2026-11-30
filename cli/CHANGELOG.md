@@ -1,5 +1,17 @@
 # cli
 
+## 0.19.5
+
+### Patch Changes
+
+- 2dc93ed: The `--api-url` flag now appears in help output, and the README explains how to sign in to another Speakeasy host. `speakeasy whoami` now uses the host saved by `speakeasy auth` when `--api-url` and `SPEAKEASY_AI_API_URL` are not set, instead of always checking `https://app.getgram.ai`, and it shows the host it checked (`api_url` in `--json` output).
+
+## 0.19.4
+
+### Patch Changes
+
+- c334170: `speakeasy auth` now signs in with a PKCE one-time code instead of receiving an API key on its local callback. The CLI sends a code challenge with the browser login, the dashboard returns only a short-lived code bound to that challenge, and the CLI redeems the code with a verifier that never leaves the process. A key for another organization can no longer be swapped in through the callback, and a process that reads the callback gets nothing usable. The callback URL also carries a single-use state token, so stray or forged callbacks are rejected without ending the real login. `cliAuth.authorize` accepts `key_scope: producer` for this flow; it requires org:admin, the same as creating a producer key in the dashboard, and the key is recorded in the audit log.
+
 ## 0.19.3
 
 ### Patch Changes

@@ -1,18 +1,19 @@
 import type { ReactNode } from "react";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IdentityChainingSection } from "./IdentityChainingSection";
 
 const state = vi.hoisted(() => ({
   issuer: undefined as Record<string, unknown> | undefined,
   speakeasy: undefined as Record<string, unknown> | undefined,
-  flags: { oktaConnections: true, emaProviders: true } as Record<
-    string,
-    boolean
-  >,
+  flags: { emaProviders: true } as Record<string, boolean>,
   clientsLoading: false,
   clientsError: false,
+  // The sign-in's own registrations, apart from the organization-wide read.
+  linkedLoading: false,
+  linkedError: false,
   clientsRefetch: vi.fn(),
   url: "https://mcp.vendor.example.com/mcp" as string | undefined,
   sourceError: false,
@@ -21,6 +22,18 @@ const state = vi.hoisted(() => ({
   speakeasyStatus: "success" as "success" | "loading" | "error" | "disabled",
   speakeasyRefetch: vi.fn(),
   orgAdmin: true,
+  linked: [{ id: "client" }] as { id: string }[],
+  registrations: [] as { id: string }[],
+  clientFilters: [] as unknown[],
+  credentials: [] as {
+    clientType?: string;
+    remoteSessionClientId?: string;
+    enabled?: boolean;
+  }[],
+  credentialsStatus: "configured" as string,
+  credentialsLoading: false,
+  credentialsError: false,
+  credentialsRefetch: vi.fn(),
 }));
 
 vi.mock("./authTarget", () => ({
@@ -45,35 +58,48 @@ vi.mock("@gram/client/react-query/getRemoteMcpServer.js", () => ({
     refetch: state.refetch,
   }),
 }));
-vi.mock("@/lib/remote-identity", () => ({
-  useAllRemoteSessionClients: () => ({
-    items: [{ id: "client" }],
-    isLoading: state.clientsLoading,
-    isError: state.clientsError,
-    refetch: state.clientsRefetch,
+vi.mock("@gram/client/react-query/mcpServerAuthentication.js", () => ({
+  useMcpServerAuthentication: () => ({
+    data: {
+      status: state.credentialsStatus,
+      clients: state.credentials.map((client) => ({
+        enabled: true,
+        ...client,
+      })),
+    },
+    isLoading: state.credentialsLoading,
+    isError: state.credentialsError,
+    refetch: state.credentialsRefetch,
   }),
 }));
-vi.mock("@/routes", () => ({
-  useOrgRoutes: () => ({ identity: { href: () => "/org/identity" } }),
-  useRoutes: () => ({
-    remoteIdentityProviders: {
-      clientDetail: {
-        overview: {
-          href: (issuerId: string, clientId: string) =>
-            `/rip/${issuerId}/clients/${clientId}/overview`,
-        },
-      },
-    },
-  }),
+vi.mock("@/lib/remote-identity", () => ({
+  useAllRemoteSessionClients: (
+    filters: { userSessionIssuerId?: string },
+    options?: { enabled?: boolean },
+  ) => (
+    options?.enabled !== false && state.clientFilters.push(filters),
+    {
+      items:
+        options?.enabled === false
+          ? []
+          : filters.userSessionIssuerId
+            ? state.linked
+            : state.registrations,
+      isLoading:
+        state.clientsLoading ||
+        (!!filters.userSessionIssuerId && state.linkedLoading),
+      isError:
+        state.clientsError ||
+        (!!filters.userSessionIssuerId && state.linkedError),
+      refetch: state.clientsRefetch,
+    }
+  ),
+}));
+vi.mock("@/contexts/Sdk", () => ({
+  useSlugs: () => ({ orgSlug: "org", projectSlug: "project" }),
 }));
 vi.mock("@/pages/org/identity-provider/tabs", () => ({
   identityProvidersHref: () => "?tab=identity-providers",
-}));
-vi.mock("react-router", () => ({
-  Link: ({ children, to }: { children: ReactNode; to: string }) => (
-    <a href={to}>{children}</a>
-  ),
-  useLocation: () => ({ hash: state.hash }),
 }));
 vi.mock("@/hooks/useFeatureFlag", () => ({
   useFeatureFlag: (flag: string) => ({
@@ -82,7 +108,6 @@ vi.mock("@/hooks/useFeatureFlag", () => ({
 }));
 vi.mock("@/lib/featureFlags", () => ({
   FEATURE_FLAGS: {
-    oktaConnections: "oktaConnections",
     emaProviders: "emaProviders",
   },
 }));
@@ -107,13 +132,19 @@ vi.mock("@/hooks/useRBAC", () => ({
 vi.mock("./IdentityChainingField", () => ({
   IdentityChainingField: (props: {
     providers: { external: boolean };
+    linkedClients: { id: string }[];
     speakeasyIssuerUrl?: string;
     resource: string;
     onlyWhenOn?: boolean;
     frame?: (content: ReactNode) => ReactNode;
   }) => {
     const content = (
-      <div data-testid="identity-chaining">
+      <div
+        data-testid="identity-chaining"
+        data-linked-clients={props.linkedClients
+          .map((client) => client.id)
+          .join(",")}
+      >
         {JSON.stringify({
           providers: props.providers,
           speakeasyIssuerUrl: props.speakeasyIssuerUrl,
@@ -138,9 +169,11 @@ beforeEach(() => {
     state: "enabled",
     issuer: "https://speakeasy.example.com/idp",
   };
-  state.flags = { oktaConnections: true, emaProviders: true };
+  state.flags = { emaProviders: true };
   state.clientsLoading = false;
   state.clientsError = false;
+  state.linkedLoading = false;
+  state.linkedError = false;
   state.clientsRefetch.mockReset();
   state.url = "https://mcp.vendor.example.com/mcp";
   state.sourceError = false;
@@ -149,7 +182,24 @@ beforeEach(() => {
   state.speakeasyStatus = "success";
   state.speakeasyRefetch.mockReset();
   state.orgAdmin = true;
+  state.linked = [{ id: "client" }];
+  state.registrations = [{ id: "client" }];
+  state.clientFilters = [];
+  state.credentials = [
+    { clientType: "remote_session", remoteSessionClientId: "client" },
+  ];
+  state.credentialsStatus = "configured";
+  state.credentialsLoading = false;
+  state.credentialsError = false;
+  state.credentialsRefetch.mockReset();
 });
+
+// The page URL carries the deep-link hash the section scrolls to.
+function Router({ children }: { children: ReactNode }) {
+  return (
+    <MemoryRouter initialEntries={[`/${state.hash}`]}>{children}</MemoryRouter>
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -158,7 +208,7 @@ afterEach(() => {
 
 describe("IdentityChainingSection", () => {
   it("is its own section on an organization issuer Speakeasy can vouch for", () => {
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.getByRole("heading", { name: "Enterprise Managed Authorization" }),
     ).toBeTruthy();
@@ -172,9 +222,186 @@ describe("IdentityChainingSection", () => {
     });
   });
 
+  it("adds the registrations behind the server's credentials", () => {
+    state.registrations = [
+      { id: "client" },
+      { id: "attached" },
+      { id: "unattached" },
+      { id: "ema-registration" },
+    ];
+    state.credentials = [
+      { clientType: "remote_session", remoteSessionClientId: "attached" },
+      { clientType: "remote_session", remoteSessionClientId: "client" },
+      { clientType: "ema", remoteSessionClientId: "ema-registration" },
+      { clientType: "service_account", remoteSessionClientId: "unattached" },
+      { clientType: "static_credential" },
+    ];
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
+    expect(
+      screen
+        .getByTestId("identity-chaining")
+        .getAttribute("data-linked-clients"),
+    ).toBe("client,attached,ema-registration");
+  });
+
+  it("leaves out another server's registration on a shared sign-in", () => {
+    // The organization-wide sign-in binds the other server's registration.
+    state.linked = [{ id: "other-server" }];
+    state.registrations = [{ id: "other-server" }, { id: "own" }];
+    state.credentials = [
+      { clientType: "remote_session", remoteSessionClientId: "own" },
+    ];
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
+    expect(
+      screen
+        .getByTestId("identity-chaining")
+        .getAttribute("data-linked-clients"),
+    ).toBe("own");
+    expect(state.clientFilters).not.toContainEqual({
+      userSessionIssuerId: "issuer",
+    });
+  });
+
+  it("ignores a failed or pending read of the sign-in's registrations when the server's credentials decide", () => {
+    state.registrations = [{ id: "own" }];
+    state.credentials = [
+      { clientType: "remote_session", remoteSessionClientId: "own" },
+    ];
+    // A cached answer from before the organization enforced upstream auth.
+    state.linkedError = true;
+    const { unmount } = render(<IdentityChainingSection mcpServer={server} />, {
+      wrapper: Router,
+    });
+    expect(
+      screen
+        .getByTestId("identity-chaining")
+        .getAttribute("data-linked-clients"),
+    ).toBe("own");
+    expect(
+      screen.queryByText(
+        "Couldn’t load Enterprise Managed Authorization for this server.",
+      ),
+    ).toBeNull();
+    unmount();
+
+    state.linkedError = false;
+    state.linkedLoading = true;
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(
+      screen
+        .getByTestId("identity-chaining")
+        .getAttribute("data-linked-clients"),
+    ).toBe("own");
+  });
+
+  it.each(["missing ID", "missing registration", "incomplete setup"])(
+    "offers repair instead of falling back for %s",
+    (failure) => {
+      state.credentials = [
+        {
+          clientType: "remote_session",
+          enabled: true,
+          remoteSessionClientId:
+            failure === "missing ID" ? undefined : "missing",
+        },
+      ];
+      if (failure === "incomplete setup") {
+        state.credentialsStatus = "setup_incomplete";
+        state.credentials = [];
+      }
+      render(<IdentityChainingSection mcpServer={server} />, {
+        wrapper: Router,
+      });
+      expect(
+        screen.getByText(/Finish configuring the upstream credentials/),
+      ).toBeTruthy();
+      expect(screen.queryByTestId("identity-chaining")).toBeNull();
+      expect(state.clientFilters).not.toContainEqual({
+        userSessionIssuerId: "issuer",
+      });
+    },
+  );
+
+  it("retains existing-binding controls for resolved offers while another offer needs repair", () => {
+    state.credentials.push({ clientType: "remote_session", enabled: true });
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
+    expect(
+      screen.getByText(/Finish configuring the upstream credentials/),
+    ).toBeTruthy();
+    const control = screen.getByTestId("identity-chaining");
+    expect(control.getAttribute("data-linked-clients")).toBe("client");
+    expect(control.textContent).toContain('"onlyWhenOn":true');
+  });
+
+  it("ignores disabled per-person offers, including ones naming a registration", () => {
+    // The organization-wide sign-in binds another server's registration.
+    state.linked = [{ id: "other-server" }];
+    state.registrations = [{ id: "own" }, { id: "disabled" }];
+    state.credentials = [
+      {
+        clientType: "remote_session",
+        enabled: true,
+        remoteSessionClientId: "own",
+      },
+      { clientType: "remote_session", enabled: false },
+      {
+        clientType: "remote_session",
+        enabled: false,
+        remoteSessionClientId: "disabled",
+      },
+    ];
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
+    expect(
+      screen
+        .getByTestId("identity-chaining")
+        .getAttribute("data-linked-clients"),
+    ).toBe("own");
+    expect(
+      screen.queryByText(/Finish configuring the upstream credentials/),
+    ).toBeNull();
+    expect(state.clientFilters).not.toContainEqual({
+      userSessionIssuerId: "issuer",
+    });
+  });
+
+  it("lists no registrations when the server has no per-person credential, whatever the sign-in binds", () => {
+    state.registrations = [{ id: "attached" }];
+    state.credentials = [
+      { clientType: "service_account", remoteSessionClientId: "attached" },
+    ];
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
+    expect(
+      screen
+        .getByTestId("identity-chaining")
+        .getAttribute("data-linked-clients"),
+    ).toBe("");
+    expect(state.clientFilters).toEqual([]);
+  });
+
+  it("holds its place while the server's credentials load", () => {
+    state.credentialsLoading = true;
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
+    expect(screen.getByRole("status").textContent).toBe(
+      "Loading Enterprise Managed Authorization…",
+    );
+  });
+
+  it("says when the server's credentials couldn't load, with a retry", () => {
+    state.credentialsError = true;
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
+    expect(
+      screen.getByText(
+        "Couldn’t load Enterprise Managed Authorization for this server.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(state.credentialsRefetch).toHaveBeenCalled();
+  });
+
   it("says a project sign-in can't chain, and where to change it", () => {
     state.issuer = { id: "issuer", projectId: "project", slug: "team-only" };
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(screen.queryByTestId("identity-chaining")).toBeNull();
     expect(
       screen.getByText(/needs an organization-level sign-in/).textContent,
@@ -182,14 +409,14 @@ describe("IdentityChainingSection", () => {
     expect(screen.queryByText(/team-only/)).toBeNull();
     expect(
       screen
-        .getByRole("link", { name: "Change in Sessions" })
+        .getByRole("link", { name: "Change in MCP sign-in" })
         .getAttribute("href"),
-    ).toBe("#sessions");
+    ).toBe("/#sessions");
   });
 
   it("points at setting Speakeasy up when nothing can vouch yet", () => {
     state.speakeasy = { state: "setup_required" };
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.getByRole("heading", { name: "Enterprise Managed Authorization" }),
     ).toBeTruthy();
@@ -203,7 +430,7 @@ describe("IdentityChainingSection", () => {
 
   it("sends a verified-domain gap to the Single sign-on tab", () => {
     state.speakeasy = { state: "verified_domain_required" };
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen
         .getByRole("link", {
@@ -221,7 +448,7 @@ describe("IdentityChainingSection", () => {
   it("asks someone who isn't an org admin to have Speakeasy set up", () => {
     state.orgAdmin = false;
     state.speakeasy = { state: "setup_required" };
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.queryByRole("link", {
         name: "Set up Speakeasy as an identity provider",
@@ -236,7 +463,7 @@ describe("IdentityChainingSection", () => {
 
   it("holds its place while Speakeasy's issuer loads", () => {
     state.speakeasyStatus = "loading";
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(screen.getByRole("status").textContent).toBe(
       "Loading Enterprise Managed Authorization…",
     );
@@ -244,7 +471,7 @@ describe("IdentityChainingSection", () => {
 
   it("says when Speakeasy's issuer couldn't load, with a retry", () => {
     state.speakeasyStatus = "error";
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.getByText(
         "Couldn’t load Enterprise Managed Authorization for this server.",
@@ -257,7 +484,7 @@ describe("IdentityChainingSection", () => {
   it("keeps an on binding manageable for someone who can't read Speakeasy's issuer", () => {
     state.speakeasyStatus = "disabled";
     state.orgAdmin = false;
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.getByRole("heading", { name: "Enterprise Managed Authorization" }),
     ).toBeTruthy();
@@ -281,7 +508,7 @@ describe("IdentityChainingSection", () => {
       "Speakeasy isn't rolled out and nothing else can vouch",
       () => {
         state.speakeasy = { state: "unavailable" };
-        state.flags = { oktaConnections: true, emaProviders: false };
+        state.flags = { emaProviders: false };
       },
     ],
     [
@@ -309,16 +536,9 @@ describe("IdentityChainingSection", () => {
         state.speakeasy = { state: "verified_domain_required" };
       },
     ],
-    [
-      "the rollouts are off",
-      () => {
-        state.flags = { oktaConnections: false, emaProviders: false };
-        state.speakeasy = { state: "unavailable" };
-      },
-    ],
   ])("is hidden when %s", (_name, arrange) => {
     arrange();
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.queryByRole("heading", {
         name: "Enterprise Managed Authorization",
@@ -327,9 +547,9 @@ describe("IdentityChainingSection", () => {
   });
 
   it("stays hidden when Speakeasy's issuer is unavailable even with ema-providers on", () => {
-    state.flags = { oktaConnections: false, emaProviders: true };
+    state.flags = { emaProviders: true };
     state.speakeasy = { state: "unavailable" };
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.queryByRole("heading", {
         name: "Enterprise Managed Authorization",
@@ -338,40 +558,13 @@ describe("IdentityChainingSection", () => {
   });
 
   it("shows when Speakeasy's issuer is offered while ema-providers is off", () => {
-    state.flags = { oktaConnections: false, emaProviders: false };
-    render(<IdentityChainingSection mcpServer={server} />);
+    state.flags = { emaProviders: false };
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.getByRole("heading", {
         name: "Enterprise Managed Authorization",
       }),
     ).toBeTruthy();
-  });
-
-  it.each([
-    [
-      "loading",
-      () => {
-        state.clientsLoading = true;
-      },
-    ],
-    [
-      "failing",
-      () => {
-        state.url = undefined;
-        state.sourceError = true;
-      },
-    ],
-  ])("stays off the page while %s with both rollouts off", (_name, arrange) => {
-    state.flags = { oktaConnections: false, emaProviders: false };
-    state.speakeasy = { state: "unavailable" };
-    arrange();
-    render(<IdentityChainingSection mcpServer={server} />);
-    expect(
-      screen.queryByRole("heading", {
-        name: "Enterprise Managed Authorization",
-      }),
-    ).toBe(null);
-    expect(screen.queryByRole("status")).toBe(null);
   });
 
   it.each([
@@ -389,7 +582,7 @@ describe("IdentityChainingSection", () => {
     ],
   ])("holds its place while %s", (_name, arrange) => {
     arrange();
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.getByRole("heading", { name: "Enterprise Managed Authorization" }),
     ).toBeTruthy();
@@ -402,7 +595,7 @@ describe("IdentityChainingSection", () => {
   it("says when it couldn't load, with a retry", () => {
     state.url = undefined;
     state.sourceError = true;
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.getByText(
         "Couldn’t load Enterprise Managed Authorization for this server.",
@@ -414,7 +607,7 @@ describe("IdentityChainingSection", () => {
 
   it("says when the clients couldn't load, instead of asking for a client", () => {
     state.clientsError = true;
-    render(<IdentityChainingSection mcpServer={server} />);
+    render(<IdentityChainingSection mcpServer={server} />, { wrapper: Router });
     expect(
       screen.getByText(
         "Couldn’t load Enterprise Managed Authorization for this server.",
@@ -438,7 +631,10 @@ describe("IdentityChainingSection", () => {
       cb(0);
       return 1;
     });
-    const { rerender } = render(<IdentityChainingSection mcpServer={server} />);
+    const { rerender } = render(
+      <IdentityChainingSection mcpServer={server} />,
+      { wrapper: Router },
+    );
     expect(scroll).not.toHaveBeenCalled();
     state.clientsLoading = false;
     rerender(<IdentityChainingSection mcpServer={server} />);

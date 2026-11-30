@@ -26,7 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/hostedmcp/legacyalias"
+	"github.com/speakeasy-api/gram/server/internal/guardian"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
@@ -35,6 +35,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/speakeasy-api/gram/server/internal/toolsets"
@@ -111,12 +113,10 @@ func TestCreateMCPFromFunctionsCreatesAServerExposingExactlyTheRequestedTools(t 
 	require.NoError(t, err)
 	require.Equal(t, fixture.project.ID, toolset.ProjectID)
 
-	// The index trigger ran for the toolset this creation wrote. This
-	// organization already has a server, so the new toolset is not
-	// MCP-enabled, and the real trigger answers not_required for that state.
-	// GRW-245: a server record serves the toolset regardless, so that answer
-	// is a bug; once it is fixed this assertion becomes "requested".
-	require.Equal(t, "not_required", created.IndexSignal)
+	// The index trigger ran for the toolset this creation wrote. Every new
+	// toolset is a private MCP server, so the real trigger requests the index
+	// even though this organization already has a server.
+	require.Equal(t, "requested", created.IndexSignal)
 	require.Equal(t, []uuid.UUID{toolsetID}, *fixture.indexed)
 
 	// The audit trail is the dashboard's: one toolset create, plus the
@@ -404,13 +404,14 @@ func TestCreateMCPFromFunctionsNeverReturnsDatabaseErrorText(t *testing.T) {
 	broken.Close()
 
 	registrar := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "create-from-functions-db-failure", Version: "0.0.1"}, nil))
-	registerCreateMCPFromFunctionsTool(registrar, service)
+	registrar.withProjects(&RegistrationStore{db: fixture.conn, icons: nil})
+	registerCreateMCPFromFunctionsTool(registrar, service, true)
 	descriptor := registrar.Descriptors()[0]
 	ctx = ContextWithPrincipal(ctx, fixture.principal)
 
 	for _, confirmed := range []bool{true, false} {
 		arguments, err := json.Marshal(map[string]any{
-			"project_id": fixture.project.ID.String(), "name": "Order Desk", "tool_urns": []string{fixture.tools[0]},
+			"project_slug": fixture.project.Slug, "name": "Order Desk", "tool_urns": []string{fixture.tools[0]},
 			"idempotency_key": uuid.NewString(), "confirmed": confirmed,
 		})
 		require.NoError(t, err)
@@ -522,7 +523,10 @@ func TestCreateMCPFromFunctionsMatchesTheDashboardSequence(t *testing.T) {
 	require.NoError(t, err)
 	sessionManager := testenv.NewTestManager(t, logger, tracerProvider, fixture.conn, redisClient, cache.Suffix("gram-local"), billing.NewStubClient(logger, tracerProvider))
 	engine := authz.NewEngine(logger, fixture.conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
-	toolsetService := toolsets.NewService(logger, tracerProvider, nil, fixture.conn, sessionManager, nil, engine, audit.NewLogger(), nil, false)
+	revokerPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
+	require.NoError(t, err)
+	revoker := remotesessions.NewUpstreamRevoker(logger, tracerProvider, testenv.NewMeterProvider(t), fixture.conn, testenv.NewEncryptionClient(t), clientsecretstest.New(t, fixture.conn, testenv.NewEncryptionClient(t)), nil, revokerPolicy, nil)
+	toolsetService := toolsets.NewService(logger, tracerProvider, nil, fixture.conn, sessionManager, nil, engine, audit.NewLogger(), nil, false, revoker)
 	serverService := mcpservers.NewService(logger, tracerProvider, fixture.conn, sessionManager, engine, audit.NewLogger(), nil, nil, false, nil, nil, networkaccess.DenyAllChecker{})
 	orgSlug := projectOrganizationSlug(ctx, fixture.conn, fixture.principal.OrganizationID)
 	dashboardCtx := contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{
@@ -570,9 +574,6 @@ func TestCreateMCPFromFunctionsMatchesTheDashboardSequence(t *testing.T) {
 	require.Equal(t, dashboardToolset.DefaultEnvironmentSlug, toolToolset.DefaultEnvironmentSlug)
 	require.Equal(t, dashboardToolset.Description, toolToolset.Description)
 	require.Equal(t, dashboardToolset.ToolSelectionMode, toolToolset.ToolSelectionMode)
-	toolAlias, err := legacyalias.Get(ctx, fixture.conn, fixture.project.ID, toolToolset.ID)
-	require.NoError(t, err)
-	require.Equal(t, legacyalias.None(), toolAlias, "the toolset has no legacy alias")
 	toolEndpoints, err := mcpendpointsrepo.New(fixture.conn).ListMCPEndpointsByMCPServerID(ctx, mcpendpointsrepo.ListMCPEndpointsByMCPServerIDParams{ProjectID: fixture.project.ID, McpServerID: toolToolset.ID})
 	require.NoError(t, err)
 	require.Len(t, toolEndpoints, 1, "the canonical server gets one platform endpoint")
@@ -600,7 +601,8 @@ func TestCreateMCPFromFunctionsUnavailableRegistrationMatchesLiveManifest(t *tes
 
 	describe := func(service *MCPToolExposureService) Descriptor {
 		registrar := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "create-from-functions-manifest", Version: "0.0.1"}, nil))
-		registerCreateMCPFromFunctionsTool(registrar, service)
+		registrar.withProjects(&RegistrationStore{db: fixture.conn, icons: nil})
+		registerCreateMCPFromFunctionsTool(registrar, service, true)
 		descriptors := registrar.Descriptors()
 		require.Len(t, descriptors, 1)
 		return descriptors[0]
@@ -619,9 +621,37 @@ func TestCreateMCPFromFunctionsUnavailableRegistrationMatchesLiveManifest(t *tes
 	require.Contains(t, unavailable.Description, "everyone holding that plugin receives it", "the first-server exception is named")
 	require.Contains(t, unavailable.Description, "requested, not confirmed delivered")
 
-	refusal := invokeUnavailable(t, unavailable, map[string]any{
-		"project_id": fixture.project.ID.String(), "name": "Order Desk", "tool_urns": []string{fixture.tools[0]},
+	refusal := invokeUnavailable(t, ContextWithPrincipal(t.Context(), fixture.principal), unavailable, map[string]any{
+		"project_slug": fixture.project.Slug, "name": "Order Desk", "tool_urns": []string{fixture.tools[0]},
 		"idempotency_key": uuid.NewString(), "confirmed": true,
 	})
 	require.Contains(t, refusal, "Creating an MCP server from a project's functions")
+}
+
+// A deployment that runs with Functions disabled keeps the tool in the
+// catalogue with the same manifest and refuses it, even with the tool
+// exposure service composed.
+func TestCreateMCPFromFunctionsRefusesWhenFunctionsDisabled(t *testing.T) {
+	t.Parallel()
+	_, fixture := seedToolExposureFixture(t, t.Context(), "platform_mcp_create_from_functions_disabled")
+	require.True(t, fixture.service.valid())
+
+	describe := func(functionsAvailable bool) Descriptor {
+		registrar := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "create-from-functions-disabled", Version: "0.0.1"}, nil))
+		registrar.withProjects(&RegistrationStore{db: fixture.conn, icons: nil})
+		registerCreateMCPFromFunctionsTool(registrar, fixture.service, functionsAvailable)
+		descriptors := registrar.Descriptors()
+		require.Len(t, descriptors, 1)
+		return descriptors[0]
+	}
+	live, disabled := describe(true), describe(false)
+	require.Equal(t, live.Description, disabled.Description)
+	require.Equal(t, live.Meta, disabled.Meta)
+	require.Equal(t, live.InputSchema, disabled.InputSchema)
+
+	refusal := invokeUnavailable(t, ContextWithPrincipal(t.Context(), fixture.principal), disabled, map[string]any{
+		"project_slug": fixture.project.Slug, "name": "Order Desk", "tool_urns": []string{fixture.tools[0]},
+		"idempotency_key": uuid.NewString(), "confirmed": true,
+	})
+	require.Contains(t, refusal, unavailableCreateMCPFromFunctionsMessage)
 }

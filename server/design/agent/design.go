@@ -143,6 +143,41 @@ var _ = Service("agent", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "AgentMyConnections"}`)
 	})
 
+	Method("getClaudeObservabilityPlugin", func() {
+		Description("Download the organization's Claude observability plugin as a ZIP for the enrolled user to upload to claude.ai (Customize > Plugins), so sessions in Claude's cloud environment are recorded. The plugin carries a hooks-only key attributed to the enrolled user; each download replaces that user's previous key. Requires a per-user key, whose owner is the enrolled user. The org install key is refused: it is shared by every device in the organization, so it cannot prove which member is asking, and accepting it would let any holder mint a key attributed to any member and revoke theirs.")
+
+		// agent_user admits the org install key too (agent implies agent_user);
+		// the handler refuses it, since minting and revoking a member's key
+		// must be bound to that member's own credential.
+		Security(security.ByKey, func() {
+			Scope("agent_user")
+		})
+
+		Payload(func() {
+			security.ByKeyPayload()
+		})
+
+		Result(func() {
+			Attribute("content_type", String)
+			Attribute("content_disposition", String)
+			Required("content_type", "content_disposition")
+		})
+
+		HTTP(func() {
+			GET("/rpc/agent.getClaudeObservabilityPlugin")
+			security.ByKeyHeader()
+			Response(StatusOK, func() {
+				ContentType("application/zip")
+				Header("content_type:Content-Type")
+				Header("content_disposition:Content-Disposition")
+			})
+			SkipResponseBodyEncodeDecode()
+		})
+
+		Meta("openapi:operationId", "getAgentClaudeObservabilityPlugin")
+		Meta("openapi:extension:x-speakeasy-name-override", "getClaudeObservabilityPlugin")
+	})
+
 	Method("hideMcpServer", func() {
 		Description("Hide an MCP server for the enrolled user, the same preference the gateway consent page's Hide sets. Gateways leave a hidden server out of the user's tools, and getMyConnections reports it as hidden. Only servers getMyConnections reports to the user can be hidden; anything else is not found. Hiding a hidden server changes nothing. Accepts a per-user key, or an org install key with the user's email vouched in the Gram-User-Email header, the same way getMyConnections resolves the user.")
 
@@ -256,7 +291,7 @@ var _ = Service("agent", func() {
 
 		Payload(func() {
 			security.SessionPayload()
-			Attribute("config", MapOf(String, Any), "Shareable device-agent settings. Supported keys include platforms, update_channel, auto_update, pinned_target, blocked_versions, sync_interval_seconds, ai_scan_interval_seconds, and disable_ai_scan. update_channel and blocked_versions can only be set by Speakeasy platform administrators; per-device identity and secret keys are forbidden, as is ai_scan, which Speakeasy injects from the organization's scan target list when serving agents.")
+			Attribute("config", MapOf(String, Any), "Shareable device-agent settings. Supported keys include platforms, update_channel, auto_update, pinned_target, blocked_versions, sync_interval_seconds, ai_scan_interval_seconds, disable_ai_scan, and disable_crash_reports. update_channel and blocked_versions can only be set by Speakeasy platform administrators; per-device identity and secret keys are forbidden, as is ai_scan, which Speakeasy injects from the organization's scan target list when serving agents.")
 			Required("config")
 		})
 
@@ -535,6 +570,48 @@ var _ = Service("agent", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "ReportAgentState"}`)
 	})
 
+	Method("reportCrash", func() {
+		Description("Report device agent crashes: fatal crashes, recovered panics and self-rollbacks (device-agent ADR-0030). Forwarded to Speakeasy's monitoring and not stored. Accepts the credentials getPlugins accepts: the per-user key, the org install key (with a vouched email), and, with the device-sync grant, agent keys and device-agent tokens. The agent scrubs every report before sending it; the server accepts only reports shaped like a Go crash and scrubs them again.")
+
+		// A headless device presents a device-agent token, as on getPlugins.
+		Security(security.DeviceAgentToken)
+		Security(security.ByKey, func() {
+			Scope("agent_user")
+		})
+
+		Payload(func() {
+			security.DeviceAgentTokenPayload()
+			security.ByKeyPayload()
+			Attribute("reports", ArrayOf(AgentCrashReportModel), "Queued crash reports, oldest first.", func() {
+				MinLength(1)
+				MaxLength(10)
+			})
+			// Identity attributes mirror reportAIScan and ride in headers.
+			Attribute("email", String, "Email of the enrolled user, sent in the Gram-User-Email header. Authoritative when authenticating with an org-scoped agent install key; ignored for a per-user key, whose owner is the enrolled user.")
+			Attribute("serial_number", String, "Hardware serial number of the machine that crashed, when the agent can read it.")
+			// No hostname: the agent leaves Gram-Device-Hostname off crash reports,
+			// since hostnames often name a person (device-agent ADR-0030).
+			Attribute("environment", String, "Kind of machine the agent runs on (endpoint, server or ephemeral), sent in the Gram-Device-Environment header.")
+			Required("reports")
+		})
+
+		Result(ReportCrashResult)
+
+		HTTP(func() {
+			POST("/rpc/agent.reportCrash")
+			security.DeviceAgentTokenHeader()
+			security.ByKeyHeader()
+			Header("email:Gram-User-Email")
+			Header("serial_number:Gram-Device-Serial")
+			Header("environment:Gram-Device-Environment")
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "reportAgentCrash")
+		Meta("openapi:extension:x-speakeasy-name-override", "reportCrash")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "ReportAgentCrash"}`)
+	})
+
 	Method("createSessionHandoff", func() {
 		Description("Mint a short-lived capability URL for a rendered session-handoff document (session portability). The device agent uploads the handoff it rendered from the local transcript; the returned URL serves the markdown exactly once (burn-after-read) until expiry, so a cloud agent or another machine can continue the session. Content transits the server only for this purpose and stops being served at first read or expiry, whichever comes first. Requires a per-user key: the fleet-shared org install key is refused because minting a fetch-by-token URL for uploaded content is a per-user, content-bearing surface (the same DNO-383 blast-radius rule as getSessionMeta).")
 
@@ -579,6 +656,79 @@ var _ = Service("agent", func() {
 		Meta("openapi:operationId", "createAgentSessionHandoff")
 		Meta("openapi:extension:x-speakeasy-name-override", "createSessionHandoff")
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "CreateAgentSessionHandoff"}`)
+	})
+
+	Method("listPendingAccessRequests", func() {
+		Description("List the organization's pending access requests for an organization administrator, newest first, at most 50, each with a link that opens it in the dashboard to decide. Decisions are made in the dashboard or Slack, never from the device agent. A user who is not an administrator gets an empty list. Requires a per-user key; the org install key, device-agent tokens and agent identities are refused. Answers not found while access requests are off for the organization.")
+
+		Security(security.ByKey, func() {
+			Scope("agent_user")
+		})
+
+		Payload(func() {
+			security.ByKeyPayload()
+		})
+
+		Result(ListPendingAccessRequestsResult)
+
+		HTTP(func() {
+			GET("/rpc/agent.listPendingAccessRequests")
+			security.ByKeyHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "listAgentPendingAccessRequests")
+		Meta("openapi:extension:x-speakeasy-name-override", "listPendingAccessRequests")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "AgentPendingAccessRequests"}`)
+	})
+
+	Method("listRequestableAccess", func() {
+		Description("List the permissions the enrolled user can ask for as temporary access from the device agent, and their own pending requests. Only permissions that can be given temporarily are listed, and a permission the user already holds on every resource is left out. Requires a per-user key; the org install key, device-agent tokens and agent identities are refused. Answers not found while access requests are off for the organization.")
+
+		Security(security.ByKey, func() {
+			Scope("agent_user")
+		})
+
+		Payload(func() {
+			security.ByKeyPayload()
+		})
+
+		Result(ListRequestableAccessResult)
+
+		HTTP(func() {
+			GET("/rpc/agent.listRequestableAccess")
+			security.ByKeyHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "listAgentRequestableAccess")
+		Meta("openapi:extension:x-speakeasy-name-override", "listRequestableAccess")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "AgentRequestableAccess"}`)
+	})
+
+	Method("requestAccess", func() {
+		Description("File an access request for the enrolled user from the device agent. The request is stored and administrators are notified by email and Slack, the same as a request from the dashboard; decisions are made there, never from the device agent. Only permissions that can be given temporarily are accepted. Asking again while a request for the same access is pending returns that request without notifying anyone again. Requires a per-user key; the org install key, device-agent tokens and agent identities are refused. Answers not found while access requests are off for the organization.")
+
+		Security(security.ByKey, func() {
+			Scope("agent_user")
+		})
+
+		Payload(func() {
+			security.ByKeyPayload()
+			Extend(AgentRequestAccessForm)
+		})
+
+		Result(AgentRequestAccessResult)
+
+		HTTP(func() {
+			POST("/rpc/agent.requestAccess")
+			security.ByKeyHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "agentRequestAccess")
+		Meta("openapi:extension:x-speakeasy-name-override", "requestAccess")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "AgentRequestAccess", "type": "mutation"}`)
 	})
 })
 
@@ -721,6 +871,99 @@ var AIScanMatchModel = Type("AIScanMatch", func() {
 	})
 })
 
+// Enumerated report fields (kind, component) are validated in the handler, not
+// as Goa enums: a newer agent may send a value this server does not know, and
+// it is logged as "unknown" rather than losing the report.
+var AgentCrashReportModel = Type("AgentCrashReport", func() {
+	Description("One device agent crash: a fatal crash, a recovered panic, or a self-rollback.")
+	Required("schema_version", "id", "kind", "component", "occurred_at", "count", "build")
+	Attribute("schema_version", Int, "Report schema version.", func() {
+		Minimum(1)
+	})
+	Attribute("id", String, "Random report id; repeats of the same id are one report.", func() {
+		MinLength(1)
+		MaxLength(64)
+	})
+	Attribute("kind", String, "fatal, recovered or rollback.", func() {
+		MaxLength(32)
+	})
+	Attribute("component", String, "Where it happened: ipc, policy_scheduler, update_scheduler, aiscan, sessions, ui or runtime.", func() {
+		MaxLength(32)
+	})
+	Attribute("occurred_at", String, "When it happened, by the device clock.", func() {
+		Format(FormatDateTime)
+	})
+	Attribute("count", Int, "Times this crash recurred in one process before it was reported.", func() {
+		Minimum(1)
+		Maximum(1000000)
+	})
+	Attribute("build", AgentCrashBuildModel, "The build that crashed, which is not always the build that reports it.")
+	Attribute("message", String, "Go runtime error text, when the panic was one. Other panics send panic_type instead.", func() {
+		MaxLength(512)
+	})
+	Attribute("panic_type", String, "Go type of a non-runtime panic value.", func() {
+		MaxLength(256)
+	})
+	Attribute("stack", ArrayOf(AgentCrashFrameModel), "Frames of the crashing goroutine, innermost first.", func() {
+		MaxLength(50)
+	})
+	Attribute("other_goroutines", Int, "Goroutines in a fatal dump besides the crashing one. Their stacks are not sent.", func() {
+		Minimum(0)
+		Maximum(1000000)
+	})
+	Attribute("rollback", AgentCrashRollbackModel, "For a rollback: the version that failed and the one restored.")
+})
+
+var AgentCrashBuildModel = Type("AgentCrashBuild", func() {
+	Required("binary", "version")
+	Attribute("binary", String, "speakeasyd or speakeasy-ui.", func() {
+		MaxLength(32)
+	})
+	Attribute("version", String, func() {
+		MaxLength(64)
+	})
+	Attribute("channel", String, "Release channel.", func() {
+		MaxLength(32)
+	})
+	Attribute("os", String, func() {
+		MaxLength(16)
+	})
+	Attribute("arch", String, func() {
+		MaxLength(16)
+	})
+	Attribute("os_version", String, "OS release, e.g. 15.4 on macOS or the kernel release on Linux.", func() {
+		MaxLength(64)
+	})
+})
+
+var AgentCrashFrameModel = Type("AgentCrashFrame", func() {
+	Required("function")
+	Attribute("function", String, "Fully qualified function name.", func() {
+		MaxLength(512)
+	})
+	Attribute("file", String, "Module-relative source file.", func() {
+		MaxLength(512)
+	})
+	Attribute("line", Int, func() {
+		Minimum(0)
+		Maximum(10000000)
+	})
+})
+
+var AgentCrashRollbackModel = Type("AgentCrashRollback", func() {
+	Attribute("from", String, "Version that failed to stabilize.", func() {
+		MaxLength(64)
+	})
+	Attribute("to", String, "Version restored.", func() {
+		MaxLength(64)
+	})
+})
+
+var ReportCrashResult = Type("ReportCrashResult", func() {
+	Required("accepted")
+	Attribute("accepted", Int, "Reports accepted. A report not shaped like a device agent crash is dropped and not counted. The agent removes every report in the batch on success.")
+})
+
 // Mirrors aitargets.Validate and the device agent's validator.
 const (
 	aiScanMaxSignatureEntries = 16
@@ -840,6 +1083,113 @@ var AgentServerConnectionModel = Type("AgentServerConnection", func() {
 		Format(FormatURI)
 	})
 	Attribute("hidden", Boolean, "True when the user hid this server, from the gateway consent page or the device agent. Absent when not hidden.")
+	Attribute("request_access", AgentAccessRequestTargetModel, "What to send to requestAccess to ask for access to this server. Present only when state is no_access and access requests are on for the organization.")
+})
+
+var AgentAccessRequestTargetModel = Type("AgentAccessRequestTarget", func() {
+	Description("The exact access a device agent asks for with requestAccess.")
+	Required("scope", "resource_id")
+	Attribute("scope", String, "The scope to request, such as mcp:connect.")
+	Attribute("resource_id", String, "The resource the scope applies to.")
+	Attribute("resource_name", String, "The resource's display name.")
+})
+
+var ListRequestableAccessResult = Type("ListRequestableAccessResult", func() {
+	Required("permissions", "pending")
+	Attribute("permissions", ArrayOf(AgentRequestablePermissionModel), "Permissions the user can ask for, in the role editor's order.")
+	Attribute("pending", ArrayOf(AgentOwnAccessRequestModel), "The user's own pending requests, newest first.")
+})
+
+var AgentRequestablePermissionModel = Type("AgentRequestablePermission", func() {
+	Description("A permission the user can ask for as temporary access.")
+	Required("scope", "label", "description", "resource_type", "all_resources", "projects")
+	Attribute("scope", String, "The scope to request.")
+	Attribute("label", String, "The scope's name as the role editor shows it.")
+	Attribute("description", String, "What a holder of the scope can do.")
+	Attribute("resource_type", String, "The kind of resource the scope applies to, such as project, mcp or chat.")
+	Attribute("all_resources", Boolean, "True when the user can ask for the scope on every resource of its kind. For a scope that applies to a project, projects narrows the choice to one project.")
+	Attribute("projects", ArrayOf(AgentRequestableProjectModel), "For a scope that applies to a project, the projects the user can see but does not hold the scope on, so they can ask for one. Empty for other scopes.")
+})
+
+var AgentRequestableProjectModel = Type("AgentRequestableProject", func() {
+	Required("id", "name")
+	Attribute("id", String, "Project ID, sent as resource_id.", func() {
+		Format(FormatUUID)
+	})
+	Attribute("name", String, "Project name.")
+})
+
+var AgentOwnAccessRequestModel = Type("AgentOwnAccessRequest", func() {
+	Description("One of the user's own pending access requests.")
+	Required("id", "scope", "permission_label", "created_at", "expires_at")
+	Attribute("id", String, "Access request ID.", func() {
+		Format(FormatUUID)
+	})
+	Attribute("scope", String, "The scope asked for.")
+	Attribute("permission_label", String, "The scope's name as the role editor shows it.")
+	Attribute("resource_id", String, "The resource asked for. Absent when the request covers every resource of its kind.")
+	Attribute("resource_name", String, "The resource's name, as it was when the request was made.")
+	Attribute("created_at", String, func() {
+		Format(FormatDateTime)
+	})
+	Attribute("expires_at", String, "When the request lapses without a decision.", func() {
+		Format(FormatDateTime)
+	})
+})
+
+var AgentRequestAccessForm = Type("AgentRequestAccessForm", func() {
+	Required("scope")
+	Attribute("scope", String, "The scope to request. Must be one that can be given temporarily, as listRequestableAccess lists.")
+	Attribute("resource_id", String, "The resource to request the scope on: a project ID from listRequestableAccess, or the resource a no_access server's request_access names. Absent asks for every resource of the scope's kind.")
+	Attribute("message", String, func() {
+		Description("Optional note to the approver.")
+		MaxLength(1000)
+	})
+	Attribute("duration", String, func() {
+		Description("How long the user would like the access for, counted from approval. A suggestion the approver still decides on. Cannot be sent with requested_until.")
+		Enum("1h", "2h", "4h")
+	})
+	Attribute("requested_until", String, func() {
+		Description("When the user would like the access until, such as the end of their day as their own clock reads it. Must be in the future and at most 24 hours away. Cannot be sent with duration.")
+		Format(FormatDateTime)
+	})
+})
+
+var AgentRequestAccessResult = Type("AgentRequestAccessResult", func() {
+	Required("request", "created")
+	Attribute("request", AgentOwnAccessRequestModel, "The stored request.")
+	Attribute("created", Boolean, "False when a request for the same access was already pending and was returned instead; nobody was notified again.")
+})
+
+var ListPendingAccessRequestsResult = Type("ListPendingAccessRequestsResult", func() {
+	Required("requests")
+	Attribute("requests", ArrayOf(AgentPendingAccessRequestModel), "Pending requests, newest first. At most 50. Empty for a user who is not an organization administrator.")
+})
+
+var AgentPendingAccessRequestModel = Type("AgentPendingAccessRequest", func() {
+	Description("A pending access request an organization administrator can decide in the dashboard.")
+	Required("id", "requester_display_name", "scope", "permission_label", "created_at", "expires_at", "decide_url")
+	Attribute("id", String, "Access request ID.", func() {
+		Format(FormatUUID)
+	})
+	Attribute("requester_display_name", String, "The requester's display name, or their email when they have none.")
+	Attribute("scope", String, "The scope asked for.")
+	Attribute("permission_label", String, "The scope's name as the role editor shows it.")
+	Attribute("resource_name", String, "The resource's name, as it was when the request was made.")
+	Attribute("message", String, "The requester's note to the administrators.")
+	Attribute("requested_duration_seconds", Int, "How long the requester asked to have the access, in seconds counted from approval.")
+	Attribute("requested_until", String, "When the requester asked to have the access until.", func() {
+		Format(FormatDateTime)
+	})
+	Attribute("created_at", String, func() {
+		Format(FormatDateTime)
+	})
+	Attribute("expires_at", String, "When the request lapses.", func() {
+		Format(FormatDateTime)
+	})
+	Attribute("decide_url", String, "Dashboard page that opens the request to approve or deny it.", func() {
+		Format(FormatURI)
+	})
 })
 
 // Enumerated report values (layer, outcome, pending_reason, error_kind,

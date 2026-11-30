@@ -82,30 +82,6 @@ var _ = Service("assistants", func() {
 		Meta("openapi:extension:x-speakeasy-name-override", "create")
 	})
 
-	Method("upgradeAssistantIdentity", func() {
-		Description("Give an existing assistant an agent and per-trigger workload identities. By default a new agent is created with access to every MCP server and skill in the project and to administering this assistant. Passing agent_id points the assistant at an existing agent of the project instead; that agent keeps its policy and gains administration of this assistant. Either way the agent is managed like any other agent afterwards. Existing assistants are never upgraded implicitly; repeating the upgrade is safe.")
-		Payload(func() {
-			Attribute("id", String, "The assistant ID.", func() { Format(FormatUUID) })
-			Attribute("agent_id", String, "An existing agent of the project to use instead of creating one. Requires owning the agent or agent:authorize on it.", func() { Format(FormatUUID) })
-			Attribute("agent_name", String, "The name of the new agent. Cannot be combined with agent_id.", func() {
-				MinLength(1)
-				MaxLength(120)
-			})
-			Required("id")
-			security.SessionPayload()
-			security.ProjectPayload()
-		})
-		Result(shared.Assistant)
-		HTTP(func() {
-			POST("/rpc/assistants.upgradeIdentity")
-			security.SessionHeader()
-			security.ProjectHeader()
-			Response(StatusOK)
-		})
-		Meta("openapi:operationId", "upgradeAssistantIdentity")
-		Meta("openapi:extension:x-speakeasy-name-override", "upgradeIdentity")
-	})
-
 	Method("updateAssistant", func() {
 		Description("Update an assistant.")
 
@@ -197,6 +173,39 @@ var _ = Service("assistants", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "SendAssistantMessage"}`)
 	})
 
+	Method("inferIntent", func() {
+		Description("Infer what the calling user is trying to do from their recent dashboard activity, so the Project Assistant can open with a specific offer of help instead of an empty prompt. The activity journal is sent by the dashboard and is not stored. Returns no goal when the activity is too thin to infer a task.")
+
+		Payload(func() {
+			Attribute("assistant_id", String, "The Project Assistant the inference is for.", func() {
+				Format(FormatUUID)
+			})
+			Attribute("current_path", String, "The dashboard path the user is on, without the organization and project prefix.", func() {
+				MaxLength(500)
+			})
+			Attribute("activity", ArrayOf(AssistantActivityEntry), "The user's recent dashboard activity, oldest first.", func() {
+				MaxLength(60)
+			})
+			Required("assistant_id", "activity")
+
+			security.SessionPayload()
+			security.ProjectPayload()
+		})
+
+		Result(AssistantIntent)
+
+		HTTP(func() {
+			POST("/rpc/assistants.inferIntent")
+			security.SessionHeader()
+			security.ProjectHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "inferAssistantIntent")
+		Meta("openapi:extension:x-speakeasy-name-override", "inferIntent")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "InferAssistantIntent", "type": "mutation"}`)
+	})
+
 	Method("interruptTurn", func() {
 		Description("Stop whatever a conversation is currently generating. Cancels turns still queued on the conversation's thread and interrupts the turn in flight on the assistant runtime, so the reply stops where it is rather than finishing in the background. Idempotent and safe to call when nothing is running: `stopped` is false when the reply had already finished.")
 
@@ -269,6 +278,78 @@ var _ = Service("assistants", func() {
 		Meta("openapi:extension:x-speakeasy-name-override", "ensureManaged")
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "EnsureManagedAssistant", "type": "mutation"}`)
 	})
+
+	Method("listExecutionProfiles", func() {
+		Description("List the upstream credentials an assistant's turns use on each MCP server it reaches, per root trigger and per whether the turn acts for a user. Each server shows its current choice, or why it has none, and the credentials that can be chosen. Requires assistant read access.")
+
+		Payload(func() {
+			Attribute("assistant_id", String, "The assistant ID.", func() {
+				Format(FormatUUID)
+			})
+			Required("assistant_id")
+
+			security.SessionPayload()
+			security.ProjectPayload()
+		})
+
+		Result(ListExecutionProfilesResult)
+
+		HTTP(func() {
+			GET("/rpc/assistants.listExecutionProfiles")
+			Param("assistant_id")
+			security.SessionHeader()
+			security.ProjectHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "listAssistantExecutionProfiles")
+		Meta("openapi:extension:x-speakeasy-name-override", "listExecutionProfiles")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "AssistantExecutionProfiles"}`)
+	})
+
+	Method("setExecutionProfileChoice", func() {
+		Description("Choose the upstream credential an assistant's turns use on one MCP server, for one root trigger and execution context: an auth client, no upstream authentication, or back to the choice the next turn makes on its own. Turns already running keep their choice; later turns use the new one. Turns that act for nobody can use shared credentials only. Choosing grants nothing: each request checks the turn may use the credential. Requires assistant write access.")
+
+		Payload(func() {
+			Attribute("assistant_id", String, "The assistant ID.", func() {
+				Format(FormatUUID)
+			})
+			Attribute("trigger_instance_id", String, "The root trigger.", func() {
+				Format(FormatUUID)
+			})
+			Attribute("execution_context", String, "Whether the turns act for the user their event identified.", func() {
+				Enum("user_backed", "userless")
+			})
+			Attribute("mcp_server_id", String, "The MCP server.", func() {
+				Format(FormatUUID)
+			})
+			Attribute("auth_client_id", String, "The auth client to use.", func() {
+				Format(FormatUUID)
+			})
+			Attribute("no_auth", Boolean, "Use no upstream authentication.")
+			Attribute("automatic", Boolean, "Remove the choice so the next turn makes it from the server's configuration.")
+			Attribute("expected_version", Int64, "The profile version the change was decided from, from a fresh listExecutionProfiles read. A profile that changed since is refused with a conflict.", func() {
+				Minimum(0)
+			})
+			Required("assistant_id", "trigger_instance_id", "execution_context", "mcp_server_id", "expected_version")
+
+			security.SessionPayload()
+			security.ProjectPayload()
+		})
+
+		Result(AssistantExecutionProfile)
+
+		HTTP(func() {
+			POST("/rpc/assistants.setExecutionProfileChoice")
+			security.SessionHeader()
+			security.ProjectHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "setAssistantExecutionProfileChoice")
+		Meta("openapi:extension:x-speakeasy-name-override", "setExecutionProfileChoice")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "SetAssistantExecutionProfileChoice"}`)
+	})
 })
 
 var CreateAssistantForm = Type("CreateAssistantForm", func() {
@@ -276,6 +357,7 @@ var CreateAssistantForm = Type("CreateAssistantForm", func() {
 
 	Attribute("name", String, "The assistant name.")
 	Attribute("model", String, "The model identifier used by the assistant.")
+	Attribute("reasoning_effort", String, "The reasoning effort used by the assistant.", func() { Enum("none", "low", "medium", "high"); Default("medium") })
 	Attribute("instructions", String, "The system instructions for the assistant.")
 	Attribute("toolsets", ArrayOf(shared.AssistantToolsetRef), "Hosted (toolset-backed) MCP servers to attach, by toolset slug. When sent, replaces the assistant's hosted servers.")
 	Attribute("mcp_servers", ArrayOf(shared.AssistantMCPServerRef), "MCP servers to attach. When sent, replaces the assistant's servers that are not hosted (toolset-backed). A hosted server listed here is attached if it is not already; attached hosted servers are left unchanged, and toolsets governs them when both are sent.")
@@ -294,6 +376,7 @@ var UpdateAssistantForm = Type("UpdateAssistantForm", func() {
 	})
 	Attribute("name", String, "The assistant name.")
 	Attribute("model", String, "The model identifier used by the assistant.")
+	Attribute("reasoning_effort", String, "The reasoning effort used by the assistant.", func() { Enum("none", "low", "medium", "high") })
 	Attribute("instructions", String, "The system instructions for the assistant.")
 	Attribute("toolsets", ArrayOf(shared.AssistantToolsetRef), "Hosted (toolset-backed) MCP servers to attach, by toolset slug. When sent, replaces the assistant's hosted servers.")
 	Attribute("mcp_servers", ArrayOf(shared.AssistantMCPServerRef), "MCP servers to attach. When sent, replaces the assistant's servers that are not hosted (toolset-backed). A hosted server listed here is attached if it is not already; attached hosted servers are left unchanged, and toolsets governs them when both are sent.")
@@ -322,6 +405,41 @@ var ListAssistantsResult = Type("ListAssistantsResult", func() {
 	Required("assistants")
 })
 
+var AssistantActivityEntry = Type("AssistantActivityEntry", func() {
+	Description("One thing the user did or saw in the dashboard.")
+	Attribute("at", String, "When it happened.", func() {
+		Format(FormatDateTime)
+	})
+	Attribute("kind", String, "What kind of entry this is.", func() {
+		Enum("page", "action", "error", "signal")
+	})
+	Attribute("detail", String, "A short description, such as a page title, an action and its outcome, or an error message.", func() {
+		MaxLength(300)
+	})
+	Required("at", "kind", "detail")
+})
+
+var AssistantIntent = Type("AssistantIntent", func() {
+	Description("What the user appears to be trying to do, inferred from their recent activity.")
+	Attribute("goal", String, "The task the user appears to be working on. Absent when no task can be inferred.")
+	Attribute("stage", String, "Where the user is in that task.")
+	Attribute("blocker", String, "What appears to be stopping the user. Absent when nothing is.")
+	Attribute("frustration", String, "How stuck the user appears to be.", func() {
+		Enum("none", "low", "medium", "high")
+	})
+	Attribute("opener", String, "A short, specific line the assistant can open with. Absent when there is nothing specific to say.")
+	Attribute("suggested_prompts", ArrayOf(String, func() {
+		MaxLength(120)
+	}), "Up to three short prompts the user can send.", func() {
+		MaxLength(3)
+	})
+	Attribute("confidence", Float64, "How sure the inference is, from 0 to 1.", func() {
+		Minimum(0)
+		Maximum(1)
+	})
+	Required("frustration", "suggested_prompts", "confidence")
+})
+
 var InterruptTurnResult = Type("InterruptTurnResult", func() {
 	Attribute("stopped", Boolean, "Whether the call stopped anything. False means nothing was generating — the reply had already finished, or the conversation never started a turn.")
 	Attribute("interrupted", Boolean, "Whether a turn in flight on the assistant runtime was cancelled.")
@@ -338,4 +456,48 @@ var SendMessageResult = Type("SendMessageResult", func() {
 	})
 	Attribute("accepted", Boolean, "Whether the message was accepted and enqueued for processing.")
 	Required("chat_id", "accepted")
+})
+
+var ExecutionProfileOption = Type("ExecutionProfileOption", func() {
+	Description("A credential a server offers that the profile's turns can use.")
+	Attribute("auth_client_id", String, "The auth client.", func() { Format(FormatUUID) })
+	Attribute("name", String, "The auth client's name.")
+	Attribute("client_type", String, "The auth client's type.")
+	Required("auth_client_id", "name", "client_type")
+})
+
+var ExecutionProfileChoiceSource = Type("ExecutionProfileChoiceSource", String, func() {
+	Enum("admin", "issuance", "backfill", "automatic")
+	Meta("openapi:extension:x-speakeasy-name-override", "ExecutionProfileChoiceSource")
+})
+
+var ExecutionProfileServer = Type("ExecutionProfileServer", func() {
+	Description("One MCP server an assistant's turns reach through Speakeasy.")
+	Attribute("mcp_server_id", String, "The MCP server.", func() { Format(FormatUUID) })
+	Attribute("chosen", Boolean, "Whether the server has a choice.")
+	Attribute("auth_client_id", String, "The chosen auth client. Absent with a choice means no upstream authentication.", func() { Format(FormatUUID) })
+	Attribute("source", ExecutionProfileChoiceSource, "How the choice was made: admin, issuance, backfill, or automatic for one the next turn makes on its own.")
+	Attribute("no_auth_allowed", Boolean, "Whether the server offers no enabled auth client and has no upstream credentials left to record as one, so no-auth can be chosen.")
+	Attribute("gap_reason", String, "Why a server without a choice gets none on its own.", func() {
+		Enum("selection_required", "personal_requires_user", "no_client", "setup_incomplete")
+	})
+	Attribute("options", ArrayOf(ExecutionProfileOption), "The credentials that can be chosen.")
+	Required("mcp_server_id", "chosen", "options", "no_auth_allowed")
+})
+
+var AssistantExecutionProfile = Type("AssistantExecutionProfile", func() {
+	Description("The upstream credentials an assistant's turns under one root trigger and execution context use.")
+	Attribute("trigger_instance_id", String, "The root trigger.", func() { Format(FormatUUID) })
+	Attribute("trigger_name", String, "The root trigger's name.")
+	Attribute("execution_context", String, "Whether the turns act for the user their event identified.", func() {
+		Enum("user_backed", "userless")
+	})
+	Attribute("version", Int64, "The latest version; 0 before the first turn or change.")
+	Attribute("servers", ArrayOf(ExecutionProfileServer), "Each server the turns reach.")
+	Required("trigger_instance_id", "trigger_name", "execution_context", "version", "servers")
+})
+
+var ListExecutionProfilesResult = Type("ListExecutionProfilesResult", func() {
+	Attribute("profiles", ArrayOf(AssistantExecutionProfile), "Each root trigger and execution context.")
+	Required("profiles")
 })

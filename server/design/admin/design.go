@@ -56,6 +56,23 @@ var AdminListUserOrganizationsResult = Type("AdminListUserOrganizationsResult", 
 	Attribute("limit", Int)
 })
 
+var AdminTrialCardSharingOrganization = Type("AdminTrialCardSharingOrganization", func() {
+	Description("Another organization that offered the same card to start its self-serve trial. Carries no card or Stripe identifiers.")
+	Required("id", "name", "slug", "card_added_at")
+
+	Attribute("id", String, "The ID of the other organization.")
+	Attribute("name", String, "The name of the other organization.")
+	Attribute("slug", String, "The slug of the other organization.")
+	Attribute("card_added_at", String, func() {
+		Description("The time at which the other organization last offered a card to start its trial.")
+		Format(FormatDateTime)
+	})
+	Attribute("rejection_reason", String, func() {
+		Description("Why the card could not start the other organization's trial. Absent when the card started that organization's trial.")
+		Enum("prepaid_card", "card_used")
+	})
+})
+
 var AdminOrganization = Type("AdminOrganization", func() {
 	Description("Organization details surfaced to admin operators.")
 	Required("id", "name", "slug", "account_type", "whitelisted", "member_count", "created_at", "updated_at")
@@ -101,6 +118,15 @@ var AdminOrganization = Type("AdminOrganization", func() {
 		Description("The time at which the organization was demoted after its trial, if any.")
 		Format(FormatDateTime)
 	})
+	Attribute("trial_card_added_at", String, func() {
+		Description("The time at which the organization last offered a card to start its self-serve trial. Absent when it never offered one, and absent on list rows.")
+		Format(FormatDateTime)
+	})
+	Attribute("trial_card_rejection_reason", String, func() {
+		Description("Why the organization's latest card could not start its self-serve trial. Absent when that card started the trial or no card was offered, and absent on list rows.")
+		Enum("prepaid_card", "card_used")
+	})
+	Attribute("organizations_sharing_trial_card", ArrayOf(AdminTrialCardSharingOrganization), "Other organizations that offered the same card as this organization's latest card, oldest first, with whether it started their trial. Absent when none did or no card was offered, and absent on list rows.")
 	Attribute("adoption_dashboard_url", String, func() {
 		Description("Staff-entered link to the organization's adoption dashboard. Absent when none has been set.")
 		Format(FormatURI)
@@ -163,6 +189,7 @@ var AdminProjectDetail = Type("AdminProjectDetail", func() {
 	Attribute("functions_runner_version", String, "Functions runner version pin, if set.")
 	Attribute("toolset_count", Int, "Number of active toolsets in the project.")
 	Attribute("deployment_count", Int, "Total number of deployments in the project.")
+	Attribute("active_deployment_id", String, "The deployment the project currently serves. Absent when no deployment has completed.")
 	Attribute("http_tool_count", Int, "Number of active HTTP tool definitions in the project.")
 	Attribute("environment_count", Int, "Number of active environments in the project.")
 	Attribute("api_key_count", Int, "Number of active API keys in the project.")
@@ -205,6 +232,7 @@ var AdminMcpServer = Type("AdminMcpServer", func() {
 	Attribute("id", String, "The mcp_servers row ID, or the toolset ID for a toolset-only server.")
 	Attribute("name", String, "Display name of the server.")
 	Attribute("url", String, "The URL clients connect to. Omitted when the server has no routable address.")
+	Attribute("upstream_url", String, "The upstream URL for a remote MCP server. Omitted for other server types.")
 	Attribute("visibility", String, "The visibility of the server.", func() {
 		Enum("disabled", "private", "public")
 	})
@@ -228,10 +256,15 @@ var AdminListOrganizationsResult = Type("AdminListOrganizationsResult", func() {
 	Attribute("total", Int64, "Number of organizations matching the filters, before paging.")
 })
 
+var AdminAuditLog = Type("AdminAuditLog", func() {
+	Extend(auditlogs.AuditLog)
+	Attribute("is_internal", Boolean, "Internal staff-only audit activity; persisted but never published to the outbox. Always present in responses; optional in the schema so clients built against it still read responses from servers that predate it.")
+})
+
 var AdminListOrganizationActivityResult = Type("AdminListOrganizationActivityResult", func() {
 	Required("logs")
 
-	Attribute("logs", ArrayOf(auditlogs.AuditLog), "List of organization activity.")
+	Attribute("logs", ArrayOf(AdminAuditLog), "List of organization activity.")
 	Attribute("next_cursor", String, "Cursor for the next page of results.")
 })
 
@@ -253,6 +286,38 @@ var AdminBulkUpdateAccountTypeResult = Type("AdminBulkUpdateAccountTypeResult", 
 	Required("updated_ids", "missing_ids")
 
 	Attribute("updated_ids", ArrayOf(String), "IDs of the organizations whose account type was set. Order is unspecified: do not rely on it.")
+	Attribute("missing_ids", ArrayOf(String), "IDs from the request that matched no organization, deduplicated and in request order. Nothing was written for these.")
+})
+
+var AdminResolvedOrganization = Type("AdminResolvedOrganization", func() {
+	Description("An organization matched by an id or slug lookup, with its identity and its current access state.")
+	Required("id", "name", "slug", "account_type", "whitelisted")
+
+	Attribute("id", String, "The ID of the organization.")
+	Attribute("name", String, "The name of the organization.")
+	Attribute("slug", String, "The slug of the organization.")
+	Attribute("account_type", String, "Speakeasy account type (free, pro, payg, or enterprise).")
+	Attribute("whitelisted", Boolean, "Whether the organization is currently whitelisted.")
+	Attribute("disabled_at", String, func() {
+		Description("When the organization was disabled. Absent while it is active.")
+		Format(FormatDateTime)
+	})
+})
+
+var AdminResolveOrganizationsResult = Type("AdminResolveOrganizationsResult", func() {
+	Description("Organizations matched by a list of ids and slugs, and the identifiers that matched none.")
+	Required("organizations", "missing_ids", "missing_slugs")
+
+	Attribute("organizations", ArrayOf(AdminResolvedOrganization), "Organizations matched, each listed once, in request order (ids first, then slugs).")
+	Attribute("missing_ids", ArrayOf(String), "IDs that matched no organization, deduplicated and in request order.")
+	Attribute("missing_slugs", ArrayOf(String), "Slugs that matched no organization, deduplicated and in request order.")
+})
+
+var AdminBulkDisableOrganizationsResult = Type("AdminBulkDisableOrganizationsResult", func() {
+	Description("Outcome of a bulk disable.")
+	Required("disabled_ids", "missing_ids")
+
+	Attribute("disabled_ids", ArrayOf(String), "IDs of the organizations that are now disabled and not whitelisted, including any that already were. Order is unspecified.")
 	Attribute("missing_ids", ArrayOf(String), "IDs from the request that matched no organization, deduplicated and in request order. Nothing was written for these.")
 })
 
@@ -751,6 +816,59 @@ var _ = Service("admin", func() {
 		Meta("openapi:operationId", "adminEnableOrganization")
 	})
 
+	Method("resolveOrganizations", func() {
+		Description("Looks up organizations by id and by slug without changing anything. Useful wherever a caller holds a list of identifiers, such as one read from a file, and needs to know what each points at, for example to show an operator the targets of a bulk operation before confirming it. Identifiers that match nothing are reported back rather than failing the call.")
+
+		Payload(func() {
+			security.AdminAuthPayload()
+
+			Attribute("ids", ArrayOf(String, func() {
+				MinLength(1)
+			}), fmt.Sprintf("Organization IDs to look up. Together with slugs, at most %d identifiers.", constants.MaxResolveOrganizationsBatch), func() {
+				MaxLength(constants.MaxResolveOrganizationsBatch)
+			})
+			Attribute("slugs", ArrayOf(String, func() {
+				MinLength(1)
+			}), fmt.Sprintf("Organization slugs to look up. Together with ids, at most %d identifiers.", constants.MaxResolveOrganizationsBatch), func() {
+				MaxLength(constants.MaxResolveOrganizationsBatch)
+			})
+		})
+
+		Result(AdminResolveOrganizationsResult)
+
+		HTTP(func() {
+			POST("/admin/organizations.resolve")
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "adminResolveOrganizations")
+	})
+
+	Method("bulkDisableOrganizations", func() {
+		Description("Disables many organizations in one transaction: each is removed from the whitelist and has disabled_at stamped, keeping the original timestamp when it was already disabled. An ID that matches no organization is reported back rather than failing the batch.")
+
+		Payload(func() {
+			security.AdminAuthPayload()
+			Required("ids")
+
+			Attribute("ids", ArrayOf(String, func() {
+				MinLength(1)
+			}), "Organization IDs to disable.", func() {
+				MinLength(1)
+				MaxLength(constants.MaxBulkDisableOrganizations)
+			})
+		})
+
+		Result(AdminBulkDisableOrganizationsResult)
+
+		HTTP(func() {
+			POST("/admin/organizations.bulkDisable")
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "adminBulkDisableOrganizations")
+	})
+
 	Method("getOrganization", func() {
 		Description("Returns full admin details for a single organization by id or slug.")
 
@@ -917,6 +1035,7 @@ var _ = Service("admin", func() {
 			Attribute("account_types", ArrayOf(String), "Match any of these gram_account_type values. Empty matches every account type. A value no organization carries matches nothing rather than failing the request.")
 			Attribute("trial_states", ArrayOf(String), "Match any of running, ending_soon, expired, demoted, converted or none. Empty matches every trial state. An unrecognised value matches nothing rather than failing the request.")
 			Attribute("disabled_status", String, "Organization status: all (default), active (disabled_at IS NULL), or disabled (disabled_at IS NOT NULL). Applies even to exact ID matches.", func() { Enum("all", "active", "disabled") })
+			Attribute("whitelisted", Boolean, "Whitelist filter: true matches only whitelisted organizations, false only organizations that are not whitelisted. Omitted matches both. Applies even to exact ID matches.")
 			Attribute("min_members", Int64, "Inclusive minimum active member count, from 0 through 9223372036854775807. The generated TypeScript SDK accepts bigint. The handwritten admin client accepts safe integers or decimal strings; use decimal strings above Number.MAX_SAFE_INTEGER.", func() { Minimum(0) })
 			Attribute("max_members", Int64, "Inclusive maximum active member count, from 0 through 9223372036854775807. Must be at least min_members. The generated TypeScript SDK accepts bigint. The handwritten admin client accepts safe integers or decimal strings; use decimal strings above Number.MAX_SAFE_INTEGER.", func() { Minimum(0) })
 			Attribute("created_from", String, "Inclusive creation date in strict YYYY-MM-DD UTC calendar format. Each date bound is optional; must not be after created_to.")
@@ -938,6 +1057,7 @@ var _ = Service("admin", func() {
 			Param("account_types")
 			Param("trial_states")
 			Param("disabled_status")
+			Param("whitelisted")
 			Param("min_members")
 			Param("max_members")
 			Param("created_from")
@@ -1400,14 +1520,16 @@ var _ = Service("admin", func() {
 	supportCoverageMethods()
 	mcpServerHealthMethods()
 	hookClientsMethods()
-	externalMcpMigrationMethods()
+	hookFleetMethods()
 	registryDesign()
 	onboardingStackMethods()
 	onboardingPlaybookMethods()
 	signupOfferMethods()
+	selfServeMethods()
+	platformMCPFeedbackMethods()
 
 	Method("getStripeSubscriptionCandidate", func() {
-		Description("Returns live Stripe subscription details for confirmation before recording the subscription on a PAYG organization that has a customer and no subscription.")
+		Description("Returns eligible live Stripe subscription details before linking it to a free, PAYG, or unconverted enterprise trial organization with a matching Stripe customer.")
 		Payload(func() {
 			security.AdminAuthPayload()
 			Required("organization_id", "stripe_subscription_id")
@@ -1430,7 +1552,7 @@ var _ = Service("admin", func() {
 	})
 
 	Method("setStripeSubscription", func() {
-		Description("Records a Stripe subscription ID on a PAYG organization when its subscription ID is empty, after verifying the subscription belongs to the organization's Stripe customer.")
+		Description("Links an eligible existing Stripe subscription and atomically activates PAYG for free organizations or unconverted enterprise trials. Existing PAYG organizations retain their access policy. Verifies customer ownership, preserves existing subscription links and redeemed partner anchors, and accepts same-subscription retries.")
 		Payload(func() {
 			security.AdminAuthPayload()
 			Required("organization_id", "stripe_subscription_id")
@@ -1475,4 +1597,14 @@ var _ = Service("admin", func() {
 
 	upstreamOAuthMigrationMethods()
 	mcpAuthBackfillMethods()
+	mcpConnectBackfillMethods()
+	secretBackfillMethods()
+	projectRedeployMethods()
+	customDomainMethods()
+	platformExternalCredentialMethods()
+	memoryEvalMethods()
+	assistantMethods()
+	hooksRolloutMethods()
+	tailscaleOAuthMigrationMethods()
+	organizationEncryptionMethods()
 })

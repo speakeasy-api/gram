@@ -1,6 +1,6 @@
 import type { GramChatMessage } from "@/elements/lib/messageConverter";
-import { MODELS } from "@/elements/lib/models";
-import {
+import type { MODELS } from "@/elements/lib/models";
+import type {
   AssistantTool,
   ImageMessagePartComponent,
   ReasoningGroupComponent,
@@ -8,15 +8,14 @@ import {
   TextMessagePartComponent,
   ToolCallMessagePartComponent,
 } from "@assistant-ui/react";
-import { ChatTransport, LanguageModel, UIMessage } from "ai";
-import {
-  type ComponentPropsWithoutRef,
+import type { ChatTransport, LanguageModel, UIMessage } from "ai";
+import type {
   ComponentType,
   Dispatch,
   PropsWithChildren,
   SetStateAction,
-  type ReactNode,
 } from "react";
+import { type ComponentPropsWithoutRef, type ReactNode } from "react";
 import type { Plugin } from "./plugins";
 
 /**
@@ -46,6 +45,8 @@ export interface MCPServerEntry {
    * to this MCP server only.
    */
   environment?: string;
+  /** A bearer token for this MCP server only. */
+  accessToken?: string;
 }
 
 export const VARIANTS = ["widget", "sidecar", "standalone"] as const;
@@ -464,19 +465,6 @@ export interface ElementsConfig {
   api?: ApiConfig;
 
   /**
-   * Error tracking configuration.
-   * By default, errors are reported to help improve the Elements library.
-   *
-   * @example
-   * const config: ElementsConfig = {
-   *   errorTracking: {
-   *     enabled: false, // Opt out of error reporting
-   *   },
-   * }
-   */
-  errorTracking?: ErrorTrackingConfigOption;
-
-  /**
    * Configuration for the chat thread display and behavior.
    *
    * @example
@@ -488,17 +476,6 @@ export interface ElementsConfig {
    * }
    */
   thread?: ThreadConfig;
-}
-
-/**
- * Configuration for error tracking.
- */
-export interface ErrorTrackingConfigOption {
-  /**
-   * Set to false to disable error reporting.
-   * @default true
-   */
-  enabled?: boolean;
 }
 
 /**
@@ -1072,7 +1049,7 @@ export interface ComposerConfig {
 
   /**
    * When true, disable send until the MCP tool list has settled with at least
-   * one tool. Used by the Playground so a tools/list 401 or empty result
+   * one tool. Used by the MCP Inspect chat so a tools/list 401 or empty result
    * cannot produce a confident "no tools" model reply.
    */
   requireMcpTools?: boolean;

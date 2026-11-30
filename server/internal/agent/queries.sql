@@ -2,7 +2,8 @@
 -- Returns the device agent's full plugin set for an org, marketplace-first.
 --
 -- The base is the org's *published* marketplaces (plugin_github_connections rows
--- with a marketplace_token), scoped so the device agent isn't flooded with every
+-- with a marketplace token: its hash, or until the marketplace token backfill
+-- moves it, the plaintext column), scoped so the device agent isn't flooded with every
 -- project: the org's default project always appears (marketplace + its
 -- observability plugin when the project has not disabled it, synthesized in the
 -- view layer) as the org-wide baseline, while a non-default project appears only
@@ -28,7 +29,13 @@ SELECT
   pr.slug AS project_slug,
   om.slug AS organization_slug,
   om.name AS organization_name,
+  -- The marketplace token as the connection stores it. Package
+  -- marketplacetokens opens it into the install URL.
+  pgc.organization_id AS connection_organization_id,
   pgc.marketplace_token,
+  pgc.marketplace_token_hash,
+  pgc.marketplace_token_encrypted,
+  pgc.marketplace_token_org_encrypted,
   pgc.updated_at AS marketplace_updated_at,
   -- The hooks subtree may be pinned by the rollout gate under a pre-rename org
   -- name; the view derives the observability slug from this snapshot so devices
@@ -97,7 +104,7 @@ LEFT JOIN plugins p
       AND pa.principal_urn = ANY(@principal_urns::text[])
   )
 WHERE pr.organization_id = @organization_id
-  AND pgc.marketplace_token IS NOT NULL
+  AND (pgc.marketplace_token_hash IS NOT NULL OR pgc.marketplace_token IS NOT NULL)
   AND (
     -- The org's default project (oldest by created_at, then id) is the org-wide baseline:
     -- always surface its marketplace + observability (when enabled), even when
@@ -185,6 +192,21 @@ SET served_etag            = @served_etag
 WHERE organization_id = @organization_id
   AND email = @email
   AND served_etag IS DISTINCT FROM @served_etag;
+
+-- name: DeviceAgentStateReportExists :one
+-- Whether a report from this user on this machine is already stored, matching
+-- the upsert's dedup key, so only a report that would add a row is charged to
+-- the organization's new-device budget.
+SELECT EXISTS (
+  SELECT 1
+  FROM device_agent_state_reports
+  WHERE organization_id = @organization_id
+    AND LOWER(email) = LOWER(@email)
+    AND (
+      (sqlc.narg('serial_number')::text IS NULL AND serial_number IS NULL)
+      OR LOWER(serial_number) = LOWER(sqlc.narg('serial_number')::text)
+    )
+)::boolean AS found;
 
 -- name: UpsertDeviceAgentStateReport :one
 -- Replaces the latest state report for one enrolled user on one machine
@@ -438,7 +460,8 @@ RETURNING id, expires_at;
 -- so a raced second fetch loses and gets no rows — burn-after-read without a
 -- separate lock. Expired, already-consumed, and links whose project has since
 -- been soft-deleted all return no rows; callers must serve every case as an
--- indistinguishable 404.
+-- indistinguishable 404. A disabled organization's links return no rows too
+-- and stay unconsumed, so they resolve again if it is re-enabled before expiry.
 --
 -- The claim returns the blob URL and blanks the stored pointer in the same
 -- statement; the caller reads the document from object storage and deletes
@@ -452,11 +475,13 @@ FROM (
   SELECT l.id, l.blob_url
   FROM session_handoff_links l
   JOIN projects p ON p.id = l.project_id
+  JOIN organization_metadata om ON om.id = l.organization_id
   WHERE l.token = @token
     AND l.consumed_at IS NULL
     AND l.expires_at > clock_timestamp()
     AND p.deleted IS FALSE
     AND p.organization_id = l.organization_id
+    AND om.disabled_at IS NULL
   FOR UPDATE OF l
 ) claimed
 WHERE s.id = claimed.id
@@ -532,7 +557,9 @@ VALUES (
   @client_info_names::text[]
 )
 ON CONFLICT (organization_id, id) DO UPDATE
-SET display_name = EXCLUDED.display_name
+-- A definition makes the row the organization's own, so drop any product link.
+SET ai_product_id = NULL
+  , display_name = EXCLUDED.display_name
   , category = EXCLUDED.category
   , bundle_ids = EXCLUDED.bundle_ids
   , binaries = EXCLUDED.binaries
@@ -546,10 +573,11 @@ SET display_name = EXCLUDED.display_name
 RETURNING *;
 
 -- name: SetAIScanTargetStatus :one
-INSERT INTO ai_scan_targets (organization_id, id, status, rationale)
-VALUES (@organization_id, @id, @status, sqlc.narg('rationale'))
+INSERT INTO ai_scan_targets (organization_id, id, ai_product_id, status, rationale)
+VALUES (@organization_id, @id, sqlc.narg('ai_product_id'), @status, sqlc.narg('rationale'))
 ON CONFLICT (organization_id, id) DO UPDATE
-SET status = EXCLUDED.status
+SET ai_product_id = COALESCE(ai_scan_targets.ai_product_id, EXCLUDED.ai_product_id)
+  , status = EXCLUDED.status
   , rationale = EXCLUDED.rationale
   , updated_at = clock_timestamp()
 RETURNING *;
@@ -596,3 +624,19 @@ ORDER BY id;
 
 -- name: AcquireAIScanTargetsLock :exec
 SELECT pg_advisory_xact_lock(hashtextextended('ai_scan_targets:' || @organization_id::text, 0));
+
+-- Only decision-only rows may take a catalog link; an ID match is not enough.
+-- name: GetAIScanTargetCatalogState :one
+SELECT
+  EXISTS (SELECT 1 FROM ai_products p WHERE p.id = @id AND p.deleted IS FALSE) AS product_exists,
+  EXISTS (
+    SELECT 1 FROM ai_scan_targets t
+    WHERE t.organization_id = @organization_id AND t.id = @id
+      AND NOT (
+        t.display_name IS NULL AND t.category IS NULL AND t.version_plist_key IS NULL
+        AND cardinality(t.bundle_ids) = 0 AND cardinality(t.binaries) = 0
+        AND cardinality(t.config_dirs) = 0 AND cardinality(t.process_names) = 0
+        AND cardinality(t.cimd_vendor_keys) = 0 AND cardinality(t.oauth_client_ids) = 0
+        AND cardinality(t.client_info_names) = 0
+      )
+  ) AS has_definition;

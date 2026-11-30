@@ -6,8 +6,8 @@ import type { JSX } from "react";
 /**
  * Whether the thing we just provisioned actually works. The page watches the
  * key itself: a key that has been accessed is a runtime that reached the
- * gateway and was admitted, which is the one fact that separates "configured"
- * from "connected".
+ * project gateway and was admitted, which is the one fact that separates
+ * "configured" from "connected".
  *
  * Only checks the platform can observe appear here. A row that always said
  * "pending" would teach people to ignore the list.
@@ -28,7 +28,7 @@ export function StepVerify({
     {
       title: "Credential accepted",
       description:
-        "The API key was presented to the agent gateway and admitted.",
+        "The API key was presented to the project gateway and admitted.",
       done: state === "connected",
     },
     {
@@ -48,7 +48,7 @@ export function StepVerify({
               className={cn(
                 "size-2 rounded-full",
                 state === "connected"
-                  ? "bg-default-success"
+                  ? "bg-success-default"
                   : "bg-muted-foreground",
               )}
             />
@@ -88,7 +88,7 @@ export function StepVerify({
                 className={cn(
                   "size-2 rounded-full",
                   check.done
-                    ? "bg-default-success"
+                    ? "bg-success-default"
                     : "bg-warning-default animate-pulse",
                 )}
               />
@@ -105,24 +105,29 @@ export function StepVerify({
         ))}
       </ol>
 
-      <div className="space-y-2">
-        <span className="text-muted-foreground font-mono text-[10px] tracking-[0.08em] uppercase">
-          If nothing arrives
-        </span>
-        <ul className="space-y-1 text-sm">
-          <li>
-            <code className="text-xs">401</code> — the credential was rejected.
-            Run the setup command again; a code is spent on first use.
-          </li>
-          <li>
-            <code className="text-xs">403</code> — the tool is not granted.
-            Check the server selection and the agent's permissions.
-          </li>
-          <li>
-            No requests at all — the runtime is not pointed at the gateway URL.
-          </li>
-        </ul>
-      </div>
+      {/* Troubleshooting only while the agent has not called yet. */}
+      {state !== "connected" && (
+        <div className="space-y-2">
+          <span className="text-muted-foreground font-mono text-[10px] tracking-[0.08em] uppercase">
+            If nothing arrives
+          </span>
+          <ul className="space-y-1 text-sm">
+            <li>
+              <code className="text-xs">401</code> — the credential was
+              rejected. Check that the API key is still active, or issue a new
+              key and run its setup command.
+            </li>
+            <li>
+              <code className="text-xs">403</code> — the tool is not granted.
+              Check the server selection and the agent's permissions.
+            </li>
+            <li>
+              No requests at all — the runtime is not pointed at the gateway
+              URL.
+            </li>
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

@@ -76,6 +76,14 @@ type Client struct {
 	// enableOrganization endpoint.
 	EnableOrganizationDoer goahttp.Doer
 
+	// ResolveOrganizations Doer is the HTTP client used to make requests to the
+	// resolveOrganizations endpoint.
+	ResolveOrganizationsDoer goahttp.Doer
+
+	// BulkDisableOrganizations Doer is the HTTP client used to make requests to
+	// the bulkDisableOrganizations endpoint.
+	BulkDisableOrganizationsDoer goahttp.Doer
+
 	// GetOrganization Doer is the HTTP client used to make requests to the
 	// getOrganization endpoint.
 	GetOrganizationDoer goahttp.Doer
@@ -256,6 +264,10 @@ type Client struct {
 	// describeMcpServerHealth endpoint.
 	DescribeMcpServerHealthDoer goahttp.Doer
 
+	// SetMcpServerScopePin Doer is the HTTP client used to make requests to the
+	// setMcpServerScopePin endpoint.
+	SetMcpServerScopePinDoer goahttp.Doer
+
 	// GetMcpServerToolCalls Doer is the HTTP client used to make requests to the
 	// getMcpServerToolCalls endpoint.
 	GetMcpServerToolCallsDoer goahttp.Doer
@@ -264,17 +276,9 @@ type Client struct {
 	// getHookClients endpoint.
 	GetHookClientsDoer goahttp.Doer
 
-	// ListExternalMcpMigrationCandidates Doer is the HTTP client used to make
-	// requests to the listExternalMcpMigrationCandidates endpoint.
-	ListExternalMcpMigrationCandidatesDoer goahttp.Doer
-
-	// PreviewExternalMcpMigration Doer is the HTTP client used to make requests to
-	// the previewExternalMcpMigration endpoint.
-	PreviewExternalMcpMigrationDoer goahttp.Doer
-
-	// MigrateExternalMcpServers Doer is the HTTP client used to make requests to
-	// the migrateExternalMcpServers endpoint.
-	MigrateExternalMcpServersDoer goahttp.Doer
+	// GetOrganizationHookFleet Doer is the HTTP client used to make requests to
+	// the getOrganizationHookFleet endpoint.
+	GetOrganizationHookFleetDoer goahttp.Doer
 
 	// ListRegistryPromotionCandidates Doer is the HTTP client used to make
 	// requests to the listRegistryPromotionCandidates endpoint.
@@ -396,6 +400,18 @@ type Client struct {
 	// updateSignupOffer endpoint.
 	UpdateSignupOfferDoer goahttp.Doer
 
+	// GetSelfServeStatus Doer is the HTTP client used to make requests to the
+	// getSelfServeStatus endpoint.
+	GetSelfServeStatusDoer goahttp.Doer
+
+	// SetSelfServeDisabled Doer is the HTTP client used to make requests to the
+	// setSelfServeDisabled endpoint.
+	SetSelfServeDisabledDoer goahttp.Doer
+
+	// ListPlatformMcpFeedback Doer is the HTTP client used to make requests to the
+	// listPlatformMcpFeedback endpoint.
+	ListPlatformMcpFeedbackDoer goahttp.Doer
+
 	// GetStripeSubscriptionCandidate Doer is the HTTP client used to make requests
 	// to the getStripeSubscriptionCandidate endpoint.
 	GetStripeSubscriptionCandidateDoer goahttp.Doer
@@ -432,6 +448,158 @@ type Client struct {
 	// backfillMcpAuthGrants endpoint.
 	BackfillMcpAuthGrantsDoer goahttp.Doer
 
+	// BackfillMcpConnectGrants Doer is the HTTP client used to make requests to
+	// the backfillMcpConnectGrants endpoint.
+	BackfillMcpConnectGrantsDoer goahttp.Doer
+
+	// GetSecretBackfills Doer is the HTTP client used to make requests to the
+	// getSecretBackfills endpoint.
+	GetSecretBackfillsDoer goahttp.Doer
+
+	// RunMarketplaceTokenBackfill Doer is the HTTP client used to make requests to
+	// the runMarketplaceTokenBackfill endpoint.
+	RunMarketplaceTokenBackfillDoer goahttp.Doer
+
+	// RunRunnerKeyOrganizationBackfill Doer is the HTTP client used to make
+	// requests to the runRunnerKeyOrganizationBackfill endpoint.
+	RunRunnerKeyOrganizationBackfillDoer goahttp.Doer
+
+	// GetProjectRedeployPreview Doer is the HTTP client used to make requests to
+	// the getProjectRedeployPreview endpoint.
+	GetProjectRedeployPreviewDoer goahttp.Doer
+
+	// RedeployProject Doer is the HTTP client used to make requests to the
+	// redeployProject endpoint.
+	RedeployProjectDoer goahttp.Doer
+
+	// ListCustomDomains Doer is the HTTP client used to make requests to the
+	// listCustomDomains endpoint.
+	ListCustomDomainsDoer goahttp.Doer
+
+	// ListPlatformExternalCredentials Doer is the HTTP client used to make
+	// requests to the listPlatformExternalCredentials endpoint.
+	ListPlatformExternalCredentialsDoer goahttp.Doer
+
+	// GetGcpIamPlatformCredential Doer is the HTTP client used to make requests to
+	// the getGcpIamPlatformCredential endpoint.
+	GetGcpIamPlatformCredentialDoer goahttp.Doer
+
+	// CreateGcpIamPlatformCredential Doer is the HTTP client used to make requests
+	// to the createGcpIamPlatformCredential endpoint.
+	CreateGcpIamPlatformCredentialDoer goahttp.Doer
+
+	// UpdateGcpIamPlatformCredential Doer is the HTTP client used to make requests
+	// to the updateGcpIamPlatformCredential endpoint.
+	UpdateGcpIamPlatformCredentialDoer goahttp.Doer
+
+	// VerifyGcpIamPlatformCredential Doer is the HTTP client used to make requests
+	// to the verifyGcpIamPlatformCredential endpoint.
+	VerifyGcpIamPlatformCredentialDoer goahttp.Doer
+
+	// DeleteGcpIamPlatformCredential Doer is the HTTP client used to make requests
+	// to the deleteGcpIamPlatformCredential endpoint.
+	DeleteGcpIamPlatformCredentialDoer goahttp.Doer
+
+	// GetMemoryEvalOptions Doer is the HTTP client used to make requests to the
+	// getMemoryEvalOptions endpoint.
+	GetMemoryEvalOptionsDoer goahttp.Doer
+
+	// ListMemoryEvalRuns Doer is the HTTP client used to make requests to the
+	// listMemoryEvalRuns endpoint.
+	ListMemoryEvalRunsDoer goahttp.Doer
+
+	// GetMemoryEvalRun Doer is the HTTP client used to make requests to the
+	// getMemoryEvalRun endpoint.
+	GetMemoryEvalRunDoer goahttp.Doer
+
+	// StartMemoryEvalRun Doer is the HTTP client used to make requests to the
+	// startMemoryEvalRun endpoint.
+	StartMemoryEvalRunDoer goahttp.Doer
+
+	// ListAssistantOrganizations Doer is the HTTP client used to make requests to
+	// the listAssistantOrganizations endpoint.
+	ListAssistantOrganizationsDoer goahttp.Doer
+
+	// RepairOrganizationAssistantAgentNames Doer is the HTTP client used to make
+	// requests to the repairOrganizationAssistantAgentNames endpoint.
+	RepairOrganizationAssistantAgentNamesDoer goahttp.Doer
+
+	// BackfillOrganizationAssistantBuiltinGrants Doer is the HTTP client used to
+	// make requests to the backfillOrganizationAssistantBuiltinGrants endpoint.
+	BackfillOrganizationAssistantBuiltinGrantsDoer goahttp.Doer
+
+	// MigrateOrganizationAssistantSlack Doer is the HTTP client used to make
+	// requests to the migrateOrganizationAssistantSlack endpoint.
+	MigrateOrganizationAssistantSlackDoer goahttp.Doer
+
+	// ListOrganizationAssistants Doer is the HTTP client used to make requests to
+	// the listOrganizationAssistants endpoint.
+	ListOrganizationAssistantsDoer goahttp.Doer
+
+	// MigrateOrganizationAssistantIdentities Doer is the HTTP client used to make
+	// requests to the migrateOrganizationAssistantIdentities endpoint.
+	MigrateOrganizationAssistantIdentitiesDoer goahttp.Doer
+
+	// MigrateOrganizationAssistantsToKit Doer is the HTTP client used to make
+	// requests to the migrateOrganizationAssistantsToKit endpoint.
+	MigrateOrganizationAssistantsToKitDoer goahttp.Doer
+
+	// GetHooksRollout Doer is the HTTP client used to make requests to the
+	// getHooksRollout endpoint.
+	GetHooksRolloutDoer goahttp.Doer
+
+	// GetHooksReleaseProgress Doer is the HTTP client used to make requests to the
+	// getHooksReleaseProgress endpoint.
+	GetHooksReleaseProgressDoer goahttp.Doer
+
+	// SetHooksRolloutDefault Doer is the HTTP client used to make requests to the
+	// setHooksRolloutDefault endpoint.
+	SetHooksRolloutDefaultDoer goahttp.Doer
+
+	// GetOrganizationHooksRollout Doer is the HTTP client used to make requests to
+	// the getOrganizationHooksRollout endpoint.
+	GetOrganizationHooksRolloutDoer goahttp.Doer
+
+	// SetOrganizationHooksRollout Doer is the HTTP client used to make requests to
+	// the setOrganizationHooksRollout endpoint.
+	SetOrganizationHooksRolloutDoer goahttp.Doer
+
+	// ClearOrganizationHooksRollout Doer is the HTTP client used to make requests
+	// to the clearOrganizationHooksRollout endpoint.
+	ClearOrganizationHooksRolloutDoer goahttp.Doer
+
+	// ListTailscaleOAuthMigration Doer is the HTTP client used to make requests to
+	// the listTailscaleOAuthMigration endpoint.
+	ListTailscaleOAuthMigrationDoer goahttp.Doer
+
+	// RunTailscaleOAuthMigrationStep Doer is the HTTP client used to make requests
+	// to the runTailscaleOAuthMigrationStep endpoint.
+	RunTailscaleOAuthMigrationStepDoer goahttp.Doer
+
+	// GetOrganizationEncryption Doer is the HTTP client used to make requests to
+	// the getOrganizationEncryption endpoint.
+	GetOrganizationEncryptionDoer goahttp.Doer
+
+	// ListOrganizationEncryptionTransitions Doer is the HTTP client used to make
+	// requests to the listOrganizationEncryptionTransitions endpoint.
+	ListOrganizationEncryptionTransitionsDoer goahttp.Doer
+
+	// EnrollOrganizationEncryption Doer is the HTTP client used to make requests
+	// to the enrollOrganizationEncryption endpoint.
+	EnrollOrganizationEncryptionDoer goahttp.Doer
+
+	// RollbackOrganizationEncryption Doer is the HTTP client used to make requests
+	// to the rollbackOrganizationEncryption endpoint.
+	RollbackOrganizationEncryptionDoer goahttp.Doer
+
+	// RunOrganizationEncryption Doer is the HTTP client used to make requests to
+	// the runOrganizationEncryption endpoint.
+	RunOrganizationEncryptionDoer goahttp.Doer
+
+	// FinalizeOrganizationEncryption Doer is the HTTP client used to make requests
+	// to the finalizeOrganizationEncryption endpoint.
+	FinalizeOrganizationEncryptionDoer goahttp.Doer
+
 	// RestoreResponseBody controls whether the response bodies are reset after
 	// decoding so they can be read again.
 	RestoreResponseBody bool
@@ -452,115 +620,157 @@ func NewClient(
 	restoreBody bool,
 ) *Client {
 	return &Client{
-		LoginDoer:                                   doer,
-		CallbackDoer:                                doer,
-		LogoutDoer:                                  doer,
-		GetSessionDoer:                              doer,
-		GetOrganizationFeaturesDoer:                 doer,
-		SetOrganizationFeatureDoer:                  doer,
-		GetOrganizationChatAnalysisSettingsDoer:     doer,
-		SetOrganizationChatAnalysisSettingsDoer:     doer,
-		TriggerOrganizationChatAnalysisDoer:         doer,
-		OpenOrganizationInDashboardDoer:             doer,
-		GetProjectDoer:                              doer,
-		UpdateOrganizationDoer:                      doer,
-		BulkUpdateAccountTypeDoer:                   doer,
-		DisableOrganizationDoer:                     doer,
-		EnableOrganizationDoer:                      doer,
-		GetOrganizationDoer:                         doer,
-		ListOrganizationMembersDoer:                 doer,
-		ListOrganizationProjectsDoer:                doer,
-		ListProjectMcpServersDoer:                   doer,
-		ListOrganizationActivityDoer:                doer,
-		ListUsersDoer:                               doer,
-		ListUserOrganizationsDoer:                   doer,
-		ListOrganizationsDoer:                       doer,
-		ExtendTrialDoer:                             doer,
-		CreateOrganizationDoer:                      doer,
-		RearmTrialDoer:                              doer,
-		GetOrganizationStatsDoer:                    doer,
-		RepairInferenceKeyDoer:                      doer,
-		GetInferenceKeysDoer:                        doer,
-		SetInferenceKeyMonthlyLimitDoer:             doer,
-		GetInferenceSpendHistoryDoer:                doer,
-		GetPaygBillingSummaryDoer:                   doer,
-		GetStripeCustomerDoer:                       doer,
-		SetStripeCustomerDoer:                       doer,
-		SetAdoptionDashboardURLDoer:                 doer,
-		GetStripeSubscriptionDoer:                   doer,
-		CancelStripeSubscriptionDoer:                doer,
-		ResumeStripeSubscriptionDoer:                doer,
-		MarkEnterpriseTrialConvertedDoer:            doer,
-		CreateGlobalIssuerDoer:                      doer,
-		GetGlobalIssuerDuplicatePreflightDoer:       doer,
-		ListGlobalIssuersDoer:                       doer,
-		GetGlobalIssuerDoer:                         doer,
-		UpdateGlobalIssuerDoer:                      doer,
-		DeleteGlobalIssuerDoer:                      doer,
-		FetchGlobalIssuerMetadataDoer:               doer,
-		RefreshGlobalIssuerMetadataDoer:             doer,
-		ListGlobalIssuerConvergenceCandidatesDoer:   doer,
-		GetGlobalIssuerMigratePreflightDoer:         doer,
-		MigrateToGlobalIssuerDoer:                   doer,
-		UploadPlatformImageDoer:                     doer,
-		ServeImageDoer:                              doer,
-		StartTrialDoer:                              doer,
-		ChangeTrialEndDateDoer:                      doer,
-		GetMeterUsageDoer:                           doer,
-		GetSpendBreakdownDoer:                       doer,
-		GetSupportMatrixDoer:                        doer,
-		UpdateSupportMatrixDoer:                     doer,
-		GetSupportCoverageDoer:                      doer,
-		DescribeMcpServerHealthDoer:                 doer,
-		GetMcpServerToolCallsDoer:                   doer,
-		GetHookClientsDoer:                          doer,
-		ListExternalMcpMigrationCandidatesDoer:      doer,
-		PreviewExternalMcpMigrationDoer:             doer,
-		MigrateExternalMcpServersDoer:               doer,
-		ListRegistryPromotionCandidatesDoer:         doer,
-		GetRegistryPromotionCandidateDoer:           doer,
-		PromoteRegistryCandidateDoer:                doer,
-		CurateRegistryPromotionCandidateDoer:        doer,
-		RetryRegistryPromotionDocsDoer:              doer,
-		GetRegistryOktaCandidatesDoer:               doer,
-		ListRegistryOktaUnmappedDoer:                doer,
-		ListRegistryEntriesDoer:                     doer,
-		GetRegistryEntryDoer:                        doer,
-		CreateRegistryEntryDoer:                     doer,
-		SaveRegistryEntryDoer:                       doer,
-		SetRegistryEntryPublishedDoer:               doer,
-		ListOnboardingStepsDoer:                     doer,
-		GetOnboardingStackOptionsDoer:               doer,
-		GetOrganizationOnboardingStackDoer:          doer,
-		SetOrganizationOnboardingStackDoer:          doer,
-		ListOnboardingUseCasesDoer:                  doer,
-		CreateOnboardingUseCaseDoer:                 doer,
-		UpdateOnboardingUseCaseDoer:                 doer,
-		DeleteOnboardingUseCaseDoer:                 doer,
-		ListOnboardingPlaybooksDoer:                 doer,
-		CreateOnboardingPlaybookDoer:                doer,
-		UpdateOnboardingPlaybookDoer:                doer,
-		DeleteOnboardingPlaybookDoer:                doer,
-		CloneOnboardingPlaybookDoer:                 doer,
-		GetOrganizationOnboardingPlaybookDoer:       doer,
-		AssignOrganizationOnboardingPlaybookDoer:    doer,
-		ListSignupOffersDoer:                        doer,
-		CreateSignupOfferDoer:                       doer,
-		UpdateSignupOfferDoer:                       doer,
-		GetStripeSubscriptionCandidateDoer:          doer,
-		SetStripeSubscriptionDoer:                   doer,
-		ListCustomerUsageDoer:                       doer,
-		ListUpstreamOAuthMigrationOrganizationsDoer: doer,
-		GetUpstreamOAuthMigrationStatusDoer:         doer,
-		RunUpstreamOAuthMigrationDoer:               doer,
-		EnableUpstreamAuthEnforcementDoer:           doer,
-		DisableUpstreamAuthEnforcementDoer:          doer,
-		BackfillMcpAuthGrantsDoer:                   doer,
-		RestoreResponseBody:                         restoreBody,
-		scheme:                                      scheme,
-		host:                                        host,
-		decoder:                                     dec,
-		encoder:                                     enc,
+		LoginDoer:                                      doer,
+		CallbackDoer:                                   doer,
+		LogoutDoer:                                     doer,
+		GetSessionDoer:                                 doer,
+		GetOrganizationFeaturesDoer:                    doer,
+		SetOrganizationFeatureDoer:                     doer,
+		GetOrganizationChatAnalysisSettingsDoer:        doer,
+		SetOrganizationChatAnalysisSettingsDoer:        doer,
+		TriggerOrganizationChatAnalysisDoer:            doer,
+		OpenOrganizationInDashboardDoer:                doer,
+		GetProjectDoer:                                 doer,
+		UpdateOrganizationDoer:                         doer,
+		BulkUpdateAccountTypeDoer:                      doer,
+		DisableOrganizationDoer:                        doer,
+		EnableOrganizationDoer:                         doer,
+		ResolveOrganizationsDoer:                       doer,
+		BulkDisableOrganizationsDoer:                   doer,
+		GetOrganizationDoer:                            doer,
+		ListOrganizationMembersDoer:                    doer,
+		ListOrganizationProjectsDoer:                   doer,
+		ListProjectMcpServersDoer:                      doer,
+		ListOrganizationActivityDoer:                   doer,
+		ListUsersDoer:                                  doer,
+		ListUserOrganizationsDoer:                      doer,
+		ListOrganizationsDoer:                          doer,
+		ExtendTrialDoer:                                doer,
+		CreateOrganizationDoer:                         doer,
+		RearmTrialDoer:                                 doer,
+		GetOrganizationStatsDoer:                       doer,
+		RepairInferenceKeyDoer:                         doer,
+		GetInferenceKeysDoer:                           doer,
+		SetInferenceKeyMonthlyLimitDoer:                doer,
+		GetInferenceSpendHistoryDoer:                   doer,
+		GetPaygBillingSummaryDoer:                      doer,
+		GetStripeCustomerDoer:                          doer,
+		SetStripeCustomerDoer:                          doer,
+		SetAdoptionDashboardURLDoer:                    doer,
+		GetStripeSubscriptionDoer:                      doer,
+		CancelStripeSubscriptionDoer:                   doer,
+		ResumeStripeSubscriptionDoer:                   doer,
+		MarkEnterpriseTrialConvertedDoer:               doer,
+		CreateGlobalIssuerDoer:                         doer,
+		GetGlobalIssuerDuplicatePreflightDoer:          doer,
+		ListGlobalIssuersDoer:                          doer,
+		GetGlobalIssuerDoer:                            doer,
+		UpdateGlobalIssuerDoer:                         doer,
+		DeleteGlobalIssuerDoer:                         doer,
+		FetchGlobalIssuerMetadataDoer:                  doer,
+		RefreshGlobalIssuerMetadataDoer:                doer,
+		ListGlobalIssuerConvergenceCandidatesDoer:      doer,
+		GetGlobalIssuerMigratePreflightDoer:            doer,
+		MigrateToGlobalIssuerDoer:                      doer,
+		UploadPlatformImageDoer:                        doer,
+		ServeImageDoer:                                 doer,
+		StartTrialDoer:                                 doer,
+		ChangeTrialEndDateDoer:                         doer,
+		GetMeterUsageDoer:                              doer,
+		GetSpendBreakdownDoer:                          doer,
+		GetSupportMatrixDoer:                           doer,
+		UpdateSupportMatrixDoer:                        doer,
+		GetSupportCoverageDoer:                         doer,
+		DescribeMcpServerHealthDoer:                    doer,
+		SetMcpServerScopePinDoer:                       doer,
+		GetMcpServerToolCallsDoer:                      doer,
+		GetHookClientsDoer:                             doer,
+		GetOrganizationHookFleetDoer:                   doer,
+		ListRegistryPromotionCandidatesDoer:            doer,
+		GetRegistryPromotionCandidateDoer:              doer,
+		PromoteRegistryCandidateDoer:                   doer,
+		CurateRegistryPromotionCandidateDoer:           doer,
+		RetryRegistryPromotionDocsDoer:                 doer,
+		GetRegistryOktaCandidatesDoer:                  doer,
+		ListRegistryOktaUnmappedDoer:                   doer,
+		ListRegistryEntriesDoer:                        doer,
+		GetRegistryEntryDoer:                           doer,
+		CreateRegistryEntryDoer:                        doer,
+		SaveRegistryEntryDoer:                          doer,
+		SetRegistryEntryPublishedDoer:                  doer,
+		ListOnboardingStepsDoer:                        doer,
+		GetOnboardingStackOptionsDoer:                  doer,
+		GetOrganizationOnboardingStackDoer:             doer,
+		SetOrganizationOnboardingStackDoer:             doer,
+		ListOnboardingUseCasesDoer:                     doer,
+		CreateOnboardingUseCaseDoer:                    doer,
+		UpdateOnboardingUseCaseDoer:                    doer,
+		DeleteOnboardingUseCaseDoer:                    doer,
+		ListOnboardingPlaybooksDoer:                    doer,
+		CreateOnboardingPlaybookDoer:                   doer,
+		UpdateOnboardingPlaybookDoer:                   doer,
+		DeleteOnboardingPlaybookDoer:                   doer,
+		CloneOnboardingPlaybookDoer:                    doer,
+		GetOrganizationOnboardingPlaybookDoer:          doer,
+		AssignOrganizationOnboardingPlaybookDoer:       doer,
+		ListSignupOffersDoer:                           doer,
+		CreateSignupOfferDoer:                          doer,
+		UpdateSignupOfferDoer:                          doer,
+		GetSelfServeStatusDoer:                         doer,
+		SetSelfServeDisabledDoer:                       doer,
+		ListPlatformMcpFeedbackDoer:                    doer,
+		GetStripeSubscriptionCandidateDoer:             doer,
+		SetStripeSubscriptionDoer:                      doer,
+		ListCustomerUsageDoer:                          doer,
+		ListUpstreamOAuthMigrationOrganizationsDoer:    doer,
+		GetUpstreamOAuthMigrationStatusDoer:            doer,
+		RunUpstreamOAuthMigrationDoer:                  doer,
+		EnableUpstreamAuthEnforcementDoer:              doer,
+		DisableUpstreamAuthEnforcementDoer:             doer,
+		BackfillMcpAuthGrantsDoer:                      doer,
+		BackfillMcpConnectGrantsDoer:                   doer,
+		GetSecretBackfillsDoer:                         doer,
+		RunMarketplaceTokenBackfillDoer:                doer,
+		RunRunnerKeyOrganizationBackfillDoer:           doer,
+		GetProjectRedeployPreviewDoer:                  doer,
+		RedeployProjectDoer:                            doer,
+		ListCustomDomainsDoer:                          doer,
+		ListPlatformExternalCredentialsDoer:            doer,
+		GetGcpIamPlatformCredentialDoer:                doer,
+		CreateGcpIamPlatformCredentialDoer:             doer,
+		UpdateGcpIamPlatformCredentialDoer:             doer,
+		VerifyGcpIamPlatformCredentialDoer:             doer,
+		DeleteGcpIamPlatformCredentialDoer:             doer,
+		GetMemoryEvalOptionsDoer:                       doer,
+		ListMemoryEvalRunsDoer:                         doer,
+		GetMemoryEvalRunDoer:                           doer,
+		StartMemoryEvalRunDoer:                         doer,
+		ListAssistantOrganizationsDoer:                 doer,
+		RepairOrganizationAssistantAgentNamesDoer:      doer,
+		BackfillOrganizationAssistantBuiltinGrantsDoer: doer,
+		MigrateOrganizationAssistantSlackDoer:          doer,
+		ListOrganizationAssistantsDoer:                 doer,
+		MigrateOrganizationAssistantIdentitiesDoer:     doer,
+		MigrateOrganizationAssistantsToKitDoer:         doer,
+		GetHooksRolloutDoer:                            doer,
+		GetHooksReleaseProgressDoer:                    doer,
+		SetHooksRolloutDefaultDoer:                     doer,
+		GetOrganizationHooksRolloutDoer:                doer,
+		SetOrganizationHooksRolloutDoer:                doer,
+		ClearOrganizationHooksRolloutDoer:              doer,
+		ListTailscaleOAuthMigrationDoer:                doer,
+		RunTailscaleOAuthMigrationStepDoer:             doer,
+		GetOrganizationEncryptionDoer:                  doer,
+		ListOrganizationEncryptionTransitionsDoer:      doer,
+		EnrollOrganizationEncryptionDoer:               doer,
+		RollbackOrganizationEncryptionDoer:             doer,
+		RunOrganizationEncryptionDoer:                  doer,
+		FinalizeOrganizationEncryptionDoer:             doer,
+		RestoreResponseBody:                            restoreBody,
+		scheme:                                         scheme,
+		host:                                           host,
+		decoder:                                        dec,
+		encoder:                                        enc,
 	}
 }
 
@@ -919,6 +1129,54 @@ func (c *Client) EnableOrganization() goa.Endpoint {
 		resp, err := c.EnableOrganizationDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "enableOrganization", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ResolveOrganizations returns an endpoint that makes HTTP requests to the
+// admin service resolveOrganizations server.
+func (c *Client) ResolveOrganizations() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeResolveOrganizationsRequest(c.encoder)
+		decodeResponse = DecodeResolveOrganizationsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildResolveOrganizationsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ResolveOrganizationsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "resolveOrganizations", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// BulkDisableOrganizations returns an endpoint that makes HTTP requests to the
+// admin service bulkDisableOrganizations server.
+func (c *Client) BulkDisableOrganizations() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeBulkDisableOrganizationsRequest(c.encoder)
+		decodeResponse = DecodeBulkDisableOrganizationsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildBulkDisableOrganizationsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.BulkDisableOrganizationsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "bulkDisableOrganizations", err)
 		}
 		return decodeResponse(resp)
 	}
@@ -2009,6 +2267,30 @@ func (c *Client) DescribeMcpServerHealth() goa.Endpoint {
 	}
 }
 
+// SetMcpServerScopePin returns an endpoint that makes HTTP requests to the
+// admin service setMcpServerScopePin server.
+func (c *Client) SetMcpServerScopePin() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetMcpServerScopePinRequest(c.encoder)
+		decodeResponse = DecodeSetMcpServerScopePinResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetMcpServerScopePinRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetMcpServerScopePinDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "setMcpServerScopePin", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
 // GetMcpServerToolCalls returns an endpoint that makes HTTP requests to the
 // admin service getMcpServerToolCalls server.
 func (c *Client) GetMcpServerToolCalls() goa.Endpoint {
@@ -2057,15 +2339,15 @@ func (c *Client) GetHookClients() goa.Endpoint {
 	}
 }
 
-// ListExternalMcpMigrationCandidates returns an endpoint that makes HTTP
-// requests to the admin service listExternalMcpMigrationCandidates server.
-func (c *Client) ListExternalMcpMigrationCandidates() goa.Endpoint {
+// GetOrganizationHookFleet returns an endpoint that makes HTTP requests to the
+// admin service getOrganizationHookFleet server.
+func (c *Client) GetOrganizationHookFleet() goa.Endpoint {
 	var (
-		encodeRequest  = EncodeListExternalMcpMigrationCandidatesRequest(c.encoder)
-		decodeResponse = DecodeListExternalMcpMigrationCandidatesResponse(c.decoder, c.RestoreResponseBody)
+		encodeRequest  = EncodeGetOrganizationHookFleetRequest(c.encoder)
+		decodeResponse = DecodeGetOrganizationHookFleetResponse(c.decoder, c.RestoreResponseBody)
 	)
 	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildListExternalMcpMigrationCandidatesRequest(ctx, v)
+		req, err := c.BuildGetOrganizationHookFleetRequest(ctx, v)
 		if err != nil {
 			return nil, err
 		}
@@ -2073,57 +2355,9 @@ func (c *Client) ListExternalMcpMigrationCandidates() goa.Endpoint {
 		if err != nil {
 			return nil, err
 		}
-		resp, err := c.ListExternalMcpMigrationCandidatesDoer.Do(req)
+		resp, err := c.GetOrganizationHookFleetDoer.Do(req)
 		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "listExternalMcpMigrationCandidates", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// PreviewExternalMcpMigration returns an endpoint that makes HTTP requests to
-// the admin service previewExternalMcpMigration server.
-func (c *Client) PreviewExternalMcpMigration() goa.Endpoint {
-	var (
-		encodeRequest  = EncodePreviewExternalMcpMigrationRequest(c.encoder)
-		decodeResponse = DecodePreviewExternalMcpMigrationResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildPreviewExternalMcpMigrationRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.PreviewExternalMcpMigrationDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "previewExternalMcpMigration", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// MigrateExternalMcpServers returns an endpoint that makes HTTP requests to
-// the admin service migrateExternalMcpServers server.
-func (c *Client) MigrateExternalMcpServers() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeMigrateExternalMcpServersRequest(c.encoder)
-		decodeResponse = DecodeMigrateExternalMcpServersResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildMigrateExternalMcpServersRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.MigrateExternalMcpServersDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "migrateExternalMcpServers", err)
+			return nil, goahttp.ErrRequestError("admin", "getOrganizationHookFleet", err)
 		}
 		return decodeResponse(resp)
 	}
@@ -2849,6 +3083,78 @@ func (c *Client) UpdateSignupOffer() goa.Endpoint {
 	}
 }
 
+// GetSelfServeStatus returns an endpoint that makes HTTP requests to the admin
+// service getSelfServeStatus server.
+func (c *Client) GetSelfServeStatus() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetSelfServeStatusRequest(c.encoder)
+		decodeResponse = DecodeGetSelfServeStatusResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetSelfServeStatusRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetSelfServeStatusDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getSelfServeStatus", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SetSelfServeDisabled returns an endpoint that makes HTTP requests to the
+// admin service setSelfServeDisabled server.
+func (c *Client) SetSelfServeDisabled() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetSelfServeDisabledRequest(c.encoder)
+		decodeResponse = DecodeSetSelfServeDisabledResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetSelfServeDisabledRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetSelfServeDisabledDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "setSelfServeDisabled", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListPlatformMcpFeedback returns an endpoint that makes HTTP requests to the
+// admin service listPlatformMcpFeedback server.
+func (c *Client) ListPlatformMcpFeedback() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListPlatformMcpFeedbackRequest(c.encoder)
+		decodeResponse = DecodeListPlatformMcpFeedbackResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListPlatformMcpFeedbackRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListPlatformMcpFeedbackDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listPlatformMcpFeedback", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
 // GetStripeSubscriptionCandidate returns an endpoint that makes HTTP requests
 // to the admin service getStripeSubscriptionCandidate server.
 func (c *Client) GetStripeSubscriptionCandidate() goa.Endpoint {
@@ -3060,6 +3366,919 @@ func (c *Client) BackfillMcpAuthGrants() goa.Endpoint {
 		resp, err := c.BackfillMcpAuthGrantsDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "backfillMcpAuthGrants", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// BackfillMcpConnectGrants returns an endpoint that makes HTTP requests to the
+// admin service backfillMcpConnectGrants server.
+func (c *Client) BackfillMcpConnectGrants() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeBackfillMcpConnectGrantsRequest(c.encoder)
+		decodeResponse = DecodeBackfillMcpConnectGrantsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildBackfillMcpConnectGrantsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.BackfillMcpConnectGrantsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "backfillMcpConnectGrants", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetSecretBackfills returns an endpoint that makes HTTP requests to the admin
+// service getSecretBackfills server.
+func (c *Client) GetSecretBackfills() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetSecretBackfillsRequest(c.encoder)
+		decodeResponse = DecodeGetSecretBackfillsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetSecretBackfillsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetSecretBackfillsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getSecretBackfills", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RunMarketplaceTokenBackfill returns an endpoint that makes HTTP requests to
+// the admin service runMarketplaceTokenBackfill server.
+func (c *Client) RunMarketplaceTokenBackfill() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRunMarketplaceTokenBackfillRequest(c.encoder)
+		decodeResponse = DecodeRunMarketplaceTokenBackfillResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRunMarketplaceTokenBackfillRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RunMarketplaceTokenBackfillDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "runMarketplaceTokenBackfill", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RunRunnerKeyOrganizationBackfill returns an endpoint that makes HTTP
+// requests to the admin service runRunnerKeyOrganizationBackfill server.
+func (c *Client) RunRunnerKeyOrganizationBackfill() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRunRunnerKeyOrganizationBackfillRequest(c.encoder)
+		decodeResponse = DecodeRunRunnerKeyOrganizationBackfillResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRunRunnerKeyOrganizationBackfillRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RunRunnerKeyOrganizationBackfillDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "runRunnerKeyOrganizationBackfill", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetProjectRedeployPreview returns an endpoint that makes HTTP requests to
+// the admin service getProjectRedeployPreview server.
+func (c *Client) GetProjectRedeployPreview() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetProjectRedeployPreviewRequest(c.encoder)
+		decodeResponse = DecodeGetProjectRedeployPreviewResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetProjectRedeployPreviewRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetProjectRedeployPreviewDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getProjectRedeployPreview", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RedeployProject returns an endpoint that makes HTTP requests to the admin
+// service redeployProject server.
+func (c *Client) RedeployProject() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRedeployProjectRequest(c.encoder)
+		decodeResponse = DecodeRedeployProjectResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRedeployProjectRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RedeployProjectDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "redeployProject", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListCustomDomains returns an endpoint that makes HTTP requests to the admin
+// service listCustomDomains server.
+func (c *Client) ListCustomDomains() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListCustomDomainsRequest(c.encoder)
+		decodeResponse = DecodeListCustomDomainsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListCustomDomainsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListCustomDomainsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listCustomDomains", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListPlatformExternalCredentials returns an endpoint that makes HTTP requests
+// to the admin service listPlatformExternalCredentials server.
+func (c *Client) ListPlatformExternalCredentials() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListPlatformExternalCredentialsRequest(c.encoder)
+		decodeResponse = DecodeListPlatformExternalCredentialsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListPlatformExternalCredentialsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListPlatformExternalCredentialsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listPlatformExternalCredentials", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetGcpIamPlatformCredential returns an endpoint that makes HTTP requests to
+// the admin service getGcpIamPlatformCredential server.
+func (c *Client) GetGcpIamPlatformCredential() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetGcpIamPlatformCredentialRequest(c.encoder)
+		decodeResponse = DecodeGetGcpIamPlatformCredentialResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetGcpIamPlatformCredentialRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetGcpIamPlatformCredentialDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getGcpIamPlatformCredential", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// CreateGcpIamPlatformCredential returns an endpoint that makes HTTP requests
+// to the admin service createGcpIamPlatformCredential server.
+func (c *Client) CreateGcpIamPlatformCredential() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeCreateGcpIamPlatformCredentialRequest(c.encoder)
+		decodeResponse = DecodeCreateGcpIamPlatformCredentialResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildCreateGcpIamPlatformCredentialRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.CreateGcpIamPlatformCredentialDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "createGcpIamPlatformCredential", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// UpdateGcpIamPlatformCredential returns an endpoint that makes HTTP requests
+// to the admin service updateGcpIamPlatformCredential server.
+func (c *Client) UpdateGcpIamPlatformCredential() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeUpdateGcpIamPlatformCredentialRequest(c.encoder)
+		decodeResponse = DecodeUpdateGcpIamPlatformCredentialResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildUpdateGcpIamPlatformCredentialRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.UpdateGcpIamPlatformCredentialDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "updateGcpIamPlatformCredential", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// VerifyGcpIamPlatformCredential returns an endpoint that makes HTTP requests
+// to the admin service verifyGcpIamPlatformCredential server.
+func (c *Client) VerifyGcpIamPlatformCredential() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeVerifyGcpIamPlatformCredentialRequest(c.encoder)
+		decodeResponse = DecodeVerifyGcpIamPlatformCredentialResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildVerifyGcpIamPlatformCredentialRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.VerifyGcpIamPlatformCredentialDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "verifyGcpIamPlatformCredential", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// DeleteGcpIamPlatformCredential returns an endpoint that makes HTTP requests
+// to the admin service deleteGcpIamPlatformCredential server.
+func (c *Client) DeleteGcpIamPlatformCredential() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeDeleteGcpIamPlatformCredentialRequest(c.encoder)
+		decodeResponse = DecodeDeleteGcpIamPlatformCredentialResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildDeleteGcpIamPlatformCredentialRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.DeleteGcpIamPlatformCredentialDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "deleteGcpIamPlatformCredential", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetMemoryEvalOptions returns an endpoint that makes HTTP requests to the
+// admin service getMemoryEvalOptions server.
+func (c *Client) GetMemoryEvalOptions() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetMemoryEvalOptionsRequest(c.encoder)
+		decodeResponse = DecodeGetMemoryEvalOptionsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetMemoryEvalOptionsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetMemoryEvalOptionsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getMemoryEvalOptions", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListMemoryEvalRuns returns an endpoint that makes HTTP requests to the admin
+// service listMemoryEvalRuns server.
+func (c *Client) ListMemoryEvalRuns() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListMemoryEvalRunsRequest(c.encoder)
+		decodeResponse = DecodeListMemoryEvalRunsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListMemoryEvalRunsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListMemoryEvalRunsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listMemoryEvalRuns", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetMemoryEvalRun returns an endpoint that makes HTTP requests to the admin
+// service getMemoryEvalRun server.
+func (c *Client) GetMemoryEvalRun() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetMemoryEvalRunRequest(c.encoder)
+		decodeResponse = DecodeGetMemoryEvalRunResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetMemoryEvalRunRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetMemoryEvalRunDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getMemoryEvalRun", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// StartMemoryEvalRun returns an endpoint that makes HTTP requests to the admin
+// service startMemoryEvalRun server.
+func (c *Client) StartMemoryEvalRun() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeStartMemoryEvalRunRequest(c.encoder)
+		decodeResponse = DecodeStartMemoryEvalRunResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildStartMemoryEvalRunRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.StartMemoryEvalRunDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "startMemoryEvalRun", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListAssistantOrganizations returns an endpoint that makes HTTP requests to
+// the admin service listAssistantOrganizations server.
+func (c *Client) ListAssistantOrganizations() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListAssistantOrganizationsRequest(c.encoder)
+		decodeResponse = DecodeListAssistantOrganizationsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListAssistantOrganizationsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListAssistantOrganizationsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listAssistantOrganizations", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RepairOrganizationAssistantAgentNames returns an endpoint that makes HTTP
+// requests to the admin service repairOrganizationAssistantAgentNames server.
+func (c *Client) RepairOrganizationAssistantAgentNames() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRepairOrganizationAssistantAgentNamesRequest(c.encoder)
+		decodeResponse = DecodeRepairOrganizationAssistantAgentNamesResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRepairOrganizationAssistantAgentNamesRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RepairOrganizationAssistantAgentNamesDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "repairOrganizationAssistantAgentNames", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// BackfillOrganizationAssistantBuiltinGrants returns an endpoint that makes
+// HTTP requests to the admin service
+// backfillOrganizationAssistantBuiltinGrants server.
+func (c *Client) BackfillOrganizationAssistantBuiltinGrants() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeBackfillOrganizationAssistantBuiltinGrantsRequest(c.encoder)
+		decodeResponse = DecodeBackfillOrganizationAssistantBuiltinGrantsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildBackfillOrganizationAssistantBuiltinGrantsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.BackfillOrganizationAssistantBuiltinGrantsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "backfillOrganizationAssistantBuiltinGrants", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// MigrateOrganizationAssistantSlack returns an endpoint that makes HTTP
+// requests to the admin service migrateOrganizationAssistantSlack server.
+func (c *Client) MigrateOrganizationAssistantSlack() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeMigrateOrganizationAssistantSlackRequest(c.encoder)
+		decodeResponse = DecodeMigrateOrganizationAssistantSlackResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildMigrateOrganizationAssistantSlackRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.MigrateOrganizationAssistantSlackDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "migrateOrganizationAssistantSlack", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListOrganizationAssistants returns an endpoint that makes HTTP requests to
+// the admin service listOrganizationAssistants server.
+func (c *Client) ListOrganizationAssistants() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListOrganizationAssistantsRequest(c.encoder)
+		decodeResponse = DecodeListOrganizationAssistantsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListOrganizationAssistantsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListOrganizationAssistantsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listOrganizationAssistants", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// MigrateOrganizationAssistantIdentities returns an endpoint that makes HTTP
+// requests to the admin service migrateOrganizationAssistantIdentities server.
+func (c *Client) MigrateOrganizationAssistantIdentities() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeMigrateOrganizationAssistantIdentitiesRequest(c.encoder)
+		decodeResponse = DecodeMigrateOrganizationAssistantIdentitiesResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildMigrateOrganizationAssistantIdentitiesRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.MigrateOrganizationAssistantIdentitiesDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "migrateOrganizationAssistantIdentities", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// MigrateOrganizationAssistantsToKit returns an endpoint that makes HTTP
+// requests to the admin service migrateOrganizationAssistantsToKit server.
+func (c *Client) MigrateOrganizationAssistantsToKit() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeMigrateOrganizationAssistantsToKitRequest(c.encoder)
+		decodeResponse = DecodeMigrateOrganizationAssistantsToKitResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildMigrateOrganizationAssistantsToKitRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.MigrateOrganizationAssistantsToKitDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "migrateOrganizationAssistantsToKit", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetHooksRollout returns an endpoint that makes HTTP requests to the admin
+// service getHooksRollout server.
+func (c *Client) GetHooksRollout() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetHooksRolloutRequest(c.encoder)
+		decodeResponse = DecodeGetHooksRolloutResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetHooksRolloutRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetHooksRolloutDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getHooksRollout", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetHooksReleaseProgress returns an endpoint that makes HTTP requests to the
+// admin service getHooksReleaseProgress server.
+func (c *Client) GetHooksReleaseProgress() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetHooksReleaseProgressRequest(c.encoder)
+		decodeResponse = DecodeGetHooksReleaseProgressResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetHooksReleaseProgressRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetHooksReleaseProgressDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getHooksReleaseProgress", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SetHooksRolloutDefault returns an endpoint that makes HTTP requests to the
+// admin service setHooksRolloutDefault server.
+func (c *Client) SetHooksRolloutDefault() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetHooksRolloutDefaultRequest(c.encoder)
+		decodeResponse = DecodeSetHooksRolloutDefaultResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetHooksRolloutDefaultRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetHooksRolloutDefaultDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "setHooksRolloutDefault", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetOrganizationHooksRollout returns an endpoint that makes HTTP requests to
+// the admin service getOrganizationHooksRollout server.
+func (c *Client) GetOrganizationHooksRollout() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetOrganizationHooksRolloutRequest(c.encoder)
+		decodeResponse = DecodeGetOrganizationHooksRolloutResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetOrganizationHooksRolloutRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetOrganizationHooksRolloutDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getOrganizationHooksRollout", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SetOrganizationHooksRollout returns an endpoint that makes HTTP requests to
+// the admin service setOrganizationHooksRollout server.
+func (c *Client) SetOrganizationHooksRollout() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetOrganizationHooksRolloutRequest(c.encoder)
+		decodeResponse = DecodeSetOrganizationHooksRolloutResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetOrganizationHooksRolloutRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetOrganizationHooksRolloutDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "setOrganizationHooksRollout", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ClearOrganizationHooksRollout returns an endpoint that makes HTTP requests
+// to the admin service clearOrganizationHooksRollout server.
+func (c *Client) ClearOrganizationHooksRollout() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeClearOrganizationHooksRolloutRequest(c.encoder)
+		decodeResponse = DecodeClearOrganizationHooksRolloutResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildClearOrganizationHooksRolloutRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ClearOrganizationHooksRolloutDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "clearOrganizationHooksRollout", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListTailscaleOAuthMigration returns an endpoint that makes HTTP requests to
+// the admin service listTailscaleOAuthMigration server.
+func (c *Client) ListTailscaleOAuthMigration() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListTailscaleOAuthMigrationRequest(c.encoder)
+		decodeResponse = DecodeListTailscaleOAuthMigrationResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListTailscaleOAuthMigrationRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListTailscaleOAuthMigrationDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listTailscaleOAuthMigration", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RunTailscaleOAuthMigrationStep returns an endpoint that makes HTTP requests
+// to the admin service runTailscaleOAuthMigrationStep server.
+func (c *Client) RunTailscaleOAuthMigrationStep() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRunTailscaleOAuthMigrationStepRequest(c.encoder)
+		decodeResponse = DecodeRunTailscaleOAuthMigrationStepResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRunTailscaleOAuthMigrationStepRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RunTailscaleOAuthMigrationStepDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "runTailscaleOAuthMigrationStep", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetOrganizationEncryption returns an endpoint that makes HTTP requests to
+// the admin service getOrganizationEncryption server.
+func (c *Client) GetOrganizationEncryption() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetOrganizationEncryptionRequest(c.encoder)
+		decodeResponse = DecodeGetOrganizationEncryptionResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetOrganizationEncryptionRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetOrganizationEncryptionDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getOrganizationEncryption", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListOrganizationEncryptionTransitions returns an endpoint that makes HTTP
+// requests to the admin service listOrganizationEncryptionTransitions server.
+func (c *Client) ListOrganizationEncryptionTransitions() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListOrganizationEncryptionTransitionsRequest(c.encoder)
+		decodeResponse = DecodeListOrganizationEncryptionTransitionsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListOrganizationEncryptionTransitionsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListOrganizationEncryptionTransitionsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listOrganizationEncryptionTransitions", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// EnrollOrganizationEncryption returns an endpoint that makes HTTP requests to
+// the admin service enrollOrganizationEncryption server.
+func (c *Client) EnrollOrganizationEncryption() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeEnrollOrganizationEncryptionRequest(c.encoder)
+		decodeResponse = DecodeEnrollOrganizationEncryptionResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildEnrollOrganizationEncryptionRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.EnrollOrganizationEncryptionDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "enrollOrganizationEncryption", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RollbackOrganizationEncryption returns an endpoint that makes HTTP requests
+// to the admin service rollbackOrganizationEncryption server.
+func (c *Client) RollbackOrganizationEncryption() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRollbackOrganizationEncryptionRequest(c.encoder)
+		decodeResponse = DecodeRollbackOrganizationEncryptionResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRollbackOrganizationEncryptionRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RollbackOrganizationEncryptionDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "rollbackOrganizationEncryption", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RunOrganizationEncryption returns an endpoint that makes HTTP requests to
+// the admin service runOrganizationEncryption server.
+func (c *Client) RunOrganizationEncryption() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRunOrganizationEncryptionRequest(c.encoder)
+		decodeResponse = DecodeRunOrganizationEncryptionResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRunOrganizationEncryptionRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RunOrganizationEncryptionDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "runOrganizationEncryption", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// FinalizeOrganizationEncryption returns an endpoint that makes HTTP requests
+// to the admin service finalizeOrganizationEncryption server.
+func (c *Client) FinalizeOrganizationEncryption() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeFinalizeOrganizationEncryptionRequest(c.encoder)
+		decodeResponse = DecodeFinalizeOrganizationEncryptionResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildFinalizeOrganizationEncryptionRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.FinalizeOrganizationEncryptionDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "finalizeOrganizationEncryption", err)
 		}
 		return decodeResponse(resp)
 	}

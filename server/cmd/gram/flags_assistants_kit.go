@@ -3,6 +3,7 @@ package gram
 import (
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/k8s"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
+	"github.com/speakeasy-api/gram/server/internal/orghost"
 	"github.com/urfave/cli/v2"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -21,10 +23,14 @@ import (
 
 func assistantKitRuntimeFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "assistant-kit-workload-jwks-url", EnvVars: []string{"GRAM_ASSISTANT_KIT_WORKLOAD_JWKS_URL"}, Usage: "Explicit external issuer JWKS URL; required for both local and GKE workload assertions."},
-		&cli.StringFlag{Name: "assistant-kit-workload-issuer", EnvVars: []string{"GRAM_ASSISTANT_KIT_WORKLOAD_ISSUER"}, Usage: "External projected workload JWT issuer URL (cluster issuer, not the shared token endpoint)."},
+		&cli.StringFlag{Name: "assistant-kit-workload-jwks-url", EnvVars: []string{"GRAM_ASSISTANT_KIT_WORKLOAD_JWKS_URL"}, Usage: "External issuer JWKS URL for local assertions; ignored by GKE Kit, which derives its JWKS from the cluster identity."},
+		&cli.StringFlag{Name: "assistant-kit-workload-issuer", EnvVars: []string{"GRAM_ASSISTANT_KIT_WORKLOAD_ISSUER"}, Usage: "External issuer for local assertions; ignored by GKE Kit, which derives its issuer from the cluster identity."},
 		&cli.StringFlag{Name: "assistant-kit-workload-subject", EnvVars: []string{"GRAM_ASSISTANT_KIT_WORKLOAD_SUBJECT"}, Usage: "Local operator-projected subject, unique to one cold bootstrap. Supply a fresh external subject and assertion before restarting; subjects cannot be reused or shared between assistants."},
 		&cli.StringFlag{Name: "assistant-kit-workload-assertion-file", EnvVars: []string{"GRAM_ASSISTANT_KIT_WORKLOAD_ASSERTION_FILE"}, Usage: "Absolute operator-projected file named assertion in a dedicated directory. Its parent is mounted read-only outside persistent HOME to support atomic rotation."},
+		&cli.StringFlag{Name: "assistant-kit-gke-project-number", EnvVars: []string{"GRAM_ASSISTANT_KIT_GKE_PROJECT_NUMBER"}, Usage: "Required numeric Google Cloud project number owning the GKE cluster."},
+		&cli.StringFlag{Name: "assistant-kit-gke-organization-id", EnvVars: []string{"GRAM_ASSISTANT_KIT_GKE_ORGANIZATION_ID"}, Usage: "Required numeric Google Cloud organization ID owning the GKE cluster."},
+		&cli.StringFlag{Name: "assistant-kit-gke-cluster-location", EnvVars: []string{"GRAM_ASSISTANT_KIT_GKE_CLUSTER_LOCATION"}, Usage: "Required GKE cluster region or zone."},
+		&cli.StringFlag{Name: "assistant-kit-gke-cluster-name", EnvVars: []string{"GRAM_ASSISTANT_KIT_GKE_CLUSTER_NAME"}, Usage: "Required GKE cluster name."},
 		&cli.StringFlag{Name: "assistant-kit-gke-ingress-cidr", EnvVars: []string{"GRAM_ASSISTANT_KIT_GKE_INGRESS_CIDR"}, Value: "", Usage: "Server source CIDR permitted to connect to Kit gateway pods."},
 		&cli.StringFlag{Name: "assistant-kit-gke-cpu-request", EnvVars: []string{"GRAM_ASSISTANT_KIT_GKE_CPU_REQUEST"}, Value: "100m", Usage: "Kit pod CPU request."},
 		&cli.StringFlag{Name: "assistant-kit-gke-cpu-limit", EnvVars: []string{"GRAM_ASSISTANT_KIT_GKE_CPU_LIMIT"}, Value: "1", Usage: "Kit pod CPU limit."},
@@ -35,13 +41,10 @@ func assistantKitRuntimeFlags() []cli.Flag {
 		&cli.BoolFlag{Name: "assistant-kit-gke-snapshots-enabled", EnvVars: []string{"GRAM_ASSISTANT_KIT_GKE_SNAPSHOTS_ENABLED"}, Usage: "Enable Kit GKE snapshot provisioning for new sessions."},
 		&cli.StringFlag{Name: "assistant-kit-network", EnvVars: []string{"GRAM_ASSISTANT_KIT_NETWORK"}, Usage: "Isolated local container network with a trusted TLS relay for ai.speakeasy.com."},
 		&cli.StringFlag{Name: "assistant-kit-image", EnvVars: []string{"GRAM_ASSISTANT_KIT_IMAGE"}, Usage: "Opt new assistant sessions into Kit v3 using an explicit non-latest tag or digest; empty preserves legacy composition."},
-		&cli.StringFlag{Name: "assistant-kit-mcp-resource", EnvVars: []string{"GRAM_ASSISTANT_KIT_MCP_RESOURCE"}, Usage: "Exact HTTPS URL of the attached issuer-gated MCP resource to provision for Kit."},
-		&cli.StringFlag{Name: "assistant-kit-mcp-issuer", EnvVars: []string{"GRAM_ASSISTANT_KIT_MCP_ISSUER"}, Usage: "Expected OAuth issuer advertised by the configured Kit MCP resource."},
-		&cli.StringFlag{Name: "assistant-kit-mcp-issuer-id", EnvVars: []string{"GRAM_ASSISTANT_KIT_MCP_ISSUER_ID"}, Usage: "Persisted user-session issuer UUID for the configured Kit resource."},
 	}
 }
 
-func installKitLocalRuntimeFromCLI(c *cli.Context, core *assistants.ServiceCore, db *pgxpool.Pool, auditLogger *audit.Logger, redisClient *redis.Client, serverURL *url.URL) error {
+func installKitLocalRuntimeFromCLI(logger *slog.Logger, c *cli.Context, core *assistants.ServiceCore, db *pgxpool.Pool, auditLogger *audit.Logger, redisClient *redis.Client, serverURL *url.URL, orgHosts *orghost.Resolver) error {
 	if c.String("assistant-kit-image") == "" {
 		return nil
 	}
@@ -49,37 +52,32 @@ func installKitLocalRuntimeFromCLI(c *cli.Context, core *assistants.ServiceCore,
 	if err != nil {
 		return err
 	}
+	// Partitions can share Kit settings while one of them runs with
+	// assistants off, so the settings are ignored rather than rejected.
+	if base.Provider == assistants.RuntimeProviderDisabled {
+		logger.WarnContext(c.Context, "ignoring Kit settings: the assistant runtime provider is disabled")
+		return nil
+	}
 	if base.Provider == assistants.RuntimeProviderLocal && c.String("environment") != "local" {
 		return fmt.Errorf("local Kit requires the local environment")
 	}
 	var provision assistants.KitGKEProvisionInput
+	var identity assistants.KitGKEIdentityConfig
 	if base.Provider == assistants.RuntimeProviderGKE {
 		for _, name := range []string{"assistant-kit-workload-subject", "assistant-kit-workload-assertion-file"} {
 			if c.String(name) != "" {
 				return fmt.Errorf("%s is local-only", name)
 			}
 		}
+		identity, err = kitGKEIdentityFromCLI(c)
+		if err != nil {
+			return err
+		}
 		provision, err = kitGKEProvisionFromCLI(c)
 		if err != nil {
 			return err
 		}
 	}
-	resource, err := url.Parse(c.String("assistant-kit-mcp-resource"))
-	if err != nil {
-		return fmt.Errorf("parse Kit MCP resource: %w", err)
-	}
-	issuer, err := url.Parse(c.String("assistant-kit-mcp-issuer"))
-	if err != nil {
-		return fmt.Errorf("parse Kit MCP issuer: %w", err)
-	}
-	var issuerID uuid.UUID
-	if raw := c.String("assistant-kit-mcp-issuer-id"); raw != "" {
-		issuerID, err = uuid.Parse(raw)
-	}
-	if err != nil {
-		return fmt.Errorf("assistant-kit-mcp-issuer-id must identify the configured resource's issuer")
-	}
-
 	if serverURL == nil {
 		return fmt.Errorf("kit requires the deployment server URL")
 	}
@@ -87,17 +85,23 @@ func installKitLocalRuntimeFromCLI(c *cli.Context, core *assistants.ServiceCore,
 	if err != nil {
 		return fmt.Errorf("configure Kit authentication host: %w", err)
 	}
+	// Without an authentication host, shared issuers are served from the server
+	// URL, so that origin is the workload issuer and must pass the same checks.
+	issuerBaseURL := authenticationHost.BaseURL()
+	if issuerBaseURL == "" {
+		issuerBaseURL = (&url.URL{Scheme: serverURL.Scheme, Host: serverURL.Host}).String()
+	}
 	config := assistants.KitLocalCompositionConfig{
-		PersistedMCP: base.Provider != assistants.RuntimeProviderLocal,
-		Environment:  c.String("environment"), Image: c.String("assistant-kit-image"), ExtraCACertFile: c.String("assistant-runtime-local-ca-file"),
+		OrgHosts: orgHosts, MCPUserSessionIssuerID: uuid.Nil,
+		Environment: c.String("environment"), Image: c.String("assistant-kit-image"), ExtraCACertFile: c.String("assistant-runtime-local-ca-file"),
 		Origin: &url.URL{Scheme: "https", Host: "ai.speakeasy.com"}, Network: c.String("assistant-kit-network"), AllowInsecureInference: false,
-		MCPResource: resource, MCPIssuer: issuer, MCPUserSessionIssuerID: issuerID, TurnStream: chat.NewTurnStream(redisClient),
+		TurnStream:            chat.NewTurnStream(redisClient),
 		WorkloadJWKSURL:       c.String("assistant-kit-workload-jwks-url"),
 		WorkloadIssuerURL:     c.String("assistant-kit-workload-issuer"),
 		WorkloadSubject:       c.String("assistant-kit-workload-subject"),
 		WorkloadAssertionFile: c.String("assistant-kit-workload-assertion-file"),
 		WorkloadNamespace:     base.GKE.Namespace,
-		WorkloadIssuerBaseURL: authenticationHost.BaseURL(),
+		WorkloadIssuerBaseURL: issuerBaseURL,
 	}
 
 	if base.Provider == assistants.RuntimeProviderLocal {
@@ -114,7 +118,7 @@ func installKitLocalRuntimeFromCLI(c *cli.Context, core *assistants.ServiceCore,
 		if err != nil {
 			return fmt.Errorf("build Kit assistant cluster client: %w", err)
 		}
-		err = core.InstallKitGKERuntime(assistants.KitGKECompositionConfig{KitLocalCompositionConfig: config, GKE: base.GKE, Provision: provision, Snapshots: nil})
+		err = core.InstallKitGKERuntime(assistants.KitGKECompositionConfig{KitLocalCompositionConfig: config, GKE: base.GKE, Provision: provision, Snapshots: nil, KitGKEIdentityConfig: identity})
 	}
 	if err != nil {
 		return fmt.Errorf("install Kit runtime: %w", err)
@@ -156,4 +160,17 @@ func kitGKEProvisionFromCLI(c *cli.Context) (assistants.KitGKEProvisionInput, er
 	out.TmpSizeLimit = c.String("assistant-kit-gke-tmp-size-limit")
 	out.SnapshotsEnabled = c.Bool("assistant-kit-gke-snapshots-enabled")
 	return out, nil
+}
+
+func kitGKEIdentityFromCLI(c *cli.Context) (assistants.KitGKEIdentityConfig, error) {
+	identity := assistants.KitGKEIdentityConfig{
+		ProjectNumber:   c.String("assistant-kit-gke-project-number"),
+		OrganizationID:  c.String("assistant-kit-gke-organization-id"),
+		ClusterLocation: c.String("assistant-kit-gke-cluster-location"),
+		ClusterName:     c.String("assistant-kit-gke-cluster-name"),
+	}
+	if err := identity.Validate(); err != nil {
+		return identity, fmt.Errorf("invalid assistant-kit-gke identity flags: %w", err)
+	}
+	return identity, nil
 }

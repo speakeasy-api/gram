@@ -2,8 +2,11 @@
 -- plugins is project-scoped; every query is scoped to project_id (and organization_id where needed).
 
 -- name: CreatePlugin :one
-INSERT INTO plugins (organization_id, project_id, name, slug, description)
-VALUES (@organization_id, @project_id, @name, @slug, sqlc.narg('description'))
+-- A NULL auto_sync_enabled means the plugin's changes publish automatically.
+-- A NULL auto_add_servers_enabled leaves automatic server adding off.
+INSERT INTO plugins (organization_id, project_id, name, slug, description, auto_sync_enabled, auto_add_servers_enabled)
+VALUES (@organization_id, @project_id, @name, @slug, sqlc.narg('description'), sqlc.narg('auto_sync_enabled'),
+  COALESCE(sqlc.narg('auto_add_servers_enabled')::boolean, FALSE))
 RETURNING *;
 
 -- name: CreateDefaultPlugin :one
@@ -86,6 +89,26 @@ WHERE id = @id
   AND project_id = @project_id
   AND deleted IS FALSE;
 
+-- name: GetPluginForUpdate :one
+-- GetPlugin that also locks the row for the rest of the transaction.
+SELECT *
+FROM plugins
+WHERE id = @id
+  AND organization_id = @organization_id
+  AND project_id = @project_id
+  AND deleted IS FALSE
+FOR UPDATE;
+
+-- name: LockPluginPackageContentShared :exec
+-- Taken by every change that requests a publication of the project's plugin
+-- packages; shared, so those changes only ever wait on LockPluginPackageContent.
+SELECT pg_advisory_xact_lock_shared(hashtextextended('plugin-package-content:' || @project_id::text, 0));
+
+-- name: LockPluginPackageContent :exec
+-- Waits out every in-flight package-affecting change in the project and holds
+-- off new ones until the transaction ends.
+SELECT pg_advisory_xact_lock(hashtextextended('plugin-package-content:' || @project_id::text, 0));
+
 -- name: GetPluginWithCounts :one
 SELECT
   sqlc.embed(p),
@@ -159,16 +182,31 @@ WHERE project_id = @project_id
 ORDER BY slug ASC;
 
 -- name: UpdatePlugin :one
+-- A NULL auto_sync_enabled or auto_add_servers_enabled argument keeps the
+-- plugin's current setting.
 UPDATE plugins
 SET name = @name,
     slug = @slug,
     description = sqlc.narg('description'),
+    auto_sync_enabled = COALESCE(sqlc.narg('auto_sync_enabled')::boolean, auto_sync_enabled),
+    auto_add_servers_enabled = COALESCE(sqlc.narg('auto_add_servers_enabled')::boolean, auto_add_servers_enabled),
     updated_at = clock_timestamp()
 WHERE id = @id
   AND organization_id = @organization_id
   AND project_id = @project_id
   AND deleted IS FALSE
 RETURNING *;
+
+-- name: ListAutoSyncPausedPluginSlugs :many
+-- Slugs of the project's plugins whose auto sync is off. An automatic publish
+-- keeps each of them as it was last published; only a manual sync publishes
+-- their pending changes.
+SELECT slug
+FROM plugins
+WHERE project_id = @project_id
+  AND deleted IS FALSE
+  AND auto_sync_enabled IS FALSE
+ORDER BY slug ASC;
 
 -- name: SoftDeletePluginServers :exec
 -- Soft-deletes all servers belonging to a plugin.
@@ -519,17 +557,14 @@ WHERE p.project_id = @project_id
 ORDER BY t.id, ec.variable_name ASC, ec.header_display_name ASC;
 
 -- name: ListPluginsWithMcpServersForProject :many
--- Plugin generation for mcp_server-keyed entries. A canonical wrapper with no
--- usable endpoint is returned with needs_alias, and the caller resolves its
--- toolset's legacy alias through legacyalias, dropping it when it has none. Each other server resolves to
+-- Plugin generation for mcp_server-keyed entries. Each server resolves to
 -- a single usable endpoint: custom-domain endpoints win over platform
 -- endpoints, then oldest created_at.
 -- Resolving the host inside the selection keeps endpoint choice and URL-host
 -- construction in lockstep, so a dangling custom-domain endpoint is never
 -- picked and emitted as a (wrong) platform URL. A server backed by an
 -- unproxied MCP server never has an mcp_endpoints row, so it's resolved via
--- unproxied_mcp_servers, exposing the vendor's own URL. A built-in server
--- (builtin_backend) is served by Speakeasy itself at its endpoint. Servers
+-- unproxied_mcp_servers, exposing the vendor's own URL. Servers
 -- with neither a usable endpoint nor an unproxied backing are dropped unless
 -- their stored network mode needs fail-closed validation. Private-only
 -- endpoints are picked only from the ingress-pinned namespace; absence blocks
@@ -552,8 +587,6 @@ SELECT
   (s.user_session_issuer_id IS NOT NULL)::bool AS mcp_server_is_oauth,
   COALESCE(ep.slug, '')::text AS endpoint_slug,
   ep.custom_domain AS endpoint_custom_domain,
-  -- legacyalias: drop with AIM-670.
-  (s.id = s.toolset_id AND ep.slug IS NULL AND mts.id IS NOT NULL)::bool AS needs_alias,
   ump.url AS unproxied_url,
   s.network_access_mode,
   COALESCE(private_ep.slug, '') AS private_endpoint_slug,
@@ -597,13 +630,12 @@ LEFT JOIN toolsets envt ON envt.id = (CASE WHEN s.id = s.toolset_id THEN mts.id 
 WHERE p.project_id = @project_id
   AND p.deleted IS FALSE
   AND (COALESCE(cardinality(@plugin_ids::uuid[]), 0) = 0 OR p.id = ANY(@plugin_ids::uuid[]))
-  AND (ep.slug IS NOT NULL OR (s.id = s.toolset_id AND mts.id IS NOT NULL) OR private_ep.slug IS NOT NULL OR ump.url IS NOT NULL OR s.network_access_mode IS NOT NULL)
+  AND (ep.slug IS NOT NULL OR private_ep.slug IS NOT NULL OR ump.url IS NOT NULL OR s.network_access_mode IS NOT NULL)
   AND (
     (s.remote_mcp_server_id IS NOT NULL AND rms.id IS NOT NULL)
     OR (s.tunneled_mcp_server_id IS NOT NULL AND tms.id IS NOT NULL)
     OR (s.toolset_id IS NOT NULL AND mts.id IS NOT NULL)
     OR (s.unproxied_mcp_server_id IS NOT NULL AND ump.id IS NOT NULL)
-    OR s.builtin_backend IS NOT NULL
   )
 ORDER BY p.slug, ps.sort_order ASC;
 
@@ -784,6 +816,12 @@ ORDER BY plugin_id, server_id;
 -- name: GetOrganizationName :one
 SELECT name FROM organization_metadata WHERE id = @id;
 
+-- name: IsOrganizationDisabled :one
+-- Reports whether the organization is disabled. Every publish reads it first,
+-- so a disabled organization's marketplace gets no new commits and no newly
+-- minted plugin API keys.
+SELECT (disabled_at IS NOT NULL)::boolean AS disabled FROM organization_metadata WHERE id = @id;
+
 -- name: IsOrganizationFeatureEnabled :one
 -- Reports whether an organization feature flag is enabled. Mirrors the
 -- productfeatures service's read against organization_features so the generator
@@ -819,7 +857,8 @@ WHERE project_id = @project_id;
 -- ResolvePluginPublishActor. Page before resolving actors; key lookups use
 -- the existing (organization_id, project_id, id) index prefix.
 -- This is a deliberate cross-project sweep, so unlike the tenant-scoped
--- queries it is not constrained to a single project_id.
+-- queries it is not constrained to a single project_id. Projects of disabled
+-- organizations are left out: nothing is published for them.
 WITH candidate_projects AS MATERIALIZED (
   SELECT cp.project_id, p.organization_id
   FROM (
@@ -828,6 +867,7 @@ WITH candidate_projects AS MATERIALIZED (
     SELECT dp.project_id FROM plugins dp WHERE dp.is_default IS TRUE AND dp.deleted IS FALSE AND dp.project_id > @after_project_id
   ) cp
   JOIN projects p ON p.id = cp.project_id AND p.deleted IS FALSE
+  JOIN organization_metadata o ON o.id = p.organization_id AND o.disabled_at IS NULL
   ORDER BY cp.project_id ASC
   LIMIT @result_limit
 )
@@ -917,19 +957,46 @@ SELECT COALESCE(
   ''
 )::text AS user_id;
 
--- name: GetGitHubConnectionByMarketplaceToken :one
--- Resolves a marketplace proxy URL token to the upstream connection. The token
--- is the auth credential — there's no project scope to apply ahead of it.
+-- name: GetGitHubConnectionByMarketplaceTokenHash :one
+-- Resolves a marketplace proxy URL token, by its hash, to the upstream
+-- connection. The token is the auth credential, so there's no project scope to
+-- apply ahead of it.
 SELECT *
 FROM plugin_github_connections
-WHERE marketplace_token = @marketplace_token;
+WHERE marketplace_token_hash = @marketplace_token_hash;
+
+-- name: ResolveGitHubConnectionByMarketplaceToken :one
+-- Resolves a marketplace proxy URL token to the upstream connection by the
+-- token's hash or, until the marketplace token backfill moves it, through the
+-- deprecated plaintext marketplace_token column. One statement reads one
+-- snapshot, so a token the backfill moves during a request still resolves.
+-- plaintext_token reports which form matched. The token is the auth
+-- credential, so there's no project scope to apply ahead of it.
+-- organization_disabled lets the caller refuse a token whose organization is
+-- disabled before minting an installation token. The organization is reached
+-- through the project because the connection's own organization_id is
+-- nullable until its backfill completes.
+SELECT sqlc.embed(plugin_github_connections),
+       (plugin_github_connections.marketplace_token_hash IS NULL)::boolean AS plaintext_token,
+       (om.disabled_at IS NOT NULL)::boolean AS organization_disabled
+FROM plugin_github_connections
+JOIN projects p ON p.id = plugin_github_connections.project_id
+JOIN organization_metadata om ON om.id = p.organization_id
+WHERE (
+       plugin_github_connections.marketplace_token_hash = @marketplace_token_hash
+       OR (
+           plugin_github_connections.marketplace_token_hash IS NULL
+           AND plugin_github_connections.marketplace_token = @marketplace_token::text
+       )
+   )
+LIMIT 1;
 
 -- name: UpsertGitHubConnection :one
--- Inserts or refreshes a project's GitHub connection. The marketplace_token
--- argument is the candidate token to use if no token is currently set; on
--- conflict the existing token is preserved via COALESCE so callers can pass a
--- freshly-generated token on every publish without overwriting prior state.
--- Token rotation goes through a separate query. published_mcp_fingerprints,
+-- Inserts or refreshes a project's GitHub connection. It never writes the
+-- marketplace token. When the connection has no token yet, the publish path
+-- stores one through package marketplacetokens, in the same transaction.
+-- organization_id is the project's organization; an existing value is kept, so
+-- a connection never moves to another organization's key. published_mcp_fingerprints,
 -- published_hooks_version, and published_hooks_config record the per-plugin MCP
 -- content hashes, the hooks generator version, and the hook-output-affecting
 -- config just published; all are always overwritten so subsequent rollout runs
@@ -938,13 +1005,13 @@ WHERE marketplace_token = @marketplace_token;
 -- browser-login toggle). published_hooks_config also records, under
 -- published_marketplace_name, the marketplace name the repo was published under,
 -- which freezes the project's marketplace name.
-INSERT INTO plugin_github_connections (project_id, installation_id, repo_owner, repo_name, marketplace_token, published_mcp_fingerprints, published_hooks_version, published_hooks_config)
-VALUES (@project_id, @installation_id, @repo_owner, @repo_name, @marketplace_token, @published_mcp_fingerprints, @published_hooks_version, @published_hooks_config)
+INSERT INTO plugin_github_connections (project_id, organization_id, installation_id, repo_owner, repo_name, published_mcp_fingerprints, published_hooks_version, published_hooks_config)
+VALUES (@project_id, sqlc.narg('organization_id'), @installation_id, @repo_owner, @repo_name, @published_mcp_fingerprints, @published_hooks_version, @published_hooks_config)
 ON CONFLICT (project_id) DO UPDATE
   SET installation_id = EXCLUDED.installation_id,
+      organization_id = COALESCE(plugin_github_connections.organization_id, EXCLUDED.organization_id),
       repo_owner = EXCLUDED.repo_owner,
       repo_name = EXCLUDED.repo_name,
-      marketplace_token = COALESCE(plugin_github_connections.marketplace_token, EXCLUDED.marketplace_token),
       published_mcp_fingerprints = EXCLUDED.published_mcp_fingerprints,
       published_hooks_version = EXCLUDED.published_hooks_version,
       published_hooks_config = EXCLUDED.published_hooks_config,
@@ -1257,17 +1324,21 @@ ORDER BY p.id;
 
 -- name: ListRoleDeliveryPlugins :many
 -- Organization-scoped role event discovery; locks and writes retain exact project scope.
+-- Only plugins that opted in to automatic server adding take part.
 SELECT p.id, p.project_id
 FROM plugins p JOIN projects project ON project.id = p.project_id
 WHERE p.organization_id = @organization_id AND project.organization_id = @organization_id
   AND p.deleted IS FALSE AND project.deleted IS FALSE
+  AND p.auto_add_servers_enabled IS TRUE
   AND EXISTS (SELECT 1 FROM plugin_assignments a WHERE a.plugin_id = p.id
     AND a.organization_id = @organization_id AND a.principal_urn = @principal_urn)
 ORDER BY p.project_id, p.id;
 
 -- name: ListProjectRoleDeliveryPluginsForUpdate :many
+-- Only plugins that opted in to automatic server adding take part.
 SELECT p.id FROM plugins p
 WHERE p.organization_id = @organization_id AND p.project_id = @project_id AND p.deleted IS FALSE
+  AND p.auto_add_servers_enabled IS TRUE
   AND EXISTS (SELECT 1 FROM plugin_assignments a WHERE a.plugin_id = p.id AND a.organization_id = @organization_id
     AND (a.principal_urn LIKE 'role:organization:%' OR a.principal_urn LIKE 'role:global:%'))
 ORDER BY p.id FOR UPDATE OF p;
@@ -1374,3 +1445,105 @@ WHERE ps.id = @id AND ps.plugin_id = @plugin_id AND ps.deleted IS FALSE
   AND project.id = p.project_id AND project.organization_id = @organization_id
   AND project.deleted IS FALSE
 RETURNING ps.id, ps.plugin_id, ps.project_id, ps.mcp_server_id, ps.meta_mcp_server_id, ps.display_name, ps.policy, ps.sort_order, ps.created_at, ps.updated_at, ps.deleted_at, ps.deleted;
+
+-- name: CountLiveMCPEndpointsForMetaMCPServerFixture :one
+SELECT count(*) FROM mcp_endpoints WHERE meta_mcp_server_id = @meta_mcp_server_id::uuid AND deleted IS FALSE;
+
+-- name: ActivateCustomDomainWithNameFixture :execrows
+-- Test fixture: makes a domain addressable without exercising domain provisioning.
+UPDATE custom_domains SET domain = @domain, verified = TRUE, activated = TRUE WHERE id = @id;
+
+-- name: ActivateCustomDomainFixture :exec
+-- Test fixture: makes a domain addressable without exercising domain provisioning.
+UPDATE custom_domains SET verified = TRUE, activated = TRUE WHERE id = @id;
+
+-- name: SetMCPEndpointDomainRootFixture :execrows
+-- Test fixture: gateway root endpoints are not supported by the public root setter yet.
+UPDATE mcp_endpoints SET is_domain_root = TRUE WHERE id = @id;
+
+-- name: DeletePluginAssignmentFixture :exec
+DELETE FROM plugin_assignments WHERE plugin_id = @plugin_id AND principal_urn = @principal_urn;
+
+-- name: SetMetaMCPServerUserSessionIssuerFixture :execrows
+-- Test fixture: a NULL issuer models a gateway whose required issuer disappeared after attachment.
+UPDATE meta_mcp_servers SET user_session_issuer_id = sqlc.narg(user_session_issuer_id) WHERE id = @id;
+
+-- name: ClearPublishedMCPFingerprintsFixture :exec
+-- Test fixture: models a pre-fingerprint publication without changing the last-published timestamp.
+UPDATE plugin_github_connections SET published_mcp_fingerprints = NULL WHERE project_id = @project_id;
+
+-- name: SoftDeleteToolsetVersionFixture :exec
+-- Test fixture: no production API soft-deletes an individual historical version.
+UPDATE toolset_versions SET deleted_at = clock_timestamp() WHERE toolset_id = @toolset_id AND version = @version;
+
+-- name: LockPluginForAssignments :one
+-- Locks one exact live plugin. Dashboard and Platform MCP assignment writes
+-- share this lock so concurrent replacements are serialized.
+SELECT id, organization_id, project_id, name, slug, description, is_default, auto_created, auto_add_servers_enabled, created_at, updated_at, deleted_at, deleted
+FROM plugins
+WHERE id = @id
+  AND organization_id = @organization_id
+  AND project_id = @project_id
+  AND deleted IS FALSE
+FOR UPDATE;
+
+-- name: ListOrganizationMarketplaceProjectsPage :many
+SELECT c.project_id
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id
+WHERE p.organization_id = @organization_id
+  AND p.deleted IS FALSE
+  AND c.project_id > @cursor
+ORDER BY c.project_id ASC
+LIMIT @page_limit;
+
+-- name: ProjectHasMarketplaceConnection :one
+SELECT EXISTS (
+  SELECT 1
+  FROM plugin_github_connections c
+  JOIN projects p ON p.id = c.project_id
+  WHERE c.project_id = @project_id
+    AND p.organization_id = @organization_id
+    AND p.deleted IS FALSE
+);
+
+-- name: GatewayDistributedToPrincipal :one
+-- Whether a live plugin in the project attaches the gateway and is assigned
+-- to the principal.
+SELECT EXISTS (
+  SELECT 1 FROM plugin_servers ps
+  JOIN plugins p ON p.id = ps.plugin_id AND p.organization_id = @organization_id AND p.project_id = @project_id AND p.deleted IS FALSE
+  JOIN plugin_assignments pa ON pa.plugin_id = p.id AND pa.organization_id = p.organization_id AND pa.principal_urn = @principal_urn
+  WHERE ps.meta_mcp_server_id = @gateway_id AND ps.deleted IS FALSE
+);
+
+-- name: GetPluginGatewayNetworkAccessMode :one
+SELECT g.network_access_mode
+FROM meta_mcp_servers g
+JOIN plugins p ON p.organization_id = g.organization_id AND p.project_id = g.project_id AND p.deleted IS FALSE
+WHERE p.id = @plugin_id
+  AND g.id = @gateway_id
+  AND g.organization_id = @organization_id
+  AND g.project_id = @project_id
+  AND g.deleted IS FALSE;
+
+-- name: ListPluginGatewayNetworkAccessModes :many
+SELECT g.network_access_mode
+FROM plugin_servers ps
+JOIN plugins p ON p.id = ps.plugin_id AND p.organization_id = @organization_id AND p.project_id = @project_id AND p.deleted IS FALSE
+JOIN meta_mcp_servers g ON g.id = ps.meta_mcp_server_id AND g.organization_id = p.organization_id AND g.project_id = p.project_id AND g.deleted IS FALSE
+WHERE ps.plugin_id = @plugin_id
+  AND ps.deleted IS FALSE
+  AND g.visibility <> 'disabled';
+
+-- name: ListCompletePluginAudience :many
+SELECT assignment.principal_urn
+FROM plugin_assignments AS assignment
+JOIN plugins AS plugin
+  ON plugin.id = assignment.plugin_id
+ AND plugin.organization_id = assignment.organization_id
+ AND plugin.deleted IS FALSE
+WHERE assignment.plugin_id = @plugin_id
+  AND assignment.organization_id = @organization_id
+  AND plugin.project_id = @project_id
+ORDER BY assignment.principal_urn;

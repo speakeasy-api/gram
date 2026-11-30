@@ -1,6 +1,12 @@
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import type { FeatureFlagResult } from "@/hooks/useFeatureFlag";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +26,14 @@ const state = vi.hoisted(() => ({
   picker: vi.fn(),
 }));
 
+// The request button looks up the viewer's pending access requests when the
+// rollout is on.
+vi.mock("@gram/client/react-query/accessRequests.js", () => ({
+  useAccessRequests: () => ({
+    data: { requests: [] },
+    refetch: () => Promise.resolve(),
+  }),
+}));
 vi.mock("@/components/page-layout", () => {
   const Section = ({ children }: { children: ReactNode }) => (
     <section>{children}</section>
@@ -33,6 +47,7 @@ vi.mock("@/components/page-layout", () => {
         CTA: Section,
       }),
     },
+    useInPageFrame: () => true,
   };
 });
 vi.mock("@/hooks/useFeatureFlag", () => ({
@@ -42,6 +57,15 @@ vi.mock("@/contexts/Auth", () => ({
   useSession: () => ({ session: "session-a" }),
   useProject: () => ({ id: "project-a", slug: "project-a" }),
   useOrganization: () => ({ id: "org-a" }),
+}));
+vi.mock("@/hooks/useScopeCatalogue", () => ({
+  useScopeCatalogue: () => ({
+    catalogue: new Map(),
+    tasks: [],
+    isLoading: false,
+    isError: false,
+    refetch: () => {},
+  }),
 }));
 vi.mock("@/hooks/useRBAC", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/hooks/useRBAC")>();
@@ -72,15 +96,8 @@ vi.mock("@/hooks/useRBAC", async (importOriginal) => {
 vi.mock("@gram/client/react-query/requestAccess.js", () => ({
   useRequestAccessMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
-vi.mock("@/routes", () => ({
-  useRoutes: () => ({
-    skills: { detail: { href: (id: string) => `/skills/${id}` } },
-    mcp: {
-      details: {
-        overview: { href: (slug: string) => `/mcp/${slug}/overview` },
-      },
-    },
-  }),
+vi.mock("@/contexts/Sdk", () => ({
+  useSlugs: () => ({ orgSlug: "org", projectSlug: "project" }),
 }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("@gram/client/react-query/skillLinks.js", () => ({
@@ -258,7 +275,7 @@ describe("MCPSkillsTab", () => {
     state.grants = [readSkills, writeServer];
     state.links.mockReturnValue(infinite([{ result: { links: [] } }]));
     renderTab();
-    expect(screen.getByText("No skills served yet")).toBeDefined();
+    expect(screen.getByText("Give connected agents skills")).toBeDefined();
     expect(screen.getByText("Add skill")).toBeDefined();
   });
 
@@ -289,7 +306,7 @@ describe("MCPSkillsTabRoute", () => {
       <MCPSkillsTabRoute mcpServer={mcpServer} mcpServerSlug="toolset-a" />,
     );
     expect(screen.getByTestId("navigate").textContent).toBe(
-      "/mcp/toolset-a/overview",
+      "/org/projects/project/mcp/toolset-a/overview",
     );
     expect(state.links).not.toHaveBeenCalled();
   });
@@ -301,7 +318,11 @@ describe("MCPSkillsTabRoute", () => {
     renderTab(
       <MCPSkillsTabRoute mcpServer={mcpServer} mcpServerSlug="toolset-a" />,
     );
-    expect(screen.getByText("Access restricted")).toBeDefined();
+    expect(
+      within(screen.getByRole("alert")).getByRole("heading", {
+        name: "You don't have access to this page",
+      }),
+    ).toBeDefined();
     expect(state.links).not.toHaveBeenCalled();
   });
 

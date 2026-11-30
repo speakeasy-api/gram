@@ -14,6 +14,7 @@ import {
   safeBase64Encode,
 } from "./observeFilterUtils";
 import { DEFAULT_HOOK_TYPES, VALID_HOOK_TYPES } from "./observeFilterConstants";
+import { minuteAlignedRange } from "./useDateRangeFilter";
 import type {
   ObserveStatusFilterValue,
   ObserveTypeFilterValue,
@@ -181,6 +182,20 @@ function useObserveFiltersImpl<
     [updateSearchParams],
   );
 
+  // The calendar hands back the final day's midnight, which as a `to` drops
+  // that whole day: "Nov 16 – Nov 17" would list Nov 16 alone. Run the range
+  // to the last instant of the final day instead, or to now when that day is
+  // today, so the window is the days the picker names.
+  const setCalendarRangeParam = useCallback(
+    (from: Date, lastDay: Date) => {
+      const nextDay = new Date(lastDay);
+      nextDay.setDate(nextDay.getDate() + 1);
+      const to = new Date(Math.min(nextDay.getTime() - 1, Date.now()));
+      setCustomRangeParam(from, to);
+    },
+    [setCustomRangeParam],
+  );
+
   // Dragging across a chart is the same act as picking a custom range, and
   // both observe surfaces do it, so the label formatting lives here rather
   // than being written out again next to each chart.
@@ -199,14 +214,10 @@ function useObserveFiltersImpl<
   // every mount — and therefore a different react-query key, so a drill-down
   // from Insights into Logs would refetch what the other page already holds.
   // Quantizing to the minute is what makes the two pages agree.
-  const { from, to } = useMemo(() => {
-    if (customRange) return customRange;
-    const range = getPresetRange(dateRange);
-    return {
-      from: new Date(Math.floor(range.from.getTime() / 60_000) * 60_000),
-      to: new Date(Math.ceil(range.to.getTime() / 60_000) * 60_000),
-    };
-  }, [customRange, dateRange]);
+  const { from, to } = useMemo(
+    () => customRange ?? minuteAlignedRange(getPresetRange(dateRange)),
+    [customRange, dateRange],
+  );
 
   const logFilters = useMemo(
     () => buildLogFilters(activeFilters, roleEmails),
@@ -475,6 +486,7 @@ function useObserveFiltersImpl<
     handleHookTypesChange,
     setDateRangeParam,
     setCustomRangeParam,
+    setCalendarRangeParam,
     setRangeFromBrush,
     clearCustomRange,
     selectedRoleIds,

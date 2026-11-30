@@ -53,7 +53,7 @@ export type DetachServerClientAssociationMutationError =
  * detachServerClientAssociation remoteSessions
  *
  * @remarks
- * Remove one MCP server's association with an upstream OAuth client. The client and its associations with other servers are untouched. When the server is the only consumer of its user session issuer, the association follows the issuer's client binding and is refused here with a conflict: turn off User Identity on the server instead. Requires mcp:write on the server.
+ * Remove one MCP server's association with an upstream OAuth client. The client, its issuer bindings, and its associations with other servers are untouched. Derived auth client links are synchronized; administrator-owned typed links are untouched. A hosted server that requires upstream authentication remains configured to require it and needs a replacement registration before it can use upstream OAuth. Requires mcp:write on the server.
  */
 export function useDetachServerClientAssociationMutation(
   options?: MutationHookOptions<

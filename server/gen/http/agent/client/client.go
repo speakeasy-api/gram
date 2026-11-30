@@ -11,6 +11,7 @@ import (
 	"context"
 	"net/http"
 
+	agent "github.com/speakeasy-api/gram/server/gen/agent"
 	goahttp "goa.design/goa/v3/http"
 	goa "goa.design/goa/v3/pkg"
 )
@@ -24,6 +25,10 @@ type Client struct {
 	// GetMyConnections Doer is the HTTP client used to make requests to the
 	// getMyConnections endpoint.
 	GetMyConnectionsDoer goahttp.Doer
+
+	// GetClaudeObservabilityPlugin Doer is the HTTP client used to make requests
+	// to the getClaudeObservabilityPlugin endpoint.
+	GetClaudeObservabilityPluginDoer goahttp.Doer
 
 	// HideMcpServer Doer is the HTTP client used to make requests to the
 	// hideMcpServer endpoint.
@@ -73,9 +78,25 @@ type Client struct {
 	// endpoint.
 	ReportStateDoer goahttp.Doer
 
+	// ReportCrash Doer is the HTTP client used to make requests to the reportCrash
+	// endpoint.
+	ReportCrashDoer goahttp.Doer
+
 	// CreateSessionHandoff Doer is the HTTP client used to make requests to the
 	// createSessionHandoff endpoint.
 	CreateSessionHandoffDoer goahttp.Doer
+
+	// ListPendingAccessRequests Doer is the HTTP client used to make requests to
+	// the listPendingAccessRequests endpoint.
+	ListPendingAccessRequestsDoer goahttp.Doer
+
+	// ListRequestableAccess Doer is the HTTP client used to make requests to the
+	// listRequestableAccess endpoint.
+	ListRequestableAccessDoer goahttp.Doer
+
+	// RequestAccess Doer is the HTTP client used to make requests to the
+	// requestAccess endpoint.
+	RequestAccessDoer goahttp.Doer
 
 	// RestoreResponseBody controls whether the response bodies are reset after
 	// decoding so they can be read again.
@@ -97,26 +118,31 @@ func NewClient(
 	restoreBody bool,
 ) *Client {
 	return &Client{
-		GetPluginsDoer:           doer,
-		GetMyConnectionsDoer:     doer,
-		HideMcpServerDoer:        doer,
-		UnhideMcpServerDoer:      doer,
-		ListSyncedUsersDoer:      doer,
-		GetConfigurationDoer:     doer,
-		UpdateConfigurationDoer:  doer,
-		ListAiScanTargetsDoer:    doer,
-		UpsertAiScanTargetDoer:   doer,
-		DeleteAiScanTargetDoer:   doer,
-		GetSessionMetaDoer:       doer,
-		ReportSessionMovedDoer:   doer,
-		ReportAIScanDoer:         doer,
-		ReportStateDoer:          doer,
-		CreateSessionHandoffDoer: doer,
-		RestoreResponseBody:      restoreBody,
-		scheme:                   scheme,
-		host:                     host,
-		decoder:                  dec,
-		encoder:                  enc,
+		GetPluginsDoer:                   doer,
+		GetMyConnectionsDoer:             doer,
+		GetClaudeObservabilityPluginDoer: doer,
+		HideMcpServerDoer:                doer,
+		UnhideMcpServerDoer:              doer,
+		ListSyncedUsersDoer:              doer,
+		GetConfigurationDoer:             doer,
+		UpdateConfigurationDoer:          doer,
+		ListAiScanTargetsDoer:            doer,
+		UpsertAiScanTargetDoer:           doer,
+		DeleteAiScanTargetDoer:           doer,
+		GetSessionMetaDoer:               doer,
+		ReportSessionMovedDoer:           doer,
+		ReportAIScanDoer:                 doer,
+		ReportStateDoer:                  doer,
+		ReportCrashDoer:                  doer,
+		CreateSessionHandoffDoer:         doer,
+		ListPendingAccessRequestsDoer:    doer,
+		ListRequestableAccessDoer:        doer,
+		RequestAccessDoer:                doer,
+		RestoreResponseBody:              restoreBody,
+		scheme:                           scheme,
+		host:                             host,
+		decoder:                          dec,
+		encoder:                          enc,
 	}
 }
 
@@ -165,6 +191,35 @@ func (c *Client) GetMyConnections() goa.Endpoint {
 			return nil, goahttp.ErrRequestError("agent", "getMyConnections", err)
 		}
 		return decodeResponse(resp)
+	}
+}
+
+// GetClaudeObservabilityPlugin returns an endpoint that makes HTTP requests to
+// the agent service getClaudeObservabilityPlugin server.
+func (c *Client) GetClaudeObservabilityPlugin() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetClaudeObservabilityPluginRequest(c.encoder)
+		decodeResponse = DecodeGetClaudeObservabilityPluginResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetClaudeObservabilityPluginRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetClaudeObservabilityPluginDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("agent", "getClaudeObservabilityPlugin", err)
+		}
+		res, err := decodeResponse(resp)
+		if err != nil {
+			resp.Body.Close()
+			return nil, err
+		}
+		return &agent.GetClaudeObservabilityPluginResponseData{Result: res.(*agent.GetClaudeObservabilityPluginResult), Body: resp.Body}, nil
 	}
 }
 
@@ -456,6 +511,30 @@ func (c *Client) ReportState() goa.Endpoint {
 	}
 }
 
+// ReportCrash returns an endpoint that makes HTTP requests to the agent
+// service reportCrash server.
+func (c *Client) ReportCrash() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeReportCrashRequest(c.encoder)
+		decodeResponse = DecodeReportCrashResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildReportCrashRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ReportCrashDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("agent", "reportCrash", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
 // CreateSessionHandoff returns an endpoint that makes HTTP requests to the
 // agent service createSessionHandoff server.
 func (c *Client) CreateSessionHandoff() goa.Endpoint {
@@ -475,6 +554,78 @@ func (c *Client) CreateSessionHandoff() goa.Endpoint {
 		resp, err := c.CreateSessionHandoffDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("agent", "createSessionHandoff", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListPendingAccessRequests returns an endpoint that makes HTTP requests to
+// the agent service listPendingAccessRequests server.
+func (c *Client) ListPendingAccessRequests() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListPendingAccessRequestsRequest(c.encoder)
+		decodeResponse = DecodeListPendingAccessRequestsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListPendingAccessRequestsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListPendingAccessRequestsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("agent", "listPendingAccessRequests", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListRequestableAccess returns an endpoint that makes HTTP requests to the
+// agent service listRequestableAccess server.
+func (c *Client) ListRequestableAccess() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListRequestableAccessRequest(c.encoder)
+		decodeResponse = DecodeListRequestableAccessResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListRequestableAccessRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListRequestableAccessDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("agent", "listRequestableAccess", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RequestAccess returns an endpoint that makes HTTP requests to the agent
+// service requestAccess server.
+func (c *Client) RequestAccess() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRequestAccessRequest(c.encoder)
+		decodeResponse = DecodeRequestAccessResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRequestAccessRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RequestAccessDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("agent", "requestAccess", err)
 		}
 		return decodeResponse(resp)
 	}

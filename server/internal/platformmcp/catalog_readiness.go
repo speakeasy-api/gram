@@ -1,4 +1,4 @@
-//nolint:exhaustruct,wrapcheck // Readiness probes intentionally omit documented optional fields and preserve typed errors.
+//nolint:exhaustruct_v5,wrapcheck // Readiness probes intentionally omit documented optional fields and preserve typed errors.
 package platformmcp
 
 import (
@@ -18,9 +18,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
@@ -30,6 +34,10 @@ import (
 )
 
 const (
+	// Bound paginated discovery even when an upstream repeats or invents cursors.
+	catalogProbeMaxPages = 100
+	// Leave headroom above catalog server sizes while bounding accumulated results.
+	catalogProbeMaxTools    = 10000
 	catalogProbeTimeout     = 15 * time.Second
 	catalogProbeMaxResponse = 1 << 20
 	catalogReadinessTTL     = time.Minute
@@ -74,6 +82,10 @@ type IdentityChainingReadiness struct {
 // chaining serves the upstream without one. ok is false when chaining does not
 // serve it.
 func ResolveIdentityChainingReadiness(ctx context.Context, governor IdentityChainingGovernor, organizationID, userID string, projectID, userSessionIssuerID uuid.UUID, upstreamResource string) (IdentityChainingReadiness, bool) {
+	return resolveIdentityChainingReadiness(ctx, governor, organizationID, userID, projectID, userSessionIssuerID, upstreamResource, uuid.NullUUID{})
+}
+
+func resolveIdentityChainingReadiness(ctx context.Context, governor IdentityChainingGovernor, organizationID, userID string, projectID, userSessionIssuerID uuid.UUID, upstreamResource string, clientID uuid.NullUUID) (IdentityChainingReadiness, bool) {
 	var none IdentityChainingReadiness
 	if governor == nil {
 		return none, false
@@ -82,6 +94,7 @@ func ResolveIdentityChainingReadiness(ctx context.Context, governor IdentityChai
 	if !ok {
 		return none, false
 	}
+	req.RemoteSessionClientID = clientID
 	issuer, served := governor.Serves(ctx, req)
 	if !served || issuer == uuid.Nil {
 		return none, false
@@ -97,7 +110,7 @@ func ResolveIdentityChainingReadiness(ctx context.Context, governor IdentityChai
 // normal runtime. Its inputs come exclusively from a lifecycle-owned
 // registration, never from an MCP caller.
 type CatalogReadinessProber interface {
-	ProbeCatalogReadiness(ctx context.Context, principal Principal, projectID, registrationID, remoteMCPServerID, userSessionIssuerID, connectionID, generation uuid.UUID) (ProviderReadinessProbeResult, error)
+	ProbeCatalogReadiness(ctx context.Context, principal Principal, projectID, registrationID, mcpServerID, remoteMCPServerID, userSessionIssuerID, connectionID, generation uuid.UUID) (ProviderReadinessProbeResult, error)
 }
 
 // RemoteMCPReadinessProber is the generic browser-catalogue readiness path. It
@@ -111,10 +124,16 @@ type RemoteMCPReadinessProber struct {
 	policy   *guardian.Policy
 	sessions *remotesessions.ChallengeManager
 	chaining IdentityChainingGovernor
+
+	// aiCatalog names the admitted client app in connection attribution.
+	aiCatalog *aivendors.Store
 }
 
-func NewRemoteMCPReadinessProber(logger *slog.Logger, db *pgxpool.Pool, enc *encryption.Client, policy *guardian.Policy, sessions *remotesessions.ChallengeManager) *RemoteMCPReadinessProber {
-	return &RemoteMCPReadinessProber{logger: logger, db: db, enc: enc, policy: policy, sessions: sessions, chaining: nil}
+func NewRemoteMCPReadinessProber(aiCatalog *aivendors.Store, logger *slog.Logger, db *pgxpool.Pool, enc *encryption.Client, policy *guardian.Policy, sessions *remotesessions.ChallengeManager) *RemoteMCPReadinessProber {
+	if aiCatalog == nil {
+		panic("platformmcp: readiness prober requires an AI client catalog store")
+	}
+	return &RemoteMCPReadinessProber{logger: logger, db: db, enc: enc, policy: policy, sessions: sessions, chaining: nil, aiCatalog: aiCatalog}
 }
 
 // WithIdentityChaining judges upstreams without an interactive session by
@@ -127,8 +146,8 @@ func (p *RemoteMCPReadinessProber) WithIdentityChaining(governor IdentityChainin
 	return p
 }
 
-func (p *RemoteMCPReadinessProber) ProbeCatalogReadiness(ctx context.Context, principal Principal, projectID, registrationID, remoteMCPServerID, userSessionIssuerID, connectionID, generation uuid.UUID) (ProviderReadinessProbeResult, error) {
-	if p == nil || p.db == nil || p.enc == nil || p.policy == nil || p.sessions == nil || principal.UserID == "" || principal.OrganizationID == "" || projectID == uuid.Nil || registrationID == uuid.Nil || remoteMCPServerID == uuid.Nil || userSessionIssuerID == uuid.Nil || connectionID == uuid.Nil || generation == uuid.Nil {
+func (p *RemoteMCPReadinessProber) ProbeCatalogReadiness(ctx context.Context, principal Principal, projectID, registrationID, mcpServerID, remoteMCPServerID, userSessionIssuerID, connectionID, generation uuid.UUID) (ProviderReadinessProbeResult, error) {
+	if p == nil || p.db == nil || p.enc == nil || p.policy == nil || p.sessions == nil || principal.UserID == "" || principal.OrganizationID == "" || projectID == uuid.Nil || registrationID == uuid.Nil || mcpServerID == uuid.Nil || remoteMCPServerID == uuid.Nil || userSessionIssuerID == uuid.Nil || connectionID == uuid.Nil || generation == uuid.Nil {
 		return ProviderReadinessProbeResult{}, ErrReadinessInvalid
 	}
 	if _, err := projectsrepo.New(p.db).GetProjectByIDAndOrganizationID(ctx, projectsrepo.GetProjectByIDAndOrganizationIDParams{ID: projectID, OrganizationID: principal.OrganizationID}); err != nil {
@@ -147,6 +166,9 @@ func (p *RemoteMCPReadinessProber) ProbeCatalogReadiness(ctx context.Context, pr
 	if remote.TransportType != "streamable-http" || !validCatalogReadinessURL(remote.Url) {
 		return ProviderReadinessProbeResult{}, ErrReadinessInvalid
 	}
+	if err := validateRemoteOfferTarget(ctx, p.db, projectID, mcpServerID, remoteMCPServerID, userSessionIssuerID); err != nil {
+		return ProviderReadinessProbeResult{}, err
+	}
 	headers, err := p.loadHeaders(ctx, remote.ID)
 	if err != nil {
 		return ProviderReadinessProbeResult{}, fmt.Errorf("load registered Remote MCP headers: %w", err)
@@ -160,13 +182,13 @@ func (p *RemoteMCPReadinessProber) ProbeCatalogReadiness(ctx context.Context, pr
 		}
 	}
 
-	clients, err := p.sessions.ListClients(ctx, projectID, principal.OrganizationID, userSessionIssuerID)
+	clients, incomplete, err := p.offeredRegistrations(ctx, principal.OrganizationID, projectID, mcpServerID, []string{authz.AuthClientTypeRemoteSession, authz.AuthClientTypeServiceAccount, authz.AuthClientTypeEMA})
 	if err != nil {
-		return ProviderReadinessProbeResult{}, fmt.Errorf("list configured upstream identity providers: %w", err)
+		return ProviderReadinessProbeResult{}, err
 	}
 	if len(clients) == 0 {
-		if chained, ok := ResolveIdentityChainingReadiness(ctx, p.chaining, principal.OrganizationID, principal.UserID, projectID, userSessionIssuerID, remote.Url); ok {
-			return p.result(principal, registrationID, chained.State, chained.EvidenceCode, remotesessions.ResolvedAuthorization{RemoteSessionIssuerID: chained.RemoteSessionIssuerID}, chained.Absence), nil
+		if incomplete {
+			return p.result(principal, registrationID, ReadinessNeedsConfiguration, "upstream_identity_provider_not_configured", remotesessions.ResolvedAuthorization{}, "no_client"), nil
 		}
 		state, evidence := p.probe(ctx, remote.Url, headers, "")
 		if state == ReadinessUnauthorized {
@@ -174,21 +196,58 @@ func (p *RemoteMCPReadinessProber) ProbeCatalogReadiness(ctx context.Context, pr
 		}
 		return p.result(principal, registrationID, state, evidence, remotesessions.ResolvedAuthorization{}, "anonymous"), nil
 	}
-	if len(clients) != 1 {
-		return p.result(principal, registrationID, ReadinessNeedsConfiguration, "multiple_upstream_identity_providers", remotesessions.ResolvedAuthorization{}, "no_client"), nil
+	subject := urn.NewUserSubject(principal.UserID)
+	app := mcpconnectionattempts.AppOf(p.aiCatalog.SnapshotFor(ctx), principal.ClientID, mcpconnectionattempts.ClientIDAdmitted)
+	var authorization remotesessions.ResolvedAuthorization
+	chosen := clients[0]
+	// A server may offer several registrations for its callers to choose
+	// among; the caller is ready through the first that yields a credential,
+	// and the first registration's failure is reported when none does.
+	var firstErr error
+	for i, client := range clients {
+		tokens, resolveErr := p.sessions.ResolveAuthClientAccessTokens(ctx, remotesessions.AuthClientTokenRequest{ProjectID: projectID, OrganizationID: principal.OrganizationID, UserSessionIssuerID: userSessionIssuerID, Subject: subject, RegistrationID: client.ID, SkipUnusable: false, Attribution: remotesessions.RefreshIn(mcpconnectionattempts.ProviderSessionScope(principal.OrganizationID, projectID, app))})
+		token := tokens[client.RemoteSessionIssuerID]
+		if resolveErr == nil && token.Token == "" {
+			resolveErr = remotesessions.ErrNoValidToken
+		}
+		if i == 0 {
+			firstErr = resolveErr
+		}
+		if resolveErr == nil {
+			chosen = client
+			authorization = remotesessions.ResolvedAuthorization{AccessToken: token.Token, RemoteSessionID: token.RemoteSessionID, RemoteSessionUpdatedAt: token.RemoteSessionUpdatedAt, RemoteSessionClientID: client.ID, RemoteSessionIssuerID: client.RemoteSessionIssuerID, CredentialOwner: token.CredentialOwner}
+			break
+		}
 	}
-	authorization, err := p.sessions.ResolveAuthorization(ctx, projectID, principal.OrganizationID, userSessionIssuerID, clients[0].RemoteSessionIssuerID, urn.NewUserSubject(principal.UserID), remote.Url)
-	if errors.Is(err, remotesessions.ErrNoRemoteSessionClientBinding) {
-		return p.result(principal, registrationID, ReadinessNeedsConfiguration, "upstream_identity_provider_not_configured", remotesessions.ResolvedAuthorization{RemoteSessionIssuerID: clients[0].RemoteSessionIssuerID}, "no_client"), nil
+	if authorization.AccessToken == "" {
+		err = firstErr
+	}
+	if errors.Is(err, remotesessions.ErrNoRemoteSessionClientBinding) || errors.Is(err, remotesessions.ErrChosenClientUnbound) {
+		return p.result(principal, registrationID, ReadinessNeedsConfiguration, "upstream_identity_provider_not_configured", remotesessions.ResolvedAuthorization{RemoteSessionIssuerID: chosen.RemoteSessionIssuerID}, "no_client"), nil
 	}
 	if state, evidence, ok := ClientCredentialReadiness(err); ok {
-		return p.result(principal, registrationID, state, evidence, remotesessions.ResolvedAuthorization{RemoteSessionIssuerID: clients[0].RemoteSessionIssuerID}, "no_session"), nil
+		return p.result(principal, registrationID, state, evidence, remotesessions.ResolvedAuthorization{RemoteSessionIssuerID: chosen.RemoteSessionIssuerID}, "no_session"), nil
 	}
 	if errors.Is(err, remotesessions.ErrNoValidToken) {
-		if chained, ok := ResolveIdentityChainingReadiness(ctx, p.chaining, principal.OrganizationID, principal.UserID, projectID, userSessionIssuerID, remote.Url); ok {
-			return p.result(principal, registrationID, chained.State, chained.EvidenceCode, remotesessions.ResolvedAuthorization{RemoteSessionIssuerID: chained.RemoteSessionIssuerID}, chained.Absence), nil
+		var firstConfigured *IdentityChainingReadiness
+		var firstClientID uuid.UUID
+		for _, client := range clients {
+			chained, ok := resolveIdentityChainingReadiness(ctx, p.chaining, principal.OrganizationID, principal.UserID, projectID, userSessionIssuerID, remote.Url, conv.ToNullUUID(client.ID))
+			if !ok {
+				continue
+			}
+			if chained.State == ReadinessReady {
+				return p.result(principal, registrationID, chained.State, chained.EvidenceCode, remotesessions.ResolvedAuthorization{RemoteSessionClientID: client.ID, RemoteSessionIssuerID: chained.RemoteSessionIssuerID}, chained.Absence), nil
+			}
+			if firstConfigured == nil {
+				firstConfigured = &chained
+				firstClientID = client.ID
+			}
 		}
-		return p.result(principal, registrationID, ReadinessNeedsGramAuthorization, "upstream_authorization_required", remotesessions.ResolvedAuthorization{RemoteSessionIssuerID: clients[0].RemoteSessionIssuerID}, "no_session"), nil
+		if firstConfigured != nil {
+			return p.result(principal, registrationID, firstConfigured.State, firstConfigured.EvidenceCode, remotesessions.ResolvedAuthorization{RemoteSessionClientID: firstClientID, RemoteSessionIssuerID: firstConfigured.RemoteSessionIssuerID}, firstConfigured.Absence), nil
+		}
+		return p.result(principal, registrationID, ReadinessNeedsGramAuthorization, "upstream_authorization_required", remotesessions.ResolvedAuthorization{RemoteSessionIssuerID: chosen.RemoteSessionIssuerID}, "no_session"), nil
 	}
 	if err != nil {
 		return ProviderReadinessProbeResult{}, fmt.Errorf("resolve registered Remote MCP authorization: %w", err)
@@ -227,6 +286,11 @@ func (p *RemoteMCPReadinessProber) result(principal Principal, registrationID uu
 }
 
 func (p *RemoteMCPReadinessProber) probe(ctx context.Context, remoteURL string, headers []remotemcprepo.RemoteMcpServerHeader, token string) (ReadinessState, string) {
+	state, evidence, _ := p.probeTools(ctx, remoteURL, headers, token)
+	return state, evidence
+}
+
+func (p *RemoteMCPReadinessProber) probeTools(ctx context.Context, remoteURL string, headers []remotemcprepo.RemoteMcpServerHeader, token string) (ReadinessState, string, int) {
 	ctx, cancel := context.WithTimeout(ctx, catalogProbeTimeout)
 	defer cancel()
 	httpClient := p.policy.Client(guardian.WithInternalCatalog())
@@ -252,13 +316,33 @@ func (p *RemoteMCPReadinessProber) probe(ctx context.Context, remoteURL string, 
 	// negative value disables retries so one probe is one attempt.
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: remoteURL, HTTPClient: httpClient, MaxRetries: -1, DisableStandaloneSSE: true}, nil)
 	if err != nil {
-		return p.probeFailure(ctx, remoteURL, err, roundTripper, catalogProbeStageInitialize)
+		state, evidence := p.probeFailure(ctx, remoteURL, err, roundTripper, catalogProbeStageInitialize)
+		return state, evidence, 0
 	}
 	defer o11y.NoLogDefer(session.Close)
-	if _, err := session.ListTools(ctx, nil); err != nil {
-		return p.probeFailure(ctx, remoteURL, err, roundTripper, catalogProbeStageToolsList)
+	count := 0
+	cursor := ""
+	seen := make(map[string]bool)
+	for range catalogProbeMaxPages {
+		tools, err := session.ListTools(ctx, &mcp.ListToolsParams{Cursor: cursor, Meta: nil})
+		if err != nil {
+			state, evidence := p.probeFailure(ctx, remoteURL, err, roundTripper, catalogProbeStageToolsList)
+			return state, evidence, 0
+		}
+		count += len(tools.Tools)
+		if count > catalogProbeMaxTools {
+			return ReadinessDegraded, "tools_list_limit_exceeded", 0
+		}
+		if tools.NextCursor == "" {
+			return ReadinessReady, "tools_list_ok", count
+		}
+		if seen[tools.NextCursor] {
+			return ReadinessDegraded, "tools_list_cursor_repeated", 0
+		}
+		cursor = tools.NextCursor
+		seen[cursor] = true
 	}
-	return ReadinessReady, "tools_list_ok"
+	return ReadinessDegraded, "tools_list_limit_exceeded", 0
 }
 
 // probeFailure classifies a failed probe and logs the underlying error. The

@@ -2,6 +2,7 @@ package oauthui_test
 
 import (
 	"context"
+	stdhtml "html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/speakeasy-api/gram/server/internal/consentpage"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthtest"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
@@ -136,7 +138,7 @@ func TestAuthorizationErrorPageNamesUnknownClientAndServerGenerically(t *testing
 	body := response.Body.String()
 	require.Contains(t, body, "Your MCP client")
 	require.Contains(t, body, "this MCP server")
-	require.NotContains(t, body, ">Reference<")
+	require.NotContains(t, body, ">Trace ID<")
 }
 
 func TestAuthorizationErrorPageCopiesTechnicalDetailsAsPlainText(t *testing.T) {
@@ -159,7 +161,7 @@ func TestAuthorizationErrorPageCopiesTechnicalDetailsAsPlainText(t *testing.T) {
 	}
 	require.Equal(t, strings.Join([]string{
 		"Speakeasy authorization error",
-		"Reference: " + traceID.String(),
+		"Trace ID: " + traceID.String(),
 		"Time: " + strings.SplitN(strings.SplitN(copied, "Time: ", 2)[1], "\n", 2)[0],
 		"Error: invalid_request",
 		"Error description: code_challenge is required <b>",
@@ -193,28 +195,91 @@ func TestAuthorizationErrorPageWithoutCallback(t *testing.T) {
 func TestAuthorizationErrorPageReasonOverridesCode(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name     string
-		reason   oauthui.Reason
-		approval bool
-		want     string
+		name   string
+		reason oauthui.Reason
+		want   string
 	}{
-		{"blocked", oauthui.ReasonOrganizationBlocked, false, "Your organization doesn't allow"},
-		{"expired", oauthui.ReasonExpired, false, "link expired or was already used"},
-		{"unavailable", oauthui.ReasonUnavailable, false, "This is a problem on our side"},
-		{"session", oauthui.ReasonSessionChanged, false, "current browser or sign-in session"},
-		{"approval-expired", oauthui.ReasonExpired, true, "This approval link expired"},
-		{"approval-session", oauthui.ReasonSessionChanged, true, "Your staff sign-in session changed"},
+		{"blocked", oauthui.ReasonOrganizationBlocked, "Your organization doesn't allow"},
+		{"expired", oauthui.ReasonExpired, "link expired or was already used"},
+		{"unavailable", oauthui.ReasonUnavailable, "This is a problem on our side"},
+		{"session", oauthui.ReasonSessionChanged, "current browser or sign-in session"},
+		{"restarted", oauthui.ReasonSignInRestarted, "If that sign-in is still open, finish it there. Otherwise, start connecting again from"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			response := httptest.NewRecorder()
-			require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Code: oautherr.CodeInvalidClient, Reason: tc.reason, Approval: tc.approval, ClientName: "Example Client", ServerName: "example-server"}))
+			require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Code: oautherr.CodeInvalidClient, Reason: tc.reason, ClientName: "Example Client", ServerName: "example-server"}))
 			body := oauthtest.RequireAuthorizationErrorPage(t, response, http.StatusBadRequest)
 			require.Equal(t, oautherr.CodeInvalidClient, body.Code)
 			require.Contains(t, response.Body.String(), tc.want)
 			require.NotContains(t, response.Body.String(), "before you signed in")
 		})
 	}
+}
+
+func TestAuthorizationErrorPageProviderOutage(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		provider string
+		want     string
+	}{
+		{"named provider", "auth.example.com", "auth.example.com isn't available right now"},
+		{"unknown provider", "", "The service this connection uses isn't available right now"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			response := httptest.NewRecorder()
+			require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: http.StatusServiceUnavailable, Code: "unavailable", Reason: oauthui.ReasonProviderUnavailable, ProviderName: tc.provider, ClientName: "Example Client", ServerName: "example-server"}))
+			page := strings.Join(strings.Fields(response.Body.String()), " ")
+			require.Equal(t, http.StatusServiceUnavailable, response.Code)
+			require.Contains(t, page, tc.want)
+			require.Contains(t, page, "Try connecting again shortly")
+			require.Contains(t, page, "This isn't something you did")
+			require.NotContains(t, page, "problem on our side")
+			require.NotContains(t, page, "isn't allowed")
+		})
+	}
+}
+
+func TestAuthorizationErrorPageSignInAddress(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: http.StatusBadGateway, Code: "gateway_error", Reason: oauthui.ReasonSignInAddress, ClientName: "Example Client", ServerName: "example-server"}))
+	page := strings.Join(strings.Fields(response.Body.String()), " ")
+	require.Equal(t, http.StatusBadGateway, response.Code)
+	require.Contains(t, page, "because its sign-in address is a private or internal one that Speakeasy can't reach. This isn't something you did.")
+	require.Contains(t, page, "Ask your IT administrators to fix this server's sign-in address. Share the technical details below with them.")
+	require.NotContains(t, page, "isn't available right now")
+	require.NotContains(t, page, "shortly")
+	require.NotContains(t, page, "problem on our side")
+}
+
+// The administrator's detail appears only under Technical details and in their copied text.
+func TestAuthorizationErrorPageAdminDetailIsTechnicalOnly(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: http.StatusBadGateway, Code: "gateway_error", Description: "plain sentence", Reason: oauthui.ReasonSignInAddress, AdminDetail: "The exact problem."}))
+	body := response.Body.String()
+	require.Contains(t, body, `data-admin-detail>The exact problem.</dd>`)
+	require.Contains(t, body, "Problem: The exact problem.", "the copied technical details carry it")
+	require.Equal(t, 2, strings.Count(body, "The exact problem."), "only the Problem row and the copied details carry it")
+	page := strings.Join(strings.Fields(body), " ")
+	require.Contains(t, page, "because its sign-in address is a private or internal one that Speakeasy can't reach. This isn't something you did.")
+}
+
+func TestAuthorizationErrorPageSignInAddressMissing(t *testing.T) {
+	t.Parallel()
+
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: http.StatusBadGateway, Code: "gateway_error", Reason: oauthui.ReasonSignInAddressMissing, ClientName: "Example Client", ServerName: "example-server"}))
+	page := strings.Join(strings.Fields(response.Body.String()), " ")
+	require.Contains(t, page, "because its sign-in address doesn't exist. This isn't something you did.")
+	require.Contains(t, page, "Ask your IT administrators to fix this server's sign-in address. Share the technical details below with them.")
+	require.NotContains(t, page, "private or internal")
 }
 
 func TestAuthorizationErrorRecoveryLink(t *testing.T) {
@@ -264,4 +329,164 @@ func TestAuthorizationErrorRejectsUnsafeRecoveryLink(t *testing.T) {
 			require.Empty(t, response.Header().Get("Location"))
 		})
 	}
+}
+
+// Every failure page leads with what happened, in normal text with the names picked out.
+func TestAuthorizationErrorLeadsWithWhatHappened(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		page oauthui.AuthorizationError
+	}{
+		{"connection", oauthui.AuthorizationError{Status: http.StatusBadRequest, Code: "invalid_request", ClientName: "Client", ServerName: "Server"}},
+		{"provider outage", oauthui.AuthorizationError{Status: http.StatusServiceUnavailable, Code: "unavailable", Reason: oauthui.ReasonProviderUnavailable, ClientName: "Client", ServerName: "Server"}},
+		{"setup", oauthui.AuthorizationError{Status: http.StatusBadRequest, Code: "invalid_request", Setup: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			response := httptest.NewRecorder()
+			require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, tc.page))
+			require.Contains(t, response.Body.String(), `<p class="text-sm text-foreground" data-what-happened>`)
+			if tc.page.ClientName != "" {
+				require.Contains(t, response.Body.String(), `<span class="text-foreground font-medium">Client</span>`)
+			}
+		})
+	}
+}
+
+// pageText is the rendered page with whitespace collapsed and apostrophes unescaped.
+func pageText(response *httptest.ResponseRecorder) string {
+	return strings.ReplaceAll(strings.Join(strings.Fields(response.Body.String()), " "), "&#39;", "'")
+}
+
+// Only an outage says to retry; a fault of ours points to support.
+func TestAuthorizationErrorPageRetriesOnlyOutages(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		status    int
+		want      string
+		wantRetry bool
+	}{
+		{"internal fault", http.StatusInternalServerError, "Share the technical details below with Speakeasy support.", false},
+		{"not implemented", http.StatusNotImplemented, "Share the technical details below with Speakeasy support.", false},
+		{"bad gateway", http.StatusBadGateway, "Try connecting again shortly.", true},
+		{"outage", http.StatusServiceUnavailable, "Try connecting again shortly.", true},
+		{"gateway timeout", http.StatusGatewayTimeout, "Try connecting again shortly.", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			response := httptest.NewRecorder()
+			require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: tc.status, Code: "unexpected", ErrorID: "err-123", ClientName: "Example Client", ServerName: "example-server"}))
+			page := pageText(response)
+			require.Contains(t, page, "This is a problem on our side")
+			require.Contains(t, page, tc.want)
+			require.Equal(t, tc.wantRetry, strings.Contains(page, "again shortly"))
+			require.Contains(t, page, "err-123")
+		})
+	}
+}
+
+// A failed server connection check names the check, and says to retry only when retrying can help.
+func TestAuthorizationErrorPageNamesTheConnectionCheck(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		reason    oauthui.Reason
+		want      string
+		wantRetry bool
+	}{
+		{oauthui.ReasonCheckFailed, "Share the technical details below with Speakeasy support.", false},
+		{oauthui.ReasonCheckUnavailable, "Try again shortly. If it keeps happening, share the technical details below with Speakeasy support.", true},
+		{oauthui.ReasonCheckNeedsAdmin, "Ask your IT administrators to check this server's connection settings.", false},
+		{oauthui.ReasonCheckNotAllowed, "Ask your IT administrators for access. Share the technical details below with them.", false},
+	} {
+		t.Run(string(tc.reason), func(t *testing.T) {
+			t.Parallel()
+			response := httptest.NewRecorder()
+			require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: http.StatusInternalServerError, Code: "unexpected", Reason: tc.reason, ErrorID: "err-123"}))
+			page := pageText(response)
+			require.Contains(t, page, "<title>Couldn't check the connection · Speakeasy</title>")
+			require.Contains(t, page, "Checking the server's connection")
+			require.NotContains(t, page, "Your MCP client")
+			require.NotContains(t, page, "Couldn't connect")
+			require.Contains(t, page, tc.want)
+			require.Equal(t, tc.wantRetry, strings.Contains(page, "again shortly"))
+			require.Contains(t, page, "back button")
+			require.Contains(t, page, "err-123")
+		})
+	}
+}
+
+func TestAuthorizationErrorPageAsksToSignInAgain(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: http.StatusBadRequest, Code: "bad_request", Reason: oauthui.ReasonSignInRequired, ClientName: "Speakeasy dashboard", ServerName: "example-server"}))
+	page := pageText(response)
+	require.Contains(t, page, "Your sign-in service needs you to sign in again")
+	require.Contains(t, page, "sign in when your sign-in service asks")
+	require.Contains(t, page, "Speakeasy dashboard")
+	require.NotContains(t, strings.ToLower(page), "your mcp client")
+}
+
+// A fault on organization setup keeps setup wording rather than calling the link incomplete.
+func TestAuthorizationErrorPageSetupFault(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Setup: true, Status: http.StatusInternalServerError, Code: oautherr.CodeServerError}))
+	page := pageText(response)
+	require.Contains(t, page, "Speakeasy couldn't finish checking your setup. This is a problem on our side")
+	require.NotContains(t, page, "incomplete")
+}
+
+// A first-party sign-in service outage names the sign-in service, not the connection's service.
+func TestAuthorizationErrorPageSignInServiceUnavailable(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: http.StatusServiceUnavailable, Code: "unavailable", Reason: oauthui.ReasonSignInUnavailable, ClientName: "Speakeasy dashboard"}))
+	page := pageText(response)
+	require.Contains(t, page, "Your sign-in service isn't available right now. This isn't something you did.")
+	require.Contains(t, page, "Try again in a few minutes. If it keeps happening, share the technical details below with your IT administrators or Speakeasy support.")
+	require.NotContains(t, page, "The service this connection uses")
+}
+
+// A sign-in the service refused for an unnamed reason may be an outage or a broken setup: retry, then IT administrators.
+func TestAuthorizationErrorPageSignInFailed(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: http.StatusBadRequest, Code: "bad_request", Reason: oauthui.ReasonSignInFailed, ClientName: "Speakeasy dashboard"}))
+	page := pageText(response)
+	require.Contains(t, page, "Your sign-in service couldn't sign you in. This isn't something you did.")
+	require.Contains(t, page, "Try again. If it keeps happening, share the technical details below with your IT administrators.")
+	require.NotContains(t, page, "isn't available right now")
+}
+
+func TestAuthorizationErrorConnectionReference(t *testing.T) {
+	t.Parallel()
+
+	render := func(ctx context.Context) string {
+		w := httptest.NewRecorder()
+		require.NoError(t, oauthui.WriteAuthorizationError(ctx, w, oauthui.AuthorizationError{Status: http.StatusForbidden, Code: "access_denied"}))
+		return w.Body.String()
+	}
+
+	require.NotContains(t, render(contextvalues.WithConnectionReferenceSlot(t.Context())), "data-connection-reference", "no stored row, no reference")
+
+	ctx := contextvalues.WithConnectionReferenceSlot(t.Context())
+	contextvalues.SetConnectionReference(ctx, "6f1c0000-0000-0000-0000-000000000000")
+	body := render(ctx)
+	require.Contains(t, body, "data-connection-reference")
+	require.Contains(t, body, "6f1c0000-0000-0000-0000-000000000000")
+	require.Contains(t, body, "Reference: <span")
+}
+
+func TestAuthorizationErrorPage_SignInNotStartedShowsItsSentence(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	require.NoError(t, oauthui.WriteAuthorizationError(t.Context(), response, oauthui.AuthorizationError{Status: http.StatusBadRequest, Code: "bad_request", Reason: oauthui.ReasonSignInNotStarted, Description: "This page expired; start connecting again."}))
+	page := strings.Join(strings.Fields(stdhtml.UnescapeString(response.Body.String())), " ")
+	require.Contains(t, page, "Couldn't start a new sign-in")
+	require.Contains(t, page, "data-what-happened> This page expired; start connecting again. </p>")
+	require.NotContains(t, page, "close this tab")
+	require.NotContains(t, page, "Couldn't connect")
 }

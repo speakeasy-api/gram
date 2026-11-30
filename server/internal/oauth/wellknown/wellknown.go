@@ -44,6 +44,12 @@ const OAuthAuthorizationServerPath = "/.well-known/oauth-authorization-server"
 // https://datatracker.ietf.org/doc/html/rfc9728
 const OAuthProtectedResourcePath = "/.well-known/oauth-protected-resource"
 
+// OpenIDConfigurationPath is the well-known URI path for OpenID Provider
+// Metadata as defined by OpenID Connect Discovery 1.0.
+//
+// https://openid.net/specs/openid-connect-discovery-1_0.html
+const OpenIDConfigurationPath = "/.well-known/openid-configuration"
+
 // OAuthProtectedResourceMetadata represents OAuth 2.0 Protected Resource Metadata (RFC 9728).
 //
 // Used for both serving Speakeasy's own metadata documents and decoding metadata
@@ -144,10 +150,9 @@ type OAuthRepo interface {
 // metadata for a toolset, or nil if the toolset is not OAuth-configured.
 //
 // oauthSlug is the slug used to address the Speakeasy-hosted OAuth endpoints
-// (`/oauth/{oauthSlug}/...`). Today the OAuth machinery is keyed by
-// `toolsets.mcp_slug`, so callers should pass that value even when the
-// protected-resource URL uses an `mcp_endpoints.slug` instead — see the
-// companion resourceURL argument on [ResolveOAuthProtectedResourceFromToolset].
+// (`/oauth/{oauthSlug}/...`): the `mcp_endpoints.slug` the request arrived
+// at — see the companion resourceURL argument on
+// [ResolveOAuthProtectedResourceFromToolset].
 //
 // resourceURL is the absolute URL of the protected resource. For metadata-based
 // External OAuth configurations, protected-resource metadata

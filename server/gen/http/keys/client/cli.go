@@ -10,6 +10,7 @@ package client
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"unicode/utf8"
 
 	keys "github.com/speakeasy-api/gram/server/gen/keys"
@@ -197,15 +198,137 @@ func BuildRotateKeyPayload(keysRotateKeyBody string, keysRotateKeySessionToken s
 	return v, nil
 }
 
+// BuildExtendAgentKeysPayload builds the payload for the keys extendAgentKeys
+// endpoint from CLI flags.
+func BuildExtendAgentKeysPayload(keysExtendAgentKeysBody string, keysExtendAgentKeysSessionToken string) (*keys.ExtendAgentKeysPayload, error) {
+	var err error
+	var body ExtendAgentKeysRequestBody
+	{
+		err = json.Unmarshal([]byte(keysExtendAgentKeysBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"agent_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"auth_client_choices\": [\n         {\n            \"auth_client_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n            \"mcp_server_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n         },\n         {\n            \"auth_client_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n            \"mcp_server_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n         },\n         {\n            \"auth_client_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n            \"mcp_server_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n         }\n      ],\n      \"requested_grants\": [\n         {\n            \"effect\": \"allow\",\n            \"scope\": \"mcp:connect\",\n            \"selector\": {\n               \"client_type\": \"service_account\",\n               \"connection_owner\": \"abc123\",\n               \"disposition\": \"destructive\",\n               \"project_id\": \"abc123\",\n               \"resource_id\": \"abc123\",\n               \"resource_kind\": \"mcp\",\n               \"server_identity\": \"abc123\",\n               \"server_url\": \"https://example.com/foo\",\n               \"tool\": \"abc123\",\n               \"upstream_client\": \"abc123\"\n            }\n         },\n         {\n            \"effect\": \"allow\",\n            \"scope\": \"mcp:connect\",\n            \"selector\": {\n               \"client_type\": \"service_account\",\n               \"connection_owner\": \"abc123\",\n               \"disposition\": \"destructive\",\n               \"project_id\": \"abc123\",\n               \"resource_id\": \"abc123\",\n               \"resource_kind\": \"mcp\",\n               \"server_identity\": \"abc123\",\n               \"server_url\": \"https://example.com/foo\",\n               \"tool\": \"abc123\",\n               \"upstream_client\": \"abc123\"\n            }\n         }\n      ]\n   }'")
+		}
+		if body.RequestedGrants == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("requested_grants", "body"))
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.agent_id", body.AgentID, goa.FormatUUID))
+		if len(body.RequestedGrants) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.requested_grants", body.RequestedGrants, len(body.RequestedGrants), 1, true))
+		}
+		if len(body.RequestedGrants) > 100 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.requested_grants", body.RequestedGrants, len(body.RequestedGrants), 100, false))
+		}
+		for _, e := range body.RequestedGrants {
+			if e != nil {
+				if err2 := ValidateExtendAgentKeyGrantFormRequestBody(e); err2 != nil {
+					err = goa.MergeErrors(err, err2)
+				}
+			}
+		}
+		if len(body.AuthClientChoices) > 100 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.auth_client_choices", body.AuthClientChoices, len(body.AuthClientChoices), 100, false))
+		}
+		for _, e := range body.AuthClientChoices {
+			if e != nil {
+				if err2 := ValidateAgentKeyAuthClientChoiceRequestBody(e); err2 != nil {
+					err = goa.MergeErrors(err, err2)
+				}
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if keysExtendAgentKeysSessionToken != "" {
+			sessionToken = &keysExtendAgentKeysSessionToken
+		}
+	}
+	v := &keys.ExtendAgentKeysPayload{
+		AgentID: body.AgentID,
+	}
+	if body.RequestedGrants != nil {
+		v.RequestedGrants = make([]*keys.ExtendAgentKeyGrantForm, len(body.RequestedGrants))
+		for i, val := range body.RequestedGrants {
+			if val == nil {
+				v.RequestedGrants[i] = nil
+				continue
+			}
+			v.RequestedGrants[i] = marshalExtendAgentKeyGrantFormRequestBodyToKeysExtendAgentKeyGrantForm(val)
+		}
+	} else {
+		v.RequestedGrants = []*keys.ExtendAgentKeyGrantForm{}
+	}
+	if body.AuthClientChoices != nil {
+		v.AuthClientChoices = make([]*keys.AgentKeyAuthClientChoice, len(body.AuthClientChoices))
+		for i, val := range body.AuthClientChoices {
+			if val == nil {
+				v.AuthClientChoices[i] = nil
+				continue
+			}
+			v.AuthClientChoices[i] = marshalAgentKeyAuthClientChoiceRequestBodyToKeysAgentKeyAuthClientChoice(val)
+		}
+	}
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
 // BuildListKeysPayload builds the payload for the keys listKeys endpoint from
 // CLI flags.
-func BuildListKeysPayload(keysListKeysAgentID string, keysListKeysSessionToken string) (*keys.ListKeysPayload, error) {
+func BuildListKeysPayload(keysListKeysAgentID string, keysListKeysCursor string, keysListKeysLimit string, keysListKeysSearch string, keysListKeysSessionToken string) (*keys.ListKeysPayload, error) {
 	var err error
 	var agentID *string
 	{
 		if keysListKeysAgentID != "" {
 			agentID = &keysListKeysAgentID
 			err = goa.MergeErrors(err, goa.ValidateFormat("agent_id", *agentID, goa.FormatUUID))
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var cursor *string
+	{
+		if keysListKeysCursor != "" {
+			cursor = &keysListKeysCursor
+			if utf8.RuneCountInString(*cursor) > 512 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("cursor", *cursor, utf8.RuneCountInString(*cursor), 512, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var limit *int
+	{
+		if keysListKeysLimit != "" {
+			var v int64
+			v, err = strconv.ParseInt(keysListKeysLimit, 10, strconv.IntSize)
+			val := int(v)
+			limit = &val
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for limit, must be INT")
+			}
+			if *limit < 1 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("limit", *limit, 1, true))
+			}
+			if *limit > 100 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("limit", *limit, 100, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var search *string
+	{
+		if keysListKeysSearch != "" {
+			search = &keysListKeysSearch
+			if utf8.RuneCountInString(*search) > 255 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("search", *search, utf8.RuneCountInString(*search), 255, false))
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -219,6 +342,9 @@ func BuildListKeysPayload(keysListKeysAgentID string, keysListKeysSessionToken s
 	}
 	v := &keys.ListKeysPayload{}
 	v.AgentID = agentID
+	v.Cursor = cursor
+	v.Limit = limit
+	v.Search = search
 	v.SessionToken = sessionToken
 
 	return v, nil

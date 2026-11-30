@@ -95,6 +95,21 @@ func BuildGetMyConnectionsPayload(agentGetMyConnectionsApikeyToken string, agent
 	return v, nil
 }
 
+// BuildGetClaudeObservabilityPluginPayload builds the payload for the agent
+// getClaudeObservabilityPlugin endpoint from CLI flags.
+func BuildGetClaudeObservabilityPluginPayload(agentGetClaudeObservabilityPluginApikeyToken string) (*agent.GetClaudeObservabilityPluginPayload, error) {
+	var apikeyToken *string
+	{
+		if agentGetClaudeObservabilityPluginApikeyToken != "" {
+			apikeyToken = &agentGetClaudeObservabilityPluginApikeyToken
+		}
+	}
+	v := &agent.GetClaudeObservabilityPluginPayload{}
+	v.ApikeyToken = apikeyToken
+
+	return v, nil
+}
+
 // BuildHideMcpServerPayload builds the payload for the agent hideMcpServer
 // endpoint from CLI flags.
 func BuildHideMcpServerPayload(agentHideMcpServerBody string, agentHideMcpServerApikeyToken string, agentHideMcpServerEmail string) (*agent.HideMcpServerPayload, error) {
@@ -641,6 +656,88 @@ func BuildReportStatePayload(agentReportStateBody string, agentReportStateApikey
 	return v, nil
 }
 
+// BuildReportCrashPayload builds the payload for the agent reportCrash
+// endpoint from CLI flags.
+func BuildReportCrashPayload(agentReportCrashBody string, agentReportCrashDeviceAgentToken string, agentReportCrashApikeyToken string, agentReportCrashEmail string, agentReportCrashSerialNumber string, agentReportCrashEnvironment string) (*agent.ReportCrashPayload, error) {
+	var err error
+	var body ReportCrashRequestBody
+	{
+		err = json.Unmarshal([]byte(agentReportCrashBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"reports\": [\n         {\n            \"build\": {\n               \"arch\": \"aaa\",\n               \"binary\": \"aaa\",\n               \"channel\": \"aaa\",\n               \"os\": \"aaa\",\n               \"os_version\": \"aaa\",\n               \"version\": \"aaa\"\n            },\n            \"component\": \"aaa\",\n            \"count\": 2,\n            \"id\": \"aa\",\n            \"kind\": \"aaa\",\n            \"message\": \"aaa\",\n            \"occurred_at\": \"1970-01-01T00:00:01Z\",\n            \"other_goroutines\": 1,\n            \"panic_type\": \"aaa\",\n            \"rollback\": {\n               \"from\": \"aaa\",\n               \"to\": \"aaa\"\n            },\n            \"schema_version\": 2,\n            \"stack\": [\n               {\n                  \"file\": \"aaa\",\n                  \"function\": \"aaa\",\n                  \"line\": 1\n               },\n               {\n                  \"file\": \"aaa\",\n                  \"function\": \"aaa\",\n                  \"line\": 1\n               },\n               {\n                  \"file\": \"aaa\",\n                  \"function\": \"aaa\",\n                  \"line\": 1\n               }\n            ]\n         },\n         {\n            \"build\": {\n               \"arch\": \"aaa\",\n               \"binary\": \"aaa\",\n               \"channel\": \"aaa\",\n               \"os\": \"aaa\",\n               \"os_version\": \"aaa\",\n               \"version\": \"aaa\"\n            },\n            \"component\": \"aaa\",\n            \"count\": 2,\n            \"id\": \"aa\",\n            \"kind\": \"aaa\",\n            \"message\": \"aaa\",\n            \"occurred_at\": \"1970-01-01T00:00:01Z\",\n            \"other_goroutines\": 1,\n            \"panic_type\": \"aaa\",\n            \"rollback\": {\n               \"from\": \"aaa\",\n               \"to\": \"aaa\"\n            },\n            \"schema_version\": 2,\n            \"stack\": [\n               {\n                  \"file\": \"aaa\",\n                  \"function\": \"aaa\",\n                  \"line\": 1\n               },\n               {\n                  \"file\": \"aaa\",\n                  \"function\": \"aaa\",\n                  \"line\": 1\n               },\n               {\n                  \"file\": \"aaa\",\n                  \"function\": \"aaa\",\n                  \"line\": 1\n               }\n            ]\n         }\n      ]\n   }'")
+		}
+		if body.Reports == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("reports", "body"))
+		}
+		if len(body.Reports) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.reports", body.Reports, len(body.Reports), 1, true))
+		}
+		if len(body.Reports) > 10 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.reports", body.Reports, len(body.Reports), 10, false))
+		}
+		for _, e := range body.Reports {
+			if e != nil {
+				if err2 := ValidateAgentCrashReportRequestBody(e); err2 != nil {
+					err = goa.MergeErrors(err, err2)
+				}
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var deviceAgentToken *string
+	{
+		if agentReportCrashDeviceAgentToken != "" {
+			deviceAgentToken = &agentReportCrashDeviceAgentToken
+		}
+	}
+	var apikeyToken *string
+	{
+		if agentReportCrashApikeyToken != "" {
+			apikeyToken = &agentReportCrashApikeyToken
+		}
+	}
+	var email *string
+	{
+		if agentReportCrashEmail != "" {
+			email = &agentReportCrashEmail
+		}
+	}
+	var serialNumber *string
+	{
+		if agentReportCrashSerialNumber != "" {
+			serialNumber = &agentReportCrashSerialNumber
+		}
+	}
+	var environment *string
+	{
+		if agentReportCrashEnvironment != "" {
+			environment = &agentReportCrashEnvironment
+		}
+	}
+	v := &agent.ReportCrashPayload{}
+	if body.Reports != nil {
+		v.Reports = make([]*agent.AgentCrashReport, len(body.Reports))
+		for i, val := range body.Reports {
+			if val == nil {
+				v.Reports[i] = nil
+				continue
+			}
+			v.Reports[i] = marshalAgentCrashReportRequestBodyToAgentAgentCrashReport(val)
+		}
+	} else {
+		v.Reports = []*agent.AgentCrashReport{}
+	}
+	v.DeviceAgentToken = deviceAgentToken
+	v.ApikeyToken = apikeyToken
+	v.Email = email
+	v.SerialNumber = serialNumber
+	v.Environment = environment
+
+	return v, nil
+}
+
 // BuildCreateSessionHandoffPayload builds the payload for the agent
 // createSessionHandoff endpoint from CLI flags.
 func BuildCreateSessionHandoffPayload(agentCreateSessionHandoffBody string, agentCreateSessionHandoffApikeyToken string, agentCreateSessionHandoffSerialNumber string, agentCreateSessionHandoffHostname string) (*agent.CreateSessionHandoffPayload, error) {
@@ -693,6 +790,81 @@ func BuildCreateSessionHandoffPayload(agentCreateSessionHandoffBody string, agen
 	v.ApikeyToken = apikeyToken
 	v.SerialNumber = serialNumber
 	v.Hostname = hostname
+
+	return v, nil
+}
+
+// BuildListPendingAccessRequestsPayload builds the payload for the agent
+// listPendingAccessRequests endpoint from CLI flags.
+func BuildListPendingAccessRequestsPayload(agentListPendingAccessRequestsApikeyToken string) (*agent.ListPendingAccessRequestsPayload, error) {
+	var apikeyToken *string
+	{
+		if agentListPendingAccessRequestsApikeyToken != "" {
+			apikeyToken = &agentListPendingAccessRequestsApikeyToken
+		}
+	}
+	v := &agent.ListPendingAccessRequestsPayload{}
+	v.ApikeyToken = apikeyToken
+
+	return v, nil
+}
+
+// BuildListRequestableAccessPayload builds the payload for the agent
+// listRequestableAccess endpoint from CLI flags.
+func BuildListRequestableAccessPayload(agentListRequestableAccessApikeyToken string) (*agent.ListRequestableAccessPayload, error) {
+	var apikeyToken *string
+	{
+		if agentListRequestableAccessApikeyToken != "" {
+			apikeyToken = &agentListRequestableAccessApikeyToken
+		}
+	}
+	v := &agent.ListRequestableAccessPayload{}
+	v.ApikeyToken = apikeyToken
+
+	return v, nil
+}
+
+// BuildRequestAccessPayload builds the payload for the agent requestAccess
+// endpoint from CLI flags.
+func BuildRequestAccessPayload(agentRequestAccessBody string, agentRequestAccessApikeyToken string) (*agent.RequestAccessPayload, error) {
+	var err error
+	var body RequestAccessRequestBody
+	{
+		err = json.Unmarshal([]byte(agentRequestAccessBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"duration\": \"2h\",\n      \"message\": \"aaa\",\n      \"requested_until\": \"1970-01-01T00:00:01Z\",\n      \"resource_id\": \"abc123\",\n      \"scope\": \"abc123\"\n   }'")
+		}
+		if body.Message != nil {
+			if utf8.RuneCountInString(*body.Message) > 1000 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.message", *body.Message, utf8.RuneCountInString(*body.Message), 1000, false))
+			}
+		}
+		if body.Duration != nil {
+			if !(*body.Duration == "1h" || *body.Duration == "2h" || *body.Duration == "4h") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.duration", *body.Duration, []any{"1h", "2h", "4h"}))
+			}
+		}
+		if body.RequestedUntil != nil {
+			err = goa.MergeErrors(err, goa.ValidateFormat("body.requested_until", *body.RequestedUntil, goa.FormatDateTime))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var apikeyToken *string
+	{
+		if agentRequestAccessApikeyToken != "" {
+			apikeyToken = &agentRequestAccessApikeyToken
+		}
+	}
+	v := &agent.RequestAccessPayload{
+		Scope:          body.Scope,
+		ResourceID:     body.ResourceID,
+		Message:        body.Message,
+		Duration:       body.Duration,
+		RequestedUntil: body.RequestedUntil,
+	}
+	v.ApikeyToken = apikeyToken
 
 	return v, nil
 }

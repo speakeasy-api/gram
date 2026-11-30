@@ -73,18 +73,22 @@ func TestRecordNewMemberChoices(t *testing.T) {
 
 	noAuth, _ := f.server()
 	f.serverID = noAuth
-	staticClient()
-	require.NoError(t, f.q.SetRequiresUpstreamAuthFixture(ctx, authclientbackfill.SetRequiresUpstreamAuthFixtureParams{ID: noAuth, RequiresUpstreamAuth: pgtype.Bool{Bool: false, Valid: true}}))
+	require.NoError(t, f.q.SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: staticClient()}))
 	join(noAuth)
+
+	// An upstream OAuth client no auth client records yet.
+	pending, _ := f.server()
+	f.serverID = pending
+	f.attach()
+	join(pending)
 
 	choices := &memberChoices{
 		selector:     &upstreamSelector{service: f.service, organizationID: f.orgID, userSessionIssuerID: issuerID, credentialKind: upstreamclients.CredentialKindUserSession, credentialID: credentialID},
 		subject:      user,
-		enforced:     true,
 		metaServerID: validUUID(gatewayID),
 		byServer:     map[uuid.UUID]*memberTokens{},
 	}
-	members := []metaMember{member(considered), member(single), member(ambiguous), member(noAuth)}
+	members := []metaMember{member(considered), member(single), member(ambiguous), member(noAuth), member(pending)}
 	require.True(t, choices.recordNewMemberChoices(ctx, testenv.NewLogger(t), members, map[uuid.UUID]authClientResolution{}))
 
 	selection := func(serverID uuid.UUID) (authclientbackfill.GetSelectionFixtureRow, error) {
@@ -102,6 +106,8 @@ func TestRecordNewMemberChoices(t *testing.T) {
 
 	_, err = selection(ambiguous)
 	require.Error(t, err, "a new member with several ready clients is left for the person to choose")
+	_, err = selection(pending)
+	require.Error(t, err, "a new member whose upstream credentials no auth client records yet is never recorded as no-auth")
 	_, err = selection(considered)
 	require.Error(t, err, "a member present at issuance is not a new addition")
 
@@ -114,10 +120,10 @@ func TestRecordNewMemberChoices(t *testing.T) {
 	require.Equal(t, validUUID(singleClient), row.AuthClientID)
 
 	// The recorded no-auth choice serves on every request, though the server
-	// still has a header client attached.
+	// still has a disabled header client attached.
 	for range 2 {
 		served := []metaMember{member(noAuth)}
-		choices.apply(ctx, testenv.NewLogger(t), served, true)
+		choices.apply(ctx, testenv.NewLogger(t), served)
 		require.NoError(t, served[0].upstreamUnavailable)
 		require.True(t, served[0].upstreamNoAuth)
 	}
@@ -202,7 +208,7 @@ func TestAgentKeyChoiceServesAServerWithoutAnIssuerGate(t *testing.T) {
 	serve := func(ctx context.Context, preserved bool) []remotemcp.BuildOption {
 		t.Helper()
 		upstream := remotesessions.UpstreamToken{Token: "existing-token"}
-		got, options, err := f.service.agentKeyUngatedUpstream(ctx, httptest.NewRecorder(), testenv.NewLogger(t), "https://mcp.example.com", endpoint, server, f.orgID, upstream, sentinel)
+		got, options, err := f.service.agentKeyUngatedUpstream(ctx, httptest.NewRecorder(), nil, testenv.NewLogger(t), "https://mcp.example.com", endpoint, server, f.orgID, upstream, sentinel)
 		require.NoError(t, err)
 		if preserved {
 			require.Equal(t, upstream, got)
@@ -211,8 +217,6 @@ func TestAgentKeyChoiceServesAServerWithoutAnIssuerGate(t *testing.T) {
 		return options
 	}
 
-	require.Len(t, serve(keyCtx, true), 1, "before enforcement the server's own headers serve the key")
-	f.enforce()
 	require.Len(t, serve(keyCtx, false), 1, "the key's chosen credential replaces the server's headers")
 	require.Len(t, serve(ctx, true), 1, "a caller with no agent key keeps the server's headers")
 	omittedChoiceCtx := contextvalues.WithPrincipalAPIKeyAuthorization(ctx, &contextvalues.AuthContext{ActiveOrganizationID: f.orgID, APIKeyID: uuid.NewString()}, agent, contextvalues.PrincipalCredential{AuthorizerUserID: "user_1"})

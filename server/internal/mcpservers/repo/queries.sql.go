@@ -85,6 +85,77 @@ func (q *Queries) AddMCPServerToolMetadata(ctx context.Context, arg AddMCPServer
 	return items, nil
 }
 
+const addMissingMCPServerToolMetadata = `-- name: AddMissingMCPServerToolMetadata :many
+INSERT INTO mcp_server_tool_metadata (
+    project_id,
+    mcp_server_id,
+    tool_name,
+    title,
+    read_only_hint,
+    destructive_hint,
+    idempotent_hint,
+    open_world_hint
+)
+SELECT
+    $1,
+    $2,
+    elem->>'tool_name',
+    elem->>'title',
+    (elem->>'read_only_hint')::boolean,
+    (elem->>'destructive_hint')::boolean,
+    (elem->>'idempotent_hint')::boolean,
+    (elem->>'open_world_hint')::boolean
+FROM jsonb_array_elements($3::jsonb) AS elem
+ON CONFLICT (mcp_server_id, tool_name) WHERE deleted IS FALSE DO NOTHING
+RETURNING id, project_id, mcp_server_id, tool_name, title, read_only_hint, destructive_hint, idempotent_hint, open_world_hint, created_at, updated_at, deleted_at, deleted
+`
+
+type AddMissingMCPServerToolMetadataParams struct {
+	ProjectID   uuid.UUID
+	McpServerID uuid.UUID
+	Tools       []byte
+}
+
+// Records tools the catalog has no live entry for, leaving existing entries
+// untouched. Used when the proxy discovers tools from the upstream, where
+// concurrent requests routinely race to record the same tool, so a conflict
+// means another request got there first rather than a stale caller. RETURNING
+// yields only the rows actually inserted. See SetMCPServerToolMetadata for why
+// the payload is unpacked with ->> rather than jsonb_to_recordset.
+func (q *Queries) AddMissingMCPServerToolMetadata(ctx context.Context, arg AddMissingMCPServerToolMetadataParams) ([]McpServerToolMetadatum, error) {
+	rows, err := q.db.Query(ctx, addMissingMCPServerToolMetadata, arg.ProjectID, arg.McpServerID, arg.Tools)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []McpServerToolMetadatum
+	for rows.Next() {
+		var i McpServerToolMetadatum
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.McpServerID,
+			&i.ToolName,
+			&i.Title,
+			&i.ReadOnlyHint,
+			&i.DestructiveHint,
+			&i.IdempotentHint,
+			&i.OpenWorldHint,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countEMAClientHeadersFixture = `-- name: CountEMAClientHeadersFixture :one
 SELECT count(*) FROM mcp_auth_client_headers
 WHERE auth_client_id = $1 AND organization_id = $2 AND NOT deleted
@@ -102,6 +173,32 @@ func (q *Queries) CountEMAClientHeadersFixture(ctx context.Context, arg CountEMA
 	return count, err
 }
 
+const countUserSessionIssuerServingServers = `-- name: CountUserSessionIssuerServingServers :one
+SELECT (
+  (SELECT count(*) FROM mcp_servers AS ms
+   JOIN projects AS p ON p.id = ms.project_id AND p.organization_id = $1::text AND p.deleted IS FALSE
+   WHERE ms.user_session_issuer_id = $2::uuid AND ms.deleted IS FALSE)
+  +
+  (SELECT count(*) FROM meta_mcp_servers AS g
+   WHERE g.user_session_issuer_id = $2::uuid
+     AND g.organization_id = $1::text AND g.deleted IS FALSE)
+)::bigint AS server_count
+`
+
+type CountUserSessionIssuerServingServersParams struct {
+	OrganizationID      string
+	UserSessionIssuerID uuid.UUID
+}
+
+// MCP servers and gateways that authenticate against the issuer, across the
+// organization. More than one means the issuer is a shared sign-in.
+func (q *Queries) CountUserSessionIssuerServingServers(ctx context.Context, arg CountUserSessionIssuerServingServersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserSessionIssuerServingServers, arg.OrganizationID, arg.UserSessionIssuerID)
+	var server_count int64
+	err := row.Scan(&server_count)
+	return server_count, err
+}
+
 const createMCPServer = `-- name: CreateMCPServer :one
 INSERT INTO mcp_servers (
     id,
@@ -116,7 +213,8 @@ INSERT INTO mcp_servers (
     unproxied_mcp_server_id,
     tool_variations_group_id,
     visibility,
-    network_access_mode
+    network_access_mode,
+    requires_upstream_auth
 )
 VALUES (
     $1,
@@ -131,9 +229,11 @@ VALUES (
     $10,
     $11,
     $12,
-    $13
+    $13,
+    CASE WHEN $9::uuid IS NOT NULL
+              AND $6::uuid IS NULL THEN FALSE END
 )
-RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateMCPServerParams struct {
@@ -186,6 +286,7 @@ func (q *Queries) CreateMCPServer(ctx context.Context, arg CreateMCPServerParams
 		&i.Visibility,
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -213,7 +314,7 @@ const deleteMCPServer = `-- name: DeleteMCPServer :one
 UPDATE mcp_servers
 SET deleted_at = clock_timestamp()
 WHERE id = $1 AND project_id = $2 AND deleted IS FALSE
-RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type DeleteMCPServerParams struct {
@@ -241,6 +342,7 @@ func (q *Queries) DeleteMCPServer(ctx context.Context, arg DeleteMCPServerParams
 		&i.Visibility,
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -287,7 +389,7 @@ func (q *Queries) DeleteMCPServerToolMetadata(ctx context.Context, arg DeleteMCP
 }
 
 const getMCPServerByIDAndOrganizationID = `-- name: GetMCPServerByIDAndOrganizationID :one
-SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM mcp_servers AS m
 JOIN projects AS p ON p.id = m.project_id
 WHERE m.id = $1
@@ -323,6 +425,7 @@ func (q *Queries) GetMCPServerByIDAndOrganizationID(ctx context.Context, arg Get
 		&i.Visibility,
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -332,7 +435,7 @@ func (q *Queries) GetMCPServerByIDAndOrganizationID(ctx context.Context, arg Get
 }
 
 const getMCPServerByIDAndProjectID = `-- name: GetMCPServerByIDAndProjectID :one
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE id = $1 AND project_id = $2 AND deleted IS FALSE
 `
@@ -362,6 +465,7 @@ func (q *Queries) GetMCPServerByIDAndProjectID(ctx context.Context, arg GetMCPSe
 		&i.Visibility,
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -371,7 +475,7 @@ func (q *Queries) GetMCPServerByIDAndProjectID(ctx context.Context, arg GetMCPSe
 }
 
 const getMCPServerByLiveProjectForOrganization = `-- name: GetMCPServerByLiveProjectForOrganization :one
-SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM mcp_servers AS m
 JOIN projects AS p
   ON p.id = m.project_id
@@ -408,6 +512,7 @@ func (q *Queries) GetMCPServerByLiveProjectForOrganization(ctx context.Context, 
 		&i.Visibility,
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -417,7 +522,7 @@ func (q *Queries) GetMCPServerByLiveProjectForOrganization(ctx context.Context, 
 }
 
 const getMCPServerBySlug = `-- name: GetMCPServerBySlug :one
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE slug = $1 AND project_id = $2 AND deleted IS FALSE
 `
@@ -447,6 +552,7 @@ func (q *Queries) GetMCPServerBySlug(ctx context.Context, arg GetMCPServerBySlug
 		&i.Visibility,
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -456,7 +562,7 @@ func (q *Queries) GetMCPServerBySlug(ctx context.Context, arg GetMCPServerBySlug
 }
 
 const getMCPServerByToolsetID = `-- name: GetMCPServerByToolsetID :one
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE toolset_id = $1::uuid AND project_id = $2 AND deleted IS FALSE
 ORDER BY (visibility = 'disabled'), (id = toolset_id) DESC, created_at, id
@@ -489,10 +595,68 @@ func (q *Queries) GetMCPServerByToolsetID(ctx context.Context, arg GetMCPServerB
 		&i.Visibility,
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.Deleted,
+	)
+	return i, err
+}
+
+const getServableMCPServerByIDAndProjectID = `-- name: GetServableMCPServerByIDAndProjectID :one
+SELECT
+    s.id, s.project_id, s.name, s.slug, s.environment_id, s.user_session_issuer_id, s.remote_session_issuer_id, s.remote_mcp_server_id, s.tunneled_mcp_server_id, s.toolset_id, s.unproxied_mcp_server_id, s.builtin_backend, s.tool_variations_group_id, s.visibility, s.network_access_mode, s.requires_upstream_auth, s.setup_guide_completed_at, s.created_at, s.updated_at, s.deleted_at, s.deleted,
+    EXISTS (
+        SELECT 1
+        FROM mcp_server_feedback_configs AS feedback
+        WHERE feedback.mcp_server_id = s.id
+          AND feedback.project_id = s.project_id
+          AND feedback.enabled
+    ) AS feedback_tool_enabled
+FROM mcp_servers AS s
+WHERE s.id = $1 AND s.project_id = $2 AND s.deleted IS FALSE
+`
+
+type GetServableMCPServerByIDAndProjectIDParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+type GetServableMCPServerByIDAndProjectIDRow struct {
+	McpServer           McpServer
+	FeedbackToolEnabled bool
+}
+
+// GetMCPServerByIDAndProjectID for an endpoint being served, plus whether the
+// server offers the feedback tool, so the gateway reads the tool's settings
+// only for servers that do.
+func (q *Queries) GetServableMCPServerByIDAndProjectID(ctx context.Context, arg GetServableMCPServerByIDAndProjectIDParams) (GetServableMCPServerByIDAndProjectIDRow, error) {
+	row := q.db.QueryRow(ctx, getServableMCPServerByIDAndProjectID, arg.ID, arg.ProjectID)
+	var i GetServableMCPServerByIDAndProjectIDRow
+	err := row.Scan(
+		&i.McpServer.ID,
+		&i.McpServer.ProjectID,
+		&i.McpServer.Name,
+		&i.McpServer.Slug,
+		&i.McpServer.EnvironmentID,
+		&i.McpServer.UserSessionIssuerID,
+		&i.McpServer.RemoteSessionIssuerID,
+		&i.McpServer.RemoteMcpServerID,
+		&i.McpServer.TunneledMcpServerID,
+		&i.McpServer.ToolsetID,
+		&i.McpServer.UnproxiedMcpServerID,
+		&i.McpServer.BuiltinBackend,
+		&i.McpServer.ToolVariationsGroupID,
+		&i.McpServer.Visibility,
+		&i.McpServer.NetworkAccessMode,
+		&i.McpServer.RequiresUpstreamAuth,
+		&i.McpServer.SetupGuideCompletedAt,
+		&i.McpServer.CreatedAt,
+		&i.McpServer.UpdatedAt,
+		&i.McpServer.DeletedAt,
+		&i.McpServer.Deleted,
+		&i.FeedbackToolEnabled,
 	)
 	return i, err
 }
@@ -625,22 +789,6 @@ source_annotations AS (
   JOIN active_deployment ad ON ad.id = f.deployment_id
   WHERE f.project_id = $2
     AND f.deleted IS FALSE
-  UNION ALL
-  SELECT
-    e.tool_urn,
-    e.name AS tool_name,
-    e.read_only_hint,
-    e.destructive_hint,
-    e.idempotent_hint,
-    e.open_world_hint
-  FROM latest_toolset_version tv
-  JOIN external_mcp_tool_definitions e ON e.tool_urn = ANY(tv.tool_urns)
-  JOIN external_mcp_attachments a ON a.id = e.external_mcp_attachment_id
-  JOIN active_deployment ad ON ad.id = a.deployment_id
-  WHERE e.deleted IS FALSE
-    AND a.deleted IS FALSE
-    AND e.type <> 'proxy'
-    AND e.name IS NOT NULL
 ),
 varied_annotations AS (
   SELECT
@@ -732,7 +880,7 @@ func (q *Queries) ListEffectiveMCPServerToolAnnotations(ctx context.Context, arg
 }
 
 const listEnabledMCPServersByToolsetID = `-- name: ListEnabledMCPServersByToolsetID :many
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers ms
 WHERE ms.toolset_id = $1::uuid
   AND ms.project_id = $2
@@ -784,6 +932,7 @@ func (q *Queries) ListEnabledMCPServersByToolsetID(ctx context.Context, arg List
 			&i.Visibility,
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
+			&i.SetupGuideCompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -835,33 +984,98 @@ func (q *Queries) ListLiveMCPServerIDsInOrganization(ctx context.Context, arg Li
 	return items, nil
 }
 
-const listMCPServerConsentConfigurations = `-- name: ListMCPServerConsentConfigurations :many
-SELECT m.id, m.project_id,
-       encode(sha256(convert_to(jsonb_build_object(
-           'remote', m.remote_mcp_server_id, 'url', r.url,
-           'transport', r.transport_type,
-           'tunnel', m.tunneled_mcp_server_id, 'resource', t.resource_identifier,
-           'toolset', m.toolset_id, 'environment', m.environment_id,
-           'variation', m.tool_variations_group_id,
-           'issuer', m.remote_session_issuer_id,
-           'visibility', m.visibility, 'network', m.network_access_mode,
-           'requires_auth', m.requires_upstream_auth,
-           'headers', COALESCE((
-               SELECT jsonb_agg(jsonb_build_array(h.name, h.value,
-                          h.value_from_request_header, h.is_required, h.is_secret)
-                                ORDER BY h.name, h.id)
-               FROM remote_mcp_server_headers AS h
-               WHERE h.remote_mcp_server_id = r.id AND h.deleted IS FALSE
-           ), '[]'::jsonb)
-       )::text, 'UTF8')), 'hex')::text AS configuration_hash
+const listMCPServerAssociationProviders = `-- name: ListMCPServerAssociationProviders :one
+SELECT ARRAY(
+           SELECT DISTINCT c.remote_session_issuer_id
+           FROM mcp_server_remote_session_clients AS a
+           JOIN remote_session_clients AS c
+             ON c.id = a.remote_session_client_id
+            AND c.deleted IS FALSE
+            AND (c.project_id = a.project_id
+                 OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = a.organization_id)))
+           JOIN remote_session_issuers AS provider
+             ON provider.id = c.remote_session_issuer_id
+            AND provider.deleted IS FALSE
+            AND (provider.project_id = a.project_id
+                 OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = a.organization_id)))
+           WHERE a.mcp_server_id = m.id
+             AND a.deleted IS FALSE
+       )::uuid[] AS association_provider_ids
 FROM mcp_servers AS m
-JOIN projects AS p ON p.id = m.project_id
- AND p.organization_id = $1::text AND p.deleted IS FALSE
-LEFT JOIN remote_mcp_servers AS r ON r.id = m.remote_mcp_server_id
- AND r.project_id = m.project_id AND r.deleted IS FALSE
-LEFT JOIN tunneled_mcp_servers AS t ON t.id = m.tunneled_mcp_server_id
- AND t.project_id = m.project_id AND t.deleted IS FALSE
-WHERE m.id = ANY($2::uuid[]) AND m.deleted IS FALSE
+WHERE m.id = $1 AND m.project_id = $2 AND m.deleted IS FALSE
+`
+
+type ListMCPServerAssociationProvidersParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// The distinct live providers an MCP server's live client associations name.
+func (q *Queries) ListMCPServerAssociationProviders(ctx context.Context, arg ListMCPServerAssociationProvidersParams) ([]uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, listMCPServerAssociationProviders, arg.ID, arg.ProjectID)
+	var association_provider_ids []uuid.UUID
+	err := row.Scan(&association_provider_ids)
+	return association_provider_ids, err
+}
+
+const listMCPServerConsentConfigurations = `-- name: ListMCPServerConsentConfigurations :many
+WITH servers AS (
+    SELECT m.id, m.project_id, m.toolset_id, m.remote_session_issuer_id,
+           jsonb_build_object(
+               'remote', m.remote_mcp_server_id, 'url', r.url,
+               'transport', r.transport_type,
+               'tunnel', m.tunneled_mcp_server_id, 'resource', t.resource_identifier,
+               'toolset', m.toolset_id, 'environment', m.environment_id,
+               'variation', m.tool_variations_group_id,
+               'visibility', m.visibility, 'network', m.network_access_mode,
+               'requires_auth', m.requires_upstream_auth,
+               'headers', COALESCE((
+                   SELECT jsonb_agg(jsonb_build_array(h.name, h.value,
+                              h.value_from_request_header, h.is_required, h.is_secret)
+                                    ORDER BY h.name, h.id)
+                   FROM remote_mcp_server_headers AS h
+                   WHERE h.remote_mcp_server_id = r.id AND h.deleted IS FALSE
+               ), '[]'::jsonb)
+           ) AS base,
+           ARRAY(
+               SELECT DISTINCT c.remote_session_issuer_id
+               FROM mcp_server_remote_session_clients AS a
+               JOIN remote_session_clients AS c
+                 ON c.id = a.remote_session_client_id
+                AND c.deleted IS FALSE
+                AND (c.project_id = a.project_id
+                     OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = a.organization_id)))
+               JOIN remote_session_issuers AS provider
+                 ON provider.id = c.remote_session_issuer_id
+                AND provider.deleted IS FALSE
+                AND (provider.project_id = a.project_id
+                     OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = a.organization_id)))
+               WHERE a.mcp_server_id = m.id
+                 AND a.deleted IS FALSE
+           )::uuid[] AS association_provider_ids
+    FROM mcp_servers AS m
+    JOIN projects AS p ON p.id = m.project_id
+     AND p.organization_id = $1::text AND p.deleted IS FALSE
+    LEFT JOIN remote_mcp_servers AS r ON r.id = m.remote_mcp_server_id
+     AND r.project_id = m.project_id AND r.deleted IS FALSE
+    LEFT JOIN tunneled_mcp_servers AS t ON t.id = m.tunneled_mcp_server_id
+     AND t.project_id = m.project_id AND t.deleted IS FALSE
+    WHERE m.id = ANY($2::uuid[]) AND m.deleted IS FALSE
+)
+SELECT id, project_id,
+       encode(sha256(convert_to(
+           (base || jsonb_build_object('issuer', remote_session_issuer_id))::text, 'UTF8')), 'hex')::text AS configuration_hash,
+       encode(sha256(convert_to(
+           (base || jsonb_build_object('issuer',
+               CASE WHEN cardinality(association_provider_ids) = 1 THEN association_provider_ids[1] END))::text, 'UTF8')), 'hex')::text AS association_configuration_hash,
+       encode(sha256(convert_to(
+           (CASE WHEN toolset_id IS NULL THEN base
+                 ELSE base || jsonb_build_object('issuer', remote_session_issuer_id) END)::text, 'UTF8')), 'hex')::text AS typed_configuration_hash,
+       encode(sha256(convert_to(
+           (CASE WHEN toolset_id IS NULL THEN base
+                 ELSE base || jsonb_build_object('issuer',
+                     CASE WHEN cardinality(association_provider_ids) = 1 THEN association_provider_ids[1] END) END)::text, 'UTF8')), 'hex')::text AS typed_association_configuration_hash
+FROM servers
 `
 
 type ListMCPServerConsentConfigurationsParams struct {
@@ -870,13 +1084,28 @@ type ListMCPServerConsentConfigurationsParams struct {
 }
 
 type ListMCPServerConsentConfigurationsRow struct {
-	ID                uuid.UUID
-	ProjectID         uuid.UUID
-	ConfigurationHash string
+	ID                                uuid.UUID
+	ProjectID                         uuid.UUID
+	ConfigurationHash                 string
+	AssociationConfigurationHash      string
+	TypedConfigurationHash            string
+	TypedAssociationConfigurationHash string
 }
 
 // Hash stored routing configuration in one tenant-scoped read. Header secrets
 // remain ciphertext; tool definitions are deliberately outside this boundary.
+//
+// configuration_hash takes the upstream issuer from the column and
+// association_configuration_hash from the server's associations: their one
+// provider, or null with several or none. jsonb stores its keys sorted, so
+// adding the issuer to the rest renders the same text as building every key
+// at once.
+//
+// The typed hashes are what an approval is compared on where typed auth
+// clients choose upstream authentication: they leave out a proxied server's
+// upstream issuer, which decides nothing there, so resynchronizing it changes
+// nothing an approval covers. A hosted server is still routed by that issuer,
+// so its typed hashes cover it.
 func (q *Queries) ListMCPServerConsentConfigurations(ctx context.Context, arg ListMCPServerConsentConfigurationsParams) ([]ListMCPServerConsentConfigurationsRow, error) {
 	rows, err := q.db.Query(ctx, listMCPServerConsentConfigurations, arg.OrganizationID, arg.McpServerIds)
 	if err != nil {
@@ -886,7 +1115,14 @@ func (q *Queries) ListMCPServerConsentConfigurations(ctx context.Context, arg Li
 	var items []ListMCPServerConsentConfigurationsRow
 	for rows.Next() {
 		var i ListMCPServerConsentConfigurationsRow
-		if err := rows.Scan(&i.ID, &i.ProjectID, &i.ConfigurationHash); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.ConfigurationHash,
+			&i.AssociationConfigurationHash,
+			&i.TypedConfigurationHash,
+			&i.TypedAssociationConfigurationHash,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1022,8 +1258,110 @@ func (q *Queries) ListMCPServerToolMetadata(ctx context.Context, arg ListMCPServ
 	return items, nil
 }
 
+const listMCPServerUsageSubjects = `-- name: ListMCPServerUsageSubjects :many
+WITH grouped AS (
+  SELECT s.subject_urn::text AS subject_urn,
+         count(*)::bigint AS connection_count,
+         count(*) FILTER (WHERE s.resource IS NULL)::bigint AS issuer_scoped_count,
+         max(s.last_used_at)::timestamptz AS last_used_at,
+         array_remove(array_agg(DISTINCT c.client_name), NULL)::text[] AS client_names
+  FROM user_sessions AS s
+  LEFT JOIN user_session_clients AS c
+    ON c.id = s.user_session_client_id
+    AND c.organization_id = s.organization_id
+    AND c.user_session_issuer_id = s.user_session_issuer_id
+    AND c.deleted IS FALSE
+  WHERE s.organization_id = $1::text
+    AND s.user_session_issuer_id = $3::uuid
+    AND s.deleted IS FALSE
+    AND s.refresh_expires_at > clock_timestamp()
+    AND (s.resource IS NULL
+         OR s.resource = ANY($4::text[])
+         OR substring(s.resource FROM '^https?://[^/]+(/.*)$') = ANY($5::text[]))
+  GROUP BY s.subject_urn
+)
+SELECT g.subject_urn, g.connection_count, g.issuer_scoped_count, g.last_used_at, g.client_names,
+       u.display_name AS user_display_name,
+       u.email AS user_email,
+       u.photo_url AS user_photo_url,
+       k.name AS api_key_name,
+       agent.name AS agent_name
+FROM grouped AS g
+LEFT JOIN users AS u
+  ON g.subject_urn LIKE 'user:%'
+  AND u.id = split_part(g.subject_urn, ':', 2)
+  AND u.deleted_at IS NULL
+LEFT JOIN api_keys AS k
+  ON k.id = CASE WHEN g.subject_urn LIKE 'apikey:%' THEN split_part(g.subject_urn, ':', 2)::uuid END
+  AND k.organization_id = $1::text
+LEFT JOIN agents AS agent
+  ON g.subject_urn = 'agent:' || agent.id::text
+  AND agent.organization_id = $1::text AND agent.deleted IS FALSE
+ORDER BY g.last_used_at DESC NULLS LAST, g.subject_urn
+LIMIT $2::int
+`
+
+type ListMCPServerUsageSubjectsParams struct {
+	OrganizationID      string
+	RowLimit            int32
+	UserSessionIssuerID uuid.UUID
+	Resources           []string
+	PlatformPaths       []string
+}
+
+type ListMCPServerUsageSubjectsRow struct {
+	SubjectUrn        string
+	ConnectionCount   int64
+	IssuerScopedCount int64
+	LastUsedAt        pgtype.Timestamptz
+	ClientNames       []string
+	UserDisplayName   pgtype.Text
+	UserEmail         pgtype.Text
+	UserPhotoUrl      pgtype.Text
+	ApiKeyName        pgtype.Text
+	AgentName         pgtype.Text
+}
+
+// Per-subject view of SummarizeMCPServerUsage, most recently used first.
+func (q *Queries) ListMCPServerUsageSubjects(ctx context.Context, arg ListMCPServerUsageSubjectsParams) ([]ListMCPServerUsageSubjectsRow, error) {
+	rows, err := q.db.Query(ctx, listMCPServerUsageSubjects,
+		arg.OrganizationID,
+		arg.RowLimit,
+		arg.UserSessionIssuerID,
+		arg.Resources,
+		arg.PlatformPaths,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMCPServerUsageSubjectsRow
+	for rows.Next() {
+		var i ListMCPServerUsageSubjectsRow
+		if err := rows.Scan(
+			&i.SubjectUrn,
+			&i.ConnectionCount,
+			&i.IssuerScopedCount,
+			&i.LastUsedAt,
+			&i.ClientNames,
+			&i.UserDisplayName,
+			&i.UserEmail,
+			&i.UserPhotoUrl,
+			&i.ApiKeyName,
+			&i.AgentName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMCPServersByLiveProjectForOrganizationLimited = `-- name: ListMCPServersByLiveProjectForOrganizationLimited :many
-SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM mcp_servers AS m
 JOIN projects AS p
   ON p.id = m.project_id
@@ -1067,6 +1405,7 @@ func (q *Queries) ListMCPServersByLiveProjectForOrganizationLimited(ctx context.
 			&i.Visibility,
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
+			&i.SetupGuideCompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -1083,13 +1422,15 @@ func (q *Queries) ListMCPServersByLiveProjectForOrganizationLimited(ctx context.
 }
 
 const listMCPServersByOrganizationID = `-- name: ListMCPServersByOrganizationID :many
-SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.created_at, m.updated_at, m.deleted_at, m.deleted
+SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM mcp_servers AS m
 JOIN projects AS p ON p.id = m.project_id
 WHERE p.organization_id = $1
   AND m.deleted IS FALSE
   AND p.deleted IS FALSE
-  -- Same live-toolset rule as ListMCPServersByProjectID.
+  -- Same retired approvals server and live-toolset rules as
+  -- ListMCPServersByProjectID.
+  AND m.builtin_backend IS NULL
   AND (
     m.toolset_id IS NULL
     OR EXISTS (
@@ -1129,6 +1470,7 @@ func (q *Queries) ListMCPServersByOrganizationID(ctx context.Context, organizati
 			&i.Visibility,
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
+			&i.SetupGuideCompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -1145,10 +1487,11 @@ func (q *Queries) ListMCPServersByOrganizationID(ctx context.Context, organizati
 }
 
 const listMCPServersByProjectID = `-- name: ListMCPServersByProjectID :many
-SELECT ms.id, ms.project_id, ms.name, ms.slug, ms.environment_id, ms.user_session_issuer_id, ms.remote_session_issuer_id, ms.remote_mcp_server_id, ms.tunneled_mcp_server_id, ms.toolset_id, ms.unproxied_mcp_server_id, ms.builtin_backend, ms.tool_variations_group_id, ms.visibility, ms.network_access_mode, ms.requires_upstream_auth, ms.created_at, ms.updated_at, ms.deleted_at, ms.deleted
+SELECT ms.id, ms.project_id, ms.name, ms.slug, ms.environment_id, ms.user_session_issuer_id, ms.remote_session_issuer_id, ms.remote_mcp_server_id, ms.tunneled_mcp_server_id, ms.toolset_id, ms.unproxied_mcp_server_id, ms.builtin_backend, ms.tool_variations_group_id, ms.visibility, ms.network_access_mode, ms.requires_upstream_auth, ms.setup_guide_completed_at, ms.created_at, ms.updated_at, ms.deleted_at, ms.deleted
 FROM mcp_servers ms
 WHERE ms.project_id = $1
   AND ms.deleted IS FALSE
+  AND ms.builtin_backend IS NULL
   AND (
     ms.toolset_id IS NULL
     OR EXISTS (
@@ -1171,7 +1514,9 @@ type ListMCPServersByProjectIDParams struct {
 	UnproxiedMcpServerID uuid.NullUUID
 }
 
-// A toolset-backed row whose toolset is deleted serves nothing, so it is not listed.
+// A toolset-backed row whose toolset is deleted serves nothing, so it is not
+// listed. Neither is a retired approvals server (builtin_backend), which the
+// gateway answers as not found until a cleanup migration deletes it.
 func (q *Queries) ListMCPServersByProjectID(ctx context.Context, arg ListMCPServersByProjectIDParams) ([]McpServer, error) {
 	rows, err := q.db.Query(ctx, listMCPServersByProjectID,
 		arg.ProjectID,
@@ -1204,6 +1549,7 @@ func (q *Queries) ListMCPServersByProjectID(ctx context.Context, arg ListMCPServ
 			&i.Visibility,
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
+			&i.SetupGuideCompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -1398,6 +1744,29 @@ SELECT
     s.environment_id AS mcp_server_environment_id,
     s.tool_variations_group_id AS mcp_server_tool_variations_group_id,
     s.remote_session_issuer_id AS mcp_server_remote_session_issuer_id,
+    EXISTS (
+        SELECT 1
+        FROM mcp_server_feedback_configs AS feedback
+        WHERE feedback.mcp_server_id = s.id
+          AND feedback.project_id = s.project_id
+          AND feedback.enabled
+    ) AS mcp_server_feedback_tool_enabled,
+    ARRAY(
+        SELECT DISTINCT c.remote_session_issuer_id
+        FROM mcp_server_remote_session_clients AS a
+        JOIN remote_session_clients AS c
+          ON c.id = a.remote_session_client_id
+         AND c.deleted IS FALSE
+         AND (c.project_id = a.project_id
+              OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = a.organization_id)))
+        JOIN remote_session_issuers AS provider
+          ON provider.id = c.remote_session_issuer_id
+         AND provider.deleted IS FALSE
+         AND (provider.project_id = a.project_id
+              OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = a.organization_id)))
+        WHERE a.mcp_server_id = s.id
+          AND a.deleted IS FALSE
+    )::uuid[] AS mcp_server_association_provider_ids,
     COALESCE(t.resource_identifier, '')::text AS tunneled_resource_identifier,
     EXISTS (
       SELECT 1 FROM unnest(latest.tool_urns) AS u(urn)
@@ -1428,22 +1797,24 @@ ORDER BY s.project_id, s.slug
 `
 
 type ListServableMCPServersByOrganizationIDRow struct {
-	McpServerID                    uuid.UUID
-	McpServerProjectID             uuid.UUID
-	McpServerProjectSlug           string
-	McpServerName                  pgtype.Text
-	McpServerSlug                  pgtype.Text
-	McpServerVisibility            string
-	McpServerNetworkAccessMode     pgtype.Text
-	McpServerToolsetID             uuid.NullUUID
-	McpServerRemoteMcpServerID     uuid.NullUUID
-	McpServerTunneledMcpServerID   uuid.NullUUID
-	McpServerUnproxiedMcpServerID  uuid.NullUUID
-	McpServerEnvironmentID         uuid.NullUUID
-	McpServerToolVariationsGroupID uuid.NullUUID
-	McpServerRemoteSessionIssuerID uuid.NullUUID
-	TunneledResourceIdentifier     string
-	HasPlatformTool                bool
+	McpServerID                     uuid.UUID
+	McpServerProjectID              uuid.UUID
+	McpServerProjectSlug            string
+	McpServerName                   pgtype.Text
+	McpServerSlug                   pgtype.Text
+	McpServerVisibility             string
+	McpServerNetworkAccessMode      pgtype.Text
+	McpServerToolsetID              uuid.NullUUID
+	McpServerRemoteMcpServerID      uuid.NullUUID
+	McpServerTunneledMcpServerID    uuid.NullUUID
+	McpServerUnproxiedMcpServerID   uuid.NullUUID
+	McpServerEnvironmentID          uuid.NullUUID
+	McpServerToolVariationsGroupID  uuid.NullUUID
+	McpServerRemoteSessionIssuerID  uuid.NullUUID
+	McpServerFeedbackToolEnabled    bool
+	McpServerAssociationProviderIds []uuid.UUID
+	TunneledResourceIdentifier      string
+	HasPlatformTool                 bool
 }
 
 // Candidate members for a gateway whose membership is derived rather than
@@ -1470,6 +1841,8 @@ type ListServableMCPServersByOrganizationIDRow struct {
 // reduce it to one flag would scale with toolset size. Ordered by project then
 // slug: a derived gateway has no operator-authored order, and slugs are unique
 // only within a project, so the pair is what makes the listing stable.
+// association_provider_ids are the distinct live providers of the member's
+// live client associations.
 func (q *Queries) ListServableMCPServersByOrganizationID(ctx context.Context, organizationID string) ([]ListServableMCPServersByOrganizationIDRow, error) {
 	rows, err := q.db.Query(ctx, listServableMCPServersByOrganizationID, organizationID)
 	if err != nil {
@@ -1494,6 +1867,8 @@ func (q *Queries) ListServableMCPServersByOrganizationID(ctx context.Context, or
 			&i.McpServerEnvironmentID,
 			&i.McpServerToolVariationsGroupID,
 			&i.McpServerRemoteSessionIssuerID,
+			&i.McpServerFeedbackToolEnabled,
+			&i.McpServerAssociationProviderIds,
 			&i.TunneledResourceIdentifier,
 			&i.HasPlatformTool,
 		); err != nil {
@@ -1627,16 +2002,6 @@ SELECT
           AND pt.deleted IS FALSE
           AND pt.tool_urn = ANY(lv.tool_urns)
       )
-      + (
-        SELECT COUNT(*)
-        FROM external_mcp_tool_definitions x
-        JOIN external_mcp_attachments e ON e.id = x.external_mcp_attachment_id
-        WHERE e.deployment_id = ad.id
-          AND e.deleted IS FALSE
-          AND x.deleted IS FALSE
-          AND x.tool_urn = ANY(lv.tool_urns)
-          AND x.tool_urn NOT LIKE 'tools:externalmcp:%:proxy'
-      )
     )::bigint AS tool_count
   , ARRAY(
       SELECT DISTINCT u.urn
@@ -1644,16 +2009,6 @@ SELECT
       WHERE u.urn LIKE 'tools:platform:%'
       ORDER BY u.urn
     )::text[] AS platform_tool_urns
-  , ARRAY(
-      SELECT DISTINCT split_part(u.urn, ':', 3) AS slug
-      FROM unnest(lv.tool_urns) AS u(urn)
-      WHERE u.urn LIKE 'tools:externalmcp:%'
-      ORDER BY slug
-    )::text[] AS external_mcp_slugs
-  , (
-      EXISTS (SELECT 1 FROM unnest(lv.tool_urns) AS u(urn) WHERE u.urn LIKE 'tools:externalmcp:%:proxy')
-      AND NOT EXISTS (SELECT 1 FROM unnest(lv.tool_urns) AS u(urn) WHERE u.urn NOT LIKE 'tools:externalmcp:%:proxy')
-    )::boolean AS external_mcp_proxy_only
   , COALESCE(origin.origin_registry_specifier, '')::text AS registry_specifier
 FROM toolsets t
 LEFT JOIN LATERAL (
@@ -1695,8 +2050,6 @@ type ListToolsetSummariesByIDsRow struct {
 	ExternalOauthServerID uuid.NullUUID
 	ToolCount             int64
 	PlatformToolUrns      []string
-	ExternalMcpSlugs      []string
-	ExternalMcpProxyOnly  bool
 	RegistrySpecifier     string
 }
 
@@ -1719,8 +2072,6 @@ func (q *Queries) ListToolsetSummariesByIDs(ctx context.Context, arg ListToolset
 			&i.ExternalOauthServerID,
 			&i.ToolCount,
 			&i.PlatformToolUrns,
-			&i.ExternalMcpSlugs,
-			&i.ExternalMcpProxyOnly,
 			&i.RegistrySpecifier,
 		); err != nil {
 			return nil, err
@@ -1770,8 +2121,50 @@ func (q *Queries) LockLiveMCPServersInOrganization(ctx context.Context, arg Lock
 	return items, nil
 }
 
+const lockLiveRemoteMCPSource = `-- name: LockLiveRemoteMCPSource :one
+SELECT TRUE
+FROM remote_mcp_servers
+WHERE id = $1
+  AND project_id = $2
+  AND deleted IS FALSE
+FOR UPDATE
+`
+
+type LockLiveRemoteMCPSourceParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) LockLiveRemoteMCPSource(ctx context.Context, arg LockLiveRemoteMCPSourceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, lockLiveRemoteMCPSource, arg.ID, arg.ProjectID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const lockLiveTunneledMCPSource = `-- name: LockLiveTunneledMCPSource :one
+SELECT TRUE
+FROM tunneled_mcp_servers
+WHERE id = $1
+  AND project_id = $2
+  AND deleted IS FALSE
+FOR UPDATE
+`
+
+type LockLiveTunneledMCPSourceParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) LockLiveTunneledMCPSource(ctx context.Context, arg LockLiveTunneledMCPSourceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, lockLiveTunneledMCPSource, arg.ID, arg.ProjectID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const lockMCPServerByIDAndProjectID = `-- name: LockMCPServerByIDAndProjectID :one
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE id = $1 AND project_id = $2 AND deleted IS FALSE
 FOR UPDATE
@@ -1802,6 +2195,7 @@ func (q *Queries) LockMCPServerByIDAndProjectID(ctx context.Context, arg LockMCP
 		&i.Visibility,
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -1829,7 +2223,7 @@ func (q *Queries) LockMCPServerToolMetadataWrite(ctx context.Context, mcpServerI
 }
 
 const lockMCPServersByIDs = `-- name: LockMCPServersByIDs :many
-SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, created_at, updated_at, deleted_at, deleted
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
 FROM mcp_servers
 WHERE project_id = $1
   AND id = ANY($2::uuid[])
@@ -1869,6 +2263,7 @@ func (q *Queries) LockMCPServersByIDs(ctx context.Context, arg LockMCPServersByI
 			&i.Visibility,
 			&i.NetworkAccessMode,
 			&i.RequiresUpstreamAuth,
+			&i.SetupGuideCompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -1885,41 +2280,58 @@ func (q *Queries) LockMCPServersByIDs(ctx context.Context, arg LockMCPServersByI
 }
 
 const resyncMCPServerRemoteSessionIssuers = `-- name: ResyncMCPServerRemoteSessionIssuers :execrows
-WITH resolved AS (
-    SELECT input.user_session_issuer_id,
-           CASE WHEN count(DISTINCT i.id) = 1
-                THEN (array_agg(DISTINCT i.id))[1]
-           END AS remote_session_issuer_id
-    FROM unnest($3::uuid[]) AS input(user_session_issuer_id)
-    JOIN user_session_issuers AS usi
-      ON usi.id = input.user_session_issuer_id
-     AND (usi.project_id = $1::uuid
-          OR (usi.project_id IS NULL AND usi.organization_id = $2::text))
-    LEFT JOIN remote_session_client_user_session_issuers AS link
-           ON link.user_session_issuer_id = input.user_session_issuer_id
-    LEFT JOIN remote_session_clients AS c
-           ON c.id = link.remote_session_client_id
-          AND c.deleted IS FALSE
-          AND (c.project_id = $1::uuid
-               OR (c.project_id IS NULL AND c.organization_id = $2::text))
-    LEFT JOIN remote_session_issuers AS i
-           ON i.id = c.remote_session_issuer_id
-          AND i.deleted IS FALSE
-    GROUP BY input.user_session_issuer_id
+WITH scoped AS (
+    SELECT server.id, project.id AS project_id, project.organization_id, signin.id AS signin_id
+    FROM mcp_servers AS server
+    JOIN projects AS project ON project.id = server.project_id AND NOT project.deleted
+    JOIN user_session_issuers AS signin ON signin.id = server.user_session_issuer_id
+      AND (signin.project_id = project.id OR (signin.project_id IS NULL AND signin.organization_id = project.organization_id))
+    WHERE signin.id = ANY($3::uuid[])
+      AND project.id = $1::uuid AND project.organization_id = $2::text
+      AND NOT server.deleted
+), typed AS (
+    SELECT server.id, auth_client.remote_session_client_id,
+           NOT offer.deleted AND auth_client.enabled AND NOT auth_client.deleted AS live
+    FROM scoped AS server
+    JOIN mcp_server_auth_clients AS offer ON offer.mcp_server_id = server.id
+      AND offer.project_id = server.project_id AND offer.organization_id = server.organization_id
+    JOIN mcp_auth_clients AS auth_client ON auth_client.id = offer.auth_client_id
+      AND auth_client.organization_id = server.organization_id
+      AND (auth_client.project_id IS NULL OR auth_client.project_id = server.project_id)
+    WHERE auth_client.client_type IN ('remote_session', 'service_account', 'ema')
+), candidates AS (
+    SELECT id, remote_session_client_id FROM typed WHERE live
+    UNION ALL
+    SELECT server.id, association.remote_session_client_id
+    FROM scoped AS server
+    JOIN mcp_server_remote_session_clients AS association ON association.mcp_server_id = server.id
+      AND association.project_id = server.project_id AND association.organization_id = server.organization_id
+      AND NOT association.deleted
+    WHERE NOT EXISTS (SELECT 1 FROM typed WHERE typed.id = server.id)
+), derived AS (
+    SELECT server.id, server.signin_id,
+           CASE WHEN count(DISTINCT provider.id) = 1 THEN (array_agg(DISTINCT provider.id) FILTER (WHERE provider.id IS NOT NULL))[1] END AS remote_session_issuer_id
+    FROM scoped AS server
+    LEFT JOIN candidates ON candidates.id = server.id
+    LEFT JOIN remote_session_clients AS registration ON registration.id = candidates.remote_session_client_id
+      AND NOT registration.deleted
+      AND (registration.project_id = server.project_id OR (registration.project_id IS NULL AND (registration.organization_id IS NULL OR registration.organization_id = server.organization_id)))
+    LEFT JOIN remote_session_issuers AS provider ON provider.id = registration.remote_session_issuer_id
+      AND NOT provider.deleted
+      AND (provider.project_id = server.project_id OR (provider.project_id IS NULL AND (provider.organization_id IS NULL OR provider.organization_id = server.organization_id)))
+    GROUP BY server.id, server.signin_id
 )
-UPDATE mcp_servers AS s
-SET remote_session_issuer_id = resolved.remote_session_issuer_id,
+UPDATE mcp_servers AS server
+SET remote_session_issuer_id = derived.remote_session_issuer_id,
     updated_at = clock_timestamp()
-FROM resolved
-WHERE s.user_session_issuer_id = resolved.user_session_issuer_id
-  AND s.project_id = $1::uuid
-  -- Belt and suspenders on the caller's org/project pair agreeing.
-  AND EXISTS (SELECT 1
-              FROM projects AS p
-              WHERE p.id = s.project_id
-                AND p.organization_id = $2::text)
-  AND s.deleted IS FALSE
-  AND s.remote_session_issuer_id IS DISTINCT FROM resolved.remote_session_issuer_id
+FROM derived
+WHERE server.id = derived.id
+  AND NOT server.deleted
+  AND server.user_session_issuer_id = derived.signin_id
+  AND server.project_id = $1::uuid
+  AND EXISTS (SELECT 1 FROM projects AS project
+              WHERE project.id = server.project_id AND project.organization_id = $2::text AND NOT project.deleted)
+  AND server.remote_session_issuer_id IS DISTINCT FROM derived.remote_session_issuer_id
 `
 
 type ResyncMCPServerRemoteSessionIssuersParams struct {
@@ -1928,24 +2340,10 @@ type ResyncMCPServerRemoteSessionIssuersParams struct {
 	UserSessionIssuerIds []uuid.UUID
 }
 
-// Recomputes mcp_servers.remote_session_issuer_id from the live client
-// bindings on each named user session issuer. Exactly one distinct remote
-// issuer stamps it; none or several leave it NULL and readers fail closed.
-//
-// Best effort: runs post-commit outside the mutating transaction, so it takes
-// no advisory lock and a raced run merely leaves a stale value, which the
-// consent-time lookup degrades on and the next run heals.
-//
-// Clients and issuers are only ever soft-deleted, so `deleted IS FALSE` is the
-// removal signal; the column's ON DELETE SET NULL never fires. The filters
-// mirror the serve-time credential resolver: the column must never name an
-// issuer that resolver would refuse.
-//
-// Tenancy: the ids arrive from an untenanted join table, so the derivation is
-// pinned to the caller's own project — a foreign id derives no row and writes
-// nothing — and only that project's servers are written. Organization-level
-// clients of the caller's organization count toward the derivation, matching
-// what the attach surface permits.
+// Stamp exactly one live upstream provider for the server. A typed OAuth
+// offer is authoritative, including disabled/detached offers; servers without
+// typed OAuth history may still use direct server associations. Sign-in
+// issuer links are FK compatibility only and never determine this stamp.
 func (q *Queries) ResyncMCPServerRemoteSessionIssuers(ctx context.Context, arg ResyncMCPServerRemoteSessionIssuersParams) (int64, error) {
 	result, err := q.db.Exec(ctx, resyncMCPServerRemoteSessionIssuers, arg.ProjectID, arg.OrganizationID, arg.UserSessionIssuerIds)
 	if err != nil {
@@ -1968,6 +2366,55 @@ type SetEMABindingGatewayIssuerFixtureParams struct {
 func (q *Queries) SetEMABindingGatewayIssuerFixture(ctx context.Context, arg SetEMABindingGatewayIssuerFixtureParams) error {
 	_, err := q.db.Exec(ctx, setEMABindingGatewayIssuerFixture, arg.UserSessionIssuerID, arg.RemoteSessionClientID, arg.ProjectID)
 	return err
+}
+
+const setMCPServerSetupGuideCompleted = `-- name: SetMCPServerSetupGuideCompleted :one
+UPDATE mcp_servers
+SET setup_guide_completed_at = CASE
+      WHEN $1::boolean THEN COALESCE(setup_guide_completed_at, clock_timestamp())
+      ELSE NULL
+    END,
+    updated_at = clock_timestamp()
+WHERE id = $2
+  AND project_id = $3
+  AND deleted IS FALSE
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+`
+
+type SetMCPServerSetupGuideCompletedParams struct {
+	Completed bool
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// Marking the guide done again keeps the first completion time.
+func (q *Queries) SetMCPServerSetupGuideCompleted(ctx context.Context, arg SetMCPServerSetupGuideCompletedParams) (McpServer, error) {
+	row := q.db.QueryRow(ctx, setMCPServerSetupGuideCompleted, arg.Completed, arg.ID, arg.ProjectID)
+	var i McpServer
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Slug,
+		&i.EnvironmentID,
+		&i.UserSessionIssuerID,
+		&i.RemoteSessionIssuerID,
+		&i.RemoteMcpServerID,
+		&i.TunneledMcpServerID,
+		&i.ToolsetID,
+		&i.UnproxiedMcpServerID,
+		&i.BuiltinBackend,
+		&i.ToolVariationsGroupID,
+		&i.Visibility,
+		&i.NetworkAccessMode,
+		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
 }
 
 const setMCPServerToolMetadata = `-- name: SetMCPServerToolMetadata :many
@@ -2116,6 +2563,56 @@ func (q *Queries) SetMCPServerToolMetadata(ctx context.Context, arg SetMCPServer
 	return items, nil
 }
 
+const summarizeMCPServerUsage = `-- name: SummarizeMCPServerUsage :one
+SELECT count(*)::bigint AS connection_count,
+       count(DISTINCT s.subject_urn)::bigint AS subject_count,
+       count(*) FILTER (WHERE s.resource IS NULL)::bigint AS issuer_scoped_count,
+       max(s.last_used_at)::timestamptz AS last_used_at
+FROM user_sessions AS s
+WHERE s.organization_id = $1::text
+  AND s.user_session_issuer_id = $2::uuid
+  AND s.deleted IS FALSE
+  AND s.refresh_expires_at > clock_timestamp()
+  AND (s.resource IS NULL
+       OR s.resource = ANY($3::text[])
+       OR substring(s.resource FROM '^https?://[^/]+(/.*)$') = ANY($4::text[]))
+`
+
+type SummarizeMCPServerUsageParams struct {
+	OrganizationID      string
+	UserSessionIssuerID uuid.UUID
+	Resources           []string
+	PlatformPaths       []string
+}
+
+type SummarizeMCPServerUsageRow struct {
+	ConnectionCount   int64
+	SubjectCount      int64
+	IssuerScopedCount int64
+	LastUsedAt        pgtype.Timestamptz
+}
+
+// Active sessions able to reach one MCP server: issued by its issuer and either
+// issuer-scoped (resource IS NULL) or bound to one of its addresses. Custom
+// domain addresses match by full URL; platform addresses match by path, since
+// the platform answers under several hosts.
+func (q *Queries) SummarizeMCPServerUsage(ctx context.Context, arg SummarizeMCPServerUsageParams) (SummarizeMCPServerUsageRow, error) {
+	row := q.db.QueryRow(ctx, summarizeMCPServerUsage,
+		arg.OrganizationID,
+		arg.UserSessionIssuerID,
+		arg.Resources,
+		arg.PlatformPaths,
+	)
+	var i SummarizeMCPServerUsageRow
+	err := row.Scan(
+		&i.ConnectionCount,
+		&i.SubjectCount,
+		&i.IssuerScopedCount,
+		&i.LastUsedAt,
+	)
+	return i, err
+}
+
 const syncHostedMCPServer = `-- name: SyncHostedMCPServer :one
 UPDATE mcp_servers
 SET
@@ -2134,7 +2631,7 @@ WHERE id = $7
   AND project_id = $8
   AND toolset_id = $7
   AND deleted IS FALSE
-RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type SyncHostedMCPServerParams struct {
@@ -2179,6 +2676,7 @@ func (q *Queries) SyncHostedMCPServer(ctx context.Context, arg SyncHostedMCPServ
 		&i.Visibility,
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -2214,7 +2712,7 @@ SET
     END,
     updated_at = clock_timestamp()
 WHERE id = $14 AND project_id = $15 AND deleted IS FALSE
-RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, created_at, updated_at, deleted_at, deleted
+RETURNING id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type UpdateMCPServerParams struct {
@@ -2271,12 +2769,37 @@ func (q *Queries) UpdateMCPServer(ctx context.Context, arg UpdateMCPServerParams
 		&i.Visibility,
 		&i.NetworkAccessMode,
 		&i.RequiresUpstreamAuth,
+		&i.SetupGuideCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.Deleted,
 	)
 	return i, err
+}
+
+const updateMCPServerNetworkAccessMode = `-- name: UpdateMCPServerNetworkAccessMode :execrows
+UPDATE mcp_servers
+SET network_access_mode = $1,
+    updated_at = clock_timestamp()
+WHERE mcp_servers.id = $2
+  AND mcp_servers.project_id = $3
+  AND mcp_servers.deleted IS FALSE
+  AND EXISTS (SELECT 1 FROM projects p WHERE p.id = mcp_servers.project_id AND p.deleted IS FALSE)
+`
+
+type UpdateMCPServerNetworkAccessModeParams struct {
+	NetworkAccessMode pgtype.Text
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+}
+
+func (q *Queries) UpdateMCPServerNetworkAccessMode(ctx context.Context, arg UpdateMCPServerNetworkAccessModeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateMCPServerNetworkAccessMode, arg.NetworkAccessMode, arg.ID, arg.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateMCPServerToolMetadata = `-- name: UpdateMCPServerToolMetadata :one

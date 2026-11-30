@@ -19,6 +19,7 @@ export const ClientType = {
   StaticCredential: "static_credential",
   PassThrough: "pass_through",
   Ema: "ema",
+  SlackApp: "slack_app",
   Wildcard: "*",
 } as const;
 /**
@@ -34,6 +35,7 @@ export const Disposition = {
   Destructive: "destructive",
   Idempotent: "idempotent",
   OpenWorld: "open_world",
+  Unannotated: "unannotated",
 } as const;
 /**
  * Tool disposition filter (MCP scopes only).

@@ -111,6 +111,7 @@ func TestMigrateToGlobalIssuer_PreservesRemoteSessionWithoutReauth(t *testing.T)
 	targetID := seedConvergencePlatformIssuer(t, ctx, ti.conn, "plat-mig-target")
 	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "plat-mig-usi")
 	clientID := createRemoteClient(t, ctx, ti, sourceID, userIssuerID.String(), "plat-mig-client")
+	placeClientForSignIn(t, ctx, ti.conn, uuid.MustParse(clientID), userIssuerID)
 
 	clientUUID, err := uuid.Parse(clientID)
 	require.NoError(t, err)
@@ -121,7 +122,7 @@ func TestMigrateToGlobalIssuer_PreservesRemoteSessionWithoutReauth(t *testing.T)
 	accessEnc, err := enc.Encrypt([]byte("upstream-access-token"))
 	require.NoError(t, err)
 
-	_, err = repo.New(ti.conn).UpsertRemoteSession(ctx, repo.UpsertRemoteSessionParams{
+	_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn:            subject,
 		UserSessionIssuerID:   userIssuerID,
 		RemoteSessionClientID: clientUUID,
@@ -131,7 +132,7 @@ func TestMigrateToGlobalIssuer_PreservesRemoteSessionWithoutReauth(t *testing.T)
 	})
 	require.NoError(t, err)
 
-	tokens, err := mgr.ResolveAccessTokens(ctx, *authCtx.ProjectID, authCtx.ActiveOrganizationID, userIssuerID, subject)
+	tokens, err := mgr.ResolveAccessTokens(ctx, remotesessions.RefreshAttribution{}, *authCtx.ProjectID, authCtx.ActiveOrganizationID, userIssuerID, subject)
 	require.NoError(t, err)
 	require.Equal(t, map[uuid.UUID]remotesessions.UpstreamToken{sourceUUID: {Token: "upstream-access-token", Resource: "", CredentialOwner: remotesessions.CredentialOwnerSubject, RemoteSessionClientID: clientUUID}}, tokenCredentials(tokens))
 
@@ -143,7 +144,7 @@ func TestMigrateToGlobalIssuer_PreservesRemoteSessionWithoutReauth(t *testing.T)
 
 	// The same token value resolves, now keyed by the platform issuer. Only the
 	// client's foreign key moved.
-	tokens, err = mgr.ResolveAccessTokens(ctx, *authCtx.ProjectID, authCtx.ActiveOrganizationID, userIssuerID, subject)
+	tokens, err = mgr.ResolveAccessTokens(ctx, remotesessions.RefreshAttribution{}, *authCtx.ProjectID, authCtx.ActiveOrganizationID, userIssuerID, subject)
 	require.NoError(t, err)
 	require.Equal(t, map[uuid.UUID]remotesessions.UpstreamToken{targetID: {Token: "upstream-access-token", Resource: "", CredentialOwner: remotesessions.CredentialOwnerSubject, RemoteSessionClientID: clientUUID}}, tokenCredentials(tokens))
 
@@ -185,7 +186,7 @@ func TestMigrateToGlobalIssuer_ClientStaysReachableToItsOrganization(t *testing.
 	// The org-admin listing is the surface that would go blind.
 	listed, err := q.ListOrganizationRemoteSessionClientsByIssuerID(ctx, repo.ListOrganizationRemoteSessionClientsByIssuerIDParams{
 		RemoteSessionIssuerID: targetID,
-		OrganizationID:        conv.ToPGText(authCtx.ActiveOrganizationID),
+		OrganizationID:        authCtx.ActiveOrganizationID,
 		Cursor:                uuid.NullUUID{},
 		LimitValue:            50,
 	})
@@ -430,7 +431,7 @@ func TestMigrateToGlobalIssuer_CrossOrgSourceSucceeds(t *testing.T) {
 
 	listed, err := repo.New(ti.conn).ListOrganizationRemoteSessionClientsByIssuerID(ctx, repo.ListOrganizationRemoteSessionClientsByIssuerIDParams{
 		RemoteSessionIssuerID: targetID,
-		OrganizationID:        conv.ToPGText(otherOrgID),
+		OrganizationID:        otherOrgID,
 		Cursor:                uuid.NullUUID{},
 		LimitValue:            50,
 	})

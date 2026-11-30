@@ -1,4 +1,5 @@
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { waitForHookState as waitFor } from "@/test/waitForHookState";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
@@ -10,22 +11,13 @@ const mocks = vi.hoisted(() => ({ fetchAgents: vi.fn() }));
 vi.mock("@/contexts/Auth", () => ({
   useIsPlatformAdmin: () => true,
   useOrganization: () => ({ id: "org-example", slug: "example" }),
+  useProject: () => ({ id: "project-id", slug: "project-example" }),
   useSession: () => ({ user: { id: "user-example" } }),
 }));
 vi.mock("@/contexts/Sdk", () => ({
   useSdkClient: () => ({}),
   useProjectSlugForRequests: () => "project-example",
-  useSlugs: () => ({ projectSlug: "project-example" }),
-}));
-vi.mock("@/routes", () => ({
-  useRoutes: () => ({
-    identities: {
-      detail: {
-        overview: { href: () => "/overview" },
-        permissions: { href: () => "/permissions" },
-      },
-    },
-  }),
+  useSlugs: () => ({ orgSlug: "example", projectSlug: "project-example" }),
 }));
 vi.mock("@/pages/identities/identityRoster", () => ({
   fetchRegisteredAgents: (...args: unknown[]) => mocks.fetchAgents(...args),
@@ -60,7 +52,8 @@ it("never reuses unrestricted action candidates while loading an override invent
       ),
     },
   );
-  await waitFor(() => expect(result.current).toHaveLength(2));
+  // The agent, its Agent sign-in and MCP sign-in tabs, and its permissions.
+  await waitFor(() => expect(result.current).toHaveLength(4));
 
   act(() => {
     saveState({
@@ -75,6 +68,7 @@ it("never reuses unrestricted action candidates while loading an override invent
   await waitFor(() =>
     expect(result.current.map((candidate) => candidate.id)).toEqual([
       "agent-identity:agent-example",
+      "agent-sign-in:agent-example",
     ]),
   );
 });
