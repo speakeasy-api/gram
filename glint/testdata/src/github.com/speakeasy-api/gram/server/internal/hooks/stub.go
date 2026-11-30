@@ -8,5 +8,7 @@ import (
 
 func bad() {
 	q := repo.New(nil)
-	q.CreateChatMessage(context.Background(), nil) // want "do not call CreateChatMessage directly"
+	q.CreateChatMessage(context.Background(), nil)                                                // want "do not call CreateChatMessage directly"
+	q.CreateExternalChatMessage(context.Background(), repo.CreateExternalChatMessageParams{})     // want "do not call CreateExternalChatMessage directly"
+	q.UpsertCorrelatedChatMessage(context.Background(), repo.UpsertCorrelatedChatMessageParams{}) // want "do not call UpsertCorrelatedChatMessage directly"
 }
