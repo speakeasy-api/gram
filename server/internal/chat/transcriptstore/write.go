@@ -107,42 +107,66 @@ func (p *protector) finish(ctx context.Context, chatID, messageID uuid.UUID, w w
 	return replaceToolCallIDs(ctx, p.q, p.projectID, messageID, w.meta.toolCallIDs)
 }
 
-// observe runs op in a span named name and records it in the metrics pick
-// chooses. count is the messages op was given; op returns how many it wrote.
-// In plaintext mode it only runs op.
-func (p *protector) observe(ctx context.Context, name string, pick func(*storeMetrics) operationMetrics, count int, op func(context.Context) (int, error)) error {
-	return p.store.observe(ctx, name, pick, p.organizationID, p.projectID, count, op)
+// observe starts a span named name for an operation given count messages,
+// and returns the observation that records it in the metrics pick chooses.
+// The caller defers end with its error and reports what it wrote with wrote.
+func (p *protector) observe(ctx context.Context, name string, pick func(*storeMetrics) operationMetrics, count int) (context.Context, *observation) {
+	return p.store.observe(ctx, name, pick, p.organizationID, p.projectID, count)
 }
 
-// observe runs op in a span named name and records its duration, outcome and
-// message count in the metrics pick chooses. A call that wrote nothing and
-// failed nothing, such as a retried import, is not recorded. A nil store only
-// runs op.
-func (s *Store) observe(ctx context.Context, name string, pick func(*storeMetrics) operationMetrics, organizationID string, projectID uuid.UUID, count int, op func(context.Context) (int, error)) error {
+// observe starts a span named name and returns the observation that records
+// its duration, outcome and message count in the metrics pick chooses. A nil
+// store returns a nil observation, which records nothing.
+func (s *Store) observe(ctx context.Context, name string, pick func(*storeMetrics) operationMetrics, organizationID string, projectID uuid.UUID, count int) (context.Context, *observation) {
 	if s == nil {
-		_, err := op(ctx)
-		return err
+		return ctx, nil
 	}
+	//nolint:spancheck // the caller defers observation.end, which ends the span.
 	ctx, span := s.tracer.Start(ctx, name, trace.WithAttributes(
 		attr.ProjectID(projectID.String()),
 		attr.OrganizationID(organizationID),
 		attr.TranscriptShadowMessageCount(count),
 	))
-	defer span.End()
+	//nolint:spancheck // the caller defers observation.end, which ends the span.
+	return ctx, &observation{span: span, metrics: pick(s.metrics), projectID: projectID, count: count, written: 0, start: time.Now()}
+}
 
-	start := time.Now()
-	written, err := op(ctx)
-	result := classify(err)
-	if written > 0 || err != nil {
-		pick(s.metrics).record(ctx, projectID, count, time.Since(start), result)
-	}
+// observation is one traced and measured store operation. A nil observation
+// does nothing.
+type observation struct {
+	span      trace.Span
+	metrics   operationMetrics
+	projectID uuid.UUID
+	count     int
+	written   int
+	start     time.Time
+}
 
-	span.SetAttributes(attr.Outcome(result))
-	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, string(result))
+// wrote adds n to the messages the operation wrote.
+func (o *observation) wrote(n int) {
+	if o == nil {
+		return
 	}
-	return err
+	o.written += n
+}
+
+// end records the operation with the error err points to when the caller
+// returns, and ends its span. A call that wrote nothing and failed nothing,
+// such as a retried import, is not recorded.
+func (o *observation) end(ctx context.Context, err *error) {
+	if o == nil {
+		return
+	}
+	defer o.span.End()
+	result := classify(*err)
+	if o.written > 0 || *err != nil {
+		o.metrics.record(ctx, o.projectID, o.count, time.Since(o.start), result)
+	}
+	o.span.SetAttributes(attr.Outcome(result))
+	if *err != nil {
+		o.span.RecordError(*err)
+		o.span.SetStatus(codes.Error, string(result))
+	}
 }
 
 func captureMetrics(m *storeMetrics) operationMetrics { return m.capture }
@@ -152,7 +176,7 @@ func updateMetrics(m *storeMetrics) operationMetrics  { return m.update }
 // transaction. The caller supplies every ID, so every row is new. The params
 // are taken by value and never changed. Run it in a transaction from Begin, and roll back on
 // error.
-func (t *Transcripts) InsertChatMessages(ctx context.Context, db chatrepo.DBTX, organizationID string, projectID uuid.UUID, params []chatrepo.CreateChatMessageParams) (int64, error) {
+func (t *Transcripts) InsertChatMessages(ctx context.Context, db chatrepo.DBTX, organizationID string, projectID uuid.UUID, params []chatrepo.CreateChatMessageParams) (n int64, err error) {
 	if len(params) == 0 {
 		return 0, nil
 	}
@@ -165,41 +189,37 @@ func (t *Transcripts) InsertChatMessages(ctx context.Context, db chatrepo.DBTX, 
 	if err != nil {
 		return 0, err
 	}
-	var n int64
-	err = p.observe(ctx, "transcriptstore.Capture", captureMetrics, len(params), func(ctx context.Context) (int, error) {
-		fields := make([]transcriptcrypto.ProtectedFields, len(params))
-		for i, r := range params {
-			fields[i] = insertedFields(r.Content, r.ContentRaw, r.ToolCalls, r.StorageError)
-		}
-		writes, err := p.prepare(ctx, fields)
-		if err != nil {
-			return 0, err
-		}
-		rows := make([]repo.InsertChatMessagesParams, len(params))
-		for i, r := range params {
-			rows[i] = insertRow(r, writes[i])
-		}
-		n, err = p.q.InsertChatMessages(ctx, rows)
-		if err != nil {
-			return 0, fmt.Errorf("create chat messages: %w", err)
-		}
-		for i, r := range params {
-			if err := p.finish(ctx, r.ChatID, r.ID, writes[i]); err != nil {
-				return 0, err
-			}
-		}
-		return len(params), nil
-	})
+	ctx, span := p.observe(ctx, "transcriptstore.Capture", captureMetrics, len(params))
+	defer span.end(ctx, &err)
+	fields := make([]transcriptcrypto.ProtectedFields, len(params))
+	for i, r := range params {
+		fields[i] = insertedFields(r.Content, r.ContentRaw, r.ToolCalls, r.StorageError)
+	}
+	writes, err := p.prepare(ctx, fields)
 	if err != nil {
 		return 0, err
 	}
+	rows := make([]repo.InsertChatMessagesParams, len(params))
+	for i, r := range params {
+		rows[i] = insertRow(r, writes[i])
+	}
+	n, err = p.q.InsertChatMessages(ctx, rows)
+	if err != nil {
+		return 0, fmt.Errorf("create chat messages: %w", err)
+	}
+	for i, r := range params {
+		if err := p.finish(ctx, r.ChatID, r.ID, writes[i]); err != nil {
+			return 0, err
+		}
+	}
+	span.wrote(len(params))
 	return n, nil
 }
 
 // InsertExternalChatMessage stores an imported message unless one with the
 // same external message ID is already in the chat. It reports whether it
 // inserted.
-func (t *Transcripts) InsertExternalChatMessage(ctx context.Context, db chatrepo.DBTX, organizationID string, projectID uuid.UUID, params chatrepo.CreateExternalChatMessageParams) (bool, error) {
+func (t *Transcripts) InsertExternalChatMessage(ctx context.Context, db chatrepo.DBTX, organizationID string, projectID uuid.UUID, params chatrepo.CreateExternalChatMessageParams) (inserted bool, err error) {
 	if params.ProjectID != projectID {
 		return false, fmt.Errorf("%w: the message belongs to another project", ErrInvalid)
 	}
@@ -207,29 +227,24 @@ func (t *Transcripts) InsertExternalChatMessage(ctx context.Context, db chatrepo
 	if err != nil {
 		return false, err
 	}
-	inserted := false
-	err = p.observe(ctx, "transcriptstore.Capture", captureMetrics, 1, func(ctx context.Context) (int, error) {
-		writes, err := p.prepare(ctx, []transcriptcrypto.ProtectedFields{insertedFields(params.Content, params.ContentRaw, params.ToolCalls, params.StorageError)})
-		if err != nil {
-			return 0, err
-		}
-		id, err := p.q.InsertExternalChatMessage(ctx, externalRow(params, writes[0]))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return 0, nil
-		}
-		if err != nil {
-			return 0, fmt.Errorf("create external chat message: %w", err)
-		}
-		inserted = true
-		if err := p.finish(ctx, params.ChatID, id, writes[0]); err != nil {
-			return 0, err
-		}
-		return 1, nil
-	})
+	ctx, span := p.observe(ctx, "transcriptstore.Capture", captureMetrics, 1)
+	defer span.end(ctx, &err)
+	writes, err := p.prepare(ctx, []transcriptcrypto.ProtectedFields{insertedFields(params.Content, params.ContentRaw, params.ToolCalls, params.StorageError)})
 	if err != nil {
 		return false, err
 	}
-	return inserted, nil
+	id, err := p.q.InsertExternalChatMessage(ctx, externalRow(params, writes[0]))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("create external chat message: %w", err)
+	}
+	if err := p.finish(ctx, params.ChatID, id, writes[0]); err != nil {
+		return false, err
+	}
+	span.wrote(1)
+	return true, nil
 }
 
 // UpsertCorrelatedChatMessage stores a message, or promotes the earlier
@@ -239,8 +254,7 @@ func (t *Transcripts) InsertExternalChatMessage(ctx context.Context, db chatrepo
 // and cannot be promoted. For an inserted row the returned content and tool
 // calls are the params', in every mode; for a promoted one they are its
 // columns.
-func (t *Transcripts) UpsertCorrelatedChatMessage(ctx context.Context, db chatrepo.DBTX, organizationID string, projectID uuid.UUID, params chatrepo.UpsertCorrelatedChatMessageParams) (chatrepo.UpsertCorrelatedChatMessageRow, bool, error) {
-	var stored chatrepo.UpsertCorrelatedChatMessageRow
+func (t *Transcripts) UpsertCorrelatedChatMessage(ctx context.Context, db chatrepo.DBTX, organizationID string, projectID uuid.UUID, params chatrepo.UpsertCorrelatedChatMessageParams) (stored chatrepo.UpsertCorrelatedChatMessageRow, found bool, err error) {
 	if params.ProjectID != projectID {
 		return stored, false, fmt.Errorf("%w: the message belongs to another project", ErrInvalid)
 	}
@@ -248,34 +262,29 @@ func (t *Transcripts) UpsertCorrelatedChatMessage(ctx context.Context, db chatre
 	if err != nil {
 		return stored, false, err
 	}
-	found := false
-	err = p.observe(ctx, "transcriptstore.Capture", captureMetrics, 1, func(ctx context.Context) (int, error) {
-		writes, err := p.prepare(ctx, []transcriptcrypto.ProtectedFields{insertedFields(params.Content, params.ContentRaw, params.ToolCalls, params.StorageError)})
-		if err != nil {
-			return 0, err
-		}
-		row, err := p.q.UpsertCorrelatedChatMessage(ctx, correlatedRow(params, writes[0]))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return 0, nil
-		}
-		if err != nil {
-			return 0, fmt.Errorf("upsert correlated chat message: %w", err)
-		}
-		found = true
-		stored = chatrepo.UpsertCorrelatedChatMessageRow(row)
-		if !row.Inserted {
-			return 0, nil
-		}
-		stored.Content, stored.ToolCalls = params.Content, params.ToolCalls
-		if err := p.finish(ctx, params.ChatID, row.ID, writes[0]); err != nil {
-			return 0, err
-		}
-		return 1, nil
-	})
+	ctx, span := p.observe(ctx, "transcriptstore.Capture", captureMetrics, 1)
+	defer span.end(ctx, &err)
+	writes, err := p.prepare(ctx, []transcriptcrypto.ProtectedFields{insertedFields(params.Content, params.ContentRaw, params.ToolCalls, params.StorageError)})
 	if err != nil {
 		return stored, false, err
 	}
-	return stored, found, nil
+	row, err := p.q.UpsertCorrelatedChatMessage(ctx, correlatedRow(params, writes[0]))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return stored, false, nil
+	}
+	if err != nil {
+		return stored, false, fmt.Errorf("upsert correlated chat message: %w", err)
+	}
+	stored = chatrepo.UpsertCorrelatedChatMessageRow(row)
+	if !row.Inserted {
+		return stored, true, nil
+	}
+	stored.Content, stored.ToolCalls = params.Content, params.ToolCalls
+	if err := p.finish(ctx, params.ChatID, row.ID, writes[0]); err != nil {
+		return stored, false, err
+	}
+	span.wrote(1)
+	return stored, true, nil
 }
 
 // Beginner opens a transaction.

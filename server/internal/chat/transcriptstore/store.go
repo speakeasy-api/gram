@@ -122,7 +122,7 @@ func (s *Store) Prepare(ctx context.Context, organizationID string) error {
 // calls KMS: run Prepare before opening it. The caller must roll back on
 // error; a batch is not an independently committed unit. IDs are
 // deduplicated and locked in sorted order.
-func (s *Store) ResealChatMessages(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, messageIDs []uuid.UUID) error {
+func (s *Store) ResealChatMessages(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, messageIDs []uuid.UUID) (err error) {
 	if len(messageIDs) == 0 {
 		return nil
 	}
@@ -132,29 +132,30 @@ func (s *Store) ResealChatMessages(ctx context.Context, db repo.DBTX, organizati
 	if err != nil {
 		return err
 	}
-	return p.observe(ctx, "transcriptstore.Capture", captureMetrics, len(messageIDs), func(ctx context.Context) (int, error) {
-		rows, err := p.lockAll(ctx, messageIDs)
-		if err != nil {
-			return 0, err
+	ctx, span := p.observe(ctx, "transcriptstore.Capture", captureMetrics, len(messageIDs))
+	defer span.end(ctx, &err)
+	rows, err := p.lockAll(ctx, messageIDs)
+	if err != nil {
+		return err
+	}
+	fields := make([]transcriptcrypto.ProtectedFields, len(rows))
+	for i, row := range rows {
+		fields[i] = protectedFieldsOf(row)
+	}
+	writes, err := p.prepare(ctx, fields)
+	if err != nil {
+		return err
+	}
+	for i, row := range rows {
+		if err := p.writeMetadata(ctx, row.ID, writes[i].meta); err != nil {
+			return err
 		}
-		fields := make([]transcriptcrypto.ProtectedFields, len(rows))
-		for i, row := range rows {
-			fields[i] = protectedFieldsOf(row)
+		if err := p.finish(ctx, row.ChatID, row.ID, writes[i]); err != nil {
+			return err
 		}
-		writes, err := p.prepare(ctx, fields)
-		if err != nil {
-			return 0, err
-		}
-		for i, row := range rows {
-			if err := p.writeMetadata(ctx, row.ID, writes[i].meta); err != nil {
-				return 0, err
-			}
-			if err := p.finish(ctx, row.ChatID, row.ID, writes[i]); err != nil {
-				return 0, err
-			}
-		}
-		return len(messageIDs), nil
-	})
+	}
+	span.wrote(len(messageIDs))
+	return nil
 }
 
 // lockAll locks each message once, in sorted ID order, so two batches over
@@ -223,18 +224,15 @@ var updatableColumns = map[string]bool{
 // transcript is the only copy: it must exist, and the protected fields are
 // written empty. The caller runs Prepare before opening the transaction and
 // rolls back on error.
-func (p *protector) update(ctx context.Context, chatID, messageID uuid.UUID, apply func(*chatrepo.ChatMessage) error) (bool, error) {
+func (p *protector) update(ctx context.Context, chatID, messageID uuid.UUID, apply func(*chatrepo.ChatMessage) error) (changed bool, err error) {
 	if chatID == uuid.Nil || messageID == uuid.Nil || apply == nil {
 		return false, ErrInvalid
 	}
-	changed := false
+	ctx, span := p.observe(ctx, "transcriptstore.UpdateChatMessage", updateMetrics, 1)
+	defer span.end(ctx, &err)
 	// Every update counts, changed or not, as one checked message.
-	err := p.observe(ctx, "transcriptstore.UpdateChatMessage", updateMetrics, 1, func(ctx context.Context) (int, error) {
-		var err error
-		changed, err = p.updateRow(ctx, chatID, messageID, apply)
-		return 1, err
-	})
-	return changed, err
+	span.wrote(1)
+	return p.updateRow(ctx, chatID, messageID, apply)
 }
 
 func (p *protector) updateRow(ctx context.Context, chatID, messageID uuid.UUID, apply func(*chatrepo.ChatMessage) error) (bool, error) {
