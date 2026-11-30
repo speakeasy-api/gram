@@ -45,14 +45,14 @@ func TestCaptureRecordsOutcomeMetrics(t *testing.T) {
 		for _, m := range scope.Metrics {
 			switch data := m.Data.(type) {
 			case metricdata.Sum[int64]:
-				require.Equal(t, meterCaptureMessages, m.Name)
+				require.Equal(t, meterSealMessages, m.Name)
 				for _, point := range data.DataPoints {
 					outcome, ok := point.Attributes.Value(attr.OutcomeKey)
 					require.True(t, ok)
 					messages[outcome.AsString()] += point.Value
 				}
 			case metricdata.Histogram[float64]:
-				require.Equal(t, meterCaptureDuration, m.Name)
+				require.Equal(t, meterSealDuration, m.Name)
 				for _, point := range data.DataPoints {
 					outcome, ok := point.Attributes.Value(attr.OutcomeKey)
 					require.True(t, ok)
