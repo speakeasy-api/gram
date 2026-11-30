@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -132,15 +131,17 @@ func (w *ChatMessageWriter) insertProjection(ctx context.Context, tx pgx.Tx, pro
 
 // patchProjection rewrites an existing kit message in the caller's
 // transaction through UpdateChatMessage, which keeps every copy of the row in
-// step. It sets the content hash and finish reason, and when content,
-// content_raw or tool_calls differ from the row as UpdateChatMessage read it
-// (decrypted in encrypted mode), it writes them and clears the risk mark so
-// the new content is analyzed again. It returns 1 when anything changed.
+// step. It sets the finish reason and clears any content hash an older kit
+// row still carries, since an unkeyed hash of the content would expose it
+// beside an encrypted transcript. When content, content_raw or tool_calls
+// differ from the row as UpdateChatMessage read it (decrypted in encrypted
+// mode), it writes them and clears the risk mark so the new content is
+// analyzed again. It returns 1 when anything changed.
 func (w *ChatMessageWriter) patchProjection(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, row repo.ChatMessage, write MessageWrite) (int64, error) {
 	// An unchanged patch must not lock the row and open its transcript. In
 	// encrypted mode the plaintext columns are empty, so this check passes
 	// and apply compares against the decrypted row instead.
-	if !contentDiffers(row, write) && bytes.Equal(row.ContentHash, write.Params.ContentHash) && row.FinishReason == write.Params.FinishReason {
+	if !contentDiffers(row, write) && row.FinishReason == write.Params.FinishReason {
 		return 0, nil
 	}
 	organizationID, err := repo.New(tx).GetProjectOrganizationID(ctx, projectID)
@@ -148,7 +149,7 @@ func (w *ChatMessageWriter) patchProjection(ctx context.Context, tx pgx.Tx, proj
 		return 0, fmt.Errorf("look up projection organization: %w", err)
 	}
 	changed, err := w.transcripts.UpdateChatMessage(ctx, tx, organizationID, projectID, row.ChatID, row.ID, func(m *repo.ChatMessage) error {
-		m.ContentHash = write.Params.ContentHash
+		m.ContentHash = nil
 		m.FinishReason = write.Params.FinishReason
 		if !contentDiffers(*m, write) {
 			return nil

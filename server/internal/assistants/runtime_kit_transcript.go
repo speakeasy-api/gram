@@ -2,7 +2,6 @@ package assistants
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -276,7 +275,7 @@ func translateKitMessage(b KitTranscriptBinding, id uuid.UUID, u kitTranscriptUp
 				return write, false, "", nil, nil
 			}
 			write.Params.Content, write.Params.ContentRaw = old.Content, old.ContentRaw
-			write.Params.ToolCalls, write.Params.ContentHash = old.ToolCalls, old.ContentHash
+			write.Params.ToolCalls = old.ToolCalls
 			write.Params.Generation, write.Params.CreatedAt = old.Generation, old.CreatedAt
 			return write, true, old.Content, nil, nil
 		}
@@ -293,8 +292,6 @@ func translateKitMessage(b KitTranscriptBinding, id uuid.UUID, u kitTranscriptUp
 		}
 	}
 	write.Params.Content, write.Params.ContentRaw = text, content
-	digest := sha256.Sum256(content)
-	write.Params.ContentHash = digest[:]
 	if old != nil {
 		write.Params.Generation = old.Generation
 		write.Params.CreatedAt = old.CreatedAt

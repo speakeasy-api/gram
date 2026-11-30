@@ -2,7 +2,6 @@ package assistants
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 
@@ -100,8 +99,6 @@ func translateKitToolCall(b KitTranscriptBinding, id uuid.UUID, toolCallID strin
 	write.Params.MessageID = pgtype.Text{String: id.String(), Valid: true}
 	write.Params.ToolCalls = calls
 	write.Params.ContentRaw = []byte("[]")
-	digest := sha256.Sum256(write.Params.ContentRaw)
-	write.Params.ContentHash = digest[:]
 	write.AssistantID, write.WorkloadSource = b.AssistantID, metering.WorkloadSourceAssistant
 	if old != nil {
 		write.Params.Generation, write.Params.CreatedAt = old.Generation, old.CreatedAt

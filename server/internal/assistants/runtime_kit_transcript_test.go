@@ -142,6 +142,9 @@ func TestKitTranscriptReplayPatchAndRuntimeFence(t *testing.T) {
 	result, err := projector.Handle(t.Context(), b, first)
 	require.NoError(t, err)
 	require.True(t, result.Changed)
+	inserted, err := chatrepo.New(db).GetKitProjectionMessage(t.Context(), chatrepo.GetKitProjectionMessageParams{ProjectID: uuid.NullUUID{UUID: project, Valid: true}, ID: KitTranscriptMessageID(b, "agent_message", "reply")})
+	require.NoError(t, err)
+	require.Nil(t, inserted.ContentHash, "kit inserts must not store an unkeyed content hash")
 	initialReadings, err := testrepo.New(db).CountPublishOutboxRows(t.Context())
 	require.NoError(t, err)
 	initialEvents, err := testrepo.New(db).CountOutboxRows(t.Context())
@@ -224,6 +227,8 @@ func TestKitTranscriptReplayPatchAndRuntimeFence(t *testing.T) {
 		var transcripts *transcriptstore.Transcripts
 		_, err = transcripts.UpdateChatMessage(t.Context(), tx, organizationID, project, chatID, row.ID, func(m *chatrepo.ChatMessage) error {
 			m.RiskAnalyzedAt = pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}
+			// Older kit rows carry a content hash; the content replay below must clear it.
+			m.ContentHash = []byte("legacy hash")
 			if field == "raw content" {
 				m.ContentRaw = []byte(`[{"type":"text","text":"updated raw"}]`)
 				return nil
@@ -279,6 +284,7 @@ func TestKitTranscriptReplayPatchAndRuntimeFence(t *testing.T) {
 	// This replay replaces the raw-content/tool-call mutations above, so it
 	// preserves the terminal reason but must invalidate their completed scan.
 	require.False(t, row.RiskAnalyzedAt.Valid, "content replay must invalidate risk analysis")
+	require.Nil(t, row.ContentHash, "kit patches must clear a content hash an older row carries")
 
 	readings, err := testrepo.New(db).CountPublishOutboxRows(t.Context())
 	require.NoError(t, err)
