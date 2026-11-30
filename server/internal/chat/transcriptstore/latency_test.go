@@ -61,36 +61,36 @@ func (f *fixture) captureWith(t *testing.T, store *Store, id uuid.UUID) time.Dur
 	return time.Since(started)
 }
 
-// TestCaptureLatencyWithWarmKey models one message write per request, as
+// TestSealLatencyWithWarmKey models one message write per request, as
 // hooks.ingest does, against a KMS that takes as long as production. Once the
 // process cache holds the transcript key, a capture transaction must make no
 // KMS call.
-func TestCaptureLatencyWithWarmKey(t *testing.T) {
+func TestSealLatencyWithWarmKey(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	store := slowStore(t, f)
 	require.NoError(t, store.Prepare(t.Context(), f.org))
 
-	const captures = 10
+	const seals = 10
 	before := f.keys.KMS.Decrypts()
 	var total time.Duration
-	for range captures {
+	for range seals {
 		id := uuid.New()
 		f.add(t, id)
 		total += f.captureWith(t, store, id)
 	}
 	unwraps := f.keys.KMS.Decrypts() - before
-	perCapture := total / captures
-	t.Logf("%d captures: %s per capture, %d KMS unwraps (simulated unwrap %s)", captures, perCapture.Round(100*time.Microsecond), unwraps, prodUnwrap)
+	perSeal := total / seals
+	t.Logf("%d seals: %s per seal, %d KMS unwraps (simulated unwrap %s)", seals, perSeal.Round(100*time.Microsecond), unwraps, prodUnwrap)
 	require.Zero(t, unwraps, "a capture transaction reuses the warm process key")
 	// The unwrap count is the guarantee; the time only shows its effect, so
 	// allow for a loaded test machine.
-	require.Less(t, perCapture, prodUnwrap)
+	require.Less(t, perSeal, prodUnwrap)
 }
 
-// TestPrepareKeepsKMSOutOfCaptureTransaction checks the writer's order: Prepare
+// TestPrepareKeepsKMSOutOfSealTransaction checks the writer's order: Prepare
 // before the transaction pays the one unwrap, and the capture inside it pays none.
-func TestPrepareKeepsKMSOutOfCaptureTransaction(t *testing.T) {
+func TestPrepareKeepsKMSOutOfSealTransaction(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	store := slowStore(t, f)

@@ -57,7 +57,7 @@ func TestMetadataOf(t *testing.T) {
 	}
 }
 
-func TestCaptureStoresMetadataAndToolCallIDs(t *testing.T) {
+func TestSealStoresMetadataAndToolCallIDs(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	id := uuid.New()

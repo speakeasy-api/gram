@@ -15,7 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
-func TestCaptureRecordsOutcomeMetrics(t *testing.T) {
+func TestSealRecordsOutcomeMetrics(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	stored := uuid.New()
@@ -196,7 +196,7 @@ func TestClassifyCoversFailureOutcomes(t *testing.T) {
 	}
 }
 
-func TestCaptureRejectsInvalidArgumentsBeforeTelemetry(t *testing.T) {
+func TestSealRejectsInvalidArgumentsBeforeTelemetry(t *testing.T) {
 	t.Parallel()
 	// A zero-value store has no tracer or metrics; invalid input must not reach them.
 	ids := []uuid.UUID{uuid.New()}

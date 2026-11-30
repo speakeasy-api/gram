@@ -552,7 +552,7 @@ func sealTranscript(ctx context.Context, q *repo.Queries, codec *transcriptcrypt
 	if err != nil {
 		return safe(err)
 	}
-	n, err := q.Capture(ctx, repo.CaptureParams{
+	n, err := q.SealTranscript(ctx, repo.SealTranscriptParams{
 		MessageID:      messageID,
 		ProjectID:      projectID,
 		OrganizationID: organizationID,

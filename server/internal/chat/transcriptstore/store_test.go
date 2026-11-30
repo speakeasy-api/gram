@@ -81,9 +81,9 @@ func (f *fixture) capture(t *testing.T, ids ...uuid.UUID) {
 	require.NoError(t, tx.Commit(t.Context()))
 }
 
-// Capture never calls KMS inside the caller's transaction: a cold key fails
+// ResealChatMessages never calls KMS inside the caller's transaction: a cold key fails
 // the capture, and Prepare on the pool before the transaction warms it.
-func TestCaptureWithOneConnectionNeedsAWarmKey(t *testing.T) {
+func TestResealWithOneConnectionNeedsAWarmKey(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	first, second := uuid.New(), uuid.New()
@@ -121,7 +121,7 @@ func TestCaptureWithOneConnectionNeedsAWarmKey(t *testing.T) {
 	require.Equal(t, "sensitive example", opened.Content)
 }
 
-func TestCaptureLoadOwnershipAndStaleness(t *testing.T) {
+func TestResealLoadOwnershipAndStaleness(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	id := uuid.New()
@@ -170,9 +170,9 @@ func TestCaptureLoadOwnershipAndStaleness(t *testing.T) {
 	require.Error(t, err)
 }
 
-// Capture's message lock lasts until the caller commits, so no body update can
+// ResealChatMessages's message lock lasts until the caller commits, so no body update can
 // land between the snapshot it seals and the commit.
-func TestCaptureLocksTheMessageUntilCommit(t *testing.T) {
+func TestResealLocksTheMessageUntilCommit(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	id := uuid.New()
@@ -282,16 +282,16 @@ func TestSemanticJSON(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalid)
 }
 
-// afterCaptureExec runs a hook once, right after the Capture upsert and
+// afterSealExec runs a hook once, right after the SealTranscript upsert and
 // before the metadata update that follows it in the same transaction.
-type afterCaptureExec struct {
+type afterSealExec struct {
 	repo.DBTX
 	once func()
 }
 
-func (d *afterCaptureExec) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+func (d *afterSealExec) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	tag, err := d.DBTX.Exec(ctx, sql, args...) //nolint:glint // notestingrawsql: transparently intercept generated capture execution to interleave two transactions.
-	if d.once != nil && strings.Contains(sql, "-- name: Capture ") {
+	if d.once != nil && strings.Contains(sql, "-- name: SealTranscript ") {
 		f := d.once
 		d.once = nil
 		f()
@@ -301,7 +301,7 @@ func (d *afterCaptureExec) Exec(ctx context.Context, sql string, args ...any) (p
 
 // Two captures of one message must not deadlock: each one updates the message
 // after its upsert, so the upsert takes a lock that makes the second wait.
-func TestConcurrentCapturesOfOneMessageDoNotDeadlock(t *testing.T) {
+func TestConcurrentResealsOfOneMessageDoNotDeadlock(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	ctx := t.Context()
@@ -315,7 +315,7 @@ func TestConcurrentCapturesOfOneMessageDoNotDeadlock(t *testing.T) {
 	defer func() { _ = second.Rollback(ctx) }()
 
 	secondDone := make(chan error, 1)
-	hook := &afterCaptureExec{DBTX: first, once: func() {
+	hook := &afterSealExec{DBTX: first, once: func() {
 		go func() { secondDone <- f.store.ResealChatMessages(ctx, second, f.org, f.project, []uuid.UUID{id}) }()
 		// Let the second capture take every lock it can get, until it waits
 		// on one, before the first goes on to update the message.
@@ -443,11 +443,11 @@ func TestNullnessFingerprintBackfill(t *testing.T) {
 	}
 }
 
-// TestCaptureDoesNotInvertChatAndWrapLocks reproduces the compaction schedule:
+// TestResealDoesNotInvertChatAndWrapLocks reproduces the compaction schedule:
 // compaction owns the chat lock, while ordinary capture waits for it at its
 // snapshot. Compaction must still unwrap its key and finish: ordinary capture
 // holds no wrap lock while it waits.
-func TestCaptureDoesNotInvertChatAndWrapLocks(t *testing.T) {
+func TestResealDoesNotInvertChatAndWrapLocks(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	normalID, compactionID := uuid.New(), uuid.New()

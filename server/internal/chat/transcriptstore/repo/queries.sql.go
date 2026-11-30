@@ -98,34 +98,6 @@ func (q *Queries) CanonicalJSON(ctx context.Context, fields []byte) ([]Canonical
 	return items, nil
 }
 
-const capture = `-- name: Capture :execrows
-INSERT INTO chat_message_transcripts (message_id, project_id, organization_id, ciphertext)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (message_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, source_hash = NULL, updated_at = clock_timestamp()
-WHERE chat_message_transcripts.project_id = $2 AND chat_message_transcripts.organization_id = $3
-`
-
-type CaptureParams struct {
-	MessageID      uuid.UUID
-	ProjectID      uuid.UUID
-	OrganizationID string
-	Ciphertext     string
-}
-
-// A resealed transcript drops the legacy source_hash.
-func (q *Queries) Capture(ctx context.Context, arg CaptureParams) (int64, error) {
-	result, err := q.db.Exec(ctx, capture,
-		arg.MessageID,
-		arg.ProjectID,
-		arg.OrganizationID,
-		arg.Ciphertext,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const currentCiphertext = `-- name: CurrentCiphertext :one
 SELECT ciphertext FROM chat_message_transcripts
 WHERE message_id = $1 AND project_id = $2 AND organization_id = $3
@@ -585,6 +557,34 @@ func (q *Queries) Progress(ctx context.Context, arg ProgressParams) (ProgressRow
 	return i, err
 }
 
+const sealTranscript = `-- name: SealTranscript :execrows
+INSERT INTO chat_message_transcripts (message_id, project_id, organization_id, ciphertext)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (message_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, source_hash = NULL, updated_at = clock_timestamp()
+WHERE chat_message_transcripts.project_id = $2 AND chat_message_transcripts.organization_id = $3
+`
+
+type SealTranscriptParams struct {
+	MessageID      uuid.UUID
+	ProjectID      uuid.UUID
+	OrganizationID string
+	Ciphertext     string
+}
+
+// A resealed transcript drops the legacy source_hash.
+func (q *Queries) SealTranscript(ctx context.Context, arg SealTranscriptParams) (int64, error) {
+	result, err := q.db.Exec(ctx, sealTranscript,
+		arg.MessageID,
+		arg.ProjectID,
+		arg.OrganizationID,
+		arg.Ciphertext,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateMessageMetadata = `-- name: UpdateMessageMetadata :execrows
 UPDATE chat_messages
 SET tool_call_count = $1::integer, content_bytes = $2::integer,
@@ -601,7 +601,7 @@ type UpdateMessageMetadataParams struct {
 	ProjectID       uuid.UUID
 }
 
-// Plaintext-free metadata for a row resealed from its own columns (Capture and
+// Plaintext-free metadata for a row resealed from its own columns (ResealChatMessages and
 // backfill), in the same transaction, while LockChatMessage's lock keeps the
 // protected fields unchanged. Inserts and updates write it with the row.
 func (q *Queries) UpdateMessageMetadata(ctx context.Context, arg UpdateMessageMetadataParams) (int64, error) {

@@ -59,7 +59,7 @@ SELECT (f.idx - 1)::integer AS idx,
 FROM jsonb_array_elements(@fields::jsonb) WITH ORDINALITY AS f(value, idx)
 ORDER BY f.idx;
 
--- name: Capture :execrows
+-- name: SealTranscript :execrows
 -- A resealed transcript drops the legacy source_hash.
 INSERT INTO chat_message_transcripts (message_id, project_id, organization_id, ciphertext)
 VALUES (@message_id, @project_id, @organization_id, @ciphertext)
@@ -110,7 +110,7 @@ LEFT JOIN chat_message_transcripts t ON t.message_id = m.id AND t.project_id = m
 WHERE m.id = ANY(@message_ids::uuid[]) AND m.project_id = @project_id AND p.organization_id = @organization_id;
 
 -- name: UpdateMessageMetadata :execrows
--- Plaintext-free metadata for a row resealed from its own columns (Capture and
+-- Plaintext-free metadata for a row resealed from its own columns (ResealChatMessages and
 -- backfill), in the same transaction, while LockChatMessage's lock keeps the
 -- protected fields unchanged. Inserts and updates write it with the row.
 UPDATE chat_messages

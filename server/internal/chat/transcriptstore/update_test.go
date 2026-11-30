@@ -76,7 +76,7 @@ func (f *fixture) summaries(t *testing.T, id uuid.UUID) string {
 // the old body and nothing stale.
 func TestFailedUpdateMessageRollsBack(t *testing.T) {
 	t.Parallel()
-	for _, step := range []string{"CanonicalJSON", "WriteChatMessage", "Capture", "DeleteToolCallIDs", "InsertToolCallIDs"} {
+	for _, step := range []string{"CanonicalJSON", "WriteChatMessage", "SealTranscript", "DeleteToolCallIDs", "InsertToolCallIDs"} {
 		t.Run(step, func(t *testing.T) {
 			t.Parallel()
 			f := setup(t, true)
@@ -115,7 +115,7 @@ func TestBodyChangeCommittedWithoutItsTranscript(t *testing.T) {
 		tx, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary is the behavior under test.
 		require.NoError(t, err)
 		defer func() { _ = tx.Rollback(t.Context()) }()
-		_, err = NewTranscripts(f.store, f.project).UpdateChatMessage(t.Context(), &failAt{DBTX: tx, name: "Capture"}, f.org, f.project, f.chat, id, summaryChange("new summary"))
+		_, err = NewTranscripts(f.store, f.project).UpdateChatMessage(t.Context(), &failAt{DBTX: tx, name: "SealTranscript"}, f.org, f.project, f.chat, id, summaryChange("new summary"))
 		require.ErrorIs(t, err, errInjected)
 		// A Go-side failure does not abort the Postgres transaction, so a
 		// caller that drops the error can still commit the plaintext write.
@@ -149,7 +149,7 @@ func TestBodyChangeCommittedWithoutItsTranscript(t *testing.T) {
 	})
 }
 
-// staleCiphertext replaces the ciphertext the Capture upsert writes with an
+// staleCiphertext replaces the ciphertext the SealTranscript upsert writes with an
 // older valid one for the same message, so the stored transcript no longer
 // matches the plaintext row the update just wrote.
 type staleCiphertext struct {
@@ -158,7 +158,7 @@ type staleCiphertext struct {
 }
 
 func (d *staleCiphertext) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	if strings.Contains(sql, "-- name: Capture ") {
+	if strings.Contains(sql, "-- name: SealTranscript ") {
 		args[3] = d.ciphertext
 	}
 	tag, err := d.DBTX.Exec(ctx, sql, args...) //nolint:glint // notestingrawsql: transparently intercept the generated upsert to store a stale transcript.
