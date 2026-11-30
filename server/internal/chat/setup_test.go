@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/chat"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/risk/chatfindings"
@@ -65,6 +66,16 @@ type chatTestInstance struct {
 	projectSlug string
 	orgID       string
 	assets      assets.BlobStore
+}
+
+// useTranscripts replaces the service's message writer with one that seals
+// and opens transcripts for the projects transcripts serves.
+func (ti *chatTestInstance) useTranscripts(t *testing.T, transcripts *transcriptstore.Transcripts) {
+	t.Helper()
+	writer, shutdown := chat.NewChatMessageWriter(testenv.NewLogger(t), ti.conn, ti.assets, transcripts)
+	t.Cleanup(func() { require.NoError(t, shutdown(context.Background())) })
+	ti.writer = writer
+	ti.service.WithMessageWriter(writer)
 }
 
 // newTestChatService builds a chat service with RBAC enforcement.
@@ -120,7 +131,7 @@ func newTestChatServiceWithOptions(t *testing.T, completionClient openrouter.Com
 
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 	assetStorage := assetstest.NewTestBlobStore(t)
-	writer, shutdownWriter := chat.NewChatMessageWriter(logger, conn, assetStorage)
+	writer, shutdownWriter := chat.NewChatMessageWriter(logger, conn, assetStorage, nil)
 	t.Cleanup(func() { require.NoError(t, shutdownWriter(context.Background())) })
 	svc := chat.NewService(logger, tp, conn, mgr, nil, nil, completionClient, nil, nil, nil, assetStorage, authzEngine, nil, billingClient, audit.NewLogger(), staff.Organization{}).
 		WithRiskFindings(chatfindings.New(conn, riskchrepo.New(chConn))).
