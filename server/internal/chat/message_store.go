@@ -167,8 +167,14 @@ func (w *ChatMessageWriter) Begin(ctx context.Context, projectID uuid.UUID) (pgx
 }
 
 func (w *ChatMessageWriter) begin(ctx context.Context, organizationID string, projectID uuid.UUID) (pgx.Tx, error) {
+	return w.beginOn(ctx, w.db, organizationID, projectID)
+}
+
+// beginOn is begin on a connection the caller holds, such as one that keeps a
+// session advisory lock.
+func (w *ChatMessageWriter) beginOn(ctx context.Context, db transcriptstore.Beginner, organizationID string, projectID uuid.UUID) (pgx.Tx, error) {
 	//nolint:wrapcheck // Begin wraps its own errors.
-	return w.transcripts.Begin(ctx, w.db, organizationID, projectID)
+	return w.transcripts.Begin(ctx, db, organizationID, projectID)
 }
 
 // UpdateChatMessage changes an existing message through
