@@ -49,6 +49,7 @@ const (
 	ActionOrganizationDisabled                Action = "organization:disabled"
 	ActionOrganizationEnabled                 Action = "organization:enabled"
 	ActionOrganizationDisabledByMembershipCap Action = "organization:disabled_by_membership_cap"
+	ActionOrganizationDisabledOnCreation      Action = "organization:disabled_on_creation"
 	ActionOrganizationWhitelistUpdated        Action = "organization:whitelist_updated"
 	ActionOrganizationPaygActivated           Action = "organization:payg_activated"
 	ActionOrganizationPaygDeactivated         Action = "organization:payg_deactivated"
@@ -1086,6 +1087,13 @@ func (l *Logger) LogOrganizationDisabled(ctx context.Context, dbtx repo.DBTX, ev
 
 func (l *Logger) LogOrganizationDisabledByMembershipCap(ctx context.Context, dbtx repo.DBTX, event LogOrganizationAccessEvent) error {
 	return l.logOrganizationAccess(ctx, dbtx, event, ActionOrganizationDisabledByMembershipCap)
+}
+
+// LogOrganizationDisabledOnCreation records an organization mirrored from the
+// identity provider that started disabled because another Speakeasy application
+// created it.
+func (l *Logger) LogOrganizationDisabledOnCreation(ctx context.Context, dbtx repo.DBTX, event LogOrganizationAccessEvent) error {
+	return l.logOrganizationAccess(ctx, dbtx, event, ActionOrganizationDisabledOnCreation)
 }
 
 func (l *Logger) logOrganizationAccess(ctx context.Context, dbtx repo.DBTX, event LogOrganizationAccessEvent, action Action) error {

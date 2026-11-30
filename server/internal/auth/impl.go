@@ -1119,6 +1119,7 @@ func (s *Service) SwitchScopes(ctx context.Context, payload *gen.SwitchScopesPay
 		// and null leaves whatever was recorded alone.
 		CreationSource: pgtype.Text{String: "", Valid: false},
 		DefaultHost:    s.cfg.NewOrganizationDefaultHost,
+		StartDisabled:  false,
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error upserting organization metadata").LogError(ctx, s.logger)
@@ -1515,6 +1516,7 @@ func (s *Service) applySignupWhitelist(ctx context.Context, organizations []auth
 		// the source the creating flow recorded survives this write.
 		CreationSource: pgtype.Text{String: "", Valid: false},
 		DefaultHost:    s.cfg.NewOrganizationDefaultHost,
+		StartDisabled:  false,
 	})
 	if err != nil {
 		return "", orgRepo.OrganizationMetadatum{}, fmt.Errorf("whitelist organization for signup: %w", err)
@@ -1775,6 +1777,7 @@ func (s *Service) persistProvisionedOrganization(
 		// source" stays one value on the read side.
 		CreationSource: conv.ToPGTextEmpty(opts.CreationSource),
 		DefaultHost:    s.cfg.NewOrganizationDefaultHost,
+		StartDisabled:  false,
 	})
 	if err != nil {
 		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("create organization metadata: %w", err)

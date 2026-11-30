@@ -493,6 +493,9 @@ func handleOrganizationUpsert(ctx context.Context, logger *slog.Logger, dbtx dat
 		}
 		if inserted {
 			effects.createdOrganization = &created
+			if err := orgprovision.RecordDisabledOnCreation(ctx, dbtx, created); err != nil {
+				return effects, err
+			}
 		}
 		tx, ok := dbtx.(pgx.Tx)
 		if !ok {
@@ -614,6 +617,7 @@ func createOrganizationFromWorkOSEvent(ctx context.Context, repo *orgrepo.Querie
 		WorkosLastEventID: conv.ToPGText(eventID),
 		VerifiedDomains:   payload.domainPolicy().VerifiedDomains(),
 		DefaultHost:       defaultHost,
+		StartDisabled:     orgprovision.MirrorStartsDisabled(payload.ExternalID, payload.ID),
 	})
 	if err != nil {
 		return newRow, false, fmt.Errorf("create organization %q from workos event: %w", payload.ID, err)

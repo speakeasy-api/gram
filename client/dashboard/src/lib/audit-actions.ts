@@ -195,6 +195,7 @@ export const AUDIT_ACTIONS = [
   "organization:device_agent_configuration_updated",
   "organization:disabled",
   "organization:disabled_by_membership_cap",
+  "organization:disabled_on_creation",
   "organization:enabled",
   "organization:whitelist_updated",
   "organization:account_type_changed",
@@ -815,6 +816,8 @@ export function staticActionPhrase(action: AuditAction): string {
       return "disabled organization access for";
     case "organization:disabled_by_membership_cap":
       return "disabled organization access over the per-user limit for";
+    case "organization:disabled_on_creation":
+      return "disabled organization access on creation for";
     case "organization:whitelist_updated":
       return "changed demo-access whitelisting for";
     case "organization:webhooks_enabled":

@@ -111,6 +111,7 @@ func InitAuthContext(t *testing.T, ctx context.Context, conn *pgxpool.Pool, sess
 		Whitelisted:    pgtype.Bool{Bool: true, Valid: true},
 		CreationSource: pgtype.Text{String: "", Valid: false},
 		DefaultHost:    pgtype.Text{String: "", Valid: false},
+		StartDisabled:  false,
 	})
 	require.NoError(t, err)
 

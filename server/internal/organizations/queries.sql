@@ -7,7 +7,8 @@ INSERT INTO organization_metadata (
     workos_id,
     whitelisted,
     creation_source,
-    default_host
+    default_host,
+    disabled_at
 ) VALUES (
     @id,
     @name,
@@ -15,7 +16,10 @@ INSERT INTO organization_metadata (
     @workos_id,
     COALESCE(sqlc.narg('whitelisted')::boolean, FALSE),
     sqlc.narg('creation_source')::text,
-    sqlc.narg('default_host')::text
+    sqlc.narg('default_host')::text,
+    -- Only the insert arm reads this: an existing organization is never
+    -- disabled or re-enabled by an upsert.
+    CASE WHEN @start_disabled::boolean THEN clock_timestamp() END
 )
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
@@ -838,7 +842,8 @@ INSERT INTO organization_metadata (
     workos_last_event_id,
     verified_domains,
     whitelisted,
-    default_host
+    default_host,
+    disabled_at
 ) VALUES (
     @id,
     @name,
@@ -847,8 +852,11 @@ INSERT INTO organization_metadata (
     @workos_updated_at,
     @workos_last_event_id,
     @verified_domains::text[],
-    TRUE,
-    sqlc.narg('default_host')::text
+    -- An organization another Speakeasy application created starts disabled
+    -- and behind the book-a-demo gate until staff review it.
+    NOT @start_disabled::boolean,
+    sqlc.narg('default_host')::text,
+    CASE WHEN @start_disabled::boolean THEN clock_timestamp() END
 )
 RETURNING *, (xmax = 0) AS inserted
 )

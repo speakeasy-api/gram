@@ -767,7 +767,12 @@ func (r *Resolver) upsertOrgFromMembership(ctx context.Context, m workos.Member)
 		if err != nil {
 			return fmt.Errorf("find unique slug for workos organization %q: %w", m.OrganizationID, err)
 		}
-		synced, created, err := r.orgRepo.UpsertOrganizationMetadataWithCreation(ctx, orgRepo.UpsertOrganizationMetadataParams{
+		tx, err := r.orgRepo.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("begin org mirror for workos organization %q: %w", m.OrganizationID, err)
+		}
+		defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+		synced, created, err := orgRepo.New(tx).UpsertOrganizationMetadataWithCreation(ctx, orgRepo.UpsertOrganizationMetadataParams{
 			ID:          gramOrgID,
 			Name:        org.Name,
 			Slug:        uniqueSlug,
@@ -778,9 +783,18 @@ func (r *Resolver) upsertOrgFromMembership(ctx context.Context, m workos.Member)
 			// inserts first is filled in by the flow that did know.
 			CreationSource: pgtype.Text{String: "", Valid: false},
 			DefaultHost:    r.newOrganizationDefaultHost,
+			StartDisabled:  orgprovision.MirrorStartsDisabled(org.ExternalID, m.OrganizationID),
 		})
 		if err != nil {
 			return fmt.Errorf("upsert org metadata from workos %q: %w", m.OrganizationID, err)
+		}
+		if created {
+			if err := orgprovision.RecordDisabledOnCreation(ctx, tx, synced); err != nil {
+				return err
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit org mirror for workos organization %q: %w", m.OrganizationID, err)
 		}
 		if created {
 			r.orgCreations.RecordCreated(ctx, synced, "")

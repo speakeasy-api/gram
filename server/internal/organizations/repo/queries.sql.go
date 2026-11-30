@@ -369,7 +369,8 @@ INSERT INTO organization_metadata (
     workos_last_event_id,
     verified_domains,
     whitelisted,
-    default_host
+    default_host,
+    disabled_at
 ) VALUES (
     $1,
     $2,
@@ -378,8 +379,11 @@ INSERT INTO organization_metadata (
     $5,
     $6,
     $7::text[],
-    TRUE,
-    $8::text
+    -- An organization another Speakeasy application created starts disabled
+    -- and behind the book-a-demo gate until staff review it.
+    NOT $8::boolean,
+    $9::text,
+    CASE WHEN $8::boolean THEN clock_timestamp() END
 )
 RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, created_at, updated_at, disabled_at, (xmax = 0) AS inserted
 )
@@ -416,6 +420,7 @@ type CreateOrganizationMetadataFromWorkOSWithRequestsParams struct {
 	WorkosUpdatedAt   pgtype.Timestamptz
 	WorkosLastEventID pgtype.Text
 	VerifiedDomains   []string
+	StartDisabled     bool
 	DefaultHost       pgtype.Text
 }
 
@@ -455,6 +460,7 @@ func (q *Queries) CreateOrganizationMetadataFromWorkOSWithRequests(ctx context.C
 		arg.WorkosUpdatedAt,
 		arg.WorkosLastEventID,
 		arg.VerifiedDomains,
+		arg.StartDisabled,
 		arg.DefaultHost,
 	)
 	var i CreateOrganizationMetadataFromWorkOSWithRequestsRow
@@ -3941,7 +3947,8 @@ INSERT INTO organization_metadata (
     workos_id,
     whitelisted,
     creation_source,
-    default_host
+    default_host,
+    disabled_at
 ) VALUES (
     $1,
     $2,
@@ -3949,7 +3956,10 @@ INSERT INTO organization_metadata (
     $4,
     COALESCE($5::boolean, FALSE),
     $6::text,
-    $7::text
+    $7::text,
+    -- Only the insert arm reads this: an existing organization is never
+    -- disabled or re-enabled by an upsert.
+    CASE WHEN $8::boolean THEN clock_timestamp() END
 )
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
@@ -4005,6 +4015,7 @@ type UpsertOrganizationMetadataWithRequestsParams struct {
 	Whitelisted    pgtype.Bool
 	CreationSource pgtype.Text
 	DefaultHost    pgtype.Text
+	StartDisabled  bool
 }
 
 type UpsertOrganizationMetadataWithRequestsRow struct {
@@ -4040,6 +4051,7 @@ func (q *Queries) UpsertOrganizationMetadataWithRequests(ctx context.Context, ar
 		arg.Whitelisted,
 		arg.CreationSource,
 		arg.DefaultHost,
+		arg.StartDisabled,
 	)
 	var i UpsertOrganizationMetadataWithRequestsRow
 	err := row.Scan(

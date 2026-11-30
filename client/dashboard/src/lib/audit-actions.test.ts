@@ -99,6 +99,9 @@ describe("AUDIT_ACTIONS", () => {
     expect(staticActionPhrase("organization:disabled_by_membership_cap")).toBe(
       "disabled organization access over the per-user limit for",
     );
+    expect(staticActionPhrase("organization:disabled_on_creation")).toBe(
+      "disabled organization access on creation for",
+    );
   });
 
   it("distinguishes demo-access whitelisting from disabling an organisation", () => {
