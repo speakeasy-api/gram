@@ -3937,9 +3937,15 @@ func (s *Service) GetOrgMcpServerActivity(ctx context.Context, payload *telem_ge
 	for i, project := range projects {
 		checks[i] = authz.Project(authz.ProjectIDOf(project.ID)).Read()
 	}
-	allowed, err := s.authz.Filter(ctx, checks)
+	decisions, err := s.authz.Decide(ctx, checks...)
 	if err != nil {
 		return nil, err
+	}
+	allowed := make([]uuid.UUID, 0, len(projects))
+	for i, project := range projects {
+		if decisions.Each[i].Allowed {
+			allowed = append(allowed, project.ID)
+		}
 	}
 
 	now := time.Now()
@@ -3947,11 +3953,8 @@ func (s *Service) GetOrgMcpServerActivity(ctx context.Context, payload *telem_ge
 	read := make([]*telem_gen.ProjectMcpServerActivity, len(allowed))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(maxConcurrentOrgActivityProjects)
-	for i, id := range allowed {
-		projectID, err := uuid.Parse(id)
-		if err != nil {
-			continue
-		}
+	for i, projectID := range allowed {
+		id := projectID.String()
 		g.Go(func() error {
 			activity, err := s.projectMcpServerActivity(gctx, authCtx.ActiveOrganizationID, projectID, since, since, now)
 			if err != nil {
@@ -4196,9 +4199,9 @@ func toolsetHostingServerIDs(ctx context.Context, db *pgxpool.Pool, projectID uu
 	return ids, nil
 }
 
-// agentGatewayPathPrefix is the path an agent gateway is served under,
-// followed by the agent id.
-const agentGatewayPathPrefix = "/agent-mcp/"
+// historicalAgentGatewayPathPrefix matches telemetry recorded while the retired
+// agent gateway serving route existed. It must not be used to serve requests.
+const historicalAgentGatewayPathPrefix = "/agent-mcp/"
 
 // agentGatewayName names the gateway that serves an agent.
 func agentGatewayName(agentName string) string {
@@ -4324,14 +4327,11 @@ func loadMetaMCPMatchers(ctx context.Context, db *pgxpool.Pool, engine *authz.En
 	return append(anchoredMatchers, platformMatchers...), nil
 }
 
-// organizationGatewayMatchers matches the URLs of the gateways that have no
-// endpoint row: /agent-mcp/<agent id> for each agent, deleted ones included
-// because an agent id is never reused and its past calls keep their gateway,
-// and /mcp/gateway/<organization slug>, plus /projects/<project slug> for each
-// live project, for the organization and project gateways. Each is labelled
-// the way LoadGatewayLabels labels the gateway id it carries, so a gateway in
-// a project, or serving an agent, the caller may not read gets the neutral
-// name.
+// organizationGatewayMatchers matches the URLs of gateways that have no
+// endpoint row: /mcp/gateway/<organization slug>, plus /projects/<project slug>
+// for each live project. Each is labelled the way LoadGatewayLabels labels the
+// gateway id it carries, so a gateway in a project the caller may not read gets
+// the neutral name.
 func organizationGatewayMatchers(ctx context.Context, engine *authz.Engine, owners *gatewayOwners) ([]repo.MetaMCPMatcher, error) {
 	organization, err := owners.Organization(ctx)
 	if err != nil {
@@ -4350,9 +4350,11 @@ func organizationGatewayMatchers(ctx context.Context, engine *authz.Engine, owne
 	organizationPath := "/" + mcproute.OrganizationGateway.String() + "/" + organization.Slug
 	candidates := make([]gatewayCandidate, 0, len(agents)+len(projects)+1)
 	suffixes := make([]string, 0, len(agents)+len(projects)+1)
+	// These matchers preserve historical telemetry readability only. The agent
+	// gateway HTTP route is retired and is not registered from this package.
 	for _, agent := range agents {
 		candidates = append(candidates, agentGatewayCandidate(authCtx, agent))
-		suffixes = append(suffixes, agentGatewayPathPrefix+agent.ID.String())
+		suffixes = append(suffixes, historicalAgentGatewayPathPrefix+agent.ID.String())
 	}
 	candidates = append(candidates, organizationGatewayCandidate(owners.organizationID, organization))
 	suffixes = append(suffixes, organizationPath)
@@ -4641,12 +4643,14 @@ func filterReadable(ctx context.Context, engine *authz.Engine, checks []authz.Ch
 	if len(checks) == 0 || engine == nil {
 		return readable, nil
 	}
-	allowed, err := engine.Filter(ctx, checks)
+	decisions, err := engine.Decide(ctx, checks...)
 	if err != nil {
 		return nil, fmt.Errorf("filter: %w", err)
 	}
-	for _, id := range allowed {
-		readable[id] = true
+	for i, decision := range decisions.Each {
+		if decision.Allowed {
+			readable[checks[i].ResourceID] = true
+		}
 	}
 	return readable, nil
 }

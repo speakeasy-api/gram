@@ -21,6 +21,7 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
+	intentpolicyv1 "github.com/speakeasy-api/gram/infra/gen/gram/intentpolicy/v1"
 	meteringv1 "github.com/speakeasy-api/gram/infra/gen/gram/metering/v1"
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	riskv1 "github.com/speakeasy-api/gram/infra/gen/gram/risk/v1"
@@ -333,6 +334,7 @@ func ForDeploymentProcessing(
 			OTELLogs:                gcp.NewNoopPublisher[*otelv1.InboundLogRecord](),
 			OTELMetrics:             gcp.NewNoopPublisher[*otelv1.InboundMetric](),
 			OTELSpans:               gcp.NewNoopPublisher[*otelv1.InboundSpan](),
+			IntentPolicyAssessments: gcp.NewNoopPublisher[*intentpolicyv1.Assessment](),
 			Outbox:                  topics.NewNoopPublisher(),
 		},
 		TrialEmailsService:        nil,
@@ -641,6 +643,11 @@ func NewTemporalWorker(
 	if opts.FleetHealthCache != nil {
 		temporalWorker.RegisterActivityWithOptions(opts.FleetHealthCache.Refresh, activity.RegisterOptions{Name: fleetHealthCacheActivity})
 		temporalWorker.RegisterWorkflow(FleetHealthCacheWorkflow)
+	}
+
+	if opts.DB != nil {
+		temporalWorker.RegisterActivityWithOptions(newHooksRolloutStageAdvancer(logger, opts.DB).Advance, activity.RegisterOptions{Name: hooksRolloutStagesActivity})
+		temporalWorker.RegisterWorkflow(HooksRolloutStagesWorkflow)
 	}
 
 	if opts.HookFleetMetrics != nil {
@@ -1037,6 +1044,12 @@ func (w *Workers) registerSchedules(ctx context.Context) {
 		}
 	}
 
+	if opts.DB != nil {
+		go retryScheduleRegistration(ctx, logger, "hooks rollout stages", func(ctx context.Context) error {
+			return addHooksRolloutStagesSchedule(ctx, env)
+		}, time.Second, 5*time.Minute)
+	}
+
 	if opts.HookFleetMetrics != nil {
 		if err := addHookFleetMetricsSchedule(ctx, env); err != nil {
 			logger.ErrorContext(ctx, "register hook fleet metrics schedule", attr.SlogError(err))
@@ -1280,12 +1293,15 @@ type Workers struct {
 // Run registers the recurring schedules, starts every worker, then blocks
 // until interruptCh receives and the workers have stopped.
 func (w *Workers) Run(interruptCh <-chan any) error {
-	w.registerSchedules(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w.registerSchedules(ctx)
 
 	if err := w.Start(); err != nil {
 		return err
 	}
 	<-interruptCh
+	cancel()
 	w.Stop()
 	return nil
 }

@@ -307,6 +307,56 @@ func (q *Queries) GetFunctionsRunnerVersion(ctx context.Context, arg GetFunction
 	return runner_version, err
 }
 
+const getRunnerKeyForAuth = `-- name: GetRunnerKeyForAuth :one
+SELECT
+    access.organization_id
+  , access.encryption_key
+  , access.encryption_key_org_encrypted
+  , (om.disabled_at IS NOT NULL)::boolean AS organization_disabled
+FROM functions_access access
+INNER JOIN projects p ON p.id = access.project_id AND p.deleted IS FALSE
+LEFT JOIN organization_metadata om ON om.id = p.organization_id
+WHERE
+  access.project_id = $1
+  AND access.deployment_id = $2
+  AND access.function_id = $3
+  AND access.deleted IS FALSE
+ORDER BY access.seq DESC
+LIMIT 1
+`
+
+type GetRunnerKeyForAuthParams struct {
+	ProjectID    uuid.UUID
+	DeploymentID uuid.UUID
+	FunctionID   uuid.UUID
+}
+
+type GetRunnerKeyForAuthRow struct {
+	OrganizationID            pgtype.Text
+	EncryptionKey             conv.Secret
+	EncryptionKeyOrgEncrypted pgtype.Text
+	OrganizationDisabled      bool
+}
+
+// The newest live runner key of one function, read to authenticate a runner
+// token. A deleted project yields no row, so its runners stop authenticating.
+// organization_disabled reports whether the organization that owns the
+// project is disabled, so that its runners stop authenticating too. The
+// organization is reached through the project because functions_access rows
+// stored before organization_id existed hold NULL there. An organization with
+// no metadata row cannot have been disabled, so it reads as not disabled.
+func (q *Queries) GetRunnerKeyForAuth(ctx context.Context, arg GetRunnerKeyForAuthParams) (GetRunnerKeyForAuthRow, error) {
+	row := q.db.QueryRow(ctx, getRunnerKeyForAuth, arg.ProjectID, arg.DeploymentID, arg.FunctionID)
+	var i GetRunnerKeyForAuthRow
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.EncryptionKey,
+		&i.EncryptionKeyOrgEncrypted,
+		&i.OrganizationDisabled,
+	)
+	return i, err
+}
+
 const initFlyApp = `-- name: InitFlyApp :one
 INSERT INTO fly_apps (
     project_id

@@ -35,6 +35,8 @@ trackedFiles:
   src/funcs/adminAssignOrganizationOnboardingPlaybook.ts: {}
   src/funcs/adminBackfillMcpAuthGrants.ts: {}
   src/funcs/adminBackfillMcpConnectGrants.ts: {}
+  src/funcs/adminBackfillOrganizationAssistantBuiltinGrants.ts: {}
+  src/funcs/adminBulkDisableOrganizations.ts: {}
   src/funcs/adminBulkUpdateAccountType.ts: {}
   src/funcs/adminCancelStripeSubscription.ts: {}
   src/funcs/adminChangeTrialEndDate.ts: {}
@@ -90,6 +92,8 @@ trackedFiles:
   src/funcs/adminGetRegistryEntry.ts: {}
   src/funcs/adminGetRegistryOktaCandidates.ts: {}
   src/funcs/adminGetRegistryPromotionCandidate.ts: {}
+  src/funcs/adminGetSecretBackfills.ts: {}
+  src/funcs/adminGetSelfServeStatus.ts: {}
   src/funcs/adminGetSession.ts: {}
   src/funcs/adminGetSpendBreakdown.ts: {}
   src/funcs/adminGetStripeCustomer.ts: {}
@@ -127,6 +131,7 @@ trackedFiles:
   src/funcs/adminLogout.ts: {}
   src/funcs/adminMarkEnterpriseTrialConverted.ts: {}
   src/funcs/adminMigrateOrganizationAssistantIdentities.ts: {}
+  src/funcs/adminMigrateOrganizationAssistantSlack.ts: {}
   src/funcs/adminMigrateOrganizationAssistantsToKit.ts: {}
   src/funcs/adminMigrateToGlobalIssuer.ts: {}
   src/funcs/adminPromoteRegistryCandidate.ts: {}
@@ -135,10 +140,13 @@ trackedFiles:
   src/funcs/adminRefreshGlobalIssuerMetadata.ts: {}
   src/funcs/adminRepairInferenceKey.ts: {}
   src/funcs/adminRepairOrganizationAssistantAgentNames.ts: {}
+  src/funcs/adminResolveOrganizations.ts: {}
   src/funcs/adminResumeStripeSubscription.ts: {}
   src/funcs/adminRetryRegistryPromotionDocs.ts: {}
   src/funcs/adminRollbackOrganizationEncryption.ts: {}
+  src/funcs/adminRunMarketplaceTokenBackfill.ts: {}
   src/funcs/adminRunOrganizationEncryption.ts: {}
+  src/funcs/adminRunRunnerKeyOrganizationBackfill.ts: {}
   src/funcs/adminRunTailscaleOAuthMigrationStep.ts: {}
   src/funcs/adminRunUpstreamOAuthMigration.ts: {}
   src/funcs/adminSaveRegistryEntry.ts: {}
@@ -152,6 +160,7 @@ trackedFiles:
   src/funcs/adminSetOrganizationHooksRollout.ts: {}
   src/funcs/adminSetOrganizationOnboardingStack.ts: {}
   src/funcs/adminSetRegistryEntryPublished.ts: {}
+  src/funcs/adminSetSelfServeDisabled.ts: {}
   src/funcs/adminSetStripeCustomer.ts: {}
   src/funcs/adminSetStripeSubscription.ts: {}
   src/funcs/adminStartMemoryEvalRun.ts: {}
@@ -185,15 +194,20 @@ trackedFiles:
   src/lib/url.ts: {}
   src/models/components/adminassistantagentnamerepairresult.ts: {}
   src/models/components/adminassistantagentnamerepairrun.ts: {}
+  src/models/components/adminassistantbuiltingrantbackfillresult.ts: {}
+  src/models/components/adminassistantbuiltingrantbackfillrun.ts: {}
   src/models/components/adminassistantidentitymigrationresult.ts: {}
   src/models/components/adminassistantidentitymigrationrun.ts: {}
   src/models/components/adminassistantkitmigrationresult.ts: {}
   src/models/components/adminassistantkitmigrationrun.ts: {}
   src/models/components/adminassistantorganization.ts: {}
   src/models/components/adminassistantorganizations.ts: {}
+  src/models/components/adminassistantslackmigrationresult.ts: {}
+  src/models/components/adminassistantslackmigrationrun.ts: {}
   src/models/components/adminauditlog.ts: {}
   src/models/components/adminbackfillmcpauthgrantsresult.ts: {}
   src/models/components/adminbackfillmcpconnectgrantsresult.ts: {}
+  src/models/components/adminbulkdisableorganizationsresult.ts: {}
   src/models/components/adminbulkupdateaccounttyperesult.ts: {}
   src/models/components/adminchatanalysissettings.ts: {}
   src/models/components/adminchatanalysistriggerresult.ts: {}
@@ -234,6 +248,7 @@ trackedFiles:
   src/models/components/adminlistprojectmcpserversresult.ts: {}
   src/models/components/adminlistuserorganizationsresult.ts: {}
   src/models/components/adminlistusersresult.ts: {}
+  src/models/components/adminmarketplacetokenbackfill.ts: {}
   src/models/components/adminmcpserver.ts: {}
   src/models/components/adminmcpserverhealth.ts: {}
   src/models/components/adminmcpserverhealthauthclient.ts: {}
@@ -305,6 +320,12 @@ trackedFiles:
   src/models/components/adminregistrypromotionsetupguide.ts: {}
   src/models/components/adminregistrypromotionsuggestions.ts: {}
   src/models/components/adminregistrysummary.ts: {}
+  src/models/components/adminresolvedorganization.ts: {}
+  src/models/components/adminresolveorganizationsresult.ts: {}
+  src/models/components/adminrunnerkeyorganizationbackfill.ts: {}
+  src/models/components/adminsecretbackfillorganization.ts: {}
+  src/models/components/adminsecretbackfills.ts: {}
+  src/models/components/adminselfservestatus.ts: {}
   src/models/components/adminsession.ts: {}
   src/models/components/adminsignupoffer.ts: {}
   src/models/components/adminspendbreakdownresponse.ts: {}
@@ -313,6 +334,7 @@ trackedFiles:
   src/models/components/adminstripesubscriptioncandidate.ts: {}
   src/models/components/admintailscaleoauthmigrationorganization.ts: {}
   src/models/components/admintailscaleoauthmigrationorganizations.ts: {}
+  src/models/components/admintrialcardsharingorganization.ts: {}
   src/models/components/adminuploadimageresult.ts: {}
   src/models/components/adminupstreamauthenforcement.ts: {}
   src/models/components/adminupstreamoauthmigrationauthclientkind.ts: {}
@@ -332,6 +354,8 @@ trackedFiles:
   src/models/components/asset.ts: {}
   src/models/components/assignorganizationonboardingplaybookrequestbody.ts: {}
   src/models/components/backfillmcpconnectgrantsrequestbody.ts: {}
+  src/models/components/backfillorganizationassistantbuiltingrantsrequestbody.ts: {}
+  src/models/components/bulkdisableorganizationsrequestbody.ts: {}
   src/models/components/bulkupdateaccounttyperequestbody.ts: {}
   src/models/components/cancelstripesubscriptionrequestbody.ts: {}
   src/models/components/changetrialenddaterequestbody.ts: {}
@@ -374,6 +398,7 @@ trackedFiles:
   src/models/components/markenterprisetrialconvertedresult.ts: {}
   src/models/components/meterusagewindow.ts: {}
   src/models/components/migrateorganizationassistantidentitiesrequestbody.ts: {}
+  src/models/components/migrateorganizationassistantslackrequestbody.ts: {}
   src/models/components/migrateorganizationassistantstokitrequestbody.ts: {}
   src/models/components/migrateremotesessionissuerrequestbody.ts: {}
   src/models/components/migrateremotesessionissuerresult.ts: {}
@@ -388,11 +413,14 @@ trackedFiles:
   src/models/components/remotesessionissuerrefresh.ts: {}
   src/models/components/repairinferencekeyrequestbody.ts: {}
   src/models/components/repairorganizationassistantagentnamesrequestbody.ts: {}
+  src/models/components/resolveorganizationsrequestbody.ts: {}
   src/models/components/resumestripesubscriptionrequestbody.ts: {}
   src/models/components/retryregistrypromotiondocsrequestbody.ts: {}
   src/models/components/riskidrequestbody.ts: {}
   src/models/components/rollbackorganizationencryptionrequestbody.ts: {}
+  src/models/components/runmarketplacetokenbackfillrequestbody.ts: {}
   src/models/components/runorganizationencryptionrequestbody.ts: {}
+  src/models/components/runrunnerkeyorganizationbackfillrequestbody.ts: {}
   src/models/components/runtailscaleoauthmigrationsteprequestbody.ts: {}
   src/models/components/runupstreamoauthmigrationrequestbody.ts: {}
   src/models/components/saveregistryentryrequestbody.ts: {}
@@ -405,6 +433,7 @@ trackedFiles:
   src/models/components/setorganizationhooksrolloutrequestbody.ts: {}
   src/models/components/setorganizationonboardingstackrequestbody.ts: {}
   src/models/components/setregistryentrypublishedrequestbody.ts: {}
+  src/models/components/setselfservedisabledrequestbody.ts: {}
   src/models/components/setstripecustomerrequestbody.ts: {}
   src/models/components/setstripesubscriptionrequestbody.ts: {}
   src/models/components/spendbucket.ts: {}
@@ -491,6 +520,8 @@ trackedFiles:
   src/react-query/_types.ts: {}
   src/react-query/adminBackfillMcpAuthGrants.ts: {}
   src/react-query/adminBackfillMcpConnectGrants.ts: {}
+  src/react-query/adminBackfillOrganizationAssistantBuiltinGrants.ts: {}
+  src/react-query/adminBulkDisableOrganizations.ts: {}
   src/react-query/adminBulkUpdateAccountType.ts: {}
   src/react-query/adminCancelStripeSubscription.ts: {}
   src/react-query/adminChangeTrialEndDate.ts: {}
@@ -562,6 +593,10 @@ trackedFiles:
   src/react-query/adminGetRegistryOktaCandidates.core.ts: {}
   src/react-query/adminGetRegistryOktaCandidates.ts: {}
   src/react-query/adminGetRegistryPromotionCandidate.ts: {}
+  src/react-query/adminGetSecretBackfills.core.ts: {}
+  src/react-query/adminGetSecretBackfills.ts: {}
+  src/react-query/adminGetSelfServeStatus.core.ts: {}
+  src/react-query/adminGetSelfServeStatus.ts: {}
   src/react-query/adminGetSession.core.ts: {}
   src/react-query/adminGetSession.ts: {}
   src/react-query/adminGetSpendBreakdown.core.ts: {}
@@ -627,6 +662,7 @@ trackedFiles:
   src/react-query/adminLogout.ts: {}
   src/react-query/adminMarkEnterpriseTrialConverted.ts: {}
   src/react-query/adminMigrateOrganizationAssistantIdentities.ts: {}
+  src/react-query/adminMigrateOrganizationAssistantSlack.ts: {}
   src/react-query/adminMigrateOrganizationAssistantsToKit.ts: {}
   src/react-query/adminMigrateToGlobalIssuer.ts: {}
   src/react-query/adminOnboardingPlaybooks.core.ts: {}
@@ -649,10 +685,13 @@ trackedFiles:
   src/react-query/adminRefreshGlobalIssuerMetadata.ts: {}
   src/react-query/adminRepairInferenceKey.ts: {}
   src/react-query/adminRepairOrganizationAssistantAgentNames.ts: {}
+  src/react-query/adminResolveOrganizations.ts: {}
   src/react-query/adminResumeStripeSubscription.ts: {}
   src/react-query/adminRetryRegistryPromotionDocs.ts: {}
   src/react-query/adminRollbackOrganizationEncryption.ts: {}
+  src/react-query/adminRunMarketplaceTokenBackfill.ts: {}
   src/react-query/adminRunOrganizationEncryption.ts: {}
+  src/react-query/adminRunRunnerKeyOrganizationBackfill.ts: {}
   src/react-query/adminRunTailscaleOAuthMigrationStep.ts: {}
   src/react-query/adminRunUpstreamOAuthMigration.ts: {}
   src/react-query/adminSaveRegistryEntry.ts: {}
@@ -665,6 +704,7 @@ trackedFiles:
   src/react-query/adminSetOrganizationChatAnalysisSettings.ts: {}
   src/react-query/adminSetOrganizationHooksRollout.ts: {}
   src/react-query/adminSetRegistryEntryPublished.ts: {}
+  src/react-query/adminSetSelfServeDisabled.ts: {}
   src/react-query/adminSetStripeCustomer.ts: {}
   src/react-query/adminSetStripeSubscription.ts: {}
   src/react-query/adminStartMemoryEvalRun.ts: {}
@@ -747,6 +787,28 @@ examples:
       responses:
         "200":
           application/json: {"extended": 131344, "inserted": 368827, "taken_over": 395451}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  adminBackfillOrganizationAssistantBuiltinGrants:
+    speakeasy-default-admin-backfill-organization-assistant-builtin-grants:
+      requestBody:
+        application/json: {"organization_id": "<id>"}
+      responses:
+        "200":
+          application/json: {"already_granted": 561547, "failed": 599621, "granted": 179677, "organization_id": "<id>", "results": [{"assistant_id": "fe2c6f77-4abb-4c7b-860e-0a40c647afbe", "grants_added": 335148, "name": "<value>", "outcome": "failed", "project_id": "6e03306b-83d2-4075-9d22-59af174f5e32"}]}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  adminBulkDisableOrganizations:
+    speakeasy-default-admin-bulk-disable-organizations:
+      requestBody:
+        application/json: {"ids": ["<value 1>", "<value 2>", "<value 3>"]}
+      responses:
+        "200":
+          application/json: {"disabled_ids": ["<value 1>", "<value 2>"], "missing_ids": ["<value 1>", "<value 2>", "<value 3>"]}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
@@ -1453,6 +1515,24 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  adminGetSecretBackfills:
+    speakeasy-default-admin-get-secret-backfills:
+      responses:
+        "200":
+          application/json: {"marketplace_tokens": {"attributed": 577338, "hashed": 349585, "legacy": 897174, "missing_organization": 577338, "moved": 694709, "needs_organization_key": 280932, "skipped": 636392, "unattributed": 818844}, "organizations": [{"legacy_tokens": 349585, "name": "<value>", "organization_id": "<id>", "pending_runner_keys": 897174, "slug": "<value>", "unattributed_connections": 694709}], "runner_key_organizations": {"filled": 892047, "missing_organization": 60158, "pending": 525491}}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  adminGetSelfServeStatus:
+    speakeasy-default-admin-get-self-serve-status:
+      responses:
+        "200":
+          application/json: {"disabled": true}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminGetSession:
     speakeasy-default-admin-get-session:
       responses:
@@ -1891,6 +1971,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  adminMigrateOrganizationAssistantSlack:
+    speakeasy-default-admin-migrate-organization-assistant-slack:
+      requestBody:
+        application/json: {"organization_id": "<id>"}
+      responses:
+        "200":
+          application/json: {"already_migrated": 22020, "failed": 473308, "migrated": 220020, "needs_identity": 552317, "no_slack": 312426, "organization_id": "<id>", "results": []}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminMigrateOrganizationAssistantsToKit:
     speakeasy-default-admin-migrate-organization-assistants-to-kit:
       requestBody:
@@ -2012,6 +2103,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  adminResolveOrganizations:
+    speakeasy-default-admin-resolve-organizations:
+      requestBody:
+        application/json: {}
+      responses:
+        "200":
+          application/json: {"missing_ids": [], "missing_slugs": ["<value 1>", "<value 2>"], "organizations": [{"account_type": "<value>", "id": "<id>", "name": "<value>", "slug": "<value>", "whitelisted": false}]}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   adminResumeStripeSubscription:
     speakeasy-default-admin-resume-stripe-subscription:
       requestBody:
@@ -2045,6 +2147,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  adminRunMarketplaceTokenBackfill:
+    speakeasy-default-admin-run-marketplace-token-backfill:
+      requestBody:
+        application/json: {"platform_key_fingerprint": "<value>"}
+      responses:
+        "200":
+          application/json: {"attributed": 137126, "hashed": 663633, "legacy": 177938, "missing_organization": 137126, "moved": 498449, "needs_organization_key": 520734, "skipped": 958932, "unattributed": 16927}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   adminRunOrganizationEncryption:
     speakeasy-default-admin-run-organization-encryption:
       requestBody:
@@ -2056,6 +2169,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminRunRunnerKeyOrganizationBackfill:
+    speakeasy-default-admin-run-runner-key-organization-backfill:
+      requestBody:
+        application/json: {}
+      responses:
+        "200":
+          application/json: {"filled": 418586, "missing_organization": 507754, "pending": 789900}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminRunTailscaleOAuthMigrationStep:
     speakeasy-default-admin-run-tailscale-O-auth-migration-step:
       requestBody:
@@ -2207,6 +2331,17 @@ examples:
       responses:
         "200":
           application/json: {"created_at": "1708711107630", "data_json": "<value>", "id": "<id>", "issues": [{"message": "<value>", "path": "/var/mail"}], "published": false, "updated_at": "1735612556541"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminSetSelfServeDisabled:
+    speakeasy-default-admin-set-self-serve-disabled:
+      requestBody:
+        application/json: {"disabled": true}
+      responses:
+        "200":
+          application/json: {"disabled": false}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":

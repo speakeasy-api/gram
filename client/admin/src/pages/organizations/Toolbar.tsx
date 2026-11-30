@@ -21,6 +21,7 @@ import {
   FILTER_GROUPS,
   statusSelection,
   optionsFor,
+  WHITELIST_LABELS,
   type FilterControlKey,
   type FilterSelection,
 } from "@/lib/organizationFilters";
@@ -29,6 +30,7 @@ import { cn } from "@/lib/utils";
 import type { OrganizationsSearch } from "@/lib/organizationSearch";
 
 import { useApplyFilters } from "./applyFilters";
+import { BulkDisable } from "./BulkDisable";
 import { CreateOrganization } from "./CreateOrganization";
 import { FilterSheet } from "./FilterSheet";
 import type { WriteReporter } from "./OrganizationActions";
@@ -128,6 +130,7 @@ export function Toolbar({
     createdPreset: search.createdPreset,
     minMembers: search.minMembers,
     maxMembers: search.maxMembers,
+    whitelisted: search.whitelisted,
   };
 
   const relativePreset = createdPresetMetadata(filters);
@@ -188,6 +191,14 @@ export function Toolbar({
             </AppliedFilterChip>
           );
         }),
+      )}
+      {filters.whitelisted && (
+        <AppliedFilterChip
+          clearLabel="Clear Whitelist"
+          onClear={() => clearFilter({ ...filters, whitelisted: undefined })}
+        >
+          Whitelist: {WHITELIST_LABELS[filters.whitelisted]}
+        </AppliedFilterChip>
       )}
       {(["minMembers", "maxMembers"] as const).map(
         (key) =>
@@ -254,6 +265,7 @@ export function Toolbar({
       {/* Last in the row and the only filled control in it, so it reads as the
           page's primary action rather than another way to narrow the list. */}
       <span className="min-w-0 flex-1" />
+      <BulkDisable reporter={reporter} />
       <CreateOrganization reporter={reporter} />
     </div>
   );

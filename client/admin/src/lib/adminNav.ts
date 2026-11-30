@@ -26,6 +26,7 @@ import {
   MessageSquareIcon,
   FlaskConicalIcon,
   RocketIcon,
+  PowerIcon,
 } from "lucide-react";
 
 import { McpIcon } from "@/components/ui/mcp-icon";
@@ -79,6 +80,12 @@ export const ADMIN_NAV_GROUPS = [
         icon: Grid2X2Icon,
       },
       {
+        to: "/self-serve",
+        label: "Self-serve signup",
+        keywords: "self serve signup kill switch disable trial abuse",
+        icon: PowerIcon,
+      },
+      {
         to: "/signup-offers",
         label: "Signup offers",
         keywords: "signup stripe promotion tailscale partner gateway",
@@ -126,6 +133,13 @@ export const ADMIN_NAV_GROUPS = [
         keywords:
           "tailscale private network ingress oauth credentials organization encryption kms backfill finalize",
         icon: KeyRoundIcon,
+      },
+      {
+        to: "/secret-backfills",
+        label: "Secret backfills",
+        keywords:
+          "marketplace tokens plaintext hash function runner keys functions access organization encryption backfill",
+        icon: LockKeyholeIcon,
       },
       {
         to: "/encryption-transitions",

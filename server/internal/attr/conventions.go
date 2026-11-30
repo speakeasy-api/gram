@@ -544,6 +544,14 @@ const (
 	// (whose detail stays on gram.oauth.failure_reason), or the request
 	// validation failure class such as "header_mismatch".
 	McpRejectionReasonKey = attribute.Key("gram.mcp.rejection_reason")
+	// McpGatewayCallerKindKey is the bounded principal class evaluated by gateway admission.
+	McpGatewayCallerKindKey = attribute.Key("gram.mcp.gateway.caller_kind")
+	// McpGatewayTypeKey is the bounded gateway policy type evaluated by admission.
+	McpGatewayTypeKey = attribute.Key("gram.mcp.gateway.type")
+	// McpGatewayRefusalReasonKey is the bounded policy reason a caller was refused.
+	McpGatewayRefusalReasonKey = attribute.Key("gram.mcp.gateway.refusal_reason")
+	// AgentIDKey identifies an agent on telemetry that intentionally reports per-agent usage.
+	AgentIDKey = attribute.Key("gram.agent.id")
 	// McpSkillOriginKey is the bounded origin of a skill served over MCP:
 	// "distribution" for a managed skill linked to the MCP surface, or
 	// "embedded" for a reviewed skill compiled into the platform toolset.
@@ -3354,6 +3362,44 @@ func SlogOutboxPublicID(v string) slog.Attr { return slog.String(string(OutboxPu
 
 func OutboxBatchSize(v int) attribute.KeyValue { return OutboxBatchSizeKey.Int(v) }
 
+// OrganizationCreatedSourceKey and OrganizationCreatedAccountTypeKey label the
+// gram.organizations.created counter. They are unprefixed because monitors
+// query them by these exact names.
+const (
+	OrganizationCreatedSourceKey      = attribute.Key("creation_source")
+	OrganizationCreatedAccountTypeKey = attribute.Key("account_type")
+	// OrganizationCreatedEmailDomainClassKey is the kind of mail provider the
+	// creator's email belongs to, one of a bounded set of classes.
+	OrganizationCreatedEmailDomainClassKey = attribute.Key("email_domain_class")
+	// OrganizationCreatorEmailDomainKey is the creator's email domain. It is
+	// for logs only, never a metric attribute.
+	OrganizationCreatorEmailDomainKey = attribute.Key("gram.org.creator_email_domain")
+)
+
+func OrganizationCreatedSource(v string) attribute.KeyValue {
+	return OrganizationCreatedSourceKey.String(v)
+}
+
+func OrganizationCreatedAccountType(v string) attribute.KeyValue {
+	return OrganizationCreatedAccountTypeKey.String(v)
+}
+
+func SlogOrganizationCreatedSource(v string) slog.Attr {
+	return slog.String(string(OrganizationCreatedSourceKey), v)
+}
+
+func OrganizationCreatedEmailDomainClass(v string) attribute.KeyValue {
+	return OrganizationCreatedEmailDomainClassKey.String(v)
+}
+
+func SlogOrganizationCreatedEmailDomainClass(v string) slog.Attr {
+	return slog.String(string(OrganizationCreatedEmailDomainClassKey), v)
+}
+
+func SlogOrganizationCreatorEmailDomain(v string) slog.Attr {
+	return slog.String(string(OrganizationCreatorEmailDomainKey), v)
+}
+
 func OrganizationAccountType(v string) attribute.KeyValue {
 	return OrganizationAccountTypeKey.String(v)
 }
@@ -4136,6 +4182,20 @@ func SlogMcpSurface(v string) slog.Attr      { return slog.String(string(McpSurf
 func McpRejectionReason[V ~string](v V) attribute.KeyValue {
 	return McpRejectionReasonKey.String(string(v))
 }
+
+func McpGatewayCallerKind[V ~string](v V) attribute.KeyValue {
+	return McpGatewayCallerKindKey.String(string(v))
+}
+
+func McpGatewayType[V ~string](v V) attribute.KeyValue {
+	return McpGatewayTypeKey.String(string(v))
+}
+
+func McpGatewayRefusalReason[V ~string](v V) attribute.KeyValue {
+	return McpGatewayRefusalReasonKey.String(string(v))
+}
+
+func AgentID(v string) attribute.KeyValue { return AgentIDKey.String(v) }
 func SlogMcpRejectionReason[V ~string](v V) slog.Attr {
 	return slog.String(string(McpRejectionReasonKey), string(v))
 }

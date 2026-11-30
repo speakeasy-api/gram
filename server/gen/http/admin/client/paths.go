@@ -82,6 +82,16 @@ func EnableOrganizationAdminPath() string {
 	return "/admin/organization.enable"
 }
 
+// ResolveOrganizationsAdminPath returns the URL path to the admin service resolveOrganizations HTTP endpoint.
+func ResolveOrganizationsAdminPath() string {
+	return "/admin/organizations.resolve"
+}
+
+// BulkDisableOrganizationsAdminPath returns the URL path to the admin service bulkDisableOrganizations HTTP endpoint.
+func BulkDisableOrganizationsAdminPath() string {
+	return "/admin/organizations.bulkDisable"
+}
+
 // GetOrganizationAdminPath returns the URL path to the admin service getOrganization HTTP endpoint.
 func GetOrganizationAdminPath() string {
 	return "/admin/organization.get"
@@ -477,6 +487,16 @@ func UpdateSignupOfferAdminPath() string {
 	return "/admin/signupOffers.update"
 }
 
+// GetSelfServeStatusAdminPath returns the URL path to the admin service getSelfServeStatus HTTP endpoint.
+func GetSelfServeStatusAdminPath() string {
+	return "/admin/selfServe"
+}
+
+// SetSelfServeDisabledAdminPath returns the URL path to the admin service setSelfServeDisabled HTTP endpoint.
+func SetSelfServeDisabledAdminPath() string {
+	return "/admin/selfServe.set"
+}
+
 // ListPlatformMcpFeedbackAdminPath returns the URL path to the admin service listPlatformMcpFeedback HTTP endpoint.
 func ListPlatformMcpFeedbackAdminPath() string {
 	return "/admin/platformMcpFeedback.list"
@@ -530,6 +550,21 @@ func BackfillMcpAuthGrantsAdminPath() string {
 // BackfillMcpConnectGrantsAdminPath returns the URL path to the admin service backfillMcpConnectGrants HTTP endpoint.
 func BackfillMcpConnectGrantsAdminPath() string {
 	return "/admin/mcpConnectGrants.backfill"
+}
+
+// GetSecretBackfillsAdminPath returns the URL path to the admin service getSecretBackfills HTTP endpoint.
+func GetSecretBackfillsAdminPath() string {
+	return "/admin/secretBackfills.get"
+}
+
+// RunMarketplaceTokenBackfillAdminPath returns the URL path to the admin service runMarketplaceTokenBackfill HTTP endpoint.
+func RunMarketplaceTokenBackfillAdminPath() string {
+	return "/admin/secretBackfills.runMarketplaceTokens"
+}
+
+// RunRunnerKeyOrganizationBackfillAdminPath returns the URL path to the admin service runRunnerKeyOrganizationBackfill HTTP endpoint.
+func RunRunnerKeyOrganizationBackfillAdminPath() string {
+	return "/admin/secretBackfills.runRunnerKeyOrganizations"
 }
 
 // GetProjectRedeployPreviewAdminPath returns the URL path to the admin service getProjectRedeployPreview HTTP endpoint.
@@ -605,6 +640,16 @@ func ListAssistantOrganizationsAdminPath() string {
 // RepairOrganizationAssistantAgentNamesAdminPath returns the URL path to the admin service repairOrganizationAssistantAgentNames HTTP endpoint.
 func RepairOrganizationAssistantAgentNamesAdminPath() string {
 	return "/admin/organization.repairAssistantAgentNames"
+}
+
+// BackfillOrganizationAssistantBuiltinGrantsAdminPath returns the URL path to the admin service backfillOrganizationAssistantBuiltinGrants HTTP endpoint.
+func BackfillOrganizationAssistantBuiltinGrantsAdminPath() string {
+	return "/admin/organization.backfillAssistantBuiltinGrants"
+}
+
+// MigrateOrganizationAssistantSlackAdminPath returns the URL path to the admin service migrateOrganizationAssistantSlack HTTP endpoint.
+func MigrateOrganizationAssistantSlackAdminPath() string {
+	return "/admin/organization.migrateAssistantSlack"
 }
 
 // ListOrganizationAssistantsAdminPath returns the URL path to the admin service listOrganizationAssistants HTTP endpoint.

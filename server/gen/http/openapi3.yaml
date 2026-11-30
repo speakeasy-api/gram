@@ -2949,6 +2949,85 @@ paths:
             x-speakeasy-name-override: listOrganizationAssistants
             x-speakeasy-react-hook:
                 name: AdminListOrganizationAssistants
+    /admin/organization.backfillAssistantBuiltinGrants:
+        post:
+            description: Grants every live agent-backed assistant in one organization explicit mcp:connect policy grants for its built-in toolsets (assistants for every assistant; platform and speakeasy-slack as well for managed assistants). Idempotent, so it is safe to run again.
+            operationId: adminBackfillOrganizationAssistantBuiltinGrants
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/BackfillOrganizationAssistantBuiltinGrantsRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminAssistantBuiltinGrantBackfillRun'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: backfillOrganizationAssistantBuiltinGrants admin
+            tags:
+                - admin
+            x-speakeasy-name-override: backfillOrganizationAssistantBuiltinGrants
+            x-speakeasy-react-hook:
+                name: AdminBackfillOrganizationAssistantBuiltinGrants
     /admin/organization.cancelStripeSubscription:
         post:
             tags:
@@ -4192,6 +4271,91 @@ paths:
             x-speakeasy-name-override: migrateOrganizationAssistantIdentities
             x-speakeasy-react-hook:
                 name: AdminMigrateOrganizationAssistantIdentities
+    /admin/organization.migrateAssistantSlack:
+        post:
+            description: Migrates every live assistant with legacy per-assistant Slack toolsets or environment-backed Slack triggers in one organization to the built-in assistant-slack toolset backed by a slack_app typed auth client. Creates or reuses an encrypted slack_app auth client, grants the assistant's agent mcp:connect on assistant-slack and mcp:auth on the client, repoints Slack triggers to the client, and detaches (and soft-deletes if unreferenced) Slack-only per-assistant toolsets without deleting environments. Idempotent, so it is safe to run again.
+            operationId: adminMigrateOrganizationAssistantSlack
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/MigrateOrganizationAssistantSlackRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminAssistantSlackMigrationRun'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unavailable: service temporarily unavailable'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: migrateOrganizationAssistantSlack admin
+            tags:
+                - admin
+            x-speakeasy-name-override: migrateOrganizationAssistantSlack
+            x-speakeasy-react-hook:
+                name: AdminMigrateOrganizationAssistantSlack
     /admin/organization.migrateAssistantsToKit:
         post:
             description: Moves assistants of one organization from the default runtime to Kit. Only an assistant with a usable dedicated agent, a shared user-session issuer in its project, no work in flight, and no runtime still inside its warm window is switched; its previous runtimes are retired and stopped by the runtime janitor. Every other assistant is left unchanged and reported. Idempotent, so it is safe to run again.
@@ -6547,6 +6711,82 @@ paths:
             x-speakeasy-name-override: getOrganizationHookFleet
             x-speakeasy-react-hook:
                 name: AdminGetOrganizationHookFleet
+    /admin/organizations.bulkDisable:
+        post:
+            tags:
+                - admin
+            summary: bulkDisableOrganizations admin
+            description: 'Disables many organizations in one transaction: each is removed from the whitelist and has disabled_at stamped, keeping the original timestamp when it was already disabled. An ID that matches no organization is reported back rather than failing the batch.'
+            operationId: adminBulkDisableOrganizations
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/BulkDisableOrganizationsRequestBody'
+            responses:
+                "200":
+                    description: OK response.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminBulkDisableOrganizationsResult'
+                "400":
+                    description: 'bad_request: request is invalid'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "401":
+                    description: 'unauthorized: unauthorized access'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "403":
+                    description: 'forbidden: permission denied'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "404":
+                    description: 'not_found: resource not found'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "409":
+                    description: 'conflict: resource already exists'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "415":
+                    description: 'unsupported_media: unsupported media type'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "422":
+                    description: 'invalid: request contains one or more invalidation fields'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "500":
+                    description: 'unexpected: an unexpected error occurred'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "502":
+                    description: 'gateway_error: an unexpected error occurred'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+            security:
+                - admin_auth_header_Authorization: []
     /admin/organizations.bulkUpdateAccountType:
         post:
             tags:
@@ -6873,6 +7113,13 @@ paths:
                         - disabled
                     type: string
                 - allowEmptyValue: true
+                  description: 'Whitelist filter: true matches only whitelisted organizations, false only organizations that are not whitelisted. Omitted matches both. Applies even to exact ID matches.'
+                  in: query
+                  name: whitelisted
+                  schema:
+                    description: 'Whitelist filter: true matches only whitelisted organizations, false only organizations that are not whitelisted. Omitted matches both. Applies even to exact ID matches.'
+                    type: boolean
+                - allowEmptyValue: true
                   description: Inclusive minimum active member count, from 0 through 9223372036854775807. The generated TypeScript SDK accepts bigint. The handwritten admin client accepts safe integers or decimal strings; use decimal strings above Number.MAX_SAFE_INTEGER.
                   in: query
                   name: min_members
@@ -7015,6 +7262,82 @@ paths:
                 outputs:
                     nextCursor: $.next_cursor
                 type: cursor
+    /admin/organizations.resolve:
+        post:
+            tags:
+                - admin
+            summary: resolveOrganizations admin
+            description: Looks up organizations by id and by slug without changing anything. Useful wherever a caller holds a list of identifiers, such as one read from a file, and needs to know what each points at, for example to show an operator the targets of a bulk operation before confirming it. Identifiers that match nothing are reported back rather than failing the call.
+            operationId: adminResolveOrganizations
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ResolveOrganizationsRequestBody'
+            responses:
+                "200":
+                    description: OK response.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminResolveOrganizationsResult'
+                "400":
+                    description: 'bad_request: request is invalid'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "401":
+                    description: 'unauthorized: unauthorized access'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "403":
+                    description: 'forbidden: permission denied'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "404":
+                    description: 'not_found: resource not found'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "409":
+                    description: 'conflict: resource already exists'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "415":
+                    description: 'unsupported_media: unsupported media type'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "422":
+                    description: 'invalid: request contains one or more invalidation fields'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "500":
+                    description: 'unexpected: an unexpected error occurred'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "502":
+                    description: 'gateway_error: an unexpected error occurred'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+            security:
+                - admin_auth_header_Authorization: []
     /admin/organizations.stats:
         get:
             tags:
@@ -9766,6 +10089,387 @@ paths:
             tags:
                 - admin
             x-speakeasy-name-override: updateGlobalIssuer
+    /admin/secretBackfills.get:
+        get:
+            description: 'Previews the temporary secret backfills: what applying each would change now. Writes nothing.'
+            operationId: adminGetSecretBackfills
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminSecretBackfills'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: getSecretBackfills admin
+            tags:
+                - admin
+            x-speakeasy-name-override: getSecretBackfills
+    /admin/secretBackfills.runMarketplaceTokens:
+        post:
+            description: 'Applies the marketplace token backfill to one organization or to all: gives each GitHub connection its project''s organization, then moves each plaintext marketplace token to its hash and the copies its organization''s transition state writes, sealed with this process''s platform key. Install URLs do not change. Safe to run again; an interrupted run continues where it stopped. Refused while another run of it is in progress, and when this process''s platform key fingerprint is not the one the operator checked.'
+            operationId: adminRunMarketplaceTokenBackfill
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/RunMarketplaceTokenBackfillRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminMarketplaceTokenBackfill'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unavailable: service temporarily unavailable'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: runMarketplaceTokenBackfill admin
+            tags:
+                - admin
+            x-speakeasy-name-override: runMarketplaceTokenBackfill
+            x-speakeasy-react-hook:
+                name: AdminRunMarketplaceTokenBackfill
+    /admin/secretBackfills.runRunnerKeyOrganizations:
+        post:
+            description: 'Applies the runner key organization backfill to one organization or to all: sets functions_access.organization_id from each runner key''s project, in batches that each commit on their own. Runner keys and deployed function runners do not change. Safe to run again; an interrupted run continues where it stopped. Refused while another run of it is in progress.'
+            operationId: adminRunRunnerKeyOrganizationBackfill
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/RunRunnerKeyOrganizationBackfillRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminRunnerKeyOrganizationBackfill'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: runRunnerKeyOrganizationBackfill admin
+            tags:
+                - admin
+            x-speakeasy-name-override: runRunnerKeyOrganizationBackfill
+            x-speakeasy-react-hook:
+                name: AdminRunRunnerKeyOrganizationBackfill
+    /admin/selfServe:
+        get:
+            tags:
+                - admin
+            summary: getSelfServeStatus admin
+            description: Report whether self-serve signup is disabled across the platform.
+            operationId: adminGetSelfServeStatus
+            responses:
+                "200":
+                    description: OK response.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminSelfServeStatus'
+                "400":
+                    description: 'bad_request: request is invalid'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "401":
+                    description: 'unauthorized: unauthorized access'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "403":
+                    description: 'forbidden: permission denied'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "404":
+                    description: 'not_found: resource not found'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "409":
+                    description: 'conflict: resource already exists'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "415":
+                    description: 'unsupported_media: unsupported media type'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "422":
+                    description: 'invalid: request contains one or more invalidation fields'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "500":
+                    description: 'unexpected: an unexpected error occurred'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "502":
+                    description: 'gateway_error: an unexpected error occurred'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+            security:
+                - admin_auth_header_Authorization: []
+    /admin/selfServe.set:
+        post:
+            tags:
+                - admin
+            summary: setSelfServeDisabled admin
+            description: Turn self-serve signup off or on across the platform. Existing organizations are unaffected.
+            operationId: adminSetSelfServeDisabled
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SetSelfServeDisabledRequestBody'
+            responses:
+                "200":
+                    description: OK response.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminSelfServeStatus'
+                "400":
+                    description: 'bad_request: request is invalid'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "401":
+                    description: 'unauthorized: unauthorized access'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "403":
+                    description: 'forbidden: permission denied'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "404":
+                    description: 'not_found: resource not found'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "409":
+                    description: 'conflict: resource already exists'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "415":
+                    description: 'unsupported_media: unsupported media type'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "422":
+                    description: 'invalid: request contains one or more invalidation fields'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "500":
+                    description: 'unexpected: an unexpected error occurred'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                "502":
+                    description: 'gateway_error: an unexpected error occurred'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+            security:
+                - admin_auth_header_Authorization: []
     /admin/session.get:
         get:
             tags:
@@ -21276,6 +21980,96 @@ paths:
             x-speakeasy-name-override: get
             x-speakeasy-react-hook:
                 name: Agent
+    /rpc/agents.getRuntimeGateway:
+        get:
+            description: Get the project gateway an agent runtime must call. Uses the same agent authorization as credential issuance and does not require project:read. Unscoped agents must be assigned to a project before setup.
+            operationId: getAgentRuntimeGateway
+            parameters:
+                - allowEmptyValue: true
+                  description: First-class agent identifier
+                  in: query
+                  name: agent_id
+                  required: true
+                  schema:
+                    description: First-class agent identifier
+                    format: uuid
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AgentRuntimeGateway'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - session_header_Gram-Session: []
+            summary: getRuntimeGateway agents
+            tags:
+                - agents
+            x-speakeasy-name-override: getRuntimeGateway
+            x-speakeasy-react-hook:
+                name: AgentRuntimeGateway
     /rpc/agents.list:
         get:
             operationId: listAgents
@@ -26286,6 +27080,102 @@ paths:
             tags:
                 - assistants
             x-speakeasy-name-override: getManaged
+    /rpc/assistants.inferIntent:
+        post:
+            description: Infer what the calling user is trying to do from their recent dashboard activity, so the Project Assistant can open with a specific offer of help instead of an empty prompt. The activity journal is sent by the dashboard and is not stored. Returns no goal when the activity is too thin to infer a task.
+            operationId: inferAssistantIntent
+            parameters:
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+                - allowEmptyValue: true
+                  description: project header
+                  in: header
+                  name: Gram-Project
+                  schema:
+                    description: project header
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/InferIntentRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AssistantIntent'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - project_slug_header_Gram-Project: []
+                  session_header_Gram-Session: []
+            summary: inferIntent assistants
+            tags:
+                - assistants
+            x-speakeasy-name-override: inferIntent
+            x-speakeasy-react-hook:
+                name: InferAssistantIntent
+                type: mutation
     /rpc/assistants.interruptTurn:
         post:
             description: 'Stop whatever a conversation is currently generating. Cancels turns still queued on the conversation''s thread and interrupts the turn in flight on the assistant runtime, so the reply stops where it is rather than finishing in the background. Idempotent and safe to call when nothing is running: `stopped` is false when the reply had already finished.'
@@ -28861,6 +29751,7 @@ paths:
                         - static_credential
                         - pass_through
                         - ema
+                        - slack_app
                     type: string
                 - allowEmptyValue: true
                   description: Pagination cursor.
@@ -94948,6 +95839,98 @@ paths:
             x-speakeasy-name-override: createTopUpCheckout
             x-speakeasy-react-hook:
                 name: createTopUpCheckout
+    /rpc/usage.createTrialPaymentMethodCheckout:
+        post:
+            description: Create an embedded Stripe Checkout session that saves a card to start the organization's free trial
+            operationId: createTrialPaymentMethodCheckout
+            parameters:
+                - allowEmptyValue: true
+                  description: Appearance for the embedded Checkout session.
+                  in: query
+                  name: theme
+                  schema:
+                    default: light
+                    description: Appearance for the embedded Checkout session.
+                    enum:
+                        - light
+                        - dark
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/StripeEmbeddedCheckout'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - session_header_Gram-Session: []
+            summary: createTrialPaymentMethodCheckout usage
+            tags:
+                - usage
+            x-speakeasy-name-override: createTrialPaymentMethodCheckout
+            x-speakeasy-react-hook:
+                name: createTrialPaymentMethodCheckout
     /rpc/usage.getBillingEmail:
         get:
             description: Get the billing notification email for a PAYG organization
@@ -102407,6 +103390,68 @@ components:
                 - conflicts
                 - failed
                 - results
+        AdminAssistantBuiltinGrantBackfillResult:
+            type: object
+            properties:
+                assistant_id:
+                    type: string
+                    description: The assistant ID.
+                    format: uuid
+                grants_added:
+                    type: integer
+                    description: How many built-in Connect grants were written or promoted to permanent for this assistant.
+                    format: int64
+                name:
+                    type: string
+                    description: The assistant name.
+                outcome:
+                    type: string
+                    description: granted when the run added one or more missing built-in Connect grants, already_granted when every built-in Connect grant was already present permanently, and failed when writing failed.
+                    enum:
+                        - granted
+                        - already_granted
+                        - failed
+                project_id:
+                    type: string
+                    description: The assistant's project ID.
+                    format: uuid
+            description: What the built-in toolset Connect grant backfill did to one agent-backed assistant.
+            required:
+                - assistant_id
+                - project_id
+                - name
+                - outcome
+                - grants_added
+        AdminAssistantBuiltinGrantBackfillRun:
+            type: object
+            properties:
+                already_granted:
+                    type: integer
+                    description: Assistants whose agents already held all required permanent built-in Connect grants.
+                    format: int64
+                failed:
+                    type: integer
+                    description: Assistants whose backfill failed. Running again retries them.
+                    format: int64
+                granted:
+                    type: integer
+                    description: Assistants whose agents received one or more built-in Connect grants.
+                    format: int64
+                organization_id:
+                    type: string
+                    description: The organization ID.
+                results:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminAssistantBuiltinGrantBackfillResult'
+                    description: One result per live agent-backed assistant.
+            description: The result of backfilling built-in toolset Connect grants for one organization's agent-backed assistants.
+            required:
+                - organization_id
+                - granted
+                - already_granted
+                - failed
+                - results
         AdminAssistantIdentityMigrationResult:
             type: object
             properties:
@@ -102571,6 +103616,94 @@ components:
                         $ref: '#/components/schemas/AdminAssistantOrganization'
             required:
                 - organizations
+        AdminAssistantSlackMigrationResult:
+            type: object
+            properties:
+                assistant_id:
+                    type: string
+                    description: The assistant ID.
+                    format: uuid
+                auth_client_id:
+                    type: string
+                    description: The slack_app auth client created or reused for this assistant.
+                    format: uuid
+                name:
+                    type: string
+                    description: The assistant name.
+                outcome:
+                    type: string
+                    description: migrated when Slack credentials, grants, triggers, or toolsets were updated; already_migrated when Slack was already using a slack_app auth client and built-in grants; no_slack when the assistant has no Slack setup; needs_identity when the assistant has Slack configured but no live dedicated agent; failed when migrating this assistant failed.
+                    enum:
+                        - migrated
+                        - already_migrated
+                        - no_slack
+                        - needs_identity
+                        - failed
+                project_id:
+                    type: string
+                    description: The assistant's project ID.
+                    format: uuid
+                toolsets_deleted:
+                    type: integer
+                    description: Detached per-assistant Slack-only toolsets soft-deleted because nothing else referenced them.
+                    format: int64
+                toolsets_detached:
+                    type: integer
+                    description: Per-assistant Slack-only toolsets detached from this assistant.
+                    format: int64
+                triggers_repointed:
+                    type: integer
+                    description: Legacy environment-backed Slack triggers repointed to the slack_app auth client.
+                    format: int64
+            description: What the assistant Slack migration did to one live assistant.
+            required:
+                - assistant_id
+                - project_id
+                - name
+                - outcome
+                - triggers_repointed
+                - toolsets_detached
+                - toolsets_deleted
+        AdminAssistantSlackMigrationRun:
+            type: object
+            properties:
+                already_migrated:
+                    type: integer
+                    description: Assistants already using the built-in assistant-slack toolset and slack_app auth client.
+                    format: int64
+                failed:
+                    type: integer
+                    description: Assistants whose migration failed. Running again retries them.
+                    format: int64
+                migrated:
+                    type: integer
+                    description: Assistants migrated in this run.
+                    format: int64
+                needs_identity:
+                    type: integer
+                    description: Assistants with Slack configured that lack a live dedicated agent.
+                    format: int64
+                no_slack:
+                    type: integer
+                    description: Assistants without any Slack toolset or trigger.
+                    format: int64
+                organization_id:
+                    type: string
+                    description: The organization ID.
+                results:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminAssistantSlackMigrationResult'
+                    description: One result per live assistant.
+            description: The result of migrating one organization's assistants from legacy per-assistant Slack toolsets and environment credentials to the built-in assistant-slack toolset and slack_app auth clients.
+            required:
+                - organization_id
+                - migrated
+                - already_migrated
+                - no_slack
+                - needs_identity
+                - failed
+                - results
         AdminAuditLog:
             type: object
             properties:
@@ -102659,6 +103792,23 @@ components:
                 - inserted
                 - extended
                 - taken_over
+        AdminBulkDisableOrganizationsResult:
+            type: object
+            properties:
+                disabled_ids:
+                    type: array
+                    items:
+                        type: string
+                    description: IDs of the organizations that are now disabled and not whitelisted, including any that already were. Order is unspecified.
+                missing_ids:
+                    type: array
+                    items:
+                        type: string
+                    description: IDs from the request that matched no organization, deduplicated and in request order. Nothing was written for these.
+            description: Outcome of a bulk disable.
+            required:
+                - disabled_ids
+                - missing_ids
         AdminBulkUpdateAccountTypeResult:
             type: object
             properties:
@@ -103644,6 +104794,51 @@ components:
                 - total
                 - page
                 - limit
+        AdminMarketplaceTokenBackfill:
+            type: object
+            properties:
+                attributed:
+                    type: integer
+                    description: Connections this run gave an organization. Zero in a preview.
+                    format: int64
+                hashed:
+                    type: integer
+                    description: Connections whose token is stored as a hash and sealed copies.
+                    format: int64
+                legacy:
+                    type: integer
+                    description: Connections that still hold a plaintext token, not counting those in missing_organization.
+                    format: int64
+                missing_organization:
+                    type: integer
+                    description: Connections whose project's organization has no metadata row. An apply can't give them an organization or move their plaintext token, so they stay as they are.
+                    format: int64
+                moved:
+                    type: integer
+                    description: Plaintext tokens this run moved. Zero in a preview.
+                    format: int64
+                needs_organization_key:
+                    type: integer
+                    description: Plaintext tokens left in place because their organization's transition state needs organization encryption this process does not have. Zero in a preview.
+                    format: int64
+                skipped:
+                    type: integer
+                    description: Plaintext tokens that changed between the read and the write, such as when another run moved them first. Zero in a preview.
+                    format: int64
+                unattributed:
+                    type: integer
+                    description: Connections without an organization whose project's organization exists. An apply gives these one.
+                    format: int64
+            description: 'The plugin marketplace token backfill: gives each GitHub connection its project''s organization, and moves each plaintext marketplace token to its hash and a sealed copy. The counts cover every organization, or only the one a run covered.'
+            required:
+                - attributed
+                - moved
+                - skipped
+                - needs_organization_key
+                - unattributed
+                - legacy
+                - hashed
+                - missing_organization
         AdminMcpServer:
             type: object
             properties:
@@ -104778,6 +105973,11 @@ components:
                 name:
                     type: string
                     description: The name of the organization
+                organizations_sharing_trial_card:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminTrialCardSharingOrganization'
+                    description: Other organizations that offered the same card as this organization's latest card, oldest first, with whether it started their trial. Absent when none did or no card was offered, and absent on list rows.
                 slug:
                     type: string
                     description: The slug of the organization
@@ -104795,6 +105995,16 @@ components:
                 stripe_subscription_id:
                     type: string
                     description: Current Stripe subscription ID, if subscribed.
+                trial_card_added_at:
+                    type: string
+                    description: The time at which the organization last offered a card to start its self-serve trial. Absent when it never offered one, and absent on list rows.
+                    format: date-time
+                trial_card_rejection_reason:
+                    type: string
+                    description: Why the organization's latest card could not start its self-serve trial. Absent when that card started the trial or no card was offered, and absent on list rows.
+                    enum:
+                        - prepaid_card
+                        - card_used
                 trial_converted_at:
                     type: string
                     description: The time at which the trial converted to a paid plan, if any.
@@ -105905,6 +107115,145 @@ components:
                 - published
                 - updated_at
                 - issues
+        AdminResolveOrganizationsResult:
+            type: object
+            properties:
+                missing_ids:
+                    type: array
+                    items:
+                        type: string
+                    description: IDs that matched no organization, deduplicated and in request order.
+                missing_slugs:
+                    type: array
+                    items:
+                        type: string
+                    description: Slugs that matched no organization, deduplicated and in request order.
+                organizations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminResolvedOrganization'
+                    description: Organizations matched, each listed once, in request order (ids first, then slugs).
+            description: Organizations matched by a list of ids and slugs, and the identifiers that matched none.
+            required:
+                - organizations
+                - missing_ids
+                - missing_slugs
+        AdminResolvedOrganization:
+            type: object
+            properties:
+                account_type:
+                    type: string
+                    description: Speakeasy account type (free, pro, payg, or enterprise).
+                disabled_at:
+                    type: string
+                    description: When the organization was disabled. Absent while it is active.
+                    format: date-time
+                id:
+                    type: string
+                    description: The ID of the organization.
+                name:
+                    type: string
+                    description: The name of the organization.
+                slug:
+                    type: string
+                    description: The slug of the organization.
+                whitelisted:
+                    type: boolean
+                    description: Whether the organization is currently whitelisted.
+            description: An organization matched by an id or slug lookup, with its identity and its current access state.
+            required:
+                - id
+                - name
+                - slug
+                - account_type
+                - whitelisted
+        AdminRunnerKeyOrganizationBackfill:
+            type: object
+            properties:
+                filled:
+                    type: integer
+                    description: Runner keys this run gave an organization. Zero in a preview.
+                    format: int64
+                missing_organization:
+                    type: integer
+                    description: Runner keys without an organization whose project is gone or whose project's organization has no metadata row. They stay without one.
+                    format: int64
+                pending:
+                    type: integer
+                    description: Runner keys without an organization whose project's organization exists. An apply fills these.
+                    format: int64
+            description: 'The function runner key organization backfill: sets functions_access.organization_id from each runner key''s project. Counts include soft-deleted runner keys, and cover every organization or only the one a run covered.'
+            required:
+                - filled
+                - pending
+                - missing_organization
+        AdminSecretBackfillOrganization:
+            type: object
+            properties:
+                legacy_tokens:
+                    type: integer
+                    description: Its GitHub connections that still hold a plaintext marketplace token.
+                    format: int64
+                name:
+                    type: string
+                    description: The organization's name.
+                organization_id:
+                    type: string
+                    description: The organization ID.
+                pending_runner_keys:
+                    type: integer
+                    description: Its runner keys without an organization.
+                    format: int64
+                slug:
+                    type: string
+                    description: The organization's slug.
+                unattributed_connections:
+                    type: integer
+                    description: Its GitHub connections without an organization.
+                    format: int64
+            description: One organization with secret backfill work left. A GitHub connection or runner key without an organization belongs to its project's organization.
+            required:
+                - organization_id
+                - name
+                - slug
+                - legacy_tokens
+                - unattributed_connections
+                - pending_runner_keys
+        AdminSecretBackfills:
+            type: object
+            properties:
+                marketplace_tokens:
+                    $ref: '#/components/schemas/AdminMarketplaceTokenBackfill'
+                organizations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminSecretBackfillOrganization'
+                    description: Every organization either backfill has work left in, by name. Rows whose project's organization has no metadata row belong to none of them.
+                platform_key_fingerprint:
+                    type: string
+                    description: The fingerprint of the platform key this admin process seals marketplace tokens with. It must match the fingerprint every server and worker logs at startup as "encryption key loaded". Absent when this process has no platform key, so the marketplace token backfill cannot be applied.
+                runner_key_organizations:
+                    $ref: '#/components/schemas/AdminRunnerKeyOrganizationBackfill'
+            description: What each secret backfill would do if applied now.
+            required:
+                - marketplace_tokens
+                - runner_key_organizations
+                - organizations
+        AdminSelfServeStatus:
+            type: object
+            properties:
+                disabled:
+                    type: boolean
+                    description: When true, no self-serve path can create an organization or arm a self-serve trial.
+                updated_at:
+                    type: string
+                    description: When the switch last changed. Absent if it was never changed.
+                    format: date-time
+                updated_by:
+                    type: string
+                    description: Email of the staff member who last changed the switch. Absent if it was never changed.
+            required:
+                - disabled
         AdminSession:
             type: object
             properties:
@@ -106145,6 +107494,34 @@ components:
             required:
                 - organizations
                 - minimum_dual_write_seconds
+        AdminTrialCardSharingOrganization:
+            type: object
+            properties:
+                card_added_at:
+                    type: string
+                    description: The time at which the other organization last offered a card to start its trial.
+                    format: date-time
+                id:
+                    type: string
+                    description: The ID of the other organization.
+                name:
+                    type: string
+                    description: The name of the other organization.
+                rejection_reason:
+                    type: string
+                    description: Why the card could not start the other organization's trial. Absent when the card started that organization's trial.
+                    enum:
+                        - prepaid_card
+                        - card_used
+                slug:
+                    type: string
+                    description: The slug of the other organization.
+            description: Another organization that offered the same card to start its self-serve trial. Carries no card or Stripe identifiers.
+            required:
+                - id
+                - name
+                - slug
+                - card_added_at
         AdminUploadImageResult:
             type: object
             properties:
@@ -107261,6 +108638,7 @@ components:
                         - static_credential
                         - pass_through
                         - ema
+                        - slack_app
                         - '*'
                 connection_owner:
                     type: string
@@ -107406,6 +108784,29 @@ components:
             required:
                 - id
                 - name
+        AgentRuntimeGateway:
+            type: object
+            properties:
+                available:
+                    type: boolean
+                    description: Whether the agent runtime may use its bound project's gateway.
+                unavailable_reason:
+                    type: string
+                    description: Why runtime setup is unavailable. Set only when not available.
+                    enum:
+                        - project_assignment_required
+                        - machine_access_disabled
+                        - no_organization_issuer
+                        - multiple_organization_issuers
+                        - custom_domain_only
+                        - organization_disabled
+                        - turned_off
+                url:
+                    type: string
+                    description: The bound project's gateway MCP URL. Set only when available.
+            description: The project gateway an agent runtime must call, resolved from the agent's bound project under agent credential-management authorization.
+            required:
+                - available
         AgentServerConnection:
             type: object
             properties:
@@ -108967,6 +110368,30 @@ components:
                 - status
                 - created_at
                 - updated_at
+        AssistantActivityEntry:
+            type: object
+            properties:
+                at:
+                    type: string
+                    description: When it happened.
+                    format: date-time
+                detail:
+                    type: string
+                    description: A short description, such as a page title, an action and its outcome, or an error message.
+                    maxLength: 300
+                kind:
+                    type: string
+                    description: What kind of entry this is.
+                    enum:
+                        - page
+                        - action
+                        - error
+                        - signal
+            description: One thing the user did or saw in the dashboard.
+            required:
+                - at
+                - kind
+                - detail
         AssistantExecutionProfile:
             type: object
             properties:
@@ -108999,6 +110424,47 @@ components:
                 - execution_context
                 - version
                 - servers
+        AssistantIntent:
+            type: object
+            properties:
+                blocker:
+                    type: string
+                    description: What appears to be stopping the user. Absent when nothing is.
+                confidence:
+                    type: number
+                    description: How sure the inference is, from 0 to 1.
+                    format: double
+                    minimum: 0
+                    maximum: 1
+                frustration:
+                    type: string
+                    description: How stuck the user appears to be.
+                    enum:
+                        - none
+                        - low
+                        - medium
+                        - high
+                goal:
+                    type: string
+                    description: The task the user appears to be working on. Absent when no task can be inferred.
+                opener:
+                    type: string
+                    description: A short, specific line the assistant can open with. Absent when there is nothing specific to say.
+                stage:
+                    type: string
+                    description: Where the user is in that task.
+                suggested_prompts:
+                    type: array
+                    items:
+                        type: string
+                        maxLength: 120
+                    description: Up to three short prompts the user can send.
+                    maxItems: 3
+            description: What the user appears to be trying to do, inferred from their recent activity.
+            required:
+                - frustration
+                - suggested_prompts
+                - confidence
         AssistantMCPServerRef:
             type: object
             properties:
@@ -109296,6 +110762,7 @@ components:
                         - static_credential
                         - pass_through
                         - ema
+                        - slack_app
                 created_at:
                     type: string
                     description: When the client was created.
@@ -109793,6 +111260,14 @@ components:
                     type: string
                     description: Only copy grants created before this time. Set it to when read and write stopped implying connect, so grants written since are left alone.
                     format: date-time
+        BackfillOrganizationAssistantBuiltinGrantsRequestBody:
+            type: object
+            properties:
+                organization_id:
+                    type: string
+                    description: The organization ID.
+            required:
+                - organization_id
         BaseResourceAttributes:
             type: object
             properties:
@@ -110077,6 +111552,19 @@ components:
                 - id
                 - reason
                 - description
+        BulkDisableOrganizationsRequestBody:
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+                        minLength: 1
+                    description: Organization IDs to disable.
+                    minItems: 1
+                    maxItems: 1000
+            required:
+                - ids
         BulkUpdateAccountTypeRequestBody:
             type: object
             properties:
@@ -112489,6 +113977,7 @@ components:
                         - service_account
                         - static_credential
                         - pass_through
+                        - slack_app
                 headers:
                     type: array
                     items:
@@ -114534,6 +116023,10 @@ components:
         CreateTriggerInstanceForm:
             type: object
             properties:
+                auth_client_id:
+                    type: string
+                    description: The linked slack_app auth client ID. Mutually exclusive with environment_id.
+                    format: uuid
                 config:
                     type: object
                     description: The trigger config payload.
@@ -121389,6 +122882,26 @@ components:
                 - assignments_removed
                 - skipped_app_ids
                 - truncated
+        InferIntentRequestBody:
+            type: object
+            properties:
+                activity:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AssistantActivityEntry'
+                    description: The user's recent dashboard activity, oldest first.
+                    maxItems: 60
+                assistant_id:
+                    type: string
+                    description: The Project Assistant the inference is for.
+                    format: uuid
+                current_path:
+                    type: string
+                    description: The dashboard path the user is on, without the organization and project prefix.
+                    maxLength: 500
+            required:
+                - assistant_id
+                - activity
         InferenceSpendCap:
             type: object
             properties:
@@ -121449,6 +122962,11 @@ components:
                         $ref: '#/components/schemas/OrganizationEntry'
                 trial:
                     $ref: '#/components/schemas/Trial'
+                trial_card_rejection:
+                    $ref: '#/components/schemas/TrialCardRejection'
+                trial_pending_payment_method:
+                    type: boolean
+                    description: Whether the organization's free trial starts once an organization admin adds a card
                 user_display_name:
                     type: string
                 user_email:
@@ -121472,6 +122990,7 @@ components:
                 - gram_account_type
                 - has_active_subscription
                 - whitelisted
+                - trial_pending_payment_method
         IngestHookPayload:
             type: object
             properties:
@@ -127404,6 +128923,14 @@ components:
                     description: The organization ID.
             required:
                 - organization_id
+        MigrateOrganizationAssistantSlackRequestBody:
+            type: object
+            properties:
+                organization_id:
+                    type: string
+                    description: The organization ID.
+            required:
+                - organization_id
         MigrateOrganizationAssistantsToKitRequestBody:
             type: object
             properties:
@@ -133231,6 +134758,23 @@ components:
                     example: user:user_01abc
             required:
                 - urn
+        ResolveOrganizationsRequestBody:
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+                        minLength: 1
+                    description: Organization IDs to look up. Together with slugs, at most 1000 identifiers.
+                    maxItems: 1000
+                slugs:
+                    type: array
+                    items:
+                        type: string
+                        minLength: 1
+                    description: Organization slugs to look up. Together with ids, at most 1000 identifiers.
+                    maxItems: 1000
         ResolveShadowMCPInventoryRequestForm:
             type: object
             properties:
@@ -135530,6 +137074,19 @@ components:
                 - id
                 - name
                 - key_prefix
+        RunMarketplaceTokenBackfillRequestBody:
+            type: object
+            properties:
+                organization_id:
+                    type: string
+                    description: Limits the run to this organization's GitHub connections. Omit it to run for every organization. The result's counts then cover only this organization.
+                    minLength: 1
+                platform_key_fingerprint:
+                    type: string
+                    description: The platform key fingerprint the operator checked against the servers' "encryption key loaded" log. The run is refused when this process's platform key has another fingerprint, such as after a restart with a different key.
+                    minLength: 1
+            required:
+                - platform_key_fingerprint
         RunOrganizationEncryptionRequestBody:
             type: object
             properties:
@@ -135542,6 +137099,13 @@ components:
             required:
                 - organization_id
                 - use_case
+        RunRunnerKeyOrganizationBackfillRequestBody:
+            type: object
+            properties:
+                organization_id:
+                    type: string
+                    description: Limits the run to this organization's runner keys. Omit it to run for every organization. The result's counts then cover only this organization.
+                    minLength: 1
         RunTailscaleOAuthMigrationStepRequestBody:
             type: object
             properties:
@@ -136325,6 +137889,7 @@ components:
                         - static_credential
                         - pass_through
                         - ema
+                        - slack_app
                         - '*'
                 connection_owner:
                     type: string
@@ -137857,6 +139422,13 @@ components:
                 - provider
                 - schedule
                 - enabled
+        SetSelfServeDisabledRequestBody:
+            type: object
+            properties:
+                disabled:
+                    type: boolean
+            required:
+                - disabled
         SetServerScopePinRequestBody:
             type: object
             properties:
@@ -143676,6 +145248,22 @@ components:
             required:
                 - started_at
                 - ends_at
+        TrialCardRejection:
+            type: object
+            properties:
+                reason:
+                    type: string
+                    description: 'prepaid_card: prepaid cards cannot start a trial. card_used: the card already started another organization''s trial.'
+                    enum:
+                        - prepaid_card
+                        - card_used
+                rejected_at:
+                    type: string
+                    format: date-time
+            description: Why the last card an organization admin added could not start the free trial.
+            required:
+                - reason
+                - rejected_at
         TriggerAnalysisRequestBody:
             type: object
             properties:
@@ -143780,6 +145368,10 @@ components:
         TriggerInstance:
             type: object
             properties:
+                auth_client_id:
+                    type: string
+                    description: The linked slack_app auth client ID. Mutually exclusive with environment_id.
+                    format: uuid
                 config:
                     type: object
                     description: The trigger config payload.
@@ -146577,6 +148169,10 @@ components:
         UpdateTriggerInstanceForm:
             type: object
             properties:
+                auth_client_id:
+                    type: string
+                    description: The linked slack_app auth client ID. Mutually exclusive with environment_id.
+                    format: uuid
                 config:
                     type: object
                     description: The trigger config payload.

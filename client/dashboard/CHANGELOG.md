@@ -1,5 +1,54 @@
 # dashboard
 
+## 0.159.0
+
+### Minor Changes
+
+- 631693d: New self-serve free trials start after an organization admin adds a card. The card is saved with Stripe and is not charged during the 14-day trial. Prepaid cards are not accepted, and a card can start only one free trial. Until a card is added, the organization shows a **Start your free trial** page; members who are not admins are asked to contact an admin. When the trial ends, the saved card is offered when you start pay-as-you-go billing. Trials that are already running are not affected.
+
+### Patch Changes
+
+- 6dc2d1c: MCP clients configured with a URL that serves no MCP server now get JSON errors they can read instead of a parse error. The "mcp server not found" message says how to find the server's current URL in the dashboard. Requests from MCP clients to MCP URLs that match no route, such as a server URL with an extra path segment, answer with a JSON or JSON-RPC error instead of a plain text page. Root OAuth and OpenID discovery documents and `POST /register` on the dashboard answer with a JSON 404 instead of the dashboard page. Stream and session termination requests for an unknown MCP server answer not found instead of 405. A disabled MCP server now answers metadata, registration, stream, and session termination requests exactly as a missing one does.
+- 68d18fa: Add a staff switch in the admin dashboard that turns self-serve signup off across all organizations. While it is off, new self-serve organizations and self-serve trials are refused with a message pointing to sales.
+
+## 0.158.0
+
+### Minor Changes
+
+- 62aff2b: The Project Assistant now knows what the user was just doing in the dashboard. The dashboard keeps a short log of the pages the user opened, the result of each action they took, the errors it showed them, and repeated failures of the same action. When the user opens the docked assistant, the new `assistants.inferIntent` endpoint reads that log with a small model and returns the user's likely goal and blocker, a one-line opener, and up to three prompts written for that task. The dock shows them above its usual suggestions. Each message to the assistant also carries the log and the inferred goal in its `<dashboard_context>` block, so a question like "how can I see if this worked?" is answered about the action the user just took instead of with a clarifying question. The log stays in the browser and goes only to Speakeasy's server, it names API calls but never their arguments, and the endpoint stores nothing. The dashboard side is behind the `assistant-activity-context` feature flag. Chat titles and summaries now skip a leading `<dashboard_context>` block.
+- 4907847: The project homepage now has widgets for more product areas: **MCP servers** (servers waiting for review, gateway sign-ins, plugins), **Risk** (findings, policies, unreviewed servers), **Devices and cost** (device agent coverage, budgets), and **Skills and assistants** (most used skills, suggested skill edits, assistants). The Project Assistant stays pinned as you scroll, and the slot under it crossfades to the widget for the section you are reading. A fade with a down arrow shows there is more below.
+
+### Patch Changes
+
+- 2dc93ed: Setup instructions the dashboard generates now name the Speakeasy host they were generated on when a client's default host would not reach it, for example on another region's deployment. This covers the device agent `managed.json`, macOS configuration profile, Intune package and cloud environment script (`_control_plane_url`), the `speakeasy-hooks install` commands (`--server-url`), and the CLI instructions (a `speakeasy auth --api-url` step). On such a host, personal device agent sign-in now warns that it reaches only the agent's default host and points to `managed.json`, and the CI push instructions mention `SPEAKEASY_AI_API_URL`. Instructions generated on the US hosts are unchanged.
+- fd1559f: Disambiguate MCP servers that share a display name by showing their slug in the guardrail scope picker, and add a `Project Overview` page heading to the terminal project homepage.
+- ea3ec63: Manage MCP access for Kit assistants from their overview. Kit connects to the Project Gateway as its single MCP endpoint for both project servers and built-in toolsets, so server grants take effect without restarting the runtime, and the MCP servers panel shows when another rule allows or blocks access.
+- 3148949: The project homepage shows each **Needs attention** problem in full, and every widget row asks the Project Assistant instead of opening a page. Asking from several widgets continues one conversation, and a new question interrupts a running reply. The terminal lists your five most recent chats, any widget can be expanded, and the **Spend** line now follows the same week-over-week change as its percentage.
+
+## 0.157.1
+
+### Patch Changes
+
+- 5eef061: Gateway edit controls now check write access in the gateway's own project, so a grant limited to another project no longer shows them as editable.
+
+## 0.157.0
+
+### Minor Changes
+
+- eb154bd: Intent-based policies now use six reusable primitive labels and ten composed rules, adding protections against broadcasting personal data and making unreviewed public releases.
+- f69af0d: Members can now ask for time-based access. Requesting access opens a dialog that shows what is being asked for, asks how long it is needed (1 hour, 2 hours, 4 hours or end of day on the member's own clock) and takes an optional note for the administrators. The Access Requests tab shows what each requester asked for in a new "Wants it" column, and the decide dialog suggests the matching window, or offers the requester's own deadline.
+- 1702f18: Behind the `terminal-home` flag, the project homepage puts the Project Assistant in a terminal-style panel beside five widgets: what needs attention, spend against last week, the servers whose usage changed most, live and recent agent sessions, and tool calls by hour. Clicking a row in a widget asks the assistant about it.
+
+### Patch Changes
+
+- 637f8cc: The Agent Feedback tab, the MCP feedback API description and the `mcp_feedback.submitted_v1` webhook payload now say that secrets and personal data in a report are masked on a best-effort basis, so some may remain.
+- b5a6e25: `telemetry.getObservabilityOverview` takes `tool_calls_only`. When set, chat, token, cost and session duration figures come back as 0, and overviews of two hours or more can be read from pre-summed tool call counts instead of raw logs, with periods aligned to 15-minute boundaries.
+- 3570e4d: The MCP server Overview tab, a gateway's activity section and a source's activity panel now ask only for tool-call figures, so the server can answer them faster.
+- 6261b60: An agent's tab and setup step for its MCP servers and how Speakeasy signs in to them is called MCP sign-in again, instead of Server sign-in.
+- 8a39bb4: The Shadow MCP page and server pages show progress and explain failures. Retry buttons spin while they work, gathering evidence and saving a server name show a spinner, and the decision button reads "Approving…" or "Blocking…". Failed loads show the reason under a plain title. Failed actions raise one toast with a plain title, the reason, and Retry where it helps, instead of a generic "Request failed" toast beside a second one with no reason. A successful rename is now confirmed.
+- 7e487f9: Beta and Preview pages in the sidebar now show a small blue or orange dot instead of a boxed section with an "In Beta" or "In Preview" caption. The dot grows into the Beta or Preview tag when that page is open, so the current page is the only row that stands out.
+- 05c984d: The suspected problem sheet says in a plain sentence where the failures came from, names the app only when every person in the problem shows it, and dates times that are not today, including in the chart's tooltips. When there are no suspected problems, the provider Overview and a server's Clients and Sessions tab no longer show an empty panel.
+
 ## 0.156.0
 
 ### Minor Changes
