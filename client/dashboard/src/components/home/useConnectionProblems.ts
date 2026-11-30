@@ -4,7 +4,7 @@ import { getHttpStatusCode } from "@/lib/route-errors";
 import { useProjectSuspectedProblems } from "@/pages/mcp-sessions/connection-health/api";
 import { useConnectionHealthFlag } from "@/pages/mcp-sessions/connection-health/flag";
 import type { ProjectSuspectedProblem } from "@/pages/mcp-sessions/connection-health/types";
-import { useLogsEnabled } from "./useLogsEnabled";
+import { useLogsEnabled } from "./home-widget-hooks";
 
 /** Whether this viewer may ask for connection problems: the flag, logs on and `log:read`. */
 function useConnectionProblemsEligibility(): "pending" | "on" | "off" {
@@ -22,11 +22,11 @@ function useConnectionProblemsEligibility(): "pending" | "on" | "off" {
 }
 
 /**
- * The project's suspected MCP connection problems. `display` is "tall" once
- * the viewer is eligible, unless the API answers that they may not see them.
+ * The project's suspected MCP connection problems. `visible` is true once the
+ * viewer is eligible, unless the API answers that they may not see them.
  */
 export function useConnectionProblems(limit: number): {
-  display: "pending" | "tall" | "base";
+  visible: boolean;
   problems: ProjectSuspectedProblem[];
   total: number;
   /** When the problems were read; links to Connection Logs end there. */
@@ -49,8 +49,7 @@ export function useConnectionProblems(limit: number): {
       (!answer.loggingEnabled || answer.viewerScope !== "all"));
   const shown = answer && !denied ? answer : undefined;
   return {
-    display:
-      eligibility === "pending" ? "pending" : !on || denied ? "base" : "tall",
+    visible: on && !denied,
     problems: shown?.problems ?? [],
     total: shown?.problemsTotal ?? 0,
     asOf: new Date(query.dataUpdatedAt),

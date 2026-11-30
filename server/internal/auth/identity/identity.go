@@ -156,6 +156,8 @@ type Resolver struct {
 	// newOrganizationDefaultHost is recorded as the default host of
 	// organizations membership sync creates.
 	newOrganizationDefaultHost pgtype.Text
+
+	orgCreations *orgprovision.CreationRecorder
 }
 
 func NewResolver(
@@ -189,7 +191,14 @@ func NewResolver(
 		growth:        growth,
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
+		orgCreations:               nil,
 	}
+}
+
+// SetOrganizationCreationRecorder wires the counter for organizations
+// membership sync creates. Unset records none.
+func (r *Resolver) SetOrganizationCreationRecorder(recorder *orgprovision.CreationRecorder) {
+	r.orgCreations = recorder
 }
 
 // SetNewOrganizationDefaultHost sets the default host recorded on
@@ -539,9 +548,28 @@ type IDPMembershipRole struct {
 // an organization access check made right after cannot disagree with WorkOS
 // or with a cached organization list.
 func (r *Resolver) CompleteIDPLogin(ctx context.Context, idpUser *IDPUserInfo, opts IDPLoginOptions) (IDPLoginResult, error) {
+	// A user staff blocked from the platform gets no session on any login
+	// surface, and nothing is written for them: not the user upsert, not the
+	// membership sync. Checked by email before the upsert, then by user ID in
+	// case the identity provider changed the email. Read uncached so a fresh
+	// block applies at once.
+	blockedEmail, err := r.userRepo.IsEmailBlacklisted(ctx, idpUser.Email)
+	if err != nil {
+		return IDPLoginResult{}, fmt.Errorf("check user email block: %w", err)
+	}
+	if blockedEmail {
+		return IDPLoginResult{}, ErrUserBlocked
+	}
 	upserted, err := r.upsertUserFromIDP(ctx, idpUser, opts.Attribution)
 	if err != nil {
 		return IDPLoginResult{}, err
+	}
+	blocked, err := r.userRepo.IsUserBlacklisted(ctx, upserted.UserID)
+	if err != nil {
+		return IDPLoginResult{}, fmt.Errorf("check user block: %w", err)
+	}
+	if blocked {
+		return IDPLoginResult{}, ErrUserBlocked
 	}
 
 	var membershipRoles []IDPMembershipRole
@@ -739,7 +767,7 @@ func (r *Resolver) upsertOrgFromMembership(ctx context.Context, m workos.Member)
 		if err != nil {
 			return fmt.Errorf("find unique slug for workos organization %q: %w", m.OrganizationID, err)
 		}
-		if _, err := r.orgRepo.UpsertOrganizationMetadata(ctx, orgRepo.UpsertOrganizationMetadataParams{
+		synced, created, err := r.orgRepo.UpsertOrganizationMetadataWithCreation(ctx, orgRepo.UpsertOrganizationMetadataParams{
 			ID:          gramOrgID,
 			Name:        org.Name,
 			Slug:        uniqueSlug,
@@ -750,8 +778,12 @@ func (r *Resolver) upsertOrgFromMembership(ctx context.Context, m workos.Member)
 			// inserts first is filled in by the flow that did know.
 			CreationSource: pgtype.Text{String: "", Valid: false},
 			DefaultHost:    r.newOrganizationDefaultHost,
-		}); err != nil {
+		})
+		if err != nil {
 			return fmt.Errorf("upsert org metadata from workos %q: %w", m.OrganizationID, err)
+		}
+		if created {
+			r.orgCreations.RecordCreated(ctx, synced, "")
 		}
 	default:
 		return fmt.Errorf("get org metadata for workos organization %q: %w", m.OrganizationID, err)

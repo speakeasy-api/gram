@@ -179,11 +179,13 @@ func (s *Service) projectProblems(ctx context.Context, c caller, recordedSince t
 func (s *Service) linksForCaller(ctx context.Context, c caller, read projectRead, shown []*gen.ProjectSuspectedProblem) ([]*gen.ProjectSuspectedProblem, error) {
 	project := authz.ProjectIDOf(c.projectID)
 	// The MCP sign-in pages and a server's Sessions tab need project:read.
-	readsProject, err := s.authz.Can(ctx, authz.Project(project).Read())
+	projectDecision, err := s.authz.Decide(authz.WithoutChallenges(ctx), authz.Project(project).Read())
 	if err != nil {
-		return nil, err //nolint:wrapcheck // authz errors carry the code the caller must see
+		return nil, err
 	}
+	readsProject := projectDecision.AllAllowed
 	var checks []authz.Check
+	var grants []uuid.UUID
 	seen := map[uuid.UUID]bool{}
 	for _, p := range shown {
 		if p.Server == nil {
@@ -192,22 +194,25 @@ func (s *Service) linksForCaller(ctx context.Context, c caller, read projectRead
 		if grant := read.grants[p.Server.ID]; !seen[grant] {
 			seen[grant] = true
 			checks = append(checks, authz.MCPServer(authz.MCPServerIDOf(grant), project).Read())
+			grants = append(grants, grant)
 		}
 	}
-	allowed := map[string]bool{}
+	allowed := map[uuid.UUID]bool{}
 	if readsProject && len(checks) > 0 {
-		ids, err := s.authz.Filter(ctx, checks)
+		decisions, err := s.authz.Decide(ctx, checks...)
 		if err != nil {
 			return nil, err
 		}
-		for _, id := range ids {
-			allowed[id] = true
+		for i, d := range decisions.Each {
+			if d.Allowed {
+				allowed[grants[i]] = true
+			}
 		}
 	}
 	out := make([]*gen.ProjectSuspectedProblem, len(shown))
 	for i, p := range shown {
 		keepSignIn := readsProject || p.UserSessionIssuerID == nil
-		keepServer := p.Server == nil || (readsProject && allowed[read.grants[p.Server.ID].String()])
+		keepServer := p.Server == nil || (readsProject && allowed[read.grants[p.Server.ID]])
 		if keepSignIn && keepServer {
 			out[i] = p
 			continue

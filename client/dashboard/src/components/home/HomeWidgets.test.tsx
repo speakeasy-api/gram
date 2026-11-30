@@ -218,7 +218,7 @@ function renderWidgets(): { rerender: () => void; client: QueryClient } {
   const tree = () => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <HomeWidgets classNames={["", "", "", "", ""]} />
+        <HomeWidgets />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -240,8 +240,14 @@ const criticalSignal = {
 };
 
 const card = () => screen.getByRole("region", { name: "Needs attention" });
+// Connection rows open a page; the card's own rows ask the terminal.
 const rows = () => within(card()).queryAllByRole("link");
-const PARTIAL = "Some sources failed to load, so this list may be incomplete.";
+const items = () =>
+  within(card())
+    .queryAllByRole("listitem")
+    .map((li) => li.textContent ?? "");
+const PARTIAL =
+  "Couldn't check for MCP connection problems, so some may be missing.";
 const EMPTY = "Nothing needs attention this week.";
 const LOAD_ERROR = "Couldn't load this data. Try reloading the page.";
 
@@ -419,13 +425,13 @@ describe("Needs attention connection rows", () => {
     );
   });
 
-  it("asks for the rows the tall card holds when the flag is on", async () => {
+  it("asks for the rows the card holds when the flag is on", async () => {
     state.connections.problems = [problem("a")];
     renderWidgets();
     await settled();
     expect(state.connectionCalls).toEqual([
       expect.objectContaining({
-        listProjectSuspectedProblemsRequestBody: { limit: 6 },
+        listProjectSuspectedProblemsRequestBody: { limit: 5 },
       }),
     ]);
     expect(rows()).toHaveLength(1);
@@ -474,30 +480,19 @@ describe("Needs attention connection rows", () => {
     expect(state.connectionCalls).toHaveLength(1);
   });
 
-  it("wraps every label to two lines in the tall card and gives problem rows no hint", async () => {
+  it("gives problem rows no hint and keeps the card's own Ask hint", async () => {
     state.scopes = ["log:read", "org:admin"];
     state.signals = [criticalSignal];
-    state.failingTools = [failingTool];
     state.connections.problems = [problem("a")];
     renderWidgets();
     await settled();
-    for (const title of [
-      /^Problem a since/,
-      "Agent reads secrets",
-      "search is failing",
-    ]) {
-      const label = within(card()).getByTitle(title);
-      expect(label.className.split(" ")).toEqual(
-        expect.arrayContaining(["line-clamp-2", "break-words"]),
-      );
-      expect(label.className).not.toContain("lg:truncate");
-    }
-    const [problemRow, signalRow] = rows();
-    expect(within(problemRow!).queryByText("Open ›")).toBeNull();
-    expect(within(signalRow!).getByText("Open ›").className).toContain(
-      "shrink-0",
-    );
-    expect(within(card()).getByText("Ask ›").className).toContain("shrink-0");
+    const [problemRow] = rows();
+    expect(within(problemRow!).queryByText(/›/)).toBeNull();
+    expect(within(problemRow!).getByTitle(/^Problem a since/)).toBeTruthy();
+    const signalRow = within(card()).getByRole("button", {
+      name: /Agent reads secrets/,
+    });
+    expect(within(signalRow).getByText("Ask ›")).toBeTruthy();
   });
 
   it("sets the headline in medium weight and keeps since and its time together", async () => {
@@ -526,22 +521,6 @@ describe("Needs attention connection rows", () => {
     const own = within(card()).getByTitle("Agent reads secrets");
     expect(own.querySelector(".font-medium")).toBeNull();
     expect(own.textContent).toBe("Agent reads secrets");
-  });
-
-  it("keeps main's single-line labels and in-flow hints in the base card", async () => {
-    state.flag = "disabled";
-    state.failingTools = [failingTool];
-    renderWidgets();
-    await settled();
-    const own = within(card()).getByTitle("search is failing");
-    expect(own.className.split(" ")).toEqual(
-      expect.arrayContaining([
-        "lg:block",
-        "lg:truncate",
-        "max-lg:line-clamp-2",
-      ]),
-    );
-    expect(within(card()).getByText("Ask ›").className).toContain("shrink-0");
   });
 
   it("keeps the five-row card when the API says the viewer reads only their own logs", async () => {
@@ -583,15 +562,16 @@ describe("Needs attention connection rows", () => {
     ];
     renderWidgets();
     await settled();
-    const links = rows();
-    expect(links.map((l) => l.textContent)).toEqual([
+    expect(items()).toEqual([
       expect.stringContaining("Problem b since"),
       expect.stringContaining("Problem a since"),
       expect.stringContaining("Agent reads secrets"),
     ]);
+    const links = rows();
+    expect(links).toHaveLength(2);
     const headline = `Problem b since ${formatSince(today(9, 5).toISOString(), NOW)}`;
     expect(within(links[0]!).getByTitle(headline).textContent).toBe(headline);
-    expect(within(links[0]!).getByTitle("Fact b")).toBeTruthy();
+    expect(within(links[0]!).getByText("Fact b")).toBeTruthy();
     expect(links[0]!.hasAttribute("title")).toBe(false);
     expect(links[0]!.textContent).toContain("today");
     expect(links[1]!.textContent).not.toContain("16:05");
@@ -613,7 +593,6 @@ describe("Needs attention connection rows", () => {
         userSessionIssuerId: "iss-2",
         filters: { from: today(9, 0), serverIds: ["gw-1"], reasons: ["r1"] },
       }),
-      problem("nowhere"),
     ];
     renderWidgets();
     await settled();
@@ -631,11 +610,19 @@ describe("Needs attention connection rows", () => {
     expect(logs.searchParams.get("server")).toBe("gw-1");
     expect(logs.searchParams.get("message")).toBe("r1");
     expect(logs.searchParams.has("problem")).toBe(false);
-    expect(hrefs[5]).toBe(`${base}/mcp-sessions`);
+  });
+
+  it("links a problem with no server or sign-in to the MCP Sign-in index", async () => {
+    state.connections.problems = [problem("nowhere")];
+    renderWidgets();
+    await settled();
+    expect(rows().map((l) => l.getAttribute("href"))).toEqual([
+      "/org/projects/project/mcp-sessions",
+    ]);
   });
 
   it("offers View all only when there are more problems than shown", async () => {
-    state.connections.problems = ["1", "2", "3", "4", "5", "6"].map((id) =>
+    state.connections.problems = ["1", "2", "3", "4", "5"].map((id) =>
       problem(id),
     );
     state.connections.total = 9;
@@ -643,7 +630,7 @@ describe("Needs attention connection rows", () => {
     await settled();
     expect(
       rows().filter((l) => l.textContent?.startsWith("Problem")),
-    ).toHaveLength(6);
+    ).toHaveLength(5);
     const viewAll = within(card()).getByRole("link", { name: "View all" });
     expect(viewAll.getAttribute("href")).toBe(
       "/org/projects/project/mcp-sessions",
@@ -659,17 +646,15 @@ describe("Needs attention connection rows", () => {
     );
     renderWidgets();
     await settled();
-    const items = within(card())
-      .getAllByRole("listitem")
-      .map((li) => li.textContent ?? "");
-    expect(items).toHaveLength(6);
-    expect(items.slice(0, 4)).toEqual(
-      ["1", "2", "3", "4"].map((id) =>
+    const list = items();
+    expect(list).toHaveLength(5);
+    expect(list.slice(0, 3)).toEqual(
+      ["1", "2", "3"].map((id) =>
         expect.stringContaining(`Problem ${id} since`),
       ),
     );
-    expect(items[4]).toContain("Agent reads secrets");
-    expect(items[5]).toContain("search is failing");
+    expect(list[3]).toContain("Agent reads secrets");
+    expect(list[4]).toContain("search is failing");
     const viewAll = within(card()).getByRole("link", { name: "View all" });
     expect(viewAll.closest("ul")).toBeNull();
   });
@@ -689,13 +674,39 @@ describe("Needs attention connection rows", () => {
     expect(within(card()).queryByText(EMPTY)).toBeNull();
   });
 
-  it("keeps the other sources' rows under the partial-load line", async () => {
+  it("keeps the card's own rows under the partial-load line when the read fails", async () => {
     state.connections.ok = false;
     state.failingTools = [failingTool];
     renderWidgets();
     await settled();
     expect(within(card()).getByText(PARTIAL)).toBeTruthy();
     expect(within(card()).getByText("search is failing")).toBeTruthy();
+  });
+
+  it("adds no partial-load line when the card's own source fails for a viewer with connection rows", async () => {
+    state.scopes = ["log:read", "org:admin"];
+    state.signalsFail = true;
+    state.failingTools = [failingTool];
+    state.connections.problems = [problem("a")];
+    renderWidgets();
+    await settled();
+    expect(within(card()).queryByText(PARTIAL)).toBeNull();
+    expect(items()).toEqual([
+      expect.stringContaining("Problem a since"),
+      expect.stringContaining("search is failing"),
+    ]);
+  });
+
+  it("keeps main's card, with no partial-load line, when a source fails for a viewer without connection rows", async () => {
+    state.flag = "disabled";
+    state.scopes = ["org:admin"];
+    state.signalsFail = true;
+    state.failingTools = [failingTool];
+    renderWidgets();
+    await settled();
+    expect(state.connectionCalls).toHaveLength(0);
+    expect(within(card()).queryByText(PARTIAL)).toBeNull();
+    expect(items()).toEqual([expect.stringContaining("search is failing")]);
   });
 
   it("shows the load error as before for an admin without connection rows whose risk signals fail", async () => {
@@ -710,17 +721,17 @@ describe("Needs attention connection rows", () => {
   });
 });
 
-describe("useConnectionProblems display", () => {
+describe("useConnectionProblems visibility", () => {
   it.each([
-    ["tall", "an authorized answer", {}, {}],
-    ["tall", "an authorized answer with no problems", {}, { problems: [] }],
-    ["base", "an own-logs answer", {}, { viewerScope: "own" }],
-    ["base", "a logging-off answer", {}, { loggingEnabled: false }],
-    ["tall", "a failed read", {}, { ok: false }],
-    ["base", "a not-found read", {}, { ok: false, status: 404 }],
-    ["base", "logs off", { logsEnabled: false }, {}],
-    ["base", "the flag off", { flag: "disabled" as const }, {}],
-    ["base", "no log:read", { scopes: [] }, {}],
+    ["visible", "an authorized answer", {}, {}],
+    ["visible", "an authorized answer with no problems", {}, { problems: [] }],
+    ["hidden", "an own-logs answer", {}, { viewerScope: "own" }],
+    ["hidden", "a logging-off answer", {}, { loggingEnabled: false }],
+    ["visible", "a failed read", {}, { ok: false }],
+    ["hidden", "a not-found read", {}, { ok: false, status: 404 }],
+    ["hidden", "logs off", { logsEnabled: false }, {}],
+    ["hidden", "the flag off", { flag: "disabled" as const }, {}],
+    ["hidden", "no log:read", { scopes: [] }, {}],
     ["pending", "the flag loading", { flag: "loading" as const }, {}],
     ["pending", "permissions loading", { rbacLoading: true }, {}],
   ])("is %s for %s", async (want, _name, patch, answer) => {
@@ -729,7 +740,7 @@ describe("useConnectionProblems display", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    const { result } = renderHook(() => useConnectionProblems(6), {
+    const { result } = renderHook(() => useConnectionProblems(5), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
@@ -737,19 +748,19 @@ describe("useConnectionProblems display", () => {
     await waitFor(() =>
       expect(result.current.pending).toBe(want === "pending"),
     );
-    expect(result.current.display).toBe(want);
+    expect(result.current.visible).toBe(want === "visible");
   });
 
-  it("is tall while an eligible viewer's first read is in flight", async () => {
+  it("is visible while an eligible viewer's first read is in flight", async () => {
     state.hold = { release: () => undefined };
     const client = new QueryClient();
-    const { result } = renderHook(() => useConnectionProblems(6), {
+    const { result } = renderHook(() => useConnectionProblems(5), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
     });
     await act(async () => {});
     expect(result.current.pending).toBe(true);
-    expect(result.current.display).toBe("tall");
+    expect(result.current.visible).toBe(true);
   });
 });

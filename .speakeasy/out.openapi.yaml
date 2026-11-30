@@ -9880,6 +9880,97 @@ paths:
       x-speakeasy-name-override: get
       x-speakeasy-react-hook:
         name: Agent
+  /rpc/agents.getRuntimeGateway:
+    get:
+      description: Get the project gateway an agent runtime must call. Uses the same agent authorization as credential issuance and does not require project:read. Unscoped agents must be assigned to a project before setup.
+      operationId: getAgentRuntimeGateway
+      parameters:
+        - allowEmptyValue: true
+          description: First-class agent identifier
+          in: query
+          name: agent_id
+          required: true
+          schema:
+            description: First-class agent identifier
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRuntimeGateway'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - session_header_Gram-Session: []
+        - {}
+      summary: getRuntimeGateway agents
+      tags:
+        - agents
+      x-speakeasy-name-override: getRuntimeGateway
+      x-speakeasy-react-hook:
+        name: AgentRuntimeGateway
   /rpc/agents.list:
     get:
       operationId: listAgents
@@ -14959,6 +15050,103 @@ paths:
       tags:
         - assistants
       x-speakeasy-name-override: getManaged
+  /rpc/assistants.inferIntent:
+    post:
+      description: Infer what the calling user is trying to do from their recent dashboard activity, so the Project Assistant can open with a specific offer of help instead of an empty prompt. The activity journal is sent by the dashboard and is not stored. Returns no goal when the activity is too thin to infer a task.
+      operationId: inferAssistantIntent
+      parameters:
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+        - allowEmptyValue: true
+          description: project header
+          in: header
+          name: Gram-Project
+          schema:
+            description: project header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InferIntentRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantIntent'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - project_slug_header_Gram-Project: []
+          session_header_Gram-Session: []
+        - {}
+      summary: inferIntent assistants
+      tags:
+        - assistants
+      x-speakeasy-name-override: inferIntent
+      x-speakeasy-react-hook:
+        name: InferAssistantIntent
+        type: mutation
   /rpc/assistants.interruptTurn:
     post:
       description: 'Stop whatever a conversation is currently generating. Cancels turns still queued on the conversation''s thread and interrupts the turn in flight on the assistant runtime, so the reply stops where it is rather than finishing in the background. Idempotent and safe to call when nothing is running: `stopped` is false when the reply had already finished.'
@@ -17555,6 +17743,7 @@ paths:
               - static_credential
               - pass_through
               - ema
+              - slack_app
             type: string
         - allowEmptyValue: true
           description: Pagination cursor.
@@ -84273,6 +84462,99 @@ paths:
       x-speakeasy-name-override: createTopUpCheckout
       x-speakeasy-react-hook:
         name: createTopUpCheckout
+  /rpc/usage.createTrialPaymentMethodCheckout:
+    post:
+      description: Create an embedded Stripe Checkout session that saves a card to start the organization's free trial
+      operationId: createTrialPaymentMethodCheckout
+      parameters:
+        - allowEmptyValue: true
+          description: Appearance for the embedded Checkout session.
+          in: query
+          name: theme
+          schema:
+            default: light
+            description: Appearance for the embedded Checkout session.
+            enum:
+              - light
+              - dark
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StripeEmbeddedCheckout'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - session_header_Gram-Session: []
+        - {}
+      summary: createTrialPaymentMethodCheckout usage
+      tags:
+        - usage
+      x-speakeasy-name-override: createTrialPaymentMethodCheckout
+      x-speakeasy-react-hook:
+        name: createTrialPaymentMethodCheckout
   /rpc/usage.getBillingEmail:
     get:
       description: Get the billing notification email for a PAYG organization
@@ -92315,6 +92597,7 @@ components:
             - static_credential
             - pass_through
             - ema
+            - slack_app
             - '*'
         connection_owner:
           type: string
@@ -92460,6 +92743,29 @@ components:
       required:
         - id
         - name
+    AgentRuntimeGateway:
+      type: object
+      properties:
+        available:
+          type: boolean
+          description: Whether the agent runtime may use its bound project's gateway.
+        unavailable_reason:
+          type: string
+          description: Why runtime setup is unavailable. Set only when not available.
+          enum:
+            - project_assignment_required
+            - machine_access_disabled
+            - no_organization_issuer
+            - multiple_organization_issuers
+            - custom_domain_only
+            - organization_disabled
+            - turned_off
+        url:
+          type: string
+          description: The bound project's gateway MCP URL. Set only when available.
+      description: The project gateway an agent runtime must call, resolved from the agent's bound project under agent credential-management authorization.
+      required:
+        - available
     AgentServerConnection:
       type: object
       properties:
@@ -94006,6 +94312,30 @@ components:
         - status
         - created_at
         - updated_at
+    AssistantActivityEntry:
+      type: object
+      properties:
+        at:
+          type: string
+          description: When it happened.
+          format: date-time
+        detail:
+          type: string
+          description: A short description, such as a page title, an action and its outcome, or an error message.
+          maxLength: 300
+        kind:
+          type: string
+          description: What kind of entry this is.
+          enum:
+            - page
+            - action
+            - error
+            - signal
+      description: One thing the user did or saw in the dashboard.
+      required:
+        - at
+        - kind
+        - detail
     AssistantExecutionProfile:
       type: object
       properties:
@@ -94038,6 +94368,47 @@ components:
         - execution_context
         - version
         - servers
+    AssistantIntent:
+      type: object
+      properties:
+        blocker:
+          type: string
+          description: What appears to be stopping the user. Absent when nothing is.
+        confidence:
+          type: number
+          description: How sure the inference is, from 0 to 1.
+          format: double
+          minimum: 0
+          maximum: 1
+        frustration:
+          type: string
+          description: How stuck the user appears to be.
+          enum:
+            - none
+            - low
+            - medium
+            - high
+        goal:
+          type: string
+          description: The task the user appears to be working on. Absent when no task can be inferred.
+        opener:
+          type: string
+          description: A short, specific line the assistant can open with. Absent when there is nothing specific to say.
+        stage:
+          type: string
+          description: Where the user is in that task.
+        suggested_prompts:
+          type: array
+          items:
+            type: string
+            maxLength: 120
+          description: Up to three short prompts the user can send.
+          maxItems: 3
+      description: What the user appears to be trying to do, inferred from their recent activity.
+      required:
+        - frustration
+        - suggested_prompts
+        - confidence
     AssistantMCPServerRef:
       type: object
       properties:
@@ -94336,6 +94707,7 @@ components:
             - static_credential
             - pass_through
             - ema
+            - slack_app
         created_at:
           type: string
           description: When the client was created.
@@ -97336,6 +97708,7 @@ components:
             - service_account
             - static_credential
             - pass_through
+            - slack_app
         headers:
           type: array
           items:
@@ -99136,6 +99509,10 @@ components:
     CreateTriggerInstanceForm:
       type: object
       properties:
+        auth_client_id:
+          type: string
+          description: The linked slack_app auth client ID. Mutually exclusive with environment_id.
+          format: uuid
         config:
           type: object
           description: The trigger config payload.
@@ -105765,6 +106142,26 @@ components:
         - assignments_removed
         - skipped_app_ids
         - truncated
+    InferIntentRequestBody:
+      type: object
+      properties:
+        activity:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssistantActivityEntry'
+          description: The user's recent dashboard activity, oldest first.
+          maxItems: 60
+        assistant_id:
+          type: string
+          description: The Project Assistant the inference is for.
+          format: uuid
+        current_path:
+          type: string
+          description: The dashboard path the user is on, without the organization and project prefix.
+          maxLength: 500
+      required:
+        - assistant_id
+        - activity
     InferenceSpendCap:
       type: object
       properties:
@@ -105827,6 +106224,11 @@ components:
           allOf:
             - $ref: "#/components/schemas/Trial"
           nullable: true
+        trial_card_rejection:
+          $ref: '#/components/schemas/TrialCardRejection'
+        trial_pending_payment_method:
+          type: boolean
+          description: Whether the organization's free trial starts once an organization admin adds a card
         user_display_name:
           type: string
         user_email:
@@ -120122,6 +120524,7 @@ components:
             - static_credential
             - pass_through
             - ema
+            - slack_app
             - '*'
         connection_owner:
           type: string
@@ -126674,6 +127077,22 @@ components:
       required:
         - started_at
         - ends_at
+    TrialCardRejection:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: 'prepaid_card: prepaid cards cannot start a trial. card_used: the card already started another organization''s trial.'
+          enum:
+            - prepaid_card
+            - card_used
+        rejected_at:
+          type: string
+          format: date-time
+      description: Why the last card an organization admin added could not start the free trial.
+      required:
+        - reason
+        - rejected_at
     TriggerAnalysisRequestBody:
       type: object
       properties:
@@ -126778,6 +127197,10 @@ components:
     TriggerInstance:
       type: object
       properties:
+        auth_client_id:
+          type: string
+          description: The linked slack_app auth client ID. Mutually exclusive with environment_id.
+          format: uuid
         config:
           type: object
           description: The trigger config payload.
@@ -129212,6 +129635,10 @@ components:
     UpdateTriggerInstanceForm:
       type: object
       properties:
+        auth_client_id:
+          type: string
+          description: The linked slack_app auth client ID. Mutually exclusive with environment_id.
+          format: uuid
         config:
           type: object
           description: The trigger config payload.

@@ -115,6 +115,42 @@ async function main() {
     console.log(chalk.greenBright("No directories owned by gram user found"));
   }
 
+  console.log(
+    chalk.yellowBright(
+      "4. Checking the running runner's /proc entries are private",
+    ),
+  );
+  // Start the runner the way the image entrypoint does, then read its /proc
+  // entries as the same unprivileged user. 8888 is 0x22B8 in /proc/net/tcp.
+  output = await runScript(String.raw`
+su-exec gram gram-runner -language $RUNNER_LANGUAGE >/tmp/runner.log 2>&1 &
+pid=$!
+for _ in $(seq 1 100); do
+  [ -d /proc/$pid ] || break
+  grep -qi ':22B8 ' /proc/net/tcp /proc/net/tcp6 2>/dev/null && break
+  sleep 0.1
+done
+if [ ! -d /proc/$pid ] || ! grep -qi ':22B8 ' /proc/net/tcp /proc/net/tcp6; then
+  echo "runner failed to start:"
+  cat /tmp/runner.log
+  exit 0
+fi
+for f in environ mem maps; do
+  if su-exec gram cat /proc/$pid/$f >/dev/null 2>&1; then
+    echo "/proc/<runner>/$f is readable"
+  fi
+done
+[ -d /proc/$pid ] || { echo "runner exited during the check:"; cat /tmp/runner.log; }
+kill $pid
+`);
+  if (output) {
+    console.error(chalk.redBright("Runner /proc check failed:"));
+    console.error(output);
+    fail = true;
+  } else {
+    console.log(chalk.greenBright("Runner /proc entries are private"));
+  }
+
   console.log();
   if (fail) {
     console.error(chalk.redBright("❌ One or more safety tests failed"));

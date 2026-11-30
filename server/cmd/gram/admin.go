@@ -49,8 +49,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/networkingress/ingresscredentials"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
+	"github.com/speakeasy-api/gram/server/internal/plugins/marketplacetokens"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -569,6 +571,7 @@ func newAdminCommand() *cli.Command {
 			}
 			adminService.SetHookFleet(telemetry.NewHookFleet(chDB), hooksVersionPolicy)
 			adminService.SetNewOrganizationDefaultHost(orgHosts.NewOrganizationDefaultHost())
+			adminService.SetOrganizationCreationRecorder(orgprovision.NewCreationRecorder(meterProvider))
 			adminService.SetWorkOSEnvironmentID(c.String("workos-environment-id"))
 			adminService.SetStripeDashboardMode(c.String("stripe-api-key"))
 			customDomainTargetSuffix, err := customDomainTargetSuffixFromCLI(c)
@@ -591,7 +594,15 @@ func newAdminCommand() *cli.Command {
 				return err
 			}
 			if applicationEncryption != nil {
+				adminService.SetApplicationEncryption(applicationEncryption)
 				adminService.SetRemoteSessionService(remotesessions.NewGlobalService(logger, tracerProvider, meterProvider, db, applicationEncryption, orgEncryption.ClientSecrets(logger, applicationEncryption), guardianPolicy))
+				// The temporary marketplace token backfill seals with the
+				// same cipher and platform key the servers build their
+				// marketplace tokens over.
+				adminService.SetSecretBackfillPlatformKey(&admin.SecretBackfillPlatformKey{
+					Platform: applicationEncryption,
+					Tokens:   marketplacetokens.New(logger, orgEncryption.Cipher(logger, applicationEncryption), applicationEncryption),
+				})
 				if orgEncryption.Provisioner != nil {
 					adminService.SetTailscaleOAuthMigration(&admin.TailscaleOAuthMigration{
 						Transitions: orgEncryption.Transitions,
@@ -648,7 +659,7 @@ func newAdminCommand() *cli.Command {
 				}
 				staffOAuth.Attach(mux)
 				staffAuth := adminmcp.NewStaffAuthenticator(signer, db, adminEncryption, adminService.Verifier(), staffOAuth.Issuer(), staffOAuth.Resource())
-				writeDeps := adminmcp.WriteDependencies{Features: productFeatures, Registry: registryService, ImageUploads: nil, ProjectRedeployer: projectRedeployer, AssistantIdentities: assistantIdentities}
+				writeDeps := adminmcp.WriteDependencies{Features: productFeatures, Registry: registryService, ImageUploads: nil, ProjectRedeployer: projectRedeployer, AssistantIdentities: assistantIdentities, ApplicationEncryption: applicationEncryption}
 				if platformAssets != nil {
 					imageUploads, err := assets.NewPlatformImageUploads(platformAssets, staffCache, adminServerURL, siteURL, logger)
 					if err != nil {

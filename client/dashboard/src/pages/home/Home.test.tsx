@@ -6,26 +6,19 @@ const state = vi.hoisted(() => ({
   assistantsAvailable: true,
   terminalHome: "disabled" as "enabled" | "disabled" | "loading",
   canReadAssistants: true,
-  connectionDisplay: "base" as "pending" | "tall" | "base",
-  widgetClassNames: [] as string[],
 }));
 vi.mock("@/hooks/useFeatureFlag", () => ({
   useFeatureFlag: () => ({ status: state.terminalHome }),
 }));
 vi.mock("@/components/home/HomeTerminal", () => ({
-  HomeTerminal: ({ className }: { className: string }) => (
-    <div data-testid="home-terminal" className={className} />
-  ),
+  HomeTerminal: () => <div data-testid="home-terminal" />,
+}));
+vi.mock("@/components/home/HomeSections", () => ({
+  HomeSections: () => <div data-testid="home-sections" />,
+  HomeSectionLeads: () => null,
 }));
 vi.mock("@/components/home/HomeWidgets", () => ({
-  TALL_ATTENTION_ROWS: 6,
-  HomeWidgets: ({ classNames }: { classNames: string[] }) => {
-    state.widgetClassNames = classNames;
-    return <div data-testid="home-widgets" />;
-  },
-}));
-vi.mock("@/components/home/useConnectionProblems", () => ({
-  useConnectionProblems: () => ({ display: state.connectionDisplay }),
+  HomeWidgets: () => <div data-testid="home-widgets" />,
 }));
 vi.mock("@/hooks/useAssistantsAvailability", () => ({
   useAssistantsAvailable: () => state.assistantsAvailable,
@@ -76,12 +69,7 @@ afterEach(() => {
   state.assistantsAvailable = true;
   state.terminalHome = "disabled";
   state.canReadAssistants = true;
-  state.connectionDisplay = "base";
-  state.widgetClassNames = [];
 });
-
-const classes = (el: Element): string[] =>
-  (el.getAttribute("class") ?? "").split(/\s+/);
 
 function renderHome(): void {
   render(
@@ -116,8 +104,13 @@ describe("Home", () => {
   it("renders the terminal homepage when terminal-home is on", () => {
     state.terminalHome = "enabled";
     renderHome();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Project Overview" }),
+    ).toBeTruthy();
     expect(screen.getByTestId("home-terminal")).toBeTruthy();
-    expect(screen.getByTestId("home-widgets")).toBeTruthy();
+    // One set in the scrolling lane, one in the slot under the chat.
+    expect(screen.getAllByTestId("home-widgets")).toHaveLength(2);
+    expect(screen.getByTestId("home-sections")).toBeTruthy();
     expect(screen.queryByTestId("project-dashboard")).toBeNull();
   });
 
@@ -146,28 +139,5 @@ describe("Home", () => {
     expect(
       screen.getByRole("status", { name: "Loading the project home" }),
     ).toBeTruthy();
-  });
-
-  describe("grid", () => {
-    const grid = () => screen.getByTestId("home-terminal").parentElement!;
-
-    it.each(["base", "pending"] as const)(
-      "keeps three columns when the connection display is %s",
-      (display) => {
-        state.terminalHome = "enabled";
-        state.connectionDisplay = display;
-        renderHome();
-        expect(classes(grid())).toContain("lg:grid-cols-3");
-        expect(state.widgetClassNames[0]).not.toContain("lg:row-span-2");
-      },
-    );
-
-    it("gives Needs attention two rows of twelve columns for viewers with connection rows", () => {
-      state.terminalHome = "enabled";
-      state.connectionDisplay = "tall";
-      renderHome();
-      expect(classes(grid())).toContain("lg:grid-cols-12");
-      expect(state.widgetClassNames[0]!.split(" ")).toContain("lg:row-span-2");
-    });
   });
 });
