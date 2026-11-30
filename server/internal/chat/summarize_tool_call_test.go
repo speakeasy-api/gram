@@ -86,7 +86,7 @@ func TestService_SummarizeToolCall_ResealsTheTranscript(t *testing.T) {
 
 	store, reader := newMeteredTranscriptStore(t, ti)
 	sealTranscripts(t, ti, store, messageID, result)
-	ti.service.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
+	ti.writer.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
 
 	_, err = ti.service.SummarizeToolCall(ctx, &gen.SummarizeToolCallPayload{
 		ID: chatID.String(), MessageID: messageID.String(), ToolCallID: "call_test",

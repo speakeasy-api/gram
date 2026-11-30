@@ -94,9 +94,10 @@ type Service struct {
 	staffOrg     staff.Organization
 	riskFindings *chatfindings.Reader
 
-	// transcripts opens the encrypted copies of protected fields for projects
-	// with encrypted transcripts. Nil opens none.
-	transcripts *transcriptstore.Transcripts
+	// writer changes existing messages, and its transcripts open the
+	// encrypted copies of protected fields on reads. Nil opens none and
+	// changes none.
+	writer *ChatMessageWriter
 	// access is the per-chat gate, shared with services that reveal session
 	// content under another name (see SessionAccess).
 	access *SessionAccess
@@ -145,11 +146,20 @@ func (s *Service) WithStreamRotation(meterProvider metric.MeterProvider, maxAge 
 	return s
 }
 
-// WithTranscripts makes chat reads open protected fields from encrypted transcripts
-// instead of plaintext for the projects the Transcripts serve.
-func (s *Service) WithTranscripts(transcripts *transcriptstore.Transcripts) *Service {
-	s.transcripts = transcripts
+// WithMessageWriter routes message updates through writer, and makes chat
+// reads open protected fields through the writer's transcripts.
+func (s *Service) WithMessageWriter(writer *ChatMessageWriter) *Service {
+	s.writer = writer
 	return s
+}
+
+// transcripts returns the writer's transcripts, or nil, which serves no
+// project.
+func (s *Service) transcripts() *transcriptstore.Transcripts {
+	if s.writer == nil {
+		return nil
+	}
+	return s.writer.transcripts
 }
 
 // WithRiskFindings sets the ClickHouse reader behind chat risk counts, filters and highlights.
@@ -212,7 +222,7 @@ func NewService(
 		audit:            auditLogger,
 		staffOrg:         staffOrg,
 		riskFindings:     nil,
-		transcripts:      nil,
+		writer:           nil,
 		access:           NewSessionAccess(logger, db, authzEngine),
 		turnStream:       nil, // opt in via WithTurnStream
 		streamMetrics:    nil, // opt in via WithStreamRotation
@@ -1377,7 +1387,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 
 	switch {
 	case payload.RiskOnly:
-		rows, err := s.transcripts.ListRiskWindowedMessages(ctx, s.db, transcriptstore.RiskWindow{
+		rows, err := s.transcripts().ListRiskWindowedMessages(ctx, s.db, transcriptstore.RiskWindow{
 			ContextSize:        riskContextWindow,
 			ProjectID:          *authCtx.ProjectID,
 			ChatID:             chat.ID,
@@ -1426,7 +1436,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		// are ignored on this initial request; the dashboard expands segments with
 		// plain before_seq/after_seq follow-ups. Message construction mirrors the
 		// risk_only branch above.
-		rows, err := s.transcripts.ListSearchWindowedMessages(ctx, s.db, transcriptstore.SearchWindow{
+		rows, err := s.transcripts().ListSearchWindowedMessages(ctx, s.db, transcriptstore.SearchWindow{
 			ContextSize: searchContextWindow,
 			ProjectID:   *authCtx.ProjectID,
 			ChatID:      chat.ID,
@@ -1468,7 +1478,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 	case payload.AfterSeq != nil:
 		// Scroll down: messages newer than the cursor, oldest first. Fetch one
 		// extra row to detect whether still-newer messages remain.
-		rows, err := s.transcripts.ListChatMessagesAfterPage(ctx, s.db, transcriptstore.ChatPage{
+		rows, err := s.transcripts().ListChatMessagesAfterPage(ctx, s.db, transcriptstore.ChatPage{
 			ChatID:     chat.ID,
 			ProjectID:  *authCtx.ProjectID,
 			Generation: generation,
@@ -1490,7 +1500,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		// Start of the thread: oldest page, ascending. A NULL cursor returns from
 		// the very beginning. Fetch one extra row to detect whether newer messages
 		// remain. (before_seq takes precedence per the design, hence the guard.)
-		rows, err := s.transcripts.ListChatMessagesAfterPage(ctx, s.db, transcriptstore.ChatPage{
+		rows, err := s.transcripts().ListChatMessagesAfterPage(ctx, s.db, transcriptstore.ChatPage{
 			ChatID:     chat.ID,
 			ProjectID:  *authCtx.ProjectID,
 			Generation: generation,
@@ -1521,7 +1531,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		if payload.BeforeSeq != nil {
 			beforeSeq = pgtype.Int8{Int64: *payload.BeforeSeq, Valid: true}
 		}
-		rows, err := s.transcripts.ListChatMessagesBeforePage(ctx, s.db, transcriptstore.ChatPage{
+		rows, err := s.transcripts().ListChatMessagesBeforePage(ctx, s.db, transcriptstore.ChatPage{
 			ChatID:     chat.ID,
 			ProjectID:  *authCtx.ProjectID,
 			Generation: generation,
@@ -1564,7 +1574,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 	// show real counts even though messages are paginated. Scoped to the loaded
 	// generation to stay consistent with the (also generation-scoped) transcript
 	// and risk-windowed view.
-	totals, err := s.transcripts.GetChatEntryTotals(ctx, s.db, transcriptstore.GetChatEntryTotalsParams{
+	totals, err := s.transcripts().GetChatEntryTotals(ctx, s.db, transcriptstore.GetChatEntryTotalsParams{
 		ChatID:             chat.ID,
 		ProjectID:          *authCtx.ProjectID,
 		Generation:         generation,
@@ -2654,7 +2664,7 @@ func (s *Service) Summarize(ctx context.Context, payload *gen.SummarizePayload) 
 		return nil, oops.E(oops.CodeUnexpected, nil, "summarization is unavailable").LogError(ctx, s.logger)
 	}
 
-	messages, err := s.transcripts.ListLatestGenerationChatMessages(ctx, s.db, chat.ProjectID, chatID)
+	messages, err := s.transcripts().ListLatestGenerationChatMessages(ctx, s.db, chat.ProjectID, chatID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list chat messages").LogError(ctx, s.logger)
 	}
@@ -2836,7 +2846,7 @@ func (s *Service) SummarizeToolCall(ctx context.Context, payload *gen.SummarizeT
 		}
 	}()
 
-	row, err := s.transcripts.GetToolCallSummaryContext(ctx, conn, transcriptstore.ToolCallSummaryContext{
+	row, err := s.transcripts().GetToolCallSummaryContext(ctx, conn, transcriptstore.ToolCallSummaryContext{
 		ToolCallID: payload.ToolCallID,
 		MessageID:  messageID,
 		ChatID:     chatID,
@@ -2939,15 +2949,19 @@ func (s *Service) SummarizeToolCall(ctx context.Context, payload *gen.SummarizeT
 		return nil, oops.E(oops.CodeUnexpected, err, "encode tool summary response").LogError(ctx, s.logger)
 	}
 
-	// The summary is part of the protected fields, so it goes through UpdateChatMessage,
-	// which writes it to every copy of the protected fields in one transaction. Begin
-	// loads the key before the transaction begins.
-	tx, err := s.transcripts.Begin(ctx, conn, authCtx.ActiveOrganizationID, *authCtx.ProjectID)
+	// The summary is part of the protected fields, so it goes through the
+	// writer's UpdateChatMessage, which writes it to every copy of the protected
+	// fields in one transaction. beginOn loads the key before the transaction
+	// begins, on the connection that holds the advisory lock.
+	if s.writer == nil {
+		return nil, oops.E(oops.CodeUnexpected, nil, "chat message writer is not configured").LogError(ctx, s.logger)
+	}
+	tx, err := s.writer.beginOn(ctx, conn, authCtx.ActiveOrganizationID, *authCtx.ProjectID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "begin tool call summary transaction").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-	_, err = s.transcripts.UpdateChatMessage(ctx, tx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, chatID, messageID, func(m *repo.ChatMessage) error {
+	_, err = s.writer.UpdateChatMessage(ctx, tx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, chatID, messageID, func(m *repo.ChatMessage) error {
 		summaries, err := setToolCallSummary(m.ToolCallSummaries, payload.ToolCallID, encodedRecord)
 		if err != nil {
 			return err
