@@ -1,0 +1,32 @@
+server/cmd/gram/deps.go
+  h_2620cc60cfd1e9 188,198,207
+server/internal/attr/conventions.go
+  h_2620cc60cfd1e9 4815-4851
+server/internal/background/activities/openrouter_credits_metrics.go
+  h_2620cc60cfd1e9 22,179,199-208,222,240-243
+server/internal/background/activities/openrouter_credits_metrics_test.go
+  h_2620cc60cfd1e9 1-81
+server/internal/emaildomain/emaildomain.go
+  h_2620cc60cfd1e9 15,18,21-25,260-270,276-277,298-306
+server/internal/emaildomain/emaildomain_test.go
+  h_2620cc60cfd1e9 48-55
+server/internal/guardian/metrics_blocked.go
+  h_2620cc60cfd1e9 1-123
+server/internal/guardian/metrics_blocked_test.go
+  h_2620cc60cfd1e9 1-112
+server/internal/guardian/policy.go
+  h_2620cc60cfd1e9 46,269,329-336,356,584,621,633,688,696
+server/internal/organizations/orgprovision/metrics_test.go
+  h_2620cc60cfd1e9 31,64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "23d8147065f74e7b785bcdc3a21012f431f1c541",
+  "prompts": {},
+  "humans": {
+    "h_2620cc60cfd1e9": {
+      "author": "tgmendes <tiago@speakeasy.com>"
+    }
+  }
+}
