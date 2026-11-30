@@ -169,8 +169,8 @@ func (o *observation) end(ctx context.Context, err *error) {
 	}
 }
 
-func captureMetrics(m *storeMetrics) operationMetrics { return m.capture }
-func updateMetrics(m *storeMetrics) operationMetrics  { return m.update }
+func sealMetrics(m *storeMetrics) operationMetrics   { return m.seal }
+func updateMetrics(m *storeMetrics) operationMetrics { return m.update }
 
 // InsertChatMessages stores new messages with one COPY, in the caller's
 // transaction. The caller supplies every ID, so every row is new. The params
@@ -189,7 +189,7 @@ func (t *Transcripts) InsertChatMessages(ctx context.Context, db chatrepo.DBTX, 
 	if err != nil {
 		return 0, err
 	}
-	ctx, span := p.observe(ctx, "transcriptstore.Capture", captureMetrics, len(params))
+	ctx, span := p.observe(ctx, "transcriptstore.InsertChatMessages", sealMetrics, len(params))
 	defer span.end(ctx, &err)
 	fields := make([]transcriptcrypto.ProtectedFields, len(params))
 	for i, r := range params {
@@ -227,7 +227,7 @@ func (t *Transcripts) InsertExternalChatMessage(ctx context.Context, db chatrepo
 	if err != nil {
 		return false, err
 	}
-	ctx, span := p.observe(ctx, "transcriptstore.Capture", captureMetrics, 1)
+	ctx, span := p.observe(ctx, "transcriptstore.InsertExternalChatMessage", sealMetrics, 1)
 	defer span.end(ctx, &err)
 	writes, err := p.prepare(ctx, []transcriptcrypto.ProtectedFields{insertedFields(params.Content, params.ContentRaw, params.ToolCalls, params.StorageError)})
 	if err != nil {
@@ -262,7 +262,7 @@ func (t *Transcripts) UpsertCorrelatedChatMessage(ctx context.Context, db chatre
 	if err != nil {
 		return stored, false, err
 	}
-	ctx, span := p.observe(ctx, "transcriptstore.Capture", captureMetrics, 1)
+	ctx, span := p.observe(ctx, "transcriptstore.UpsertCorrelatedChatMessage", sealMetrics, 1)
 	defer span.end(ctx, &err)
 	writes, err := p.prepare(ctx, []transcriptcrypto.ProtectedFields{insertedFields(params.Content, params.ContentRaw, params.ToolCalls, params.StorageError)})
 	if err != nil {

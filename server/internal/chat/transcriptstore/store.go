@@ -132,7 +132,7 @@ func (s *Store) ResealChatMessages(ctx context.Context, db repo.DBTX, organizati
 	if err != nil {
 		return err
 	}
-	ctx, span := p.observe(ctx, "transcriptstore.Capture", captureMetrics, len(messageIDs))
+	ctx, span := p.observe(ctx, "transcriptstore.ResealChatMessages", sealMetrics, len(messageIDs))
 	defer span.end(ctx, &err)
 	rows, err := p.lockAll(ctx, messageIDs)
 	if err != nil {
