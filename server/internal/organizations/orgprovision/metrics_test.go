@@ -28,6 +28,7 @@ func TestCreationRecorder_LabelsBySourceAndAccountType(t *testing.T) {
 	recorder.RecordCreated(ctx, orgRepo.OrganizationMetadatum{CreationSource: conv.ToPGText(orgprovision.SourceSignup), GramAccountType: "free"}, "jane@acme.com")
 	recorder.RecordCreated(ctx, orgRepo.OrganizationMetadatum{CreationSource: conv.ToPGText(orgprovision.SourcePlatformAdmin), GramAccountType: "enterprise"}, "")
 	recorder.RecordCreated(ctx, orgRepo.OrganizationMetadatum{CreationSource: pgtype.Text{String: "", Valid: false}, GramAccountType: "free"}, "jane@mailinator.com")
+	recorder.RecordCreated(ctx, orgRepo.OrganizationMetadatum{CreationSource: conv.ToPGText(orgprovision.SourceSignup), GramAccountType: "free"}, "jane@probe.invalid")
 
 	var metrics metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(ctx, &metrics))
@@ -60,6 +61,7 @@ func TestCreationRecorder_LabelsBySourceAndAccountType(t *testing.T) {
 		{orgprovision.SourceSignup, "free", "business"}:             1,
 		{orgprovision.SourcePlatformAdmin, "enterprise", "unknown"}: 1,
 		{orgprovision.SourceUnknown, "free", "disposable"}:          1,
+		{orgprovision.SourceSignup, "free", "reserved"}:             1,
 	}, counts)
 }
 

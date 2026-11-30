@@ -45,6 +45,14 @@ func TestClassify(t *testing.T) {
 		{name: "last at sign wins", email: "jane@acme.com@gmail.com", want: emaildomain.FreeWebmail},
 		{name: "subdomain of free webmail", email: "jane@eu.gmail.com", want: emaildomain.Business},
 		{name: "subdomain of disposable", email: "jane@x.mailinator.com", want: emaildomain.Business},
+		{name: "reserved invalid tld", email: "jane@probe.invalid", want: emaildomain.Reserved},
+		{name: "reserved bare invalid", email: "jane@invalid", want: emaildomain.Reserved},
+		{name: "reserved localhost", email: "jane@localhost", want: emaildomain.Reserved},
+		{name: "reserved subdomain localhost", email: "jane@foo.localhost", want: emaildomain.Reserved},
+		{name: "reserved local tld", email: "jane@box.local", want: emaildomain.Reserved},
+		{name: "reserved internal tld", email: "jane@svc.internal", want: emaildomain.Reserved},
+		{name: "reserved test tld", email: "jane@probe.test", want: emaildomain.Reserved},
+		{name: "reserved uppercase trailing dot", email: "Jane@PROBE.INVALID.", want: emaildomain.Reserved},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

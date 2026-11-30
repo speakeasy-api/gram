@@ -12,10 +12,17 @@ type Class string
 const (
 	// Unknown means there was no usable domain to classify.
 	Unknown Class = "unknown"
+
 	// FreeWebmail is a personal mailbox provider, such as gmail.com.
 	FreeWebmail Class = "free_webmail"
+
 	// Disposable is a throwaway or temporary mail provider.
 	Disposable Class = "disposable"
+
+	// Reserved is an unroutable special-use TLD (RFC 2606 / RFC 6761) such as
+	// .invalid or .localhost that cannot receive real mail.
+	Reserved Class = "reserved"
+
 	// Business is any other domain, typically the user's company.
 	Business Class = "business"
 )
@@ -250,11 +257,24 @@ func Classify(email string) Class {
 	return ClassifyDomain(Domain(email))
 }
 
+// reservedTLDs are special-use suffixes that cannot be registered on the
+// public internet (RFC 2606, RFC 6761, RFC 6762, ICANN .internal). An account
+// carrying one of these domains could not have passed real email verification.
+var reservedTLDs = []string{
+	"invalid",
+	"localhost",
+	"local",
+	"internal",
+	"test",
+}
+
 // ClassifyDomain returns the class of an already normalized domain.
 func ClassifyDomain(domain string) Class {
 	switch {
 	case domain == "":
 		return Unknown
+	case isReserved(domain):
+		return Reserved
 	case IsFreeWebmail(domain):
 		return FreeWebmail
 	case isDisposable(domain):
@@ -274,4 +294,13 @@ func IsFreeWebmail(domain string) bool {
 func isDisposable(domain string) bool {
 	_, ok := disposableDomains[domain]
 	return ok
+}
+
+func isReserved(domain string) bool {
+	for _, tld := range reservedTLDs {
+		if domain == tld || strings.HasSuffix(domain, "."+tld) {
+			return true
+		}
+	}
+	return false
 }

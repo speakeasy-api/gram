@@ -185,6 +185,7 @@ func newGuardianPolicy(c *cli.Context, logger *slog.Logger, tracerProvider trace
 			[]string{}, // Allow all traffic for local development
 			guardian.WithBreaker(breaker),
 			guardian.WithLimiter(limiter),
+			guardian.WithBlockedIPTelemetry(logger, meterProvider),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create unsafe http guardian policy: %w", err)
@@ -194,6 +195,7 @@ func newGuardianPolicy(c *cli.Context, logger *slog.Logger, tracerProvider trace
 			tracerProvider,
 			guardian.WithBreaker(breaker),
 			guardian.WithLimiter(limiter),
+			guardian.WithBlockedIPTelemetry(logger, meterProvider),
 		)
 	}
 	if s := c.StringSlice("disallowed-cidr-blocks"); s != nil {
@@ -202,6 +204,7 @@ func newGuardianPolicy(c *cli.Context, logger *slog.Logger, tracerProvider trace
 			s,
 			guardian.WithBreaker(breaker),
 			guardian.WithLimiter(limiter),
+			guardian.WithBlockedIPTelemetry(logger, meterProvider),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create unsafe http guardian policy: %w", err)

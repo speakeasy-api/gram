@@ -43,6 +43,7 @@ import (
 	"github.com/hashicorp/go-cleanhttp"
 	"github.com/hashicorp/go-retryablehttp"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/metric"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/trace"
 
@@ -265,6 +266,7 @@ type Policy struct {
 	resolver          dns.Resolver
 	limiter           Limiter
 	breaker           Breaker
+	blockedMetrics    *blockedIPMetrics
 	tlsRootCAs        *x509.CertPool
 	internalCatalog   *net.IPNet
 }
@@ -324,6 +326,14 @@ func WithBreaker(breaker Breaker) func(*Policy) {
 	}
 }
 
+// WithBlockedIPTelemetry records a low-cardinality counter and a warning log
+// whenever the egress policy refuses an IP during dialing or host validation.
+func WithBlockedIPTelemetry(logger *slog.Logger, meterProvider metric.MeterProvider) func(*Policy) {
+	return func(p *Policy) {
+		p.blockedMetrics = newBlockedIPMetrics(logger, meterProvider)
+	}
+}
+
 // NewDefaultPolicy creates a new Policy that blocks common private and reserved
 // IP ranges.
 func NewDefaultPolicy(tracerProvider trace.TracerProvider, options ...func(*Policy)) *Policy {
@@ -343,6 +353,7 @@ func newPolicy(tracerProvider trace.TracerProvider, blockedCIDRBlocks []*net.IPN
 		resolver:          dns.NewNetResolver(),
 		limiter:           nil,
 		breaker:           nil,
+		blockedMetrics:    nil,
 		tlsRootCAs:        nil,
 		internalCatalog:   nil,
 	}
@@ -570,7 +581,7 @@ func (p *Policy) Dialer(options ...func(*dialerOptions)) *net.Dialer {
 				return fmt.Errorf("%s: %w: bad ip", address, ErrBadHost)
 			}
 
-			return p.checkIP(ip, opts.allowedCIDRBlocks...)
+			return p.checkIP(ctx, ip, CheckSiteDial, opts.allowedCIDRBlocks...)
 		},
 	}
 }
@@ -607,7 +618,7 @@ func (p *Policy) ValidateHost(ctx context.Context, host string, options ...Clien
 	}
 
 	if ip := net.ParseIP(host); ip != nil {
-		return p.checkIP(ip, opts.allowedCIDRBlocks...)
+		return p.checkIP(ctx, ip, CheckSiteValidate, opts.allowedCIDRBlocks...)
 	}
 
 	ips, err := p.resolver.LookupIP(ctx, "ip", host)
@@ -619,7 +630,7 @@ func (p *Policy) ValidateHost(ctx context.Context, host string, options ...Clien
 	}
 
 	for _, ip := range ips {
-		if err := p.checkIP(ip, opts.allowedCIDRBlocks...); err != nil {
+		if err := p.checkIP(ctx, ip, CheckSiteValidate, opts.allowedCIDRBlocks...); err != nil {
 			return err
 		}
 	}
@@ -674,7 +685,7 @@ func (p *Policy) validateAbsoluteURL(ctx context.Context, rawURL string, schemes
 // test used by both [Policy.Dialer]'s ControlContext callback and
 // [Policy.ValidateHost], so that runtime and management-time enforcement stay
 // in sync.
-func (p *Policy) checkIP(ip net.IP, allowedCIDRBlocks ...*net.IPNet) error {
+func (p *Policy) checkIP(ctx context.Context, ip net.IP, site BlockedIPCheckSite, allowedCIDRBlocks ...*net.IPNet) error {
 	for _, block := range allowedCIDRBlocks {
 		if block.Contains(ip) {
 			return nil
@@ -682,6 +693,7 @@ func (p *Policy) checkIP(ip net.IP, allowedCIDRBlocks ...*net.IPNet) error {
 	}
 	for _, block := range p.blockedCIDRBlocks {
 		if block.Contains(ip) {
+			p.blockedMetrics.recordBlocked(ctx, ip, site)
 			return fmt.Errorf("%s: %w", ip, ErrBlockedIP)
 		}
 	}

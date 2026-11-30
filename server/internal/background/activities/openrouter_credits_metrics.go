@@ -19,6 +19,7 @@ import (
 
 const (
 	meterOpenRouterCreditsRemaining = "gram.openrouter.credits_remaining"
+	meterOpenRouterCreditsUsed      = "gram.openrouter.credits_used"
 	meterOpenRouterCreditsUsedRatio = "gram.openrouter.credits_used_ratio"
 
 	openRouterCreditsPollConcurrency = 10
@@ -175,6 +176,7 @@ func (c *CollectOpenRouterCreditsMetrics) Do(ctx context.Context, args CollectOp
 type FireOpenRouterCreditsMetrics struct {
 	logger           *slog.Logger
 	creditsRemaining metric.Float64Gauge
+	creditsUsed      metric.Float64Gauge
 	creditsUsedRatio metric.Float64Gauge
 }
 
@@ -194,6 +196,16 @@ func NewFireOpenRouterCreditsMetrics(logger *slog.Logger, meterProvider metric.M
 			attr.SlogMetricName(meterOpenRouterCreditsRemaining), attr.SlogError(err))
 	}
 
+	used, err := meter.Float64Gauge(
+		meterOpenRouterCreditsUsed,
+		metric.WithDescription("OpenRouter monthly credits used per org in the current billing cycle."),
+		metric.WithUnit("{credit}"),
+	)
+	if err != nil {
+		componentLogger.ErrorContext(ctx, "create metric",
+			attr.SlogMetricName(meterOpenRouterCreditsUsed), attr.SlogError(err))
+	}
+
 	usedRatio, err := meter.Float64Gauge(
 		meterOpenRouterCreditsUsedRatio,
 		metric.WithDescription("Fraction of monthly OpenRouter credits used per org (0.0–1.0)."),
@@ -207,6 +219,7 @@ func NewFireOpenRouterCreditsMetrics(logger *slog.Logger, meterProvider metric.M
 	return &FireOpenRouterCreditsMetrics{
 		logger:           componentLogger,
 		creditsRemaining: remaining,
+		creditsUsed:      used,
 		creditsUsedRatio: usedRatio,
 	}
 }
@@ -222,6 +235,10 @@ func (f *FireOpenRouterCreditsMetrics) Do(ctx context.Context, metrics []OpenRou
 
 		if f.creditsRemaining != nil {
 			f.creditsRemaining.Record(ctx, float64(m.CreditLimit)-m.CreditsUsed, attrs)
+		}
+
+		if f.creditsUsed != nil {
+			f.creditsUsed.Record(ctx, m.CreditsUsed, attrs)
 		}
 
 		// Skip ratio when limit is zero — gives no useful signal and would

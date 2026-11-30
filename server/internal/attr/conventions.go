@@ -4812,3 +4812,40 @@ func SlogAICatalogDocumentsInserted(v int64) slog.Attr {
 func SlogAICatalogDecisionsLinked(v int64) slog.Attr {
 	return slog.Int64(string(AICatalogDecisionsLinkedKey), v)
 }
+
+// GuardianBlockedIPCIDRClassKey and GuardianBlockedIPSiteKey label the
+// gram.guardian.blocked_ip counter. They are unprefixed because monitors query
+// them by these exact names.
+const (
+	// GuardianBlockedIPCIDRClassKey names the blocked IP range class, one of a
+	// bounded set of values.
+	GuardianBlockedIPCIDRClassKey = attribute.Key("cidr_class")
+
+	// GuardianBlockedIPSiteKey names where the egress policy rejected the IP
+	// ("dial" or "validate").
+	GuardianBlockedIPSiteKey = attribute.Key("site")
+
+	// GuardianBlockedIPKey records the resolved IP refused by the egress policy.
+	// It is for logs only, never a metric attribute.
+	GuardianBlockedIPKey = attribute.Key("gram.guardian.blocked_ip")
+)
+
+func GuardianBlockedIPCIDRClass(v string) attribute.KeyValue {
+	return GuardianBlockedIPCIDRClassKey.String(v)
+}
+
+func SlogGuardianBlockedIPCIDRClass(v string) slog.Attr {
+	return slog.String(string(GuardianBlockedIPCIDRClassKey), v)
+}
+
+func GuardianBlockedIPSite(v string) attribute.KeyValue {
+	return GuardianBlockedIPSiteKey.String(v)
+}
+
+func SlogGuardianBlockedIPSite(v string) slog.Attr {
+	return slog.String(string(GuardianBlockedIPSiteKey), v)
+}
+
+func SlogGuardianBlockedIP(v string) slog.Attr {
+	return slog.String(string(GuardianBlockedIPKey), v)
+}
