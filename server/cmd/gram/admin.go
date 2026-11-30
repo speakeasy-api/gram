@@ -349,6 +349,7 @@ func newAdminCommand() *cli.Command {
 	flags = append(flags, orgEncryptionFlags()...)
 	flags = append(flags, staffFlags()...)
 	flags = append(flags, pluginsFlags()...)
+	flags = append(flags, openRouterFederationFlags()...)
 
 	return &cli.Command{
 		Name:  "admin",

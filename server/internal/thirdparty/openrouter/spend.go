@@ -270,11 +270,18 @@ func (o *OpenRouter) doSpendRequest(ctx context.Context, method, path string, re
 		body = bytes.NewReader(encoded)
 	}
 
+	// Spend analytics and activity are both reads, so a read-only credential
+	// serves them.
+	bearer, err := o.managementReadBearer(ctx)
+	if err != nil {
+		return err
+	}
+
 	req, err := http.NewRequestWithContext(ctx, method, o.managementURL+path, body)
 	if err != nil {
 		return fmt.Errorf("build request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+o.provisioningKey)
+	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := o.orClient.Do(req)

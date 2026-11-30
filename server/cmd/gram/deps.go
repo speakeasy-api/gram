@@ -977,6 +977,12 @@ func newAdminOpenRouter(
 		return admin.TrialKeysUnavailable{}
 	}
 
+	openRouterFederation, err := newOpenRouterFederation(c, guardianPolicy)
+	if err != nil {
+		logger.ErrorContext(ctx, "admin OpenRouter operations are unavailable: OpenRouter federation is misconfigured", attr.SlogError(err))
+		return admin.TrialKeysUnavailable{}
+	}
+
 	return openrouter.New(
 		logger,
 		tracerProvider,
@@ -990,6 +996,7 @@ func newAdminOpenRouter(
 		encryptionClient,
 		staffOrg,
 		openrouter.WithAIProviderKeys(orgEncryption.AIProviderKeys(logger, encryptionClient)),
+		openRouterFederation,
 	)
 }
 
