@@ -94,9 +94,10 @@ type Service struct {
 	staffOrg     staff.Organization
 	riskFindings *chatfindings.Reader
 
-	// transcripts opens the encrypted copies of protected fields for projects
-	// with encrypted transcripts. Nil opens none.
-	transcripts *transcriptstore.Transcripts
+	// writer changes existing messages, and its transcripts open the
+	// encrypted copies of protected fields on reads. Nil opens none and
+	// changes none.
+	writer *ChatMessageWriter
 	// access is the per-chat gate, shared with services that reveal session
 	// content under another name (see SessionAccess).
 	access *SessionAccess
@@ -145,11 +146,20 @@ func (s *Service) WithStreamRotation(meterProvider metric.MeterProvider, maxAge 
 	return s
 }
 
-// WithTranscripts makes chat reads open protected fields from encrypted transcripts
-// instead of plaintext for the projects the Transcripts serve.
-func (s *Service) WithTranscripts(transcripts *transcriptstore.Transcripts) *Service {
-	s.transcripts = transcripts
+// WithMessageWriter routes message updates through writer, and makes chat
+// reads open protected fields through the writer's transcripts.
+func (s *Service) WithMessageWriter(writer *ChatMessageWriter) *Service {
+	s.writer = writer
 	return s
+}
+
+// transcripts returns the writer's transcripts, or nil, which serves no
+// project.
+func (s *Service) transcripts() *transcriptstore.Transcripts {
+	if s.writer == nil {
+		return nil
+	}
+	return s.writer.transcripts
 }
 
 // WithRiskFindings sets the ClickHouse reader behind chat risk counts, filters and highlights.
@@ -212,7 +222,7 @@ func NewService(
 		audit:            auditLogger,
 		staffOrg:         staffOrg,
 		riskFindings:     nil,
-		transcripts:      nil,
+		writer:           nil,
 		access:           NewSessionAccess(logger, db, authzEngine),
 		turnStream:       nil, // opt in via WithTurnStream
 		streamMetrics:    nil, // opt in via WithStreamRotation
@@ -1388,7 +1398,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to load risk-windowed messages").LogError(ctx, s.logger)
 		}
-		if err := openTranscriptRows(ctx, s, authCtx, rows, riskWindowedFieldRefs); err != nil {
+		if err := openTranscriptRows(ctx, s, authCtx, rows, riskWindowedTarget); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to open encrypted chat messages").LogError(ctx, s.logger)
 		}
 		resultMessages = make([]*gen.ChatMessage, len(rows))
@@ -1440,7 +1450,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to load search-windowed messages").LogError(ctx, s.logger)
 		}
-		if err := openTranscriptRows(ctx, s, authCtx, rows, searchWindowedFieldRefs); err != nil {
+		if err := openTranscriptRows(ctx, s, authCtx, rows, searchWindowedTarget); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to open encrypted chat messages").LogError(ctx, s.logger)
 		}
 		resultMessages = make([]*gen.ChatMessage, len(rows))
@@ -1490,7 +1500,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		}
 		// We paged forward from an existing anchor, so older messages exist.
 		hasMoreBefore = true
-		if err := openTranscriptRows(ctx, s, authCtx, rows, chatMessageFieldRefs); err != nil {
+		if err := openTranscriptRows(ctx, s, authCtx, rows, chatMessageTarget); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to open encrypted chat messages").LogError(ctx, s.logger)
 		}
 		resultMessages = s.buildGenMessages(ctx, rows)
@@ -1520,7 +1530,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		if isInitialLatest {
 			latestPageRows = rows
 		}
-		if err := openTranscriptRows(ctx, s, authCtx, rows, chatMessageFieldRefs); err != nil {
+		if err := openTranscriptRows(ctx, s, authCtx, rows, chatMessageTarget); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to open encrypted chat messages").LogError(ctx, s.logger)
 		}
 		resultMessages = s.buildGenMessages(ctx, rows)
@@ -1553,7 +1563,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		if isInitialLatest {
 			latestPageRows = rows
 		}
-		if err := openTranscriptRows(ctx, s, authCtx, rows, chatMessageFieldRefs); err != nil {
+		if err := openTranscriptRows(ctx, s, authCtx, rows, chatMessageTarget); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to open encrypted chat messages").LogError(ctx, s.logger)
 		}
 		resultMessages = s.buildGenMessages(ctx, rows)
@@ -2957,18 +2967,19 @@ func (s *Service) SummarizeToolCall(ctx context.Context, payload *gen.SummarizeT
 		return nil, oops.E(oops.CodeUnexpected, err, "encode tool summary response").LogError(ctx, s.logger)
 	}
 
-	// The summary is part of the protected fields, so it goes through UpdateChatMessage,
-	// which writes it to every copy of the protected fields in one transaction. The key
-	// loads before the transaction begins.
-	if err := s.transcripts.Prepare(ctx, authCtx.ActiveOrganizationID, *authCtx.ProjectID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "prepare tool call summary transcript").LogError(ctx, s.logger)
+	// The summary is part of the protected fields, so it goes through the
+	// writer's UpdateChatMessage, which writes it to every copy of the protected
+	// fields in one transaction. beginOn loads the key before the transaction
+	// begins, on the connection that holds the advisory lock.
+	if s.writer == nil {
+		return nil, oops.E(oops.CodeUnexpected, nil, "chat message writer is not configured").LogError(ctx, s.logger)
 	}
-	tx, err := conn.Begin(ctx)
+	tx, err := s.writer.beginOn(ctx, conn, authCtx.ActiveOrganizationID, *authCtx.ProjectID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "begin tool call summary transaction").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-	_, err = s.transcripts.UpdateChatMessage(ctx, tx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, chatID, messageID, func(m *repo.ChatMessage) error {
+	_, err = s.writer.UpdateChatMessage(ctx, tx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, chatID, messageID, func(m *repo.ChatMessage) error {
 		summaries, err := setToolCallSummary(m.ToolCallSummaries, payload.ToolCallID, encodedRecord)
 		if err != nil {
 			return err

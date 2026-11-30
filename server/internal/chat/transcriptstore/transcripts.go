@@ -16,7 +16,7 @@ import (
 // the decision a caller would otherwise repeat: whether a project has encrypted
 // transcripts, so its messages are sealed on write and opened on read. Today
 // that is the projects on GRAM_CHAT_TRANSCRIPT_SHADOW_PROJECT_IDS. Every other
-// project reads plaintext: inserts, updates and Open touch no transcript. A nil *Transcripts
+// project reads plaintext: inserts, updates and OpenChatMessages touch no transcript. A nil *Transcripts
 // means no project has encrypted transcripts.
 type Transcripts struct {
 	store     *Store
@@ -61,9 +61,9 @@ func (t *Transcripts) Enabled(projectID uuid.UUID) bool {
 }
 
 // Prepare loads the organization's transcript key into the process cache
-// before the caller opens the transaction that InsertChatMessages or
-// UpdateChatMessage will use, so neither makes a KMS call while the
-// transaction is open. An error means they would fail too.
+// before the caller opens the transaction that an insert or UpdateChatMessage
+// will use, so neither makes a KMS call while the transaction is open. An
+// error means they would fail too. Begin calls it for you.
 func (t *Transcripts) Prepare(ctx context.Context, organizationID string, projectID uuid.UUID) error {
 	if !t.Enabled(projectID) {
 		return nil
@@ -72,30 +72,6 @@ func (t *Transcripts) Prepare(ctx context.Context, organizationID string, projec
 		return fmt.Errorf("prepare encrypted chat transcript: %w", err)
 	}
 	return nil
-}
-
-// InsertChatMessages is the one way to store new messages, as
-// UpdateChatMessage is for existing ones. Inside the caller's transaction it
-// runs insert, which executes the INSERT and returns the IDs of the rows it
-// created, and keeps every copy the project needs. refs point at the protected
-// fields of the params insert writes, one per message.
-//
-// Plaintext mode only inserts. Shadow mode inserts, then seals each new row
-// from what Postgres stored. Encrypted mode copies the protected fields and
-// empties them before insert runs, so plaintext never reaches the table (or
-// its write-ahead log), restores them once insert returns, and seals each new
-// row from the copy. Call Prepare before beginning the transaction, and roll
-// back on error.
-func (t *Transcripts) InsertChatMessages(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, refs []ProtectedFieldRefs, insert func() ([]uuid.UUID, error)) ([]uuid.UUID, error) {
-	mode := t.Mode(projectID)
-	if mode == ModePlaintext {
-		return insert()
-	}
-	ids, err := t.store.insert(ctx, db, mode == ModeEncrypted, organizationID, projectID, refs, insert)
-	if err != nil {
-		return nil, fmt.Errorf("insert chat messages: %w", err)
-	}
-	return ids, nil
 }
 
 // Mode is how a project stores protected fields.
@@ -111,6 +87,41 @@ const (
 	// plaintext protected fields are empty. See WithEncryptedProjects.
 	ModeEncrypted
 )
+
+// modeRules is everything that depends on a project's mode, in one place, so
+// a new mode is one new value and no call site changes. Inserts, updates,
+// reads and reseals ask these questions instead of checking the mode.
+type modeRules struct {
+	// sealsTranscript: every write also stores an encrypted transcript, and
+	// reads and updates open it.
+	sealsTranscript bool
+	// writesPlaintextColumns: the protected fields are also written to the
+	// chat_messages columns. When false the columns are written empty.
+	writesPlaintextColumns bool
+	// comparesTranscriptToPlaintext: an opened transcript is checked against
+	// the plaintext row, and the plaintext row is served when they disagree.
+	comparesTranscriptToPlaintext bool
+	// missingTranscriptError is returned when a message has no current
+	// transcript. Nil serves the plaintext row instead.
+	missingTranscriptError error
+}
+
+var (
+	plaintextRules = modeRules{sealsTranscript: false, writesPlaintextColumns: true, comparesTranscriptToPlaintext: false, missingTranscriptError: nil}
+	shadowRules    = modeRules{sealsTranscript: true, writesPlaintextColumns: true, comparesTranscriptToPlaintext: true, missingTranscriptError: nil}
+	encryptedRules = modeRules{sealsTranscript: true, writesPlaintextColumns: false, comparesTranscriptToPlaintext: false, missingTranscriptError: ErrMissingTranscript}
+)
+
+// rules returns the mode's rules.
+func (m Mode) rules() modeRules {
+	if m == ModeEncrypted {
+		return encryptedRules
+	}
+	if m == ModeShadow {
+		return shadowRules
+	}
+	return plaintextRules
+}
 
 // Mode reports how the project stores protected fields.
 func (t *Transcripts) Mode(projectID uuid.UUID) Mode {
@@ -136,142 +147,80 @@ func (t *Transcripts) Mode(projectID uuid.UUID) Mode {
 // change fails. It reports whether anything changed. Call Prepare before
 // beginning the transaction, and roll back on error.
 func (t *Transcripts) UpdateChatMessage(ctx context.Context, db repo.DBTX, organizationID string, projectID, chatID, messageID uuid.UUID, apply func(*chatrepo.ChatMessage) error) (bool, error) {
-	mode := t.Mode(projectID)
-	if mode == ModePlaintext {
-		changed, err := updateChatMessage(ctx, db, nil, false, organizationID, projectID, chatID, messageID, apply)
-		if err != nil {
-			return false, fmt.Errorf("update chat message: %w", err)
-		}
-		return changed, nil
+	p, err := t.protector(db, organizationID, projectID)
+	if err != nil {
+		return false, fmt.Errorf("update chat message: %w", err)
 	}
-	changed, err := t.store.updateChatMessageIn(ctx, db, mode == ModeEncrypted, organizationID, projectID, chatID, messageID, apply)
+	changed, err := p.update(ctx, chatID, messageID, apply)
 	if err != nil {
 		return false, fmt.Errorf("update chat message: %w", err)
 	}
 	return changed, nil
 }
 
-// ProtectedFieldRefs points at the protected fields of one loaded message, so Open can replace
-// them with the opened copy whatever query loaded the row. A nil field was
-// not loaded and is left alone.
-type ProtectedFieldRefs struct {
-	MessageID         uuid.UUID
-	Content           *string
-	ContentRaw        *[]byte
-	ToolCalls         *[]byte
-	ToolOutcomeNotes  *pgtype.Text
-	ToolCallSummaries *[]byte
-	StorageError      *pgtype.Text
+// OpenTarget is one loaded message for OpenChatMessages: its ID, and Set, which writes
+// the opened protected fields into the row the caller loaded. Each row type's
+// Set writes only the fields that row has.
+type OpenTarget struct {
+	MessageID uuid.UUID
+	Set       func(transcriptcrypto.ProtectedFields)
 }
 
-// Open replaces each message's protected fields with its decrypted transcript, in one query per
-// page; in plaintext mode it reads no transcript. In shadow mode a message with
-// no transcript yet keeps its plaintext and counts as plaintext_fallback, and a
-// transcript that disagrees with its plaintext row is logged, counted as stale,
-// and the plaintext is kept, the same rule UpdateChatMessage follows. In encrypted
-// mode the transcript is served without comparison, and a message without one
-// fails the read with ErrMissingTranscript. A transcript that cannot be
-// decrypted fails the read in either mode.
-func (t *Transcripts) Open(ctx context.Context, organizationID string, projectID uuid.UUID, refs []ProtectedFieldRefs) error {
-	if len(refs) == 0 || !t.Enabled(projectID) {
+// open writes each message's protected fields into its target, in one query
+// per page; in plaintext mode it reads no transcript. In shadow mode a message
+// with no transcript yet gets its plaintext and counts as plaintext_fallback,
+// and a transcript that disagrees with its plaintext row is logged, counted as
+// stale, and the plaintext is served, the same rule UpdateChatMessage follows.
+// In encrypted mode the transcript is served without comparison, and a message
+// without one fails the read with ErrMissingTranscript. A transcript that
+// cannot be decrypted fails the read in either mode.
+func (t *Transcripts) open(ctx context.Context, organizationID string, projectID uuid.UUID, targets []OpenTarget) error {
+	if len(targets) == 0 || !t.Enabled(projectID) {
 		return nil
 	}
-	ids := make([]uuid.UUID, len(refs))
-	for i, b := range refs {
-		ids[i] = b.MessageID
+	ids := make([]uuid.UUID, len(targets))
+	for i, target := range targets {
+		ids[i] = target.MessageID
 	}
-	opened, err := t.store.open(ctx, organizationID, projectID, ids, t.Mode(projectID) == ModeEncrypted)
+	opened, err := t.store.open(ctx, organizationID, projectID, ids, t.Mode(projectID).rules())
 	if err != nil {
 		return fmt.Errorf("open encrypted chat transcript: %w", err)
 	}
-	for _, b := range refs {
-		message, ok := opened[b.MessageID]
-		if !ok {
-			continue
-		}
-		if b.Content != nil {
-			*b.Content = message.Content
-		}
-		if b.ContentRaw != nil {
-			*b.ContentRaw = message.ContentRaw
-		}
-		if b.ToolCalls != nil {
-			*b.ToolCalls = message.ToolCalls
-		}
-		if b.ToolCallSummaries != nil {
-			*b.ToolCallSummaries = message.ToolCallSummaries
-		}
-		if b.ToolOutcomeNotes != nil {
-			*b.ToolOutcomeNotes = optionalText(message.ToolOutcomeNotes)
-		}
-		if b.StorageError != nil {
-			*b.StorageError = optionalText(message.StorageError)
+	for _, target := range targets {
+		// A message outside the project or organization is not opened; the
+		// caller's page query is project-scoped, so this does not happen.
+		if o, ok := opened[target.MessageID]; ok {
+			target.Set(o.fields)
 		}
 	}
 	return nil
 }
 
-// OpenRows is Open for a page of rows of any sqlc row type. refsOf maps a row
-// to pointers at its protected fields.
-func OpenRows[T any](ctx context.Context, t *Transcripts, organizationID string, projectID uuid.UUID, rows []T, refsOf func(*T) ProtectedFieldRefs) error {
+// OpenChatMessages opens a page of loaded messages of any sqlc row type; see open for
+// the fallback and failure rules. targetOf maps a
+// row to its target.
+func OpenChatMessages[T any](ctx context.Context, t *Transcripts, organizationID string, projectID uuid.UUID, rows []T, targetOf func(*T) OpenTarget) error {
+	// Plaintext reads build no targets.
 	if len(rows) == 0 || !t.Enabled(projectID) {
 		return nil
 	}
-	refs := make([]ProtectedFieldRefs, len(rows))
+	targets := make([]OpenTarget, len(rows))
 	for i := range rows {
-		refs[i] = refsOf(&rows[i])
+		targets[i] = targetOf(&rows[i])
 	}
-	return t.Open(ctx, organizationID, projectID, refs)
+	return t.open(ctx, organizationID, projectID, targets)
 }
 
-// fields reads the protected fields the refs point at. A nil ref reads as
-// empty.
-func (r ProtectedFieldRefs) fields() transcriptcrypto.ProtectedFields {
-	f := emptyProtectedFields
-	if r.Content != nil {
-		f.Content = *r.Content
-	}
-	if r.ContentRaw != nil {
-		f.ContentRaw = *r.ContentRaw
-	}
-	if r.ToolCalls != nil {
-		f.ToolCalls = *r.ToolCalls
-	}
-	if r.ToolCallSummaries != nil {
-		f.ToolCallSummaries = *r.ToolCallSummaries
-	}
-	// Copy the strings: insertEncrypted empties the refs while it holds f.
-	if r.ToolOutcomeNotes != nil && r.ToolOutcomeNotes.Valid {
-		notes := r.ToolOutcomeNotes.String
-		f.ToolOutcomeNotes = &notes
-	}
-	if r.StorageError != nil && r.StorageError.Valid {
-		storageError := r.StorageError.String
-		f.StorageError = &storageError
-	}
-	return f
-}
-
-// set writes fields through the refs. A nil ref is left alone.
-func (r ProtectedFieldRefs) set(f transcriptcrypto.ProtectedFields) {
-	if r.Content != nil {
-		*r.Content = f.Content
-	}
-	if r.ContentRaw != nil {
-		*r.ContentRaw = f.ContentRaw
-	}
-	if r.ToolCalls != nil {
-		*r.ToolCalls = f.ToolCalls
-	}
-	if r.ToolCallSummaries != nil {
-		*r.ToolCallSummaries = f.ToolCallSummaries
-	}
-	if r.ToolOutcomeNotes != nil {
-		*r.ToolOutcomeNotes = optionalText(f.ToolOutcomeNotes)
-	}
-	if r.StorageError != nil {
-		*r.StorageError = optionalText(f.StorageError)
-	}
+// WithProtectedFields returns the row with its six protected fields set from
+// fields. A full chat_messages row's OpenTarget uses it as its Set.
+func WithProtectedFields(m chatrepo.ChatMessage, fields transcriptcrypto.ProtectedFields) chatrepo.ChatMessage {
+	m.Content = fields.Content
+	m.ContentRaw = fields.ContentRaw
+	m.ToolCalls = fields.ToolCalls
+	m.ToolOutcomeNotes = optionalText(fields.ToolOutcomeNotes)
+	m.ToolCallSummaries = fields.ToolCallSummaries
+	m.StorageError = optionalText(fields.StorageError)
+	return m
 }
 
 func optionalText(v *string) pgtype.Text {

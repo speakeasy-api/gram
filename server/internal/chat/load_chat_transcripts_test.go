@@ -67,7 +67,7 @@ func sealTranscripts(t *testing.T, ti *chatTestInstance, store *transcriptstore.
 	tx, err := ti.conn.Begin(t.Context()) //nolint:glint // notestingrawsql: Capture runs inside the caller's message transaction; message rows come from generated seed queries.
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(t.Context()) }()
-	require.NoError(t, store.Capture(t.Context(), tx, ti.orgID, ti.projectID, messageIDs))
+	require.NoError(t, store.ResealChatMessages(t.Context(), tx, ti.orgID, ti.projectID, messageIDs))
 	require.NoError(t, tx.Commit(t.Context()))
 }
 
@@ -83,7 +83,7 @@ func TestLoadChat_ReadEnabledProjectOpensTranscripts(t *testing.T) {
 
 	store, reader := newMeteredTranscriptStore(t, ti)
 	sealTranscripts(t, ti, store, first, second)
-	ti.service.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
+	ti.writer.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
 
 	result, err := ti.service.LoadChat(ctx, loadPayload(chatID.String()))
 	require.NoError(t, err)
@@ -115,7 +115,7 @@ func TestLoadChat_ReadEnabledProjectServesPlaintextWhenNoTranscriptExists(t *tes
 
 	store := newTranscriptStore(t, ti)
 	sealTranscripts(t, ti, store, captured)
-	ti.service.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
+	ti.writer.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
 
 	result, err := ti.service.LoadChat(ctx, loadPayload(chatID.String()))
 	require.NoError(t, err)
@@ -145,7 +145,7 @@ func TestLoadChat_ReadEnabledProjectServesPlaintextForAStaleTranscript(t *testin
 	// A write that skips capture leaves the transcript behind the plaintext.
 	_, err := fixturerepo.New(ti.conn).ChangeContent(t.Context(), edited, uuid.NullUUID{UUID: ti.projectID, Valid: true})
 	require.NoError(t, err)
-	ti.service.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
+	ti.writer.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
 
 	// A disagreeing transcript is logged and the plaintext row is served.
 	result, err := ti.service.LoadChat(ctx, loadPayload(chatID.String()))
@@ -173,7 +173,7 @@ func TestLoadChat_OtherProjectsKeepReadingPlaintext(t *testing.T) {
 	sealTranscripts(t, ti, store, edited)
 	_, err := fixturerepo.New(ti.conn).ChangeContent(t.Context(), edited, uuid.NullUUID{UUID: ti.projectID, Valid: true})
 	require.NoError(t, err)
-	ti.service.WithTranscripts(transcriptstore.NewTranscripts(store, uuid.New()))
+	ti.writer.WithTranscripts(transcriptstore.NewTranscripts(store, uuid.New()))
 
 	result, err := ti.service.LoadChat(ctx, loadPayload(chatID.String()))
 	require.NoError(t, err)

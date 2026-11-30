@@ -32,10 +32,12 @@ const testsOnly = ""
 // only. A test in internal/chat/transcriptstore checks this list against
 // every SQL file, so a new write query fails CI until it is listed here.
 var chatMessageWriteQueries = map[string]map[string]string{
+	// transcriptstore runs the production copies of these three inserts. They
+	// stay in chat/repo because the writer's API uses their param types.
 	chatRepoPkgPath: {
-		"CreateChatMessage":              chatPkgPath,
-		"UpsertCorrelatedChatMessage":    chatPkgPath,
-		"CreateExternalChatMessage":      chatPkgPath,
+		"CreateChatMessage":              testsOnly,
+		"UpsertCorrelatedChatMessage":    testsOnly,
+		"CreateExternalChatMessage":      testsOnly,
 		"CreateChatMessageReturningID":   testsOnly,
 		"CreateChatMessageWithToolCalls": testsOnly,
 		"SeedChatMessage":                testsOnly,
@@ -44,11 +46,14 @@ var chatMessageWriteQueries = map[string]map[string]string{
 		"SeedChatTranscriptMessage":      testsOnly,
 	},
 	transcriptStoreRepoPkgPath: {
-		"WriteChatMessage":      transcriptStorePkgPath,
-		"Capture":               transcriptStorePkgPath,
-		"UpdateMessageMetadata": transcriptStorePkgPath,
-		"DeleteToolCallIDs":     transcriptStorePkgPath,
-		"InsertToolCallIDs":     transcriptStorePkgPath,
+		"InsertChatMessages":          transcriptStorePkgPath,
+		"InsertExternalChatMessage":   transcriptStorePkgPath,
+		"UpsertCorrelatedChatMessage": transcriptStorePkgPath,
+		"WriteChatMessage":            transcriptStorePkgPath,
+		"Capture":                     transcriptStorePkgPath,
+		"UpdateMessageMetadata":       transcriptStorePkgPath,
+		"DeleteToolCallIDs":           transcriptStorePkgPath,
+		"InsertToolCallIDs":           transcriptStorePkgPath,
 	},
 	transcriptFixturesPkgPath: {
 		"CreateMessage":     testsOnly,
@@ -74,13 +79,55 @@ var chatMessageWriteQueries = map[string]map[string]string{
 	},
 }
 
+// chatMessageWriteMethods maps each type that writes chat messages to its
+// write methods and, per method, the one package allowed to call it outside
+// tests. Transcripts is called only by the chat writer, so every other package
+// writes through chat.ChatMessageWriter. Store's writes are internal to
+// transcriptstore.
+var chatMessageWriteMethods = map[string]map[string]string{
+	transcriptStorePkgPath + ".Transcripts": {
+		"Begin":                       chatPkgPath,
+		"InsertChatMessages":          chatPkgPath,
+		"InsertExternalChatMessage":   chatPkgPath,
+		"UpsertCorrelatedChatMessage": chatPkgPath,
+		"UpdateChatMessage":           chatPkgPath,
+	},
+	transcriptStorePkgPath + ".Store": {
+		"UpdateChatMessage":  transcriptStorePkgPath,
+		"ResealChatMessages": transcriptStorePkgPath,
+		"Backfill":           transcriptStorePkgPath,
+	},
+}
+
+// allowedCaller returns the package allowed to call fn and whether fn is a
+// guarded chat message write at all.
+func allowedCaller(fn *types.Func) (string, bool) {
+	if allowed, ok := chatMessageWriteQueries[fn.Pkg().Path()][fn.Name()]; ok {
+		return allowed, true
+	}
+	sig, ok := fn.Type().(*types.Signature)
+	if !ok || sig.Recv() == nil {
+		return "", false
+	}
+	recv := sig.Recv().Type()
+	if ptr, ok := recv.(*types.Pointer); ok {
+		recv = ptr.Elem()
+	}
+	named, ok := recv.(*types.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return "", false
+	}
+	allowed, ok := chatMessageWriteMethods[named.Obj().Pkg().Path()+"."+named.Obj().Name()][fn.Name()]
+	return allowed, ok
+}
+
 type noDirectChatMessageInsertSettings struct {
 	Disabled bool `json:"disabled"`
 }
 
 // newNoDirectChatMessageInsertAnalyzer flags production code that calls a
-// chat message write query outside the package that owns it. Test files may
-// seed rows directly.
+// chat message write query, or a Transcripts or Store write method, outside
+// the package that owns it. Test files may seed rows directly.
 func newNoDirectChatMessageInsertAnalyzer(rule noDirectChatMessageInsertSettings) *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name:     noDirectChatMessageInsertAnalyzer,
@@ -102,7 +149,7 @@ func newNoDirectChatMessageInsertAnalyzer(rule noDirectChatMessageInsertSettings
 					return
 				}
 
-				allowed, ok := chatMessageWriteQueries[called.Pkg().Path()][called.Name()]
+				allowed, ok := allowedCaller(called)
 				if !ok {
 					return
 				}
