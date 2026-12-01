@@ -827,6 +827,12 @@ describe("AddCredentialSheet", () => {
         fireEvent.pointerMove(short, { pointerType: "mouse" });
         const tooltip = await screen.findByRole("tooltip");
         expect(tooltip.textContent).toContain("shared-app.apps.example.com");
+        // Below the ID, from its start, on one line where it fits.
+        const content = document.querySelector('[data-slot="tooltip-content"]');
+        expect(content?.getAttribute("data-side")).toBe("bottom");
+        expect(content?.getAttribute("data-align")).toBe("start");
+        expect(content?.className).toContain("max-w-[calc(100vw-2rem)]");
+        expect(content?.className).not.toContain("max-w-sm");
         expect(screen.getByRole("option", { name: /Drive accounts/ })).toBe(
           drive,
         );
