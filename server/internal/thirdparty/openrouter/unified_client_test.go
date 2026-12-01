@@ -41,6 +41,9 @@ type mockProvisioner struct {
 	provisionKeyTypes []KeyType
 	// modelUsageKeyType records the key type of the last GetModelUsage call.
 	modelUsageKeyType KeyType
+	// usageRecords records every RecordUsage call, signalled on recorded.
+	usageRecords []UsageRecord
+	recorded     chan struct{}
 }
 
 var _ Provisioner = (*mockProvisioner)(nil)
@@ -98,6 +101,23 @@ func (m *mockProvisioner) GetModelUsage(ctx context.Context, generationID string
 	m.generationID = generationID
 	m.modelUsageKeyType = keyType
 	return m.modelUsage, m.modelUsageErr
+}
+
+func (m *mockProvisioner) RecordUsage(ctx context.Context, record UsageRecord) error {
+	m.mu.Lock()
+	m.usageRecords = append(m.usageRecords, record)
+	recorded := m.recorded
+	m.mu.Unlock()
+	if recorded != nil {
+		recorded <- struct{}{}
+	}
+	return nil
+}
+
+func (m *mockProvisioner) getUsageRecords() []UsageRecord {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]UsageRecord(nil), m.usageRecords...)
 }
 
 type mockMessageCaptureStrategy struct {
@@ -659,6 +679,12 @@ func TestChatClient_GetCompletion_FetchesFallbackUsageWhenInlineCostMissing(t *t
 	assert.Equal(t, 10, trackingStrategy.usage.TokensPrompt)
 	assert.Equal(t, 5, trackingStrategy.usage.TokensCompletion)
 	trackingStrategy.mu.Unlock()
+
+	// The fallback cost is what the ledger meters.
+	require.Eventually(t, func() bool { return len(provisioner.getUsageRecords()) == 1 }, time.Second, 10*time.Millisecond)
+	record := provisioner.getUsageRecords()[0]
+	assert.Equal(t, "msg_missing_cost", record.GenerationID)
+	assert.InDelta(t, fallbackCost, record.CostUSD, 1e-9)
 }
 
 func TestUsageToModelUsagePreservesExplicitZeroCost(t *testing.T) {

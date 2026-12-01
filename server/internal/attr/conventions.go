@@ -838,6 +838,8 @@ const (
 	OpenRouterKeyPreviousLimitKey   = attribute.Key("gram.openrouter.key.previous_limit")
 	OpenRouterKeyTypeKey            = attribute.Key("gram.openrouter.key.type")
 	OpenRouterFederationIdentityKey = attribute.Key("gram.openrouter.federation.identity")
+	OpenRouterUsageAPIKey           = attribute.Key("gram.openrouter.usage.api")
+	OpenRouterUsageCredentialKey    = attribute.Key("gram.openrouter.usage.credential")
 	OpenRouterResponseBodyKey       = attribute.Key("gram.openrouter.response.body")
 	OpenRouterTimeToFirstChunkKey   = attribute.Key("gram.openrouter.time_to_first_chunk_ms")
 	OpenRouterUpstreamProviderKey   = attribute.Key("gram.openrouter.upstream_provider")
@@ -3214,6 +3216,16 @@ func OpenRouterFederationIdentity(v string) attribute.KeyValue {
 }
 func SlogOpenRouterFederationIdentity(v string) slog.Attr {
 	return slog.String(string(OpenRouterFederationIdentityKey), v)
+}
+
+func OpenRouterUsageAPI(v string) attribute.KeyValue { return OpenRouterUsageAPIKey.String(v) }
+func SlogOpenRouterUsageAPI(v string) slog.Attr      { return slog.String(string(OpenRouterUsageAPIKey), v) }
+
+func OpenRouterUsageCredential(v string) attribute.KeyValue {
+	return OpenRouterUsageCredentialKey.String(v)
+}
+func SlogOpenRouterUsageCredential(v string) slog.Attr {
+	return slog.String(string(OpenRouterUsageCredentialKey), v)
 }
 
 func OpenRouterKeyPreviousLimit(v int) attribute.KeyValue {

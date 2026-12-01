@@ -586,3 +586,7 @@ func TestCreateTopUpCheckout_BillingErrorMapsToCodeUnexpected(t *testing.T) {
 	require.Equal(t, oops.CodeUnexpected, se.Code,
 		"billing provider failures (config / Polar API) are server-side, not client errors")
 }
+
+func (*recordingOpenRouterProvisioner) RecordUsage(context.Context, openrouter.UsageRecord) error {
+	return nil
+}

@@ -386,6 +386,8 @@ type Provisioner interface {
 	// usage chunk arrives. A generation is only visible under the key that made
 	// it, so the caller must name the same key type the completion used.
 	GetModelUsage(ctx context.Context, generationID string, orgID string, keyType KeyType) (*ModelUsage, error)
+
+	UsageRecorder
 }
 
 // ExistingKeyLookup reads an organization's already-provisioned platform key
@@ -1643,14 +1645,14 @@ type ModelUsage struct {
 
 type generationResponse struct {
 	Data struct {
-		TotalCost             float64 `json:"total_cost"`
-		CacheDiscount         float64 `json:"cache_discount"`
-		UpstreamInferenceCost float64 `json:"upstream_inference_cost"`
-		Model                 string  `json:"model"`
-		TokensPrompt          int     `json:"tokens_prompt"`
-		TokensCompletion      int     `json:"tokens_completion"`
-		NativeTokensCached    int     `json:"native_tokens_cached"`
-		NativeTokensReasoning int     `json:"native_tokens_reasoning"`
+		TotalCost             *float64 `json:"total_cost"`
+		CacheDiscount         float64  `json:"cache_discount"`
+		UpstreamInferenceCost float64  `json:"upstream_inference_cost"`
+		Model                 string   `json:"model"`
+		TokensPrompt          int      `json:"tokens_prompt"`
+		TokensCompletion      int      `json:"tokens_completion"`
+		NativeTokensCached    int      `json:"native_tokens_cached"`
+		NativeTokensReasoning int      `json:"native_tokens_reasoning"`
 	} `json:"data"`
 }
 
@@ -1758,9 +1760,10 @@ func (o *OpenRouter) GetModelUsage(ctx context.Context, generationID string, org
 		return nil, err
 	}
 
-	cost := genResp.Data.TotalCost
+	// A lookup without a cost leaves it unknown rather than zero, so the
+	// generation is counted as unmetered instead of free.
 	return &ModelUsage{
-		TotalCost:             &cost,
+		TotalCost:             genResp.Data.TotalCost,
 		CacheDiscount:         genResp.Data.CacheDiscount,
 		UpstreamInferenceCost: genResp.Data.UpstreamInferenceCost,
 		Model:                 genResp.Data.Model,

@@ -274,6 +274,10 @@ func (c *ChatClient) makeHTTPRequest(ctx context.Context, apiKey string, reqBody
 
 // onMessageComplete applies message capture and usage tracking strategies.
 func (c *ChatClient) onMessageComplete(ctx context.Context, session CaptureSession, req CompletionRequest, response CompletionResponse) {
+	// Taken before transcript capture, which can be slow, so usage lands on
+	// the UTC day the completion arrived.
+	completedAt := time.Now()
+
 	// Apply message capture strategy
 	if c.messageCaptureStrategy != nil {
 		if err := c.messageCaptureStrategy.CaptureMessage(ctx, session, req, response); err != nil {
@@ -282,35 +286,45 @@ func (c *ChatClient) onMessageComplete(ctx context.Context, session CaptureSessi
 		}
 	}
 
-	// Apply usage tracking strategy (async). OpenRouter ships the full usage
-	// payload (cost + cost_details + token detail subobjects) inline on every
-	// completion, so we hand the strategy the decoded ModelUsage directly
-	// instead of polling /v1/generation.
-	if c.usageTrackingStrategy != nil {
-		inlineUsage := response.Usage.ToModelUsage(response.Model)
-		go func() {
-			modelUsage := inlineUsage
-			if response.MessageID != "" && (modelUsage == nil || modelUsage.TotalCost == nil) {
-				fallbackUsage, err := c.provisioner.GetModelUsage(context.WithoutCancel(ctx), response.MessageID, req.OrgID, req.KeyType.OrDefault())
-				if err != nil {
-					c.logger.WarnContext(ctx, "failed to fetch fallback openrouter usage", attr.SlogError(err))
-				} else if fallbackUsage != nil {
-					modelUsage = fallbackUsage
-				}
+	// Apply usage tracking strategy and meter platform-billed usage (async).
+	// OpenRouter ships the full usage payload (cost + cost_details + token
+	// detail subobjects) inline on every completion, so we use the decoded
+	// ModelUsage directly instead of polling /v1/generation.
+	inlineUsage := response.Usage.ToModelUsage(response.Model)
+	go func() {
+		modelUsage := inlineUsage
+		if response.MessageID != "" && (modelUsage == nil || modelUsage.TotalCost == nil) {
+			lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), generationLookupTimeout)
+			fallbackUsage, err := c.provisioner.GetModelUsage(lookupCtx, response.MessageID, req.OrgID, req.KeyType.OrDefault())
+			cancel()
+			if err != nil {
+				c.logger.WarnContext(ctx, "failed to fetch fallback openrouter usage", attr.SlogError(err))
+			} else if fallbackUsage != nil {
+				modelUsage = fallbackUsage
 			}
+		}
 
-			if err := c.usageTrackingStrategy.TrackUsage(
-				context.WithoutCancel(ctx),
-				modelUsage,
-				req.OrgID,
-				req.ProjectID,
-				req.UsageSource,
-				req.ChatID.String(),
-			); err != nil {
-				c.logger.ErrorContext(ctx, "failed to track usage", attr.SlogError(err))
-			}
-		}()
-	}
+		var cost *float64
+		if modelUsage != nil {
+			cost = modelUsage.TotalCost
+		}
+		c.recordPlatformUsage(context.WithoutCancel(ctx), response.MessageID, req.OrgID, req.KeyType.OrDefault(), UsageAPICompletion, string(req.UsageSource), cost, completedAt)
+
+		if c.usageTrackingStrategy == nil {
+			return
+		}
+
+		if err := c.usageTrackingStrategy.TrackUsage(
+			context.WithoutCancel(ctx),
+			modelUsage,
+			req.OrgID,
+			req.ProjectID,
+			req.UsageSource,
+			req.ChatID.String(),
+		); err != nil {
+			c.logger.ErrorContext(ctx, "failed to track usage", attr.SlogError(err))
+		}
+	}()
 
 	projectID, err := uuid.Parse(req.ProjectID)
 	if err != nil {
@@ -403,6 +417,11 @@ func (c *ChatClient) GetCompletion(ctx context.Context, req CompletionRequest) (
 		}
 		if len(chatResp.Choices) > 0 {
 			break
+		}
+		// An attempt without choices is discarded, but OpenRouter may still
+		// have billed it. The accepted attempt is metered once it completes.
+		if chatResp.ID != "" || chatResp.Usage != nil {
+			c.meterDiscardedAttempt(ctx, req, chatResp)
 		}
 		if attempt < maxAttempts {
 			c.logger.WarnContext(ctx, "openrouter completion returned no choices; retrying",
@@ -1137,6 +1156,18 @@ func (c *ChatClient) createEmbeddings(ctx context.Context, orgID string, model s
 		return nil, fmt.Errorf("embedding response body missing")
 	}
 
+	// The batch is billed once OpenRouter answers, whether or not its
+	// vectors pass the checks below.
+	var generationID string
+	if body := result.CreateEmbeddingsResponseBody; body.ID != nil {
+		generationID = *body.ID
+	}
+	var cost *float64
+	if usage := result.CreateEmbeddingsResponseBody.Usage; usage != nil {
+		cost = usage.Cost
+	}
+	c.recordPlatformUsage(context.WithoutCancel(ctx), generationID, orgID, keyType, UsageAPIEmbedding, "", cost, time.Now())
+
 	embeddingsData := result.CreateEmbeddingsResponseBody.Data
 
 	if len(embeddingsData) == 0 {
@@ -1172,6 +1203,57 @@ func (c *ChatClient) createEmbeddings(ctx context.Context, orgID string, model s
 	}
 
 	return results, nil
+}
+
+// generationLookupTimeout bounds one background generation-cost lookup,
+// credential, HTTP reads and its whole polling schedule (about a minute)
+// included. A lookup that runs out leaves the cost unknown, so the generation
+// is counted as unmetered rather than waiting indefinitely.
+const generationLookupTimeout = 2 * time.Minute
+
+// meterDiscardedAttempt meters a platform-billed completion attempt that is
+// discarded without choices. Without an inline cost, the cost is looked up by
+// generation id in the background, as for an accepted completion whose usage
+// chunk was lost; if it still cannot be found the generation is counted as
+// unmetered.
+func (c *ChatClient) meterDiscardedAttempt(ctx context.Context, req CompletionRequest, attempt OpenAIChatResponse) {
+	completedAt := time.Now()
+	var cost *float64
+	if attempt.Usage != nil {
+		cost = attempt.Usage.Cost
+	}
+	if cost != nil || attempt.ID == "" {
+		c.recordPlatformUsage(ctx, attempt.ID, req.OrgID, req.KeyType.OrDefault(), UsageAPICompletion, string(req.UsageSource), cost, completedAt)
+		return
+	}
+
+	go func() {
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), generationLookupTimeout)
+		defer cancel()
+		usage, err := c.provisioner.GetModelUsage(lookupCtx, attempt.ID, req.OrgID, req.KeyType.OrDefault())
+		if err != nil {
+			c.logger.WarnContext(lookupCtx, "failed to fetch usage of a discarded openrouter attempt", attr.SlogError(err), attr.SlogGenAIResponseID(attempt.ID))
+		}
+		var lookedUp *float64
+		if usage != nil {
+			lookedUp = usage.TotalCost
+		}
+		c.recordPlatformUsage(context.WithoutCancel(ctx), attempt.ID, req.OrgID, req.KeyType.OrDefault(), UsageAPICompletion, string(req.UsageSource), lookedUp, completedAt)
+	}()
+}
+
+// recordPlatformUsage meters one platform-billed generation in the background;
+// see MeterPlatformUsage.
+func (c *ChatClient) recordPlatformUsage(ctx context.Context, generationID string, orgID string, keyType KeyType, api UsageAPI, usageSource string, cost *float64, completedAt time.Time) {
+	MeterPlatformUsage(ctx, c.logger, c.provisioner, UsageRecord{
+		GenerationID: generationID,
+		OrgID:        orgID,
+		KeyType:      keyType,
+		API:          api,
+		UsageSource:  usageSource,
+		CostUSD:      0,
+		CompletedAt:  completedAt,
+	}, cost)
 }
 
 // recordCompletionSpanAttributes adds what a model call's latency and cost

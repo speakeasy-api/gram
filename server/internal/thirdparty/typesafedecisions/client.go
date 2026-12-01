@@ -72,15 +72,37 @@ func (Unavailable) Evaluate(context.Context, string, json.RawMessage, map[string
 // Client evaluates Jev through OpenRouter's Decisions API using an internal
 // organization key. The resolver also supports a fixed development key.
 type Client struct {
-	httpClient *guardian.HTTPClient
-	resolveKey func(context.Context, string) (string, error)
-	endpoint   string
+	httpClient  *guardian.HTTPClient
+	resolveKey  func(context.Context, string) (string, error)
+	endpoint    string
+	recordUsage UsageRecorder
+}
+
+// UsageRecorder receives the cost OpenRouter reported for every evaluation it
+// answered, billed to orgID, whether or not the verdict then validates.
+// generationID is OpenRouter's id for the request, empty when the response
+// carries none. costUSD is nil when the response reports no cost.
+type UsageRecorder func(ctx context.Context, orgID string, generationID string, costUSD *float64)
+
+// Option configures a Client.
+type Option func(*Client)
+
+// WithUsageRecorder reports the cost of every evaluation OpenRouter answered
+// to record, so usage billed to a platform key can be metered.
+func WithUsageRecorder(record UsageRecorder) Option {
+	return func(c *Client) {
+		c.recordUsage = record
+	}
 }
 
 // New constructs a client that sends Decisions requests to the OpenRouter API
 // at baseURL, such as https://openrouter.ai/api.
-func New(httpClient *guardian.HTTPClient, resolveKey func(context.Context, string) (string, error), baseURL string) *Client {
-	return &Client{httpClient: httpClient, resolveKey: resolveKey, endpoint: strings.TrimSuffix(baseURL, "/") + "/alpha/decisions"}
+func New(httpClient *guardian.HTTPClient, resolveKey func(context.Context, string) (string, error), baseURL string, opts ...Option) *Client {
+	c := &Client{httpClient: httpClient, resolveKey: resolveKey, endpoint: strings.TrimSuffix(baseURL, "/") + "/alpha/decisions", recordUsage: nil}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 func (c *Client) Evaluate(ctx context.Context, orgID string, state json.RawMessage, questions map[string]Question) (Result, error) {
@@ -161,6 +183,15 @@ func (c *Client) Evaluate(ctx context.Context, orgID string, state json.RawMessa
 		}
 		// SDK decoding errors can include provider response bodies.
 		return result, errors.New("invalid typesafe response JSON")
+	}
+	// OpenRouter billed the evaluation once it answered, whether or not the
+	// verdict passes the checks below.
+	if c.recordUsage != nil {
+		var generationID string
+		if response.ID != nil {
+			generationID = *response.ID
+		}
+		c.recordUsage(ctx, orgID, generationID, response.Usage.Cost)
 	}
 	if (response.Model != Model && !strings.HasPrefix(response.Model, Model+"-")) || response.Usage.Cost == nil || math.IsNaN(*response.Usage.Cost) || math.IsInf(*response.Usage.Cost, 0) || *response.Usage.Cost < 0 || response.Usage.InputTokens < 0 || response.Usage.OutputTokens < 0 || len(response.Answers) != len(questions) {
 		return result, errors.New("invalid typesafe response metadata")

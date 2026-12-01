@@ -231,3 +231,46 @@ WHERE organization_id = @organization_id
   AND monthly_credits = @current_monthly_credits
   AND (extract(epoch FROM updated_at) * 1000000)::bigint = @current_generation::bigint
   AND deleted IS FALSE;
+
+-- name: RecordOpenRouterUsage :execrows
+-- Records one platform-billed generation and adds it to its organization's
+-- daily total in the same statement. A generation already recorded affects no
+-- rows, so a retried or duplicated record is not counted twice.
+WITH inserted AS (
+  INSERT INTO openrouter_usage_ledger (
+      id
+    , organization_id
+    , key_type
+    , credential
+    , api
+    , usage_source
+    , day
+    , cost_usd
+  ) VALUES (
+      @id::text
+    , @organization_id::text
+    , @key_type::text
+    , @credential::text
+    , @api::text
+    , sqlc.narg('usage_source')::text
+    , @day::date
+    , @cost_usd::numeric
+  )
+  ON CONFLICT (id) DO NOTHING
+  RETURNING organization_id, key_type, day, cost_usd
+)
+INSERT INTO openrouter_usage_daily (organization_id, key_type, day, cost_usd, generation_count)
+SELECT organization_id, key_type, day, cost_usd, 1 FROM inserted
+ON CONFLICT (organization_id, key_type, day) DO UPDATE SET
+    cost_usd = openrouter_usage_daily.cost_usd + EXCLUDED.cost_usd
+  , generation_count = openrouter_usage_daily.generation_count + 1
+  , updated_at = clock_timestamp();
+
+-- name: GetOpenRouterUsageLedgerEntry :one
+SELECT * FROM openrouter_usage_ledger WHERE id = @id;
+
+-- name: GetOpenRouterUsageDaily :one
+SELECT * FROM openrouter_usage_daily
+WHERE organization_id = @organization_id
+  AND key_type = @key_type
+  AND day = @day;
