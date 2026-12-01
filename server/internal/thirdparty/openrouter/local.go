@@ -120,3 +120,8 @@ func (o *Development) GetDailySpend(ctx context.Context, keyHash string, startDa
 func (o *Development) RecordUsage(ctx context.Context, record UsageRecord) error {
 	return nil
 }
+
+// SharedKeyHash reports no shared key: local development does not federate.
+func (o *Development) SharedKeyHash(KeyType) (string, bool) {
+	return "", false
+}

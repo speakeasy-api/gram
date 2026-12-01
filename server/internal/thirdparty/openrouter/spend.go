@@ -54,6 +54,11 @@ type DailySpendResult struct {
 type SpendClient interface {
 	// GetDailySpend returns spend in the half-open UTC range [startDay, endDay).
 	GetDailySpend(ctx context.Context, keyHash string, startDay, endDay time.Time) (DailySpendResult, error)
+
+	// SharedKeyHash returns the hash of the shared key that federated access
+	// tokens of keyType act as. ok is false when it is not configured, and
+	// then the shared key's spend cannot be read.
+	SharedKeyHash(keyType KeyType) (hash string, ok bool)
 }
 
 var _ SpendClient = (*OpenRouter)(nil)
@@ -492,4 +497,11 @@ func formatSpendAmount(amount *big.Rat) string {
 	point := len(digits) - scale
 	formatted := strings.TrimRight(digits[:point]+"."+digits[point:], "0")
 	return strings.TrimSuffix(formatted, ".")
+}
+
+// SharedKeyHash returns the configured hash of the shared key that federated
+// access tokens of keyType act as.
+func (o *OpenRouter) SharedKeyHash(keyType KeyType) (string, bool) {
+	hash, ok := o.sharedKeyHashes[keyType.OrDefault()]
+	return hash, ok && hash != ""
 }

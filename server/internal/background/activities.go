@@ -130,6 +130,7 @@ type Activities struct {
 	temporalEnv                      *tenv.Environment
 	collectOpenRouterCreditsMetrics  *activities.CollectOpenRouterCreditsMetrics
 	collectOpenRouterDailySpend      *activities.CollectOpenRouterDailySpend
+	compareOpenRouterUsageLedger     *activities.CompareOpenRouterUsageLedger
 	settleStripeInvoiceAllocations   *activities.SettleStripeInvoiceAllocations
 	collectPlatformUsageMetrics      *activities.CollectPlatformUsageMetrics
 	getAIIntegrationsCandidates      *activities.GetAIIntegrationsCandidates
@@ -441,6 +442,7 @@ func NewActivities(
 		temporalEnv:                      temporalEnv,
 		collectOpenRouterCreditsMetrics:  activities.NewCollectOpenRouterCreditsMetrics(logger, db, openrouterProvisioner, aiProviderKeys),
 		collectOpenRouterDailySpend:      activities.NewCollectOpenRouterDailySpend(logger, db, openrouterSpendClient),
+		compareOpenRouterUsageLedger:     activities.NewCompareOpenRouterUsageLedger(logger, db, openrouterSpendClient),
 		settleStripeInvoiceAllocations:   activities.NewSettleStripeInvoiceAllocations(logger, db, stripeClient),
 		collectPlatformUsageMetrics:      activities.NewCollectPlatformUsageMetrics(logger, db),
 		getAIIntegrationsCandidates:      activities.NewGetAIIntegrationsCandidates(logger, db, aiProviderKeys),
@@ -756,6 +758,14 @@ func (a *Activities) CollectOpenRouterDailySpend(ctx context.Context, args activ
 	result, err := a.collectOpenRouterDailySpend.DoWithResult(ctx, args)
 	if err != nil {
 		return activities.CollectOpenRouterDailySpendResult{}, fmt.Errorf("collect OpenRouter daily spend: %w", err)
+	}
+	return result, nil
+}
+
+func (a *Activities) CompareOpenRouterUsageLedger(ctx context.Context, args activities.CompareOpenRouterUsageLedgerArgs) (activities.CompareOpenRouterUsageLedgerResult, error) {
+	result, err := a.compareOpenRouterUsageLedger.Do(ctx, args)
+	if err != nil {
+		return activities.CompareOpenRouterUsageLedgerResult{}, fmt.Errorf("compare OpenRouter usage ledger: %w", err)
 	}
 	return result, nil
 }

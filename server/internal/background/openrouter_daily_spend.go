@@ -35,6 +35,13 @@ const (
 	// gets a further hour to record their results.
 	openRouterDailySpendActivityScheduleToCloseTimeout = 7 * time.Hour
 	openRouterDailySpendWorkflowRunTimeout             = 2*openRouterDailySpendActivityScheduleToCloseTimeout + time.Hour
+
+	// The usage ledger comparison reads one day from the database and at
+	// most one spend query per shared key, so it fits well inside the
+	// workflow's final hour.
+	openRouterUsageComparisonActivityTimeout        = 10 * time.Minute
+	openRouterUsageComparisonActivityMaxAttempts    = 2
+	openRouterUsageComparisonScheduleToCloseTimeout = 30 * time.Minute
 )
 
 func CollectOpenRouterDailySpendWorkflow(ctx workflow.Context) error {
@@ -74,6 +81,30 @@ func CollectOpenRouterDailySpendWorkflow(ctx workflow.Context) error {
 	}).Get(ctx, nil)
 	if settlementErr != nil {
 		settlementErr = fmt.Errorf("settle Stripe invoice allocations: %w", settlementErr)
+	}
+
+	// Check the usage ledger against OpenRouter for the oldest collected day:
+	// it is past OpenRouter's restatement window, so its spend is final. The
+	// check needs that day's freshly collected spend, and it only reports, so
+	// it neither runs after a failed collection nor fails the workflow.
+	if collectionErr == nil {
+		compareCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+			StartToCloseTimeout: openRouterUsageComparisonActivityTimeout,
+			// Bounds queueing, both attempts and the backoff between them, so
+			// the comparison can never run into the workflow's own deadline.
+			ScheduleToCloseTimeout: openRouterUsageComparisonScheduleToCloseTimeout,
+			RetryPolicy: &temporal.RetryPolicy{
+				InitialInterval:    time.Minute,
+				BackoffCoefficient: 2,
+				MaximumInterval:    5 * time.Minute,
+				MaximumAttempts:    openRouterUsageComparisonActivityMaxAttempts,
+			},
+		})
+		if err := workflow.ExecuteActivity(compareCtx, a.CompareOpenRouterUsageLedger, activities.CompareOpenRouterUsageLedgerArgs{
+			Day: startDay,
+		}).Get(compareCtx, nil); err != nil {
+			workflow.GetLogger(ctx).Warn("compare OpenRouter usage ledger", "error", err)
+		}
 	}
 
 	return errors.Join(collectionErr, settlementErr)
