@@ -15407,7 +15407,7 @@ WHERE issuer.id = $1::uuid AND issuer.deleted
         SELECT 1 FROM user_sessions downstream
         JOIN user_session_issuers survivor ON survivor.id = downstream.user_session_issuer_id AND NOT survivor.deleted
         WHERE COALESCE(downstream.credential_id, downstream.id) = choice.credential_id
-          AND downstream.subject_urn = s.subject_urn AND NOT downstream.deleted AND downstream.refresh_expires_at > now()
+          AND downstream.subject_urn = s.subject_urn AND downstream.deleted IS FALSE AND downstream.refresh_expires_at > now()
           AND (downstream.project_id IS NULL OR downstream.project_id = p.id)
           AND (survivor.project_id = p.id OR (survivor.project_id IS NULL AND survivor.organization_id = p.organization_id))
       )
