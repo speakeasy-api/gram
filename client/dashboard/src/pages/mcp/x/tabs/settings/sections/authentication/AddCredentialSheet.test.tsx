@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -730,13 +731,13 @@ describe("AddCredentialSheet", () => {
         mocks.registrations = [
           ...mocks.registrations,
           {
-            id: "calendar-sign-in",
+            id: "sign-in-a",
             clientId: "shared-app.apps.example.com",
             credentialOwner: "subject",
             remoteSessionIssuerId: "linear",
           },
           {
-            id: "drive-sign-in",
+            id: "sign-in-b",
             clientId: "shared-app.apps.example.com",
             credentialOwner: "subject",
             remoteSessionIssuerId: "linear",
@@ -754,7 +755,7 @@ describe("AddCredentialSheet", () => {
               id: "calendar-credential",
               name: "Calendar accounts",
               clientType: "remote_session",
-              remoteSessionClientId: "calendar-sign-in",
+              remoteSessionClientId: "sign-in-a",
               servers: [
                 {
                   id: "calendar",
@@ -768,7 +769,7 @@ describe("AddCredentialSheet", () => {
               id: "drive-credential",
               name: "Drive accounts",
               clientType: "remote_session",
-              remoteSessionClientId: "drive-sign-in",
+              remoteSessionClientId: "sign-in-b",
               servers: [
                 {
                   id: "drive",
@@ -800,6 +801,9 @@ describe("AddCredentialSheet", () => {
         fireEvent.click(drive);
         expect(picker().textContent).toContain("Drive accounts");
         expect(picker().textContent).toContain("Used on Drive");
+        expect(
+          within(picker()).getByTitle("shared-app.apps.example.com"),
+        ).toBeTruthy();
       });
 
       // The list offers search once it holds more than four sign-ins.
@@ -812,8 +816,10 @@ describe("AddCredentialSheet", () => {
         });
       };
 
-      it("finds a sign-in by its credential's name", async () => {
-        await search("Drive");
+      // The picker is open before the credentials load, and item values
+      // (sign-in ids) contain none of the searched words.
+      it("finds a sign-in by its credential's full name once credentials load", async () => {
+        await search("Drive accounts");
         expect(
           screen.getByRole("option", { name: /Drive accounts/ }),
         ).toBeTruthy();

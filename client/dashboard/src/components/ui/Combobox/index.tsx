@@ -150,7 +150,13 @@ export function Combobox<T extends DropdownItem>({
             <CommandEmpty>{emptyMessage}</CommandEmpty>
             <CommandGroup>
               {items.map((item) => (
-                <Fragment key={item.value}>
+                // cmdk reads keywords only when an item's value changes, so a
+                // relabelled item is remounted to be searchable by its label.
+                <Fragment
+                  key={[item.value, item.label, ...(item.keywords ?? [])].join(
+                    "\u0000",
+                  )}
+                >
                   <CommandItem
                     value={item.value}
                     keywords={[item.label, ...(item.keywords ?? [])]}

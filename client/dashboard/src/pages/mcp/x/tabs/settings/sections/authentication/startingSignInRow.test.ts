@@ -45,6 +45,23 @@ describe("startingSignInRows", () => {
     expect(row.usedOn?.full).toBe("Calendar, Drive, Gmail, Sheets and Slides");
   });
 
+  it("counts servers that share a name as separate servers", () => {
+    expect(
+      rowFor([
+        credential("Accounts", [
+          ["Calendar", "here"],
+          ["Drive", "here"],
+        ]),
+        {
+          ...credential("Copy", []),
+          servers: [
+            { id: "drive-2", name: "Drive", projectId: "here", public: false },
+          ],
+        } as AuthClient,
+      ]).usedOn?.label,
+    ).toBe("Used on Calendar, Drive and 1 more");
+  });
+
   it("counts servers in other projects without naming them", () => {
     expect(
       rowFor([
@@ -106,6 +123,9 @@ describe("startingSignInRows", () => {
       "here",
     ).get("hosted-id")!;
     expect(row.shownClientId).toBe("hosted-id");
+    expect(row.clientId).toBe(
+      "https://app.example.com/oauth/client-metadata/hosted-id",
+    );
     expect(row.usedOn?.label).toBe("Not used on any server");
   });
 });

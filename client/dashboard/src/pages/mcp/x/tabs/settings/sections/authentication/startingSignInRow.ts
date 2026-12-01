@@ -9,7 +9,8 @@ export type StartingSignInRow = {
   title: string;
   /** Unknown until the credentials load, so nothing is claimed before. */
   usedOn: { label: string; full: string } | null;
-  /** The client ID as shown, shortened so the part that differs stays. */
+  /** The client ID as shown: shortened so the part that differs stays, or a
+   * hosted client's short id instead of its metadata URL. */
   shownClientId: string;
   clientId: string;
   keywords: string[];
@@ -24,6 +25,11 @@ function joinList(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
+/** Same order for every admin, whatever their locale. */
+function byCodePoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -36,18 +42,20 @@ function usedOn(
   owners: AuthClient[],
   projectId: string,
 ): StartingSignInRow["usedOn"] {
-  const here = new Set<string>();
+  const here = new Map<string, string>();
   const elsewhere = new Set<string>();
   for (const owner of owners) {
     for (const server of owner.servers) {
-      if (server.projectId === projectId) here.add(serverLabel(server));
+      if (server.projectId === projectId)
+        here.set(server.id, serverLabel(server));
       else elsewhere.add(server.id);
     }
   }
   if (here.size === 0 && elsewhere.size === 0) {
     return { label: "Not used on any server", full: "" };
   }
-  const names = [...here].sort((a, b) => a.localeCompare(b));
+  // One entry per server, so names shown plus "N more" add up to the count.
+  const names = [...here.values()].sort(byCodePoint);
   const others =
     elsewhere.size > 0
       ? [
@@ -94,7 +102,7 @@ export function startingSignInRows(
     const named = owners
       .filter((owner) => owner.name.trim())
       .sort(
-        (a, b) => inProject(a) - inProject(b) || a.name.localeCompare(b.name),
+        (a, b) => inProject(a) - inProject(b) || byCodePoint(a.name, b.name),
       );
     const title =
       named[0]?.name.trim() || registration.displayName?.trim() || label;
@@ -106,9 +114,7 @@ export function startingSignInRows(
       shownClientId: hosted
         ? remoteSessionClientShortId(registration)
         : middleTruncate(registration.clientId, 48),
-      clientId: hosted
-        ? remoteSessionClientShortId(registration)
-        : registration.clientId,
+      clientId: registration.clientId,
       keywords: [
         ...owners.map((owner) => owner.name),
         registration.displayName ?? "",

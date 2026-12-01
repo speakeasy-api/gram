@@ -50,7 +50,7 @@ export function PersonalSignInFields({
   const templatesKey = templates
     .map(
       ({ registration, label }) =>
-        `${registration.id}|${registration.clientId}|${registration.displayName ?? ""}|${label}`,
+        `${registration.id}|${registration.clientId}|${registration.clientIdMetadataUri ?? ""}|${registration.displayName ?? ""}|${label}`,
     )
     .join("\n");
   const rows = useMemo(
@@ -142,6 +142,14 @@ export function PersonalSignInFields({
                 {pickedRow.usedOn.label}
               </span>
             ) : null}
+            <span
+              aria-hidden="true"
+              className="text-muted-foreground min-w-0 truncate font-mono text-xs font-normal"
+              title={pickedRow.clientId}
+            >
+              {pickedRow.shownClientId}
+            </span>
+            <span className="sr-only">{pickedRow.clientId}</span>
           </span>
         ) : (
           "Choose a sign-in"
