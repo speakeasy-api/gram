@@ -165,6 +165,7 @@ export function PersonalSignInFields({
     <div className="space-y-4">
       <RadioRows
         label="Sign-in (required)"
+        wrapDescriptions
         value={f.source}
         onValueChange={(value) => f.setSource(value as PersonalSignInSource)}
         rows={[

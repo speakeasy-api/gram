@@ -24,6 +24,7 @@ export function RadioRows({
   onValueChange,
   disabled = false,
   footer,
+  wrapDescriptions = false,
 }: {
   label: string;
   rows: RadioRow[];
@@ -32,6 +33,8 @@ export function RadioRows({
   disabled?: boolean;
   /** Inside the box under the last row, such as the form a row reveals. */
   footer?: React.ReactNode;
+  /** Descriptions wrap onto more lines instead of staying on one. */
+  wrapDescriptions?: boolean;
 }): JSX.Element {
   const id = useId();
   return (
@@ -51,6 +54,8 @@ export function RadioRows({
             htmlFor={itemId}
             className={cn(
               "flex items-start gap-3 px-3 py-2.5",
+              // A grid item sizes to its content unless allowed to shrink.
+              wrapDescriptions && "min-w-0",
               index > 0 && "border-t",
               rowDisabled
                 ? "cursor-not-allowed opacity-50"
@@ -70,7 +75,12 @@ export function RadioRows({
               }
               className="mt-0.5"
             />
-            <span className="flex min-w-0 flex-col gap-0.5">
+            <span
+              className={cn(
+                "flex min-w-0 flex-col gap-0.5",
+                wrapDescriptions && "flex-1",
+              )}
+            >
               <span
                 className={cn(
                   "flex flex-wrap items-center gap-2 text-sm font-medium",
@@ -83,7 +93,10 @@ export function RadioRows({
               {row.description ? (
                 <span
                   id={`${itemId}-description`}
-                  className="text-muted-foreground truncate text-[13px]"
+                  className={cn(
+                    "text-muted-foreground text-[13px]",
+                    wrapDescriptions ? "break-words" : "truncate",
+                  )}
                 >
                   {row.description}
                 </span>

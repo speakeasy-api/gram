@@ -1019,8 +1019,8 @@ describe("AddCredentialSheet", () => {
       expect(
         screen.getByText(
           "Reuse an OAuth app another server already uses. Copies its authorization server, client ID and secret. You can change the scopes.",
-        ),
-      ).toBeTruthy();
+        ).className,
+      ).not.toContain("truncate");
       fireEvent.click(
         screen.getByRole("radio", { name: /^New from existing/ }),
       );
