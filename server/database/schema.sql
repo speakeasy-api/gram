@@ -190,6 +190,42 @@ CREATE INDEX IF NOT EXISTS trials_ends_at_idx
 ON trials (ends_at)
 WHERE converted_at IS NULL AND demoted_at IS NULL;
 
+-- The latest card an organization offered to start its self-serve trial. One
+-- row per organization. A rejected card is replaced by the next attempt; an
+-- accepted card started the trial and is never rewritten. The fingerprint
+-- index finds a card that already started another organization's trial.
+CREATE TABLE IF NOT EXISTS trial_payment_methods (
+  organization_id TEXT NOT NULL,
+  stripe_customer_id TEXT NOT NULL,
+  stripe_payment_method_id TEXT NOT NULL,
+  card_fingerprint TEXT NOT NULL,
+  -- Stripe's card funding type: credit, debit, prepaid, or unknown.
+  card_funding TEXT NOT NULL,
+  stripe_checkout_session_id TEXT NOT NULL,
+  -- Why the card could not start a trial. NULL means it started the trial.
+  -- Allowed values live in application code.
+  rejection_reason TEXT,
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT trial_payment_methods_pkey PRIMARY KEY (organization_id),
+  CONSTRAINT trial_payment_methods_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE
+);
+
+COMMENT ON COLUMN trial_payment_methods.organization_id IS '@access: confidential';
+COMMENT ON COLUMN trial_payment_methods.stripe_customer_id IS '@access: restricted';
+COMMENT ON COLUMN trial_payment_methods.stripe_payment_method_id IS '@access: restricted';
+COMMENT ON COLUMN trial_payment_methods.card_fingerprint IS '@access: restricted';
+COMMENT ON COLUMN trial_payment_methods.card_funding IS '@access: confidential';
+COMMENT ON COLUMN trial_payment_methods.stripe_checkout_session_id IS '@access: restricted';
+COMMENT ON COLUMN trial_payment_methods.rejection_reason IS '@access: confidential';
+COMMENT ON COLUMN trial_payment_methods.created_at IS '@access: confidential';
+COMMENT ON COLUMN trial_payment_methods.updated_at IS '@access: confidential';
+
+CREATE INDEX IF NOT EXISTS trial_payment_methods_card_fingerprint_idx
+ON trial_payment_methods (card_fingerprint);
+
 -- Billing contract metadata for an organization. Currently holds the
 -- "tokens under management" (TUM) contract terms for enterprise accounts.
 CREATE TABLE IF NOT EXISTS billing_metadata (
@@ -790,12 +826,15 @@ CREATE TABLE IF NOT EXISTS assets (
 COMMENT ON COLUMN assets.id IS '@access: confidential';
 COMMENT ON COLUMN assets.project_id IS '@access: confidential';
 COMMENT ON COLUMN assets.organization_id IS '@access: confidential';
-COMMENT ON COLUMN assets.name IS '@access: confidential';
-COMMENT ON COLUMN assets.url IS '@access: confidential';
+COMMENT ON COLUMN assets.name IS 'Stored asset name, which includes a content digest for chat attachments.
+@access: restricted';
+COMMENT ON COLUMN assets.url IS 'Storage path for the asset, which includes a content digest for chat attachments.
+@access: restricted';
 COMMENT ON COLUMN assets.kind IS '@access: confidential';
 COMMENT ON COLUMN assets.content_type IS '@access: confidential';
 COMMENT ON COLUMN assets.content_length IS '@access: confidential';
-COMMENT ON COLUMN assets.sha256 IS '@access: confidential';
+COMMENT ON COLUMN assets.sha256 IS 'SHA-256 digest of the stored asset content.
+@access: restricted';
 COMMENT ON COLUMN assets.created_at IS '@access: confidential';
 COMMENT ON COLUMN assets.updated_at IS '@access: confidential';
 COMMENT ON COLUMN assets.deleted_at IS '@access: confidential';
@@ -2577,65 +2616,6 @@ WHERE deleted IS FALSE;
 CREATE INDEX IF NOT EXISTS environments_project_id_lower_name_idx
 ON environments (project_id, lower(name))
 WHERE deleted IS FALSE;
-
-CREATE TABLE IF NOT EXISTS trigger_instances (
-  id uuid NOT NULL DEFAULT generate_uuidv7(),
-  organization_id TEXT NOT NULL,
-  project_id uuid NOT NULL,
-  definition_slug TEXT NOT NULL CHECK (definition_slug <> '' AND CHAR_LENGTH(definition_slug) <= 60),
-  name TEXT NOT NULL CHECK (name <> '' AND CHAR_LENGTH(name) <= 120),
-  environment_id uuid,
-  target_kind TEXT NOT NULL CHECK (target_kind <> '' AND CHAR_LENGTH(target_kind) <= 60),
-  target_ref TEXT NOT NULL CHECK (target_ref <> '' AND CHAR_LENGTH(target_ref) <= 255),
-  target_display TEXT NOT NULL CHECK (target_display <> '' AND CHAR_LENGTH(target_display) <= 255),
-  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-  status TEXT NOT NULL DEFAULT 'active',
-
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  deleted_at timestamptz,
-  deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) stored,
-
-  CONSTRAINT trigger_instances_pkey PRIMARY KEY (id),
-  CONSTRAINT trigger_instances_project_id_fkey FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE,
-  CONSTRAINT trigger_instances_environment_id_fkey FOREIGN KEY (environment_id) REFERENCES environments (id) ON DELETE SET NULL
-);
-
-COMMENT ON COLUMN trigger_instances.id IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.organization_id IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.project_id IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.definition_slug IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.name IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.environment_id IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.target_kind IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.target_ref IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.target_display IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.config_json IS '@access: opaque-restricted';
-COMMENT ON COLUMN trigger_instances.status IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.created_at IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.updated_at IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.deleted_at IS '@access: confidential';
-COMMENT ON COLUMN trigger_instances.deleted IS '@access: confidential';
-
-CREATE UNIQUE INDEX IF NOT EXISTS trigger_instances_organization_project_id_key
-ON trigger_instances (organization_id, project_id, id);
-
-CREATE INDEX IF NOT EXISTS trigger_instances_project_id_idx
-ON trigger_instances (project_id, created_at DESC)
-WHERE deleted IS FALSE;
-
-CREATE INDEX IF NOT EXISTS trigger_instances_environment_id_idx
-ON trigger_instances (environment_id)
-WHERE deleted IS FALSE;
-
-CREATE UNIQUE INDEX IF NOT EXISTS trigger_instances_dashboard_target_uniq
-ON trigger_instances (project_id, target_ref)
-WHERE definition_slug = 'dashboard' AND status = 'active' AND deleted IS FALSE;
-
--- One Speakeasy Slack app trigger routes to each managed assistant.
-CREATE UNIQUE INDEX IF NOT EXISTS trigger_instances_speakeasy_slack_target_uniq
-ON trigger_instances (project_id, target_ref)
-WHERE definition_slug = 'speakeasy_slack' AND status = 'active' AND deleted IS FALSE;
 
 -- trigger_thread_routes records how events on one external conversation (a
 -- trigger correlation id such as a Slack thread) reach a trigger target:
@@ -4831,6 +4811,8 @@ CREATE TABLE IF NOT EXISTS user_session_issuers (
   deleted_at timestamptz,
   deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) stored,
 
+  allowed_redirect_hosts text[] NOT NULL DEFAULT '{}'::text[],
+
   CONSTRAINT user_session_issuers_pkey PRIMARY KEY (id),
   CONSTRAINT user_session_issuers_project_id_fkey FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE,
   CONSTRAINT user_session_issuers_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
@@ -4854,6 +4836,7 @@ COMMENT ON COLUMN user_session_issuers.trusted_remote_session_client_id IS '@acc
 COMMENT ON COLUMN user_session_issuers.use_authentication_host IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.authorization_server_mode IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.pinned_issuer_url IS '@access: restricted';
+COMMENT ON COLUMN user_session_issuers.allowed_redirect_hosts IS '@access: restricted';
 COMMENT ON COLUMN user_session_issuers.created_at IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.updated_at IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.deleted_at IS '@access: confidential';
@@ -5364,6 +5347,175 @@ WHERE deleted IS FALSE AND project_id IS NULL;
 CREATE INDEX IF NOT EXISTS workload_issuers_tags_gin
 ON workload_issuers USING gin (tags)
 WHERE deleted IS FALSE;
+
+CREATE TABLE IF NOT EXISTS mcp_auth_clients (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  organization_id TEXT NOT NULL,
+  -- NULL for a client shared across the organization's projects.
+  project_id uuid,
+  -- Project or organization owner, for scope-checked foreign keys.
+  attachment_scope TEXT GENERATED ALWAYS AS (
+    CASE WHEN project_id IS NOT NULL THEN 'project:' || project_id::text
+         ELSE 'organization:' || organization_id END
+  ) STORED,
+  -- remote_session, service_account, static_credential, pass_through, ema or
+  -- slack_app; validated in application code.
+  client_type TEXT NOT NULL CHECK (client_type <> ''),
+  -- backfill (created from existing configuration) or admin; validated in
+  -- application code.
+  source TEXT NOT NULL CHECK (source <> ''),
+  name TEXT NOT NULL CHECK (name <> ''),
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  -- NULL for clients the backfill created from existing configuration.
+  created_by_user_id TEXT,
+  -- The OAuth registration behind remote_session, service_account and ema
+  -- clients; NULL for static_credential, pass_through and slack_app.
+  remote_session_client_id uuid,
+  -- The registration's attachment_scope, copied by the writer and pinned to
+  -- the registration by a composite foreign key.
+  client_attachment_scope TEXT,
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  deleted_at timestamptz,
+  deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) STORED,
+
+  CONSTRAINT mcp_auth_clients_pkey PRIMARY KEY (id),
+  CONSTRAINT mcp_auth_clients_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
+  CONSTRAINT mcp_auth_clients_project_tenant_fkey FOREIGN KEY (organization_id, project_id) REFERENCES projects (organization_id, id) ON DELETE CASCADE,
+  CONSTRAINT mcp_auth_clients_client_scope_fkey FOREIGN KEY (remote_session_client_id, client_attachment_scope) REFERENCES remote_session_clients (id, attachment_scope) ON DELETE CASCADE,
+  -- A registration, when named, is in the client's project or organization,
+  -- or platform-global. Which types need one is validated in application code.
+  CONSTRAINT mcp_auth_clients_registration_check CHECK (
+    (remote_session_client_id IS NULL) = (client_attachment_scope IS NULL)
+    AND (client_attachment_scope IS NULL
+         OR client_attachment_scope IN (attachment_scope, 'organization:' || organization_id, 'global'))
+  )
+);
+
+COMMENT ON COLUMN mcp_auth_clients.id IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.organization_id IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.project_id IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.attachment_scope IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.client_type IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.source IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.name IS '@access: opaque-confidential';
+COMMENT ON COLUMN mcp_auth_clients.enabled IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.created_by_user_id IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.remote_session_client_id IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.client_attachment_scope IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.created_at IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.updated_at IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN mcp_auth_clients.deleted IS '@access: confidential';
+
+-- FK target for mcp_server_auth_clients.
+CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_attachment_scope_key
+ON mcp_auth_clients (id, attachment_scope);
+
+-- FK target for mcp_auth_client_headers and trigger_instances.
+CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_organization_key
+ON mcp_auth_clients (id, organization_id);
+
+-- FK target for the GitHub App service-account subtype.
+CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_type_organization_key
+ON mcp_auth_clients (id, client_type, organization_id);
+
+-- FK target for mcp_auth_client_emas, pinning its type, registration and
+-- organization.
+CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_type_registration_key
+ON mcp_auth_clients (id, client_type, remote_session_client_id, organization_id);
+
+-- One live backfilled client per organization, registration and type, so
+-- the backfill finds rather than duplicates; a platform-global registration
+-- gets one per organization. Admin-created clients may share a registration.
+CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_remote_session_registration_key
+ON mcp_auth_clients (organization_id, remote_session_client_id)
+WHERE client_type = 'remote_session' AND source = 'backfill' AND deleted IS FALSE;
+
+CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_service_account_registration_key
+ON mcp_auth_clients (organization_id, remote_session_client_id)
+WHERE client_type = 'service_account' AND source = 'backfill' AND deleted IS FALSE;
+
+CREATE INDEX IF NOT EXISTS mcp_auth_clients_registration_idx
+ON mcp_auth_clients (organization_id, remote_session_client_id)
+WHERE deleted IS FALSE;
+
+CREATE INDEX IF NOT EXISTS mcp_auth_clients_organization_id_idx
+ON mcp_auth_clients (organization_id)
+WHERE deleted IS FALSE;
+
+CREATE INDEX IF NOT EXISTS mcp_auth_clients_project_id_idx
+ON mcp_auth_clients (project_id)
+WHERE deleted IS FALSE;
+
+CREATE TABLE IF NOT EXISTS trigger_instances (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  organization_id TEXT NOT NULL,
+  project_id uuid NOT NULL,
+  definition_slug TEXT NOT NULL CHECK (definition_slug <> '' AND CHAR_LENGTH(definition_slug) <= 60),
+  name TEXT NOT NULL CHECK (name <> '' AND CHAR_LENGTH(name) <= 120),
+  environment_id uuid,
+  auth_client_id uuid,
+  target_kind TEXT NOT NULL CHECK (target_kind <> '' AND CHAR_LENGTH(target_kind) <= 60),
+  target_ref TEXT NOT NULL CHECK (target_ref <> '' AND CHAR_LENGTH(target_ref) <= 255),
+  target_display TEXT NOT NULL CHECK (target_display <> '' AND CHAR_LENGTH(target_display) <= 255),
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL DEFAULT 'active',
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  deleted_at timestamptz,
+  deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) stored,
+
+  CONSTRAINT trigger_instances_pkey PRIMARY KEY (id),
+  CONSTRAINT trigger_instances_project_id_fkey FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE,
+  CONSTRAINT trigger_instances_environment_id_fkey FOREIGN KEY (environment_id) REFERENCES environments (id) ON DELETE SET NULL,
+  -- Atlas drops the SET NULL column list; preserve it in migrations.
+  -- Mutual exclusion with environment_id is enforced in application code so
+  -- clearing auth_client_id never exposes stale environment credentials.
+  CONSTRAINT trigger_instances_auth_client_fkey FOREIGN KEY (auth_client_id, organization_id) REFERENCES mcp_auth_clients (id, organization_id) ON DELETE SET NULL (auth_client_id)
+);
+
+COMMENT ON COLUMN trigger_instances.id IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.organization_id IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.project_id IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.definition_slug IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.name IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.environment_id IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.auth_client_id IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.target_kind IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.target_ref IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.target_display IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.config_json IS '@access: opaque-restricted';
+COMMENT ON COLUMN trigger_instances.status IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.created_at IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.updated_at IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN trigger_instances.deleted IS '@access: confidential';
+
+CREATE UNIQUE INDEX IF NOT EXISTS trigger_instances_organization_project_id_key
+ON trigger_instances (organization_id, project_id, id);
+
+CREATE INDEX IF NOT EXISTS trigger_instances_project_id_idx
+ON trigger_instances (project_id, created_at DESC)
+WHERE deleted IS FALSE;
+
+CREATE INDEX IF NOT EXISTS trigger_instances_environment_id_idx
+ON trigger_instances (environment_id)
+WHERE deleted IS FALSE;
+
+CREATE INDEX IF NOT EXISTS trigger_instances_auth_client_id_idx
+ON trigger_instances (auth_client_id, organization_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS trigger_instances_dashboard_target_uniq
+ON trigger_instances (project_id, target_ref)
+WHERE definition_slug = 'dashboard' AND status = 'active' AND deleted IS FALSE;
+
+-- One Speakeasy Slack app trigger routes to each managed assistant.
+CREATE UNIQUE INDEX IF NOT EXISTS trigger_instances_speakeasy_slack_target_uniq
+ON trigger_instances (project_id, target_ref)
+WHERE definition_slug = 'speakeasy_slack' AND status = 'active' AND deleted IS FALSE;
 
 -- This is mapping history, not a workloads entity. Admissions and assignments
 -- remain authoritative. Subjects are exact and stable for the original durable
@@ -7183,6 +7335,14 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   -- version rescans and backfills are coordinated outside this field.
   risk_analyzed_at timestamptz,
 
+  -- Plaintext-free metadata of the message body, so readers can count, budget
+  -- and filter without reading or decrypting it. Written in the transaction
+  -- that seals the transcript, from the same body. NULL until then.
+  tool_call_count INTEGER,
+  content_bytes INTEGER,
+  content_raw_bytes INTEGER,
+  tool_calls_bytes INTEGER,
+
   CONSTRAINT chat_messages_pkey PRIMARY KEY (id),
   CONSTRAINT chat_messages_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE,
   CONSTRAINT chat_messages_seq_key UNIQUE (seq)
@@ -7248,6 +7408,14 @@ COMMENT ON COLUMN chat_messages.original_message_id IS 'Original source-message 
 COMMENT ON COLUMN chat_messages.replayed IS '@access: confidential';
 COMMENT ON COLUMN chat_messages.created_at IS '@access: confidential';
 COMMENT ON COLUMN chat_messages.risk_analyzed_at IS '@access: confidential';
+COMMENT ON COLUMN chat_messages.tool_call_count IS 'Number of tool calls in tool_calls, 0 when it has none.
+@access: confidential';
+COMMENT ON COLUMN chat_messages.content_bytes IS 'octet_length of content.
+@access: confidential';
+COMMENT ON COLUMN chat_messages.content_raw_bytes IS 'octet_length of content_raw as text, 0 when NULL.
+@access: confidential';
+COMMENT ON COLUMN chat_messages.tool_calls_bytes IS 'octet_length of tool_calls as text, 0 when NULL.
+@access: confidential';
 
 -- A non-partial unique index supplies the composite message ownership target.
 CREATE UNIQUE INDEX IF NOT EXISTS chat_messages_project_id_id_key
@@ -7259,18 +7427,15 @@ CREATE TABLE IF NOT EXISTS chat_message_transcripts (
   project_id UUID NOT NULL,
   organization_id TEXT NOT NULL,
   ciphertext TEXT NOT NULL,
-  source_hash BYTEA NOT NULL,
+  -- Deprecated: every body update now reseals the transcript in the same
+  -- transaction, so a transcript is always current and needs no freshness
+  -- check. A legacy unkeyed digest of the plaintext: it confirms guessed
+  -- payloads and correlates equal ones without a key, even after key
+  -- destruction, so a row carrying it is plaintext-equivalent. New transcripts
+  -- leave it NULL; backfill reseals the rest, then the column is dropped.
+  source_hash BYTEA,
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
-
-  -- Plaintext-free metadata sealed alongside the ciphertext, so readers can
-  -- count, budget and filter without decrypting. Each value describes the
-  -- same source as source_hash, so it is current exactly when the shadow is.
-  -- NULL means the shadow was captured before the column existed.
-  tool_call_count INTEGER,
-  content_bytes INTEGER,
-  content_raw_bytes INTEGER,
-  tool_calls_bytes INTEGER,
 
   CONSTRAINT chat_message_transcripts_pkey PRIMARY KEY (message_id),
   CONSTRAINT chat_message_transcripts_project_id_message_id_fkey FOREIGN KEY (project_id, message_id) REFERENCES chat_messages(project_id, id) ON DELETE CASCADE,
@@ -7287,50 +7452,41 @@ COMMENT ON COLUMN chat_message_transcripts.organization_id IS 'Owning organizati
 @access: confidential';
 COMMENT ON COLUMN chat_message_transcripts.ciphertext IS 'Organization-key encrypted transcript payload.
 @access: opaque-restricted';
-COMMENT ON COLUMN chat_message_transcripts.source_hash IS 'Unkeyed freshness digest of sensitive transcript fields.
+COMMENT ON COLUMN chat_message_transcripts.source_hash IS 'Deprecated: transcripts are resealed with every body update, so no freshness check is needed. Legacy unkeyed digest of sensitive transcript fields; NULL for new transcripts. A row carrying it is plaintext-equivalent until backfill reseals it and the column is dropped.
 @access: opaque-restricted';
 COMMENT ON COLUMN chat_message_transcripts.created_at IS '@access: confidential';
 COMMENT ON COLUMN chat_message_transcripts.updated_at IS '@access: confidential';
-COMMENT ON COLUMN chat_message_transcripts.tool_call_count IS 'Number of tool calls in the source message tool_calls, 0 when it has none.
-@access: confidential';
-COMMENT ON COLUMN chat_message_transcripts.content_bytes IS 'octet_length of the source message content.
-@access: confidential';
-COMMENT ON COLUMN chat_message_transcripts.content_raw_bytes IS 'octet_length of the source message content_raw as text, 0 when NULL.
-@access: confidential';
-COMMENT ON COLUMN chat_message_transcripts.tool_calls_bytes IS 'octet_length of the source message tool_calls as text, 0 when NULL.
-@access: confidential';
 
 CREATE INDEX IF NOT EXISTS chat_message_transcripts_project_id_idx ON chat_message_transcripts (project_id);
 CREATE INDEX IF NOT EXISTS chat_message_transcripts_organization_id_idx ON chat_message_transcripts (organization_id);
 
--- Provider tool-call IDs of a shadowed assistant message, so a tool result can
--- find the message that issued its call without decrypting tool_calls. Rows
--- are rewritten with their shadow and go with it.
-CREATE TABLE IF NOT EXISTS chat_message_transcript_tool_calls (
+-- Provider tool-call IDs of an assistant message, so a tool result can find
+-- the message that issued its call without reading or decrypting tool_calls.
+-- Rewritten whenever the transcript is sealed, from the same snapshot.
+CREATE TABLE IF NOT EXISTS chat_message_tool_call_ids (
   message_id UUID NOT NULL,
   tool_call_id TEXT NOT NULL,
   chat_id UUID NOT NULL,
   project_id UUID NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
 
-  CONSTRAINT chat_message_transcript_tool_calls_pkey PRIMARY KEY (message_id, tool_call_id),
-  CONSTRAINT chat_message_transcript_tool_calls_message_id_fkey FOREIGN KEY (message_id) REFERENCES chat_message_transcripts(message_id) ON DELETE CASCADE,
+  CONSTRAINT chat_message_tool_call_ids_pkey PRIMARY KEY (message_id, tool_call_id),
   -- Binds project_id to the message's own project, so a row cannot name
-  -- another tenant. chat_id is written only from the message by the store.
-  CONSTRAINT chat_message_transcript_tool_calls_project_id_message_id_fkey FOREIGN KEY (project_id, message_id) REFERENCES chat_messages(project_id, id) ON DELETE CASCADE
+  -- another tenant. chat_id is written only from the message.
+  CONSTRAINT chat_message_tool_call_ids_project_id_message_id_fkey FOREIGN KEY (project_id, message_id) REFERENCES chat_messages(project_id, id) ON DELETE CASCADE
 );
 
-COMMENT ON COLUMN chat_message_transcript_tool_calls.message_id IS 'Shadowed assistant message that issued the tool call.
+COMMENT ON COLUMN chat_message_tool_call_ids.message_id IS 'Assistant message that issued the tool call.
 @access: confidential';
-COMMENT ON COLUMN chat_message_transcript_tool_calls.tool_call_id IS 'Provider-issued tool call identifier from the message tool_calls.
+COMMENT ON COLUMN chat_message_tool_call_ids.tool_call_id IS 'Provider-issued tool call identifier from the message tool_calls.
 @access: opaque-confidential';
-COMMENT ON COLUMN chat_message_transcript_tool_calls.chat_id IS 'Chat that owns the message.
+COMMENT ON COLUMN chat_message_tool_call_ids.chat_id IS 'Chat that owns the message.
 @access: confidential';
-COMMENT ON COLUMN chat_message_transcript_tool_calls.project_id IS 'Project that owns the message.
+COMMENT ON COLUMN chat_message_tool_call_ids.project_id IS 'Project that owns the message.
 @access: confidential';
-COMMENT ON COLUMN chat_message_transcript_tool_calls.created_at IS '@access: confidential';
+COMMENT ON COLUMN chat_message_tool_call_ids.created_at IS '@access: confidential';
 
-CREATE INDEX IF NOT EXISTS chat_message_transcript_tool_calls_chat_id_tool_call_id_idx ON chat_message_transcript_tool_calls (chat_id, tool_call_id);
+CREATE INDEX IF NOT EXISTS chat_message_tool_call_ids_chat_id_tool_call_id_idx ON chat_message_tool_call_ids (chat_id, tool_call_id);
 
 CREATE INDEX IF NOT EXISTS chat_messages_chat_id_generation_seq_idx ON chat_messages (chat_id, generation, seq);
 
@@ -7438,7 +7594,8 @@ COMMENT ON COLUMN chat_content_parts.id IS '@access: confidential';
 COMMENT ON COLUMN chat_content_parts.chat_id IS '@access: confidential';
 COMMENT ON COLUMN chat_content_parts.project_id IS '@access: confidential';
 COMMENT ON COLUMN chat_content_parts.kind IS '@access: confidential';
-COMMENT ON COLUMN chat_content_parts.content_asset_url IS '@access: confidential';
+COMMENT ON COLUMN chat_content_parts.content_asset_url IS 'Storage path for the content part. Its file name is a digest of the content.
+@access: restricted';
 COMMENT ON COLUMN chat_content_parts.external_id IS '@access: confidential';
 COMMENT ON COLUMN chat_content_parts.parent_chat_message_id IS '@access: confidential';
 COMMENT ON COLUMN chat_content_parts.version IS '@access: confidential';
@@ -7878,6 +8035,7 @@ CREATE TABLE IF NOT EXISTS users (
   workos_updated_at timestamptz,
   workos_deleted_at timestamptz,
   deleted_at timestamptz,
+  blacklisted_at timestamptz,
 
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -7895,6 +8053,8 @@ COMMENT ON COLUMN users.workos_created_at IS '@access: confidential';
 COMMENT ON COLUMN users.workos_updated_at IS '@access: confidential';
 COMMENT ON COLUMN users.workos_deleted_at IS '@access: confidential';
 COMMENT ON COLUMN users.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN users.blacklisted_at IS 'When staff blocked this user from the platform. A set value rejects every request the user makes or authorizes.
+@access: confidential';
 COMMENT ON COLUMN users.created_at IS '@access: confidential';
 COMMENT ON COLUMN users.updated_at IS '@access: confidential';
 
@@ -10773,79 +10933,6 @@ ON mcp_server_remote_session_clients (project_id);
 -- mcp_auth_client_emas. A pass_through client forwards only the request
 -- headers it names. Nothing reads these yet; the existing outbound
 -- configuration stays authoritative until cutover.
-CREATE TABLE IF NOT EXISTS mcp_auth_clients (
-  id uuid NOT NULL DEFAULT generate_uuidv7(),
-  organization_id TEXT NOT NULL,
-  -- NULL for a client shared across the organization's projects.
-  project_id uuid,
-  -- Project or organization owner, for scope-checked foreign keys.
-  attachment_scope TEXT GENERATED ALWAYS AS (
-    CASE WHEN project_id IS NOT NULL THEN 'project:' || project_id::text
-         ELSE 'organization:' || organization_id END
-  ) STORED,
-  -- remote_session, service_account, static_credential, pass_through or ema;
-  -- validated in application code.
-  client_type TEXT NOT NULL CHECK (client_type <> ''),
-  -- backfill (created from existing configuration) or admin; validated in
-  -- application code.
-  source TEXT NOT NULL CHECK (source <> ''),
-  name TEXT NOT NULL CHECK (name <> ''),
-  enabled BOOLEAN NOT NULL DEFAULT TRUE,
-  -- NULL for clients the backfill created from existing configuration.
-  created_by_user_id TEXT,
-  -- The OAuth registration behind remote_session, service_account and ema
-  -- clients; NULL for static_credential and pass_through.
-  remote_session_client_id uuid,
-  -- The registration's attachment_scope, copied by the writer and pinned to
-  -- the registration by a composite foreign key.
-  client_attachment_scope TEXT,
-
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  deleted_at timestamptz,
-  deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) STORED,
-
-  CONSTRAINT mcp_auth_clients_pkey PRIMARY KEY (id),
-  CONSTRAINT mcp_auth_clients_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
-  CONSTRAINT mcp_auth_clients_project_tenant_fkey FOREIGN KEY (organization_id, project_id) REFERENCES projects (organization_id, id) ON DELETE CASCADE,
-  CONSTRAINT mcp_auth_clients_client_scope_fkey FOREIGN KEY (remote_session_client_id, client_attachment_scope) REFERENCES remote_session_clients (id, attachment_scope) ON DELETE CASCADE,
-  -- A registration, when named, is in the client's project or organization,
-  -- or platform-global. Which types need one is validated in application code.
-  CONSTRAINT mcp_auth_clients_registration_check CHECK (
-    (remote_session_client_id IS NULL) = (client_attachment_scope IS NULL)
-    AND (client_attachment_scope IS NULL
-         OR client_attachment_scope IN (attachment_scope, 'organization:' || organization_id, 'global'))
-  )
-);
-
-COMMENT ON COLUMN mcp_auth_clients.id IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.organization_id IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.project_id IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.attachment_scope IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.client_type IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.source IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.name IS '@access: opaque-confidential';
-COMMENT ON COLUMN mcp_auth_clients.enabled IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.created_by_user_id IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.remote_session_client_id IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.client_attachment_scope IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.created_at IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.updated_at IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.deleted_at IS '@access: confidential';
-COMMENT ON COLUMN mcp_auth_clients.deleted IS '@access: confidential';
-
--- FK target for mcp_server_auth_clients.
-CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_attachment_scope_key
-ON mcp_auth_clients (id, attachment_scope);
-
--- FK target for mcp_auth_client_headers.
-CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_organization_key
-ON mcp_auth_clients (id, organization_id);
-
--- FK target for the GitHub App service-account subtype.
-CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_type_organization_key
-ON mcp_auth_clients (id, client_type, organization_id);
-
 -- Customer-owned app credentials; generated installation tokens are never stored here.
 CREATE TABLE IF NOT EXISTS mcp_auth_client_github_apps (
   auth_client_id uuid PRIMARY KEY,
@@ -10875,34 +10962,6 @@ COMMENT ON COLUMN mcp_auth_client_github_apps.credential_version IS '@access: co
 COMMENT ON COLUMN mcp_auth_client_github_apps.client_type IS '@access: confidential';
 COMMENT ON COLUMN mcp_auth_client_github_apps.created_at IS '@access: confidential';
 COMMENT ON COLUMN mcp_auth_client_github_apps.updated_at IS '@access: confidential';
-
--- FK target for mcp_auth_client_emas, pinning its type, registration and
--- organization.
-CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_type_registration_key
-ON mcp_auth_clients (id, client_type, remote_session_client_id, organization_id);
-
--- One live backfilled client per organization, registration and type, so
--- the backfill finds rather than duplicates; a platform-global registration
--- gets one per organization. Admin-created clients may share a registration.
-CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_remote_session_registration_key
-ON mcp_auth_clients (organization_id, remote_session_client_id)
-WHERE client_type = 'remote_session' AND source = 'backfill' AND deleted IS FALSE;
-
-CREATE UNIQUE INDEX IF NOT EXISTS mcp_auth_clients_service_account_registration_key
-ON mcp_auth_clients (organization_id, remote_session_client_id)
-WHERE client_type = 'service_account' AND source = 'backfill' AND deleted IS FALSE;
-
-CREATE INDEX IF NOT EXISTS mcp_auth_clients_registration_idx
-ON mcp_auth_clients (organization_id, remote_session_client_id)
-WHERE deleted IS FALSE;
-
-CREATE INDEX IF NOT EXISTS mcp_auth_clients_organization_id_idx
-ON mcp_auth_clients (organization_id)
-WHERE deleted IS FALSE;
-
-CREATE INDEX IF NOT EXISTS mcp_auth_clients_project_id_idx
-ON mcp_auth_clients (project_id)
-WHERE deleted IS FALSE;
 
 -- Headers an auth client sends upstream, same shape as remote_mcp_server_headers.
 -- Exactly one of value and value_from_request_header is set; the writer
@@ -11909,6 +11968,37 @@ CREATE UNIQUE INDEX IF NOT EXISTS plugin_assignments_plugin_id_principal_urn_key
 CREATE INDEX IF NOT EXISTS plugin_assignments_organization_id_principal_urn_idx
   ON plugin_assignments (organization_id, principal_urn);
 
+-- Pins the GitHub repository identity independently of the publishing connection.
+-- The repository ID stays reserved after its project is deleted.
+CREATE TABLE IF NOT EXISTS plugin_repository_bindings (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  project_id uuid NULL,
+  repository_id bigint NOT NULL,
+  repo_owner text NOT NULL CHECK (repo_owner <> ''),
+  repo_name text NOT NULL CHECK (repo_name <> ''),
+  installation_id bigint NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT plugin_repository_bindings_pkey PRIMARY KEY (id),
+  CONSTRAINT plugin_repository_bindings_project_id_fkey FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE SET NULL
+);
+
+COMMENT ON COLUMN plugin_repository_bindings.id IS '@access: confidential';
+COMMENT ON COLUMN plugin_repository_bindings.project_id IS '@access: confidential';
+COMMENT ON COLUMN plugin_repository_bindings.repository_id IS '@access: restricted';
+COMMENT ON COLUMN plugin_repository_bindings.repo_owner IS '@access: confidential-pii';
+COMMENT ON COLUMN plugin_repository_bindings.repo_name IS '@access: opaque-confidential';
+COMMENT ON COLUMN plugin_repository_bindings.installation_id IS '@access: restricted';
+COMMENT ON COLUMN plugin_repository_bindings.created_at IS '@access: confidential';
+COMMENT ON COLUMN plugin_repository_bindings.updated_at IS '@access: confidential';
+
+CREATE UNIQUE INDEX IF NOT EXISTS plugin_repository_bindings_project_id_key
+  ON plugin_repository_bindings (project_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS plugin_repository_bindings_repository_id_key
+  ON plugin_repository_bindings (repository_id);
+
 -- Tracks the GitHub repository where plugin packages are published for a project.
 CREATE TABLE IF NOT EXISTS plugin_github_connections (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
@@ -12080,9 +12170,9 @@ COMMENT ON COLUMN hooks_rollout_pins.updated_at IS '@access: confidential';
 -- organizations that follow the default pin for a newer hooks generator
 -- version before the default pin itself moves to it. The share is picked by a
 -- stable hash of the organization id, so an organization stays cleared as the
--- share grows. A scheduled workflow advances the share after each soak period
--- and pauses the rollout when hook health degrades; staff can pause, resume or
--- cancel it from the admin dashboard.
+-- share grows. A scheduled workflow advances the share after each soak period.
+-- It does not watch hook health: staff pause, resume or cancel the rollout from
+-- the admin dashboard.
 --
 -- The table is append-only like hooks_rollout_pins: the row with the highest
 -- seq is the current state and older rows are its history.
@@ -16971,6 +17061,24 @@ COMMENT ON COLUMN signup_offers.enabled IS '@access: confidential';
 
 CREATE UNIQUE INDEX IF NOT EXISTS signup_offers_stripe_promotion_code_id_uidx
   ON signup_offers (stripe_promotion_code_id);
+
+-- Staff-controlled platform-wide switches, one row per key. A missing row
+-- means the switch is off.
+CREATE TABLE IF NOT EXISTS platform_switches (
+  key TEXT PRIMARY KEY,
+  engaged BOOLEAN NOT NULL DEFAULT false,
+  updated_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT platform_switches_key_check CHECK (key <> '')
+);
+
+COMMENT ON COLUMN platform_switches.key IS '@access: confidential';
+COMMENT ON COLUMN platform_switches.engaged IS '@access: confidential';
+COMMENT ON COLUMN platform_switches.updated_by IS 'Email of the staff member who last changed the switch.
+@access: confidential-pii';
+COMMENT ON COLUMN platform_switches.created_at IS '@access: confidential';
+COMMENT ON COLUMN platform_switches.updated_at IS '@access: confidential';
 
 -- The top-level steps of a playbook in walking order. Cards under a group
 -- come with the group and are never listed on their own.

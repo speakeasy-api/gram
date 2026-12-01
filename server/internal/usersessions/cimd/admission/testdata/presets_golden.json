@@ -28,6 +28,13 @@
     "pattern": false
   },
   {
+    "url": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+    "vendor_key": "anthropic",
+    "display_name": "Anthropic (Claude enterprise sign-in)",
+    "enabled": true,
+    "pattern": false
+  },
+  {
     "url": "https://claude.ai/oauth/claude-code-client-metadata",
     "vendor_key": "anthropic",
     "display_name": "Anthropic (Claude Code)",

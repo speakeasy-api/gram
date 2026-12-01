@@ -1,5 +1,58 @@
 # server
 
+## 2.47.0
+
+### Minor Changes
+
+- cb64547: Add a bulk disable to the admin organizations page. Upload a CSV with an `id` or `slug` column, review the matched organizations (id, slug, name, account type, and whether each is already disabled) along with any the file named that could not be found, then confirm. Each confirmed organization is removed from the whitelist and disabled in a single transaction, with the same audit events as disabling one at a time.
+- 68d18fa: Add a staff switch in the admin dashboard that turns self-serve signup off across all organizations. While it is off, new self-serve organizations and self-serve trials are refused with a message pointing to sales.
+- 631693d: New self-serve free trials start after an organization admin adds a card. The card is saved with Stripe and is not charged during the 14-day trial. Prepaid cards are not accepted, and a card can start only one free trial. Until a card is added, the organization shows a **Start your free trial** page; members who are not admins are asked to contact an admin. When the trial ends, the saved card is offered when you start pay-as-you-go billing. Trials that are already running are not affected.
+
+### Patch Changes
+
+- 6dc2d1c: MCP clients configured with a URL that serves no MCP server now get JSON errors they can read instead of a parse error. The "mcp server not found" message says how to find the server's current URL in the dashboard. Requests from MCP clients to MCP URLs that match no route, such as a server URL with an extra path segment, answer with a JSON or JSON-RPC error instead of a plain text page. Root OAuth and OpenID discovery documents and `POST /register` on the dashboard answer with a JSON 404 instead of the dashboard page. Stream and session termination requests for an unknown MCP server answer not found instead of 405. A disabled MCP server now answers metadata, registration, stream, and session termination requests exactly as a missing one does.
+- 1f3d972: MCP clients that signed in before their server's MCP sign-in moved to the authentication host, including servers moved or consolidated onto a shared authorization server that uses it, can refresh again without clearing stored credentials. The MCP host keeps serving authorization server metadata under the issuer those clients recorded, and its token and revocation endpoints accept client assertions signed for that issuer. Clients whose registration did not move with the server get `invalid_client` and must sign in again.
+- e3bc505: Stop function runner tokens from authenticating while their organization is disabled. Disabling an organization now also cuts off its function runners' calls to the server, and enabling it again restores them. Runner tokens of a deleted project are refused as well.
+
+## 2.46.0
+
+### Minor Changes
+
+- c4a27a1: Add staged hooks rollouts that clear a growing share of organizations for a new hooks version and advance after each 24-hour soak.
+- 62aff2b: The Project Assistant now knows what the user was just doing in the dashboard. The dashboard keeps a short log of the pages the user opened, the result of each action they took, the errors it showed them, and repeated failures of the same action. When the user opens the docked assistant, the new `assistants.inferIntent` endpoint reads that log with a small model and returns the user's likely goal and blocker, a one-line opener, and up to three prompts written for that task. The dock shows them above its usual suggestions. Each message to the assistant also carries the log and the inferred goal in its `<dashboard_context>` block, so a question like "how can I see if this worked?" is answered about the action the user just took instead of with a clarifying question. The log stays in the browser and goes only to Speakeasy's server, it names API calls but never their arguments, and the endpoint stores nothing. The dashboard side is behind the `assistant-activity-context` feature flag. Chat titles and summaries now skip a leading `<dashboard_context>` block.
+
+### Patch Changes
+
+- 6293c96: Limit each user to one organization in a single shared rule. Self-serve organization creation refuses a user who already has one, and an organization that arrives from the identity provider for such a user is disabled and recorded as `organization:disabled_by_membership_cap`.
+- 6041fe4: Hook events and telemetry that were queued before an organization was disabled are no longer processed after it is disabled. Queued logs, metrics and spans are dropped, signal evaluation skips its messages, and risk scans leave captured messages unscanned so they are scanned if the organization is re-enabled within the scan window.
+- 0ba3402: Disabling an organization now also stops its Anthropic inference webhook, which denies every signed request, its plugin marketplace install URLs, device enrollment with join tokens issued earlier, Channels, scheduled device integration syncs, AI integration usage polls and Okta application syncs, public skill share links, and signed chat attachment URLs. Each takes effect from the next request or run, and resumes when the organization is re-enabled.
+- cb06354: Session handoff links from a disabled organization no longer open. The link is not used up, so it works again if the organization is re-enabled before the link expires.
+- 54d9746: Platform MCP checks on every request whether the organization has been disabled, and denies access to disabled organizations, including through tokens issued before the organization was disabled.
+- 8f88305: Speakeasy no longer publishes plugins for a disabled organization. The hourly plugin sweep skips its projects, and any publish already queued when the organization was disabled is refused without retries, so its plugin marketplace gets no new commits and no new plugin API keys.
+- 2dc93ed: `render-platform-mcp` reads its server URL from `--server-url` or `GRAM_SERVER_URL` and no longer falls back to a built-in host.
+- 94cba25: Gateway admission telemetry now attributes agent and workload requests to the actual caller, including rejected organization-gateway requests.
+- a9419d5: Tool calls now keep saved configuration (saved environments and resolved OAuth access tokens) apart from `MCP-*` request headers.
+  
+  - A server URL sent as a request header is used only when the server has no system or saved configuration.
+  - An OAuth token URL override is used only when it comes from the same layer as the client ID and secret, or a lower one: a request header needs both sent as headers, and a saved environment's needs neither set in system environment. Otherwise the configured URL applies.
+  - A cached client credentials token is reused only by calls with the same client secret.
+  - A variable set to system-provided or to none is no longer taken from a request header, on servers with or without a default environment.
+  - For function tools and resources, a request header no longer replaces a value that system environment or saved configuration sets, unless the variable is set to user-provided.
+  - Resource reads apply per-variable provider settings to configured values the same way tool calls do.
+  - Tool call arguments no longer set environment variables.
+- 4b3c3f1: Speakeasy no longer serves any MCP server, organization gateway or agent gateway that belongs to a disabled organization or to one that is not whitelisted. Such requests answer as not found, from the next request after the flag changes, and the dashboard stops offering the organization gateway.
+
+## 2.45.0
+
+### Minor Changes
+
+- 5cecfc1: Each intent-policy analysis now records its results. Every tool call judged on the intent policies analysis page is published as a `gram.intentpolicy.v1.Assessment` event, and `gram streams` writes those events to the lake as daily-partitioned Parquet under `gram.intentpolicy.v1.LakePrimary/`. Each row says who ran the analysis (organization, project, user), which session and tool call it judged, the guardrail version, the evaluator and model, every label and contract outcome, the final decision, cost and latency, and when the call happened and when it was judged. Tool arguments are left out; a row carries only their size. Publishing never waits on Pub/Sub or fails the analysis.
+
+### Patch Changes
+
+- fc4921c: A risk policy evaluate grant that names a server (`server_url` or `server_identity`) is now refused when saved. A policy's audience is the same on every server, so such a grant applied everywhere despite naming one server. Bypass and block grants still take a server.
+- 2c4200a: Staff can preview and apply the plugin marketplace token backfill and the function runner key organization backfill from a temporary **Secret backfills** page in the admin dashboard. Both run inside the admin server, so nobody needs database write access or the platform key on their machine.
+
 ## 2.44.0
 
 ### Minor Changes

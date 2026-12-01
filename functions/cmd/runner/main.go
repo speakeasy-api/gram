@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/functions/internal/auth"
 	"github.com/speakeasy-api/gram/functions/internal/bootstrap"
 	"github.com/speakeasy-api/gram/functions/internal/encryption"
+	"github.com/speakeasy-api/gram/functions/internal/isolation"
 	"github.com/speakeasy-api/gram/functions/internal/middleware"
 	"github.com/speakeasy-api/gram/functions/internal/o11y"
 	"github.com/speakeasy-api/gram/functions/internal/runner"
@@ -124,6 +125,10 @@ func run(ctx context.Context, logger *slog.Logger, ident auth.RunnerIdentity) er
 
 	if os.Geteuid() == 0 {
 		return fmt.Errorf("refusing to run as root")
+	}
+
+	if err := isolation.SetNonDumpable(); err != nil {
+		return fmt.Errorf("set runner non-dumpable: %w", err)
 	}
 
 	cmd, cmdArgs, err := bootstrap.ResolveProgram(args.language, args.workDir)

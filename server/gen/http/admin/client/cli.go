@@ -448,6 +448,89 @@ func BuildEnableOrganizationPayload(adminEnableOrganizationBody string, adminEna
 	return v, nil
 }
 
+// BuildResolveOrganizationsPayload builds the payload for the admin
+// resolveOrganizations endpoint from CLI flags.
+func BuildResolveOrganizationsPayload(adminResolveOrganizationsBody string, adminResolveOrganizationsAdminSessionToken string) (*admin.ResolveOrganizationsPayload, error) {
+	var err error
+	var body ResolveOrganizationsRequestBody
+	{
+		err = json.Unmarshal([]byte(adminResolveOrganizationsBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"ids\": [\n         \"aa\",\n         \"aa\",\n         \"aa\"\n      ],\n      \"slugs\": [\n         \"aa\",\n         \"aa\",\n         \"aa\"\n      ]\n   }'")
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminResolveOrganizationsAdminSessionToken != "" {
+			adminSessionToken = &adminResolveOrganizationsAdminSessionToken
+		}
+	}
+	v := &admin.ResolveOrganizationsPayload{}
+	if body.Ids != nil {
+		v.Ids = make([]string, len(body.Ids))
+		for i, val := range body.Ids {
+			v.Ids[i] = val
+		}
+	}
+	if body.Slugs != nil {
+		v.Slugs = make([]string, len(body.Slugs))
+		for i, val := range body.Slugs {
+			v.Slugs[i] = val
+		}
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildBulkDisableOrganizationsPayload builds the payload for the admin
+// bulkDisableOrganizations endpoint from CLI flags.
+func BuildBulkDisableOrganizationsPayload(adminBulkDisableOrganizationsBody string, adminBulkDisableOrganizationsAdminSessionToken string) (*admin.BulkDisableOrganizationsPayload, error) {
+	var err error
+	var body BulkDisableOrganizationsRequestBody
+	{
+		err = json.Unmarshal([]byte(adminBulkDisableOrganizationsBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"ids\": [\n         \"aa\",\n         \"aa\"\n      ]\n   }'")
+		}
+		if body.Ids == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("ids", "body"))
+		}
+		if len(body.Ids) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.ids", body.Ids, len(body.Ids), 1, true))
+		}
+		if len(body.Ids) > 1000 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.ids", body.Ids, len(body.Ids), 1000, false))
+		}
+		for _, e := range body.Ids {
+			if utf8.RuneCountInString(e) < 1 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.ids[*]", e, utf8.RuneCountInString(e), 1, true))
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminBulkDisableOrganizationsAdminSessionToken != "" {
+			adminSessionToken = &adminBulkDisableOrganizationsAdminSessionToken
+		}
+	}
+	v := &admin.BulkDisableOrganizationsPayload{}
+	if body.Ids != nil {
+		v.Ids = make([]string, len(body.Ids))
+		for i, val := range body.Ids {
+			v.Ids[i] = val
+		}
+	} else {
+		v.Ids = []string{}
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildGetOrganizationPayload builds the payload for the admin getOrganization
 // endpoint from CLI flags.
 func BuildGetOrganizationPayload(adminGetOrganizationIDOrSlug string, adminGetOrganizationAdminSessionToken string) (*admin.GetOrganizationPayload, error) {
@@ -693,7 +776,7 @@ func BuildListUserOrganizationsPayload(adminListUserOrganizationsUserID string, 
 
 // BuildListOrganizationsPayload builds the payload for the admin
 // listOrganizations endpoint from CLI flags.
-func BuildListOrganizationsPayload(adminListOrganizationsQ string, adminListOrganizationsAccountType string, adminListOrganizationsAccountTypes string, adminListOrganizationsTrialStates string, adminListOrganizationsDisabledStatus string, adminListOrganizationsMinMembers string, adminListOrganizationsMaxMembers string, adminListOrganizationsCreatedFrom string, adminListOrganizationsCreatedTo string, adminListOrganizationsCursor string, adminListOrganizationsLimit string, adminListOrganizationsSort string, adminListOrganizationsDirection string, adminListOrganizationsPage string, adminListOrganizationsAdminSessionToken string) (*admin.ListOrganizationsPayload, error) {
+func BuildListOrganizationsPayload(adminListOrganizationsQ string, adminListOrganizationsAccountType string, adminListOrganizationsAccountTypes string, adminListOrganizationsTrialStates string, adminListOrganizationsDisabledStatus string, adminListOrganizationsWhitelisted string, adminListOrganizationsMinMembers string, adminListOrganizationsMaxMembers string, adminListOrganizationsCreatedFrom string, adminListOrganizationsCreatedTo string, adminListOrganizationsCursor string, adminListOrganizationsLimit string, adminListOrganizationsSort string, adminListOrganizationsDirection string, adminListOrganizationsPage string, adminListOrganizationsAdminSessionToken string) (*admin.ListOrganizationsPayload, error) {
 	var err error
 	var q *string
 	{
@@ -734,6 +817,17 @@ func BuildListOrganizationsPayload(adminListOrganizationsQ string, adminListOrga
 			}
 			if err != nil {
 				return nil, err
+			}
+		}
+	}
+	var whitelisted *bool
+	{
+		if adminListOrganizationsWhitelisted != "" {
+			var val bool
+			val, err = strconv.ParseBool(adminListOrganizationsWhitelisted)
+			whitelisted = &val
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for whitelisted, must be BOOL")
 			}
 		}
 	}
@@ -835,6 +929,7 @@ func BuildListOrganizationsPayload(adminListOrganizationsQ string, adminListOrga
 	v.AccountTypes = accountTypes
 	v.TrialStates = trialStates
 	v.DisabledStatus = disabledStatus
+	v.Whitelisted = whitelisted
 	v.MinMembers = minMembers
 	v.MaxMembers = maxMembers
 	v.CreatedFrom = createdFrom
@@ -3336,6 +3431,46 @@ func BuildUpdateSignupOfferPayload(adminUpdateSignupOfferBody string, adminUpdat
 	return v, nil
 }
 
+// BuildGetSelfServeStatusPayload builds the payload for the admin
+// getSelfServeStatus endpoint from CLI flags.
+func BuildGetSelfServeStatusPayload(adminGetSelfServeStatusAdminSessionToken string) (*admin.GetSelfServeStatusPayload, error) {
+	var adminSessionToken *string
+	{
+		if adminGetSelfServeStatusAdminSessionToken != "" {
+			adminSessionToken = &adminGetSelfServeStatusAdminSessionToken
+		}
+	}
+	v := &admin.GetSelfServeStatusPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildSetSelfServeDisabledPayload builds the payload for the admin
+// setSelfServeDisabled endpoint from CLI flags.
+func BuildSetSelfServeDisabledPayload(adminSetSelfServeDisabledBody string, adminSetSelfServeDisabledAdminSessionToken string) (*admin.SetSelfServeDisabledPayload, error) {
+	var err error
+	var body SetSelfServeDisabledRequestBody
+	{
+		err = json.Unmarshal([]byte(adminSetSelfServeDisabledBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"disabled\": false\n   }'")
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminSetSelfServeDisabledAdminSessionToken != "" {
+			adminSessionToken = &adminSetSelfServeDisabledAdminSessionToken
+		}
+	}
+	v := &admin.SetSelfServeDisabledPayload{
+		Disabled: body.Disabled,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildListPlatformMcpFeedbackPayload builds the payload for the admin
 // listPlatformMcpFeedback endpoint from CLI flags.
 func BuildListPlatformMcpFeedbackPayload(adminListPlatformMcpFeedbackLimit string, adminListPlatformMcpFeedbackAdminSessionToken string) (*admin.ListPlatformMcpFeedbackPayload, error) {
@@ -3614,6 +3749,83 @@ func BuildBackfillMcpConnectGrantsPayload(adminBackfillMcpConnectGrantsBody stri
 	}
 	v := &admin.BackfillMcpConnectGrantsPayload{
 		CreatedBefore: body.CreatedBefore,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildGetSecretBackfillsPayload builds the payload for the admin
+// getSecretBackfills endpoint from CLI flags.
+func BuildGetSecretBackfillsPayload(adminGetSecretBackfillsAdminSessionToken string) (*admin.GetSecretBackfillsPayload, error) {
+	var adminSessionToken *string
+	{
+		if adminGetSecretBackfillsAdminSessionToken != "" {
+			adminSessionToken = &adminGetSecretBackfillsAdminSessionToken
+		}
+	}
+	v := &admin.GetSecretBackfillsPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildRunMarketplaceTokenBackfillPayload builds the payload for the admin
+// runMarketplaceTokenBackfill endpoint from CLI flags.
+func BuildRunMarketplaceTokenBackfillPayload(adminRunMarketplaceTokenBackfillBody string, adminRunMarketplaceTokenBackfillAdminSessionToken string) (*admin.RunMarketplaceTokenBackfillPayload, error) {
+	var err error
+	var body RunMarketplaceTokenBackfillRequestBody
+	{
+		err = json.Unmarshal([]byte(adminRunMarketplaceTokenBackfillBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"organization_id\": \"aa\",\n      \"platform_key_fingerprint\": \"aa\"\n   }'")
+		}
+		if body.OrganizationID != nil {
+			if utf8.RuneCountInString(*body.OrganizationID) < 1 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.organization_id", *body.OrganizationID, utf8.RuneCountInString(*body.OrganizationID), 1, true))
+			}
+		}
+		if utf8.RuneCountInString(body.PlatformKeyFingerprint) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.platform_key_fingerprint", body.PlatformKeyFingerprint, utf8.RuneCountInString(body.PlatformKeyFingerprint), 1, true))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminRunMarketplaceTokenBackfillAdminSessionToken != "" {
+			adminSessionToken = &adminRunMarketplaceTokenBackfillAdminSessionToken
+		}
+	}
+	v := &admin.RunMarketplaceTokenBackfillPayload{
+		OrganizationID:         body.OrganizationID,
+		PlatformKeyFingerprint: body.PlatformKeyFingerprint,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildRunRunnerKeyOrganizationBackfillPayload builds the payload for the
+// admin runRunnerKeyOrganizationBackfill endpoint from CLI flags.
+func BuildRunRunnerKeyOrganizationBackfillPayload(adminRunRunnerKeyOrganizationBackfillBody string, adminRunRunnerKeyOrganizationBackfillAdminSessionToken string) (*admin.RunRunnerKeyOrganizationBackfillPayload, error) {
+	var err error
+	var body RunRunnerKeyOrganizationBackfillRequestBody
+	{
+		err = json.Unmarshal([]byte(adminRunRunnerKeyOrganizationBackfillBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"organization_id\": \"aa\"\n   }'")
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminRunRunnerKeyOrganizationBackfillAdminSessionToken != "" {
+			adminSessionToken = &adminRunRunnerKeyOrganizationBackfillAdminSessionToken
+		}
+	}
+	v := &admin.RunRunnerKeyOrganizationBackfillPayload{
+		OrganizationID: body.OrganizationID,
 	}
 	v.AdminSessionToken = adminSessionToken
 
@@ -4041,6 +4253,57 @@ func BuildRepairOrganizationAssistantAgentNamesPayload(adminRepairOrganizationAs
 		}
 	}
 	v := &admin.RepairOrganizationAssistantAgentNamesPayload{
+		OrganizationID: body.OrganizationID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildBackfillOrganizationAssistantBuiltinGrantsPayload builds the payload
+// for the admin backfillOrganizationAssistantBuiltinGrants endpoint from CLI
+// flags.
+func BuildBackfillOrganizationAssistantBuiltinGrantsPayload(adminBackfillOrganizationAssistantBuiltinGrantsBody string, adminBackfillOrganizationAssistantBuiltinGrantsAdminSessionToken string) (*admin.BackfillOrganizationAssistantBuiltinGrantsPayload, error) {
+	var err error
+	var body BackfillOrganizationAssistantBuiltinGrantsRequestBody
+	{
+		err = json.Unmarshal([]byte(adminBackfillOrganizationAssistantBuiltinGrantsBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"organization_id\": \"abc123\"\n   }'")
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminBackfillOrganizationAssistantBuiltinGrantsAdminSessionToken != "" {
+			adminSessionToken = &adminBackfillOrganizationAssistantBuiltinGrantsAdminSessionToken
+		}
+	}
+	v := &admin.BackfillOrganizationAssistantBuiltinGrantsPayload{
+		OrganizationID: body.OrganizationID,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildMigrateOrganizationAssistantSlackPayload builds the payload for the
+// admin migrateOrganizationAssistantSlack endpoint from CLI flags.
+func BuildMigrateOrganizationAssistantSlackPayload(adminMigrateOrganizationAssistantSlackBody string, adminMigrateOrganizationAssistantSlackAdminSessionToken string) (*admin.MigrateOrganizationAssistantSlackPayload, error) {
+	var err error
+	var body MigrateOrganizationAssistantSlackRequestBody
+	{
+		err = json.Unmarshal([]byte(adminMigrateOrganizationAssistantSlackBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"organization_id\": \"abc123\"\n   }'")
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminMigrateOrganizationAssistantSlackAdminSessionToken != "" {
+			adminSessionToken = &adminMigrateOrganizationAssistantSlackAdminSessionToken
+		}
+	}
+	v := &admin.MigrateOrganizationAssistantSlackPayload{
 		OrganizationID: body.OrganizationID,
 	}
 	v.AdminSessionToken = adminSessionToken

@@ -182,6 +182,97 @@
     "readiness_app": "other_metadata_url"
   },
   {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+    "harness": "claude",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "claude.ai"
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client/",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client?x=1",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client#frag",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "HTTPS://CLAUDE.AI/OAUTH/MCP-OAUTH-CLIENT-METADATA/CONFIDENTIAL_CLIENT",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "dcr"
+  },
+  {
+    "client_id": "http://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "dcr"
+  },
+  {
+    "client_id": "https://www.claude.ai/oauth/mcp-oauth-client-metadata/confidential_client",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_clientx",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_clien",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://claude.ai//oauth/mcp-oauth-client-metadata/confidential_client",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "https://claude.ai:443/oauth/mcp-oauth-client-metadata/confidential_client",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
+    "client_id": "HTTPS://CLAUDE.AI/oauth/mcp-oauth-client-metadata/confidential_client",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "dcr"
+  },
+  {
+    "client_id": "https://claude.ai/OAUTH/MCP-OAUTH-CLIENT-METADATA/CONFIDENTIAL_CLIENT",
+    "harness": "unknown",
+    "progressive": "progressive",
+    "code_mode": "code_mode",
+    "readiness_app": "other_metadata_url"
+  },
+  {
     "client_id": "https://vscode.dev/oauth/client-metadata.json",
     "harness": "vscode",
     "progressive": "progressive",

@@ -224,6 +224,7 @@ describe("AppSidebar", () => {
         links: [
           { label: "MCP Registry", href: "/registry" },
           { label: "Support matrix", href: "/integration-coverage" },
+          { label: "Self-serve signup", href: "/self-serve" },
           { label: "Signup offers", href: "/signup-offers" },
           { label: "Steps", href: "/onboarding-steps" },
           { label: "Use Cases & Playbooks", href: "/onboarding-playbooks" },
@@ -238,6 +239,7 @@ describe("AppSidebar", () => {
             label: "Tailscale OAuth migration",
             href: "/tailscale-oauth-migration",
           },
+          { label: "Secret backfills", href: "/secret-backfills" },
           {
             label: "Encryption transitions",
             href: "/encryption-transitions",
