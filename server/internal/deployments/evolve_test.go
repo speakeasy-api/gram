@@ -738,7 +738,17 @@ func TestDeploymentsService_Evolve_ComplexScenario(t *testing.T) {
 	}, io.NopCloser(bs2))
 	require.NoError(t, err, "upload second asset")
 
-	// Create initial deployment with first asset
+	bs3 := bytes.NewBuffer(testenv.ReadFixture(t, "fixtures/crm-valid.yaml"))
+	ares3, err := ti.assets.UploadOpenAPIv3(ctx, &agen.UploadOpenAPIv3Form{
+		ApikeyToken:      nil,
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+		ContentType:      "application/x-yaml",
+		ContentLength:    int64(bs3.Len()),
+	}, io.NopCloser(bs3))
+	require.NoError(t, err, "upload third asset")
+
+	// Create initial deployment with the first and third assets
 	initial, err := ti.service.Evolve(ctx, &gen.EvolvePayload{
 		ApikeyToken:      nil,
 		SessionToken:     nil,
@@ -750,16 +760,20 @@ func TestDeploymentsService_Evolve_ComplexScenario(t *testing.T) {
 				Name:    "doc-1",
 				Slug:    "doc-1",
 			},
+			{
+				AssetID: ares3.Asset.ID,
+				Name:    "doc-3",
+				Slug:    "doc-3",
+			},
 		},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
 	})
 	require.NoError(t, err, "create initial deployment")
-	require.Len(t, initial.Deployment.Openapiv3Assets, 1, "expected 1 asset in initial")
+	require.Len(t, initial.Deployment.Openapiv3Assets, 2, "expected 2 assets in initial")
 
-	// Evolve: add a second asset and keep the first
-
+	// Evolve in one call: add the second asset and exclude the third
 	evolved, err := ti.service.Evolve(ctx, &gen.EvolvePayload{
 		ApikeyToken:      nil,
 		SessionToken:     nil,
@@ -773,7 +787,7 @@ func TestDeploymentsService_Evolve_ComplexScenario(t *testing.T) {
 			},
 		},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
-		ExcludeOpenapiv3Assets: []string{},
+		ExcludeOpenapiv3Assets: []string{ares3.Asset.ID},
 		ExcludeFunctions:       []string{},
 	})
 	require.NoError(t, err, "evolve deployment with complex changes")

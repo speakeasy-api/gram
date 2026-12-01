@@ -33,6 +33,7 @@ func seedLegacyPackageInstall(t *testing.T, ctx context.Context, ti *testInstanc
 		PublisherProjectID:    uuid.MustParse(publisher.Deployment.ProjectID),
 		PublisherDeploymentID: uuid.MustParse(publisher.Deployment.ID),
 		ConsumerDeploymentID:  consumerID,
+		Deleted:               false,
 	})
 	require.Equal(t, int64(1), testenv.CountLegacyPackageInstalls(t, ctx, ti.conn, consumerID), "seeded deployment has the package install")
 

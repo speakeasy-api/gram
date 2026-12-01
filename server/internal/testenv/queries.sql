@@ -2857,11 +2857,14 @@ WHERE id = @id;
 -- Writes the rows the retired packages feature left behind: a package owned by
 -- publisher_project_id, a public 1.0.0 version that points at
 -- publisher_deployment_id, and an install of that version on
--- consumer_deployment_id. Nothing in the product reads these rows any more;
--- tests use them to prove that.
+-- consumer_deployment_id. deleted soft-deletes the package row. Nothing in the
+-- product reads these rows any more; tests use them to prove that.
 WITH package AS (
-  INSERT INTO packages (name, organization_id, project_id)
-  VALUES (@name, @organization_id, @publisher_project_id)
+  INSERT INTO packages (name, organization_id, project_id, deleted_at)
+  VALUES (
+    @name, @organization_id, @publisher_project_id,
+    CASE WHEN @deleted::boolean THEN clock_timestamp() END
+  )
   RETURNING id
 ),
 version AS (
@@ -2879,3 +2882,13 @@ FROM version;
 SELECT COUNT(*)
 FROM deployments_packages
 WHERE deployment_id = @deployment_id;
+
+-- name: InsertHTTPToolDefinitionFixture :exec
+-- A minimal GET tool with an empty object schema.
+INSERT INTO http_tool_definitions (
+  tool_urn, project_id, deployment_id, name, summary, description,
+  server_env_var, http_method, path, schema_version, schema
+) VALUES (
+  @tool_urn, @project_id, @deployment_id, @name, @name, @name,
+  'FIXTURE_SERVER_URL', 'GET', '/' || @name, '3.0.0', '{"type":"object"}'::jsonb
+);

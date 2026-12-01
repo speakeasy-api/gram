@@ -45,7 +45,6 @@ func TestCreateDeployment_OnlyFunctions(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		// No packages
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,

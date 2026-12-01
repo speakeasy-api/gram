@@ -3711,6 +3711,34 @@ func (q *Queries) InsertFunctionToolDefinitionFixture(ctx context.Context, arg I
 	return err
 }
 
+const insertHTTPToolDefinitionFixture = `-- name: InsertHTTPToolDefinitionFixture :exec
+INSERT INTO http_tool_definitions (
+  tool_urn, project_id, deployment_id, name, summary, description,
+  server_env_var, http_method, path, schema_version, schema
+) VALUES (
+  $1, $2, $3, $4, $4, $4,
+  'FIXTURE_SERVER_URL', 'GET', '/' || $4, '3.0.0', '{"type":"object"}'::jsonb
+)
+`
+
+type InsertHTTPToolDefinitionFixtureParams struct {
+	ToolUrn      urn.Tool
+	ProjectID    uuid.UUID
+	DeploymentID uuid.UUID
+	Name         string
+}
+
+// A minimal GET tool with an empty object schema.
+func (q *Queries) InsertHTTPToolDefinitionFixture(ctx context.Context, arg InsertHTTPToolDefinitionFixtureParams) error {
+	_, err := q.db.Exec(ctx, insertHTTPToolDefinitionFixture,
+		arg.ToolUrn,
+		arg.ProjectID,
+		arg.DeploymentID,
+		arg.Name,
+	)
+	return err
+}
+
 const insertKillswitchPrescriptionFixture = `-- name: InsertKillswitchPrescriptionFixture :exec
 WITH fixture_clock AS (
   SELECT clock_timestamp() - INTERVAL '1 hour' AS active_since
@@ -4118,13 +4146,16 @@ func (q *Queries) InsertUserFixture(ctx context.Context, arg InsertUserFixturePa
 
 const installLegacyPackageFixture = `-- name: InstallLegacyPackageFixture :exec
 WITH package AS (
-  INSERT INTO packages (name, organization_id, project_id)
-  VALUES ($2, $3, $4)
+  INSERT INTO packages (name, organization_id, project_id, deleted_at)
+  VALUES (
+    $2, $3, $4,
+    CASE WHEN $5::boolean THEN clock_timestamp() END
+  )
   RETURNING id
 ),
 version AS (
   INSERT INTO package_versions (package_id, deployment_id, visibility, major, minor, patch)
-  SELECT package.id, $5, 'public', 1, 0, 0
+  SELECT package.id, $6, 'public', 1, 0, 0
   FROM package
   RETURNING id, package_id
 )
@@ -4138,20 +4169,22 @@ type InstallLegacyPackageFixtureParams struct {
 	Name                  string
 	OrganizationID        string
 	PublisherProjectID    uuid.UUID
+	Deleted               bool
 	PublisherDeploymentID uuid.UUID
 }
 
 // Writes the rows the retired packages feature left behind: a package owned by
 // publisher_project_id, a public 1.0.0 version that points at
 // publisher_deployment_id, and an install of that version on
-// consumer_deployment_id. Nothing in the product reads these rows any more;
-// tests use them to prove that.
+// consumer_deployment_id. deleted soft-deletes the package row. Nothing in the
+// product reads these rows any more; tests use them to prove that.
 func (q *Queries) InstallLegacyPackageFixture(ctx context.Context, arg InstallLegacyPackageFixtureParams) error {
 	_, err := q.db.Exec(ctx, installLegacyPackageFixture,
 		arg.ConsumerDeploymentID,
 		arg.Name,
 		arg.OrganizationID,
 		arg.PublisherProjectID,
+		arg.Deleted,
 		arg.PublisherDeploymentID,
 	)
 	return err

@@ -121,9 +121,10 @@ WHERE project_id = $2
   AND toolset_version = $4
   AND entry_key LIKE 'tools:%'
   AND (cardinality($5::text[]) = 0 OR tags @> $5)
+  AND entry_key = ANY($6::text[])
   AND deleted IS FALSE
 ORDER BY embedding_1536 <=> $1
-LIMIT $6
+LIMIT $7
 `
 
 type SearchToolsetToolEmbeddingsAllTagsMatchParams struct {
@@ -132,6 +133,7 @@ type SearchToolsetToolEmbeddingsAllTagsMatchParams struct {
 	ToolsetID          uuid.UUID
 	ToolsetVersion     int64
 	Tags               []string
+	ToolUrns           []string
 	ResultLimit        int32
 }
 
@@ -156,6 +158,7 @@ func (q *Queries) SearchToolsetToolEmbeddingsAllTagsMatch(ctx context.Context, a
 		arg.ToolsetID,
 		arg.ToolsetVersion,
 		arg.Tags,
+		arg.ToolUrns,
 		arg.ResultLimit,
 	)
 	if err != nil {
@@ -208,6 +211,7 @@ WITH candidates AS MATERIALIZED (
     AND toolset_version = $5
     AND entry_key LIKE 'tools:%'
     AND (cardinality($6::text[]) = 0 OR tags @> $6)
+    AND entry_key = ANY($7::text[])
     AND deleted IS FALSE
 )
 SELECT
@@ -234,6 +238,7 @@ type SearchToolsetToolEmbeddingsAllTagsMatchExactParams struct {
 	ToolsetID          uuid.UUID
 	ToolsetVersion     int64
 	Tags               []string
+	ToolUrns           []string
 }
 
 type SearchToolsetToolEmbeddingsAllTagsMatchExactRow struct {
@@ -258,6 +263,7 @@ func (q *Queries) SearchToolsetToolEmbeddingsAllTagsMatchExact(ctx context.Conte
 		arg.ToolsetID,
 		arg.ToolsetVersion,
 		arg.Tags,
+		arg.ToolUrns,
 	)
 	if err != nil {
 		return nil, err
@@ -308,9 +314,10 @@ WHERE project_id = $2
   AND toolset_version = $4
   AND entry_key LIKE 'tools:%'
   AND (cardinality($5::text[]) = 0 OR tags && $5::text[])
+  AND entry_key = ANY($6::text[])
   AND deleted IS FALSE
 ORDER BY embedding_1536 <=> $1
-LIMIT $6
+LIMIT $7
 `
 
 type SearchToolsetToolEmbeddingsAnyTagsMatchParams struct {
@@ -319,6 +326,7 @@ type SearchToolsetToolEmbeddingsAnyTagsMatchParams struct {
 	ToolsetID          uuid.UUID
 	ToolsetVersion     int64
 	Tags               []string
+	ToolUrns           []string
 	ResultLimit        int32
 }
 
@@ -336,6 +344,9 @@ type SearchToolsetToolEmbeddingsAnyTagsMatchRow struct {
 	Similarity     float64
 }
 
+// tool_urns holds the tools that resolve in the toolset now. An index built for
+// an older deployment can hold entries for tools that no longer resolve, and
+// filtering before LIMIT keeps those from taking result slots.
 func (q *Queries) SearchToolsetToolEmbeddingsAnyTagsMatch(ctx context.Context, arg SearchToolsetToolEmbeddingsAnyTagsMatchParams) ([]SearchToolsetToolEmbeddingsAnyTagsMatchRow, error) {
 	rows, err := q.db.Query(ctx, searchToolsetToolEmbeddingsAnyTagsMatch,
 		arg.QueryEmbedding1536,
@@ -343,6 +354,7 @@ func (q *Queries) SearchToolsetToolEmbeddingsAnyTagsMatch(ctx context.Context, a
 		arg.ToolsetID,
 		arg.ToolsetVersion,
 		arg.Tags,
+		arg.ToolUrns,
 		arg.ResultLimit,
 	)
 	if err != nil {
@@ -395,6 +407,7 @@ WITH candidates AS MATERIALIZED (
     AND toolset_version = $5
     AND entry_key LIKE 'tools:%'
     AND (cardinality($6::text[]) = 0 OR tags && $6::text[])
+    AND entry_key = ANY($7::text[])
     AND deleted IS FALSE
 )
 SELECT
@@ -421,6 +434,7 @@ type SearchToolsetToolEmbeddingsAnyTagsMatchExactParams struct {
 	ToolsetID          uuid.UUID
 	ToolsetVersion     int64
 	Tags               []string
+	ToolUrns           []string
 }
 
 type SearchToolsetToolEmbeddingsAnyTagsMatchExactRow struct {
@@ -445,6 +459,7 @@ func (q *Queries) SearchToolsetToolEmbeddingsAnyTagsMatchExact(ctx context.Conte
 		arg.ToolsetID,
 		arg.ToolsetVersion,
 		arg.Tags,
+		arg.ToolUrns,
 	)
 	if err != nil {
 		return nil, err

@@ -83,6 +83,7 @@ func seedSummaryPackageTool(t *testing.T, ctx context.Context, ti *testInstance,
 		PublisherProjectID:    publisherProjectID,
 		PublisherDeploymentID: publisherDeploymentID,
 		ConsumerDeploymentID:  consumerDeploymentID,
+		Deleted:               false,
 	})
 }
 

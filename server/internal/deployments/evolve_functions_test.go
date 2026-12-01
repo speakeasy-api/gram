@@ -44,7 +44,6 @@ func TestEvolve_ReplaceFunctions(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		// No packages
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
 	})
@@ -79,7 +78,6 @@ func TestEvolve_ReplaceFunctions(t *testing.T) {
 				Runtime: "python:3.12",
 			},
 		},
-		// Still no packages
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{jsRes.Asset.ID}, // Remove JS functions
 	})

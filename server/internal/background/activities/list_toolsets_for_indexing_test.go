@@ -95,6 +95,7 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		PublisherProjectID:    packageProject.ID,
 		PublisherDeploymentID: packageDeploymentID,
 		ConsumerDeploymentID:  deploymentID,
+		Deleted:               false,
 	})
 	createMCPToolset(t, db, organizationID, project.ID, "package", []urn.Tool{packageToolURN})
 	createMCPToolset(t, db, organizationID, project.ID, "dangling", []urn.Tool{

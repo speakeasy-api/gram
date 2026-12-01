@@ -138,6 +138,7 @@ func TestDeploymentsService_GetDeployment_IgnoresLegacyPackageInstall(t *testing
 		PublisherProjectID:    uuid.MustParse(publisher.Deployment.ProjectID),
 		PublisherDeploymentID: uuid.MustParse(publisher.Deployment.ID),
 		ConsumerDeploymentID:  uuid.MustParse(consumer.Deployment.ID),
+		Deleted:               false,
 	})
 
 	result, err := ti.service.GetDeployment(ctx, &gen.GetDeploymentPayload{

@@ -266,12 +266,18 @@ func TestSearchToolsetTools_FilteredHNSWScanFindsToolsetRows(t *testing.T) {
 		require.NoError(t, err)
 	}
 
+	targetTools := []*types.Tool{searchTestHTTPTool("tools:customers-list")}
+	for i := range 500 {
+		targetTools = append(targetTools, searchTestHTTPTool(fmt.Sprintf("tools:target-%d", i)))
+	}
+
 	approximateMatches, err := queries.SearchToolsetToolEmbeddingsAnyTagsMatch(ctx, repo.SearchToolsetToolEmbeddingsAnyTagsMatchParams{
 		QueryEmbedding1536: pgvector_go.NewVector(queryVector),
 		ProjectID:          projectID,
 		ToolsetID:          targetToolsetID,
 		ToolsetVersion:     1,
 		Tags:               []string{},
+		ToolUrns:           resolvedToolURNs(targetTools),
 		ResultLimit:        1,
 	})
 	require.NoError(t, err)
@@ -300,6 +306,7 @@ func TestSearchToolsetTools_FilteredHNSWScanFindsToolsetRows(t *testing.T) {
 		ProjectID:      projectID.String(),
 		OrganizationID: organizationID,
 		ToolsetVersion: 1,
+		Tools:          targetTools,
 	}
 	matches, err := store.SearchToolsetTools(ctx, toolset, SearchToolsOptions{
 		Query:     "list customers",
@@ -331,4 +338,92 @@ func TestSearchToolsetTools_FilteredHNSWScanFindsToolsetRows(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, allTagsMatches, 1)
 	require.Equal(t, "customers_list", allTagsMatches[0].ToolName)
+}
+
+// searchTestHTTPTool is an HTTP tool that resolves to urn, enough for the
+// search to treat its index entry as live.
+func searchTestHTTPTool(urn string) *types.Tool {
+	return &types.Tool{
+		HTTPToolDefinition: &types.HTTPToolDefinition{
+			ToolUrn: urn,
+			Name:    strings.TrimPrefix(urn, "tools:"),
+		},
+	}
+}
+
+func TestSearchToolsetTools_SkipsEntriesForToolsThatNoLongerResolve(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, projectID, organizationID := newVectorSearchTestDatabase(t)
+	queries := repo.New(conn)
+	toolsetID := uuid.New()
+
+	insert := func(entryKey string, vector []float32) {
+		t.Helper()
+		_, err := queries.InsertToolsetEmbedding(ctx, repo.InsertToolsetEmbeddingParams{
+			ProjectID:      projectID,
+			ToolsetID:      toolsetID,
+			ToolsetVersion: 1,
+			EntryKey:       entryKey,
+			EmbeddingModel: defaultEmbeddingModel,
+			Embedding1536:  pgvector_go.NewVector(vector),
+			Payload:        []byte(fmt.Sprintf(`{"name":%q}`, strings.TrimPrefix(entryKey, "tools:"))),
+			Tags:           []string{"source:http"},
+		})
+		require.NoError(t, err)
+	}
+
+	queryVector := make([]float32, 1536)
+	queryVector[0] = 1
+
+	// Entries for tools from a package that no longer resolves. They match the
+	// query exactly, so an unfiltered search ranks them first.
+	for i := range 10 {
+		insert(fmt.Sprintf("tools:http:vendor:stale_%d", i), queryVector)
+	}
+
+	ownTools := make([]*types.Tool, 0, 8)
+	for i := range 8 {
+		ownVector := make([]float32, 1536)
+		ownVector[0] = 0.7
+		ownVector[1] = 0.3
+		urn := fmt.Sprintf("tools:http:own:op_%d", i)
+		insert(urn, ownVector)
+		ownTools = append(ownTools, searchTestHTTPTool(urn))
+	}
+
+	client := &embeddingCompletionClientMock{}
+	client.On("CreateEmbeddings", mock.Anything, organizationID, defaultEmbeddingModel, []string{"find tools"}).
+		Return([][]float32{queryVector}, nil).
+		Twice()
+	t.Cleanup(func() { client.AssertExpectations(t) })
+
+	store := NewToolsetVectorStore(
+		testenv.NewLogger(t),
+		testenv.NewTracerProvider(t),
+		conn,
+		client,
+	)
+	toolset := types.Toolset{
+		ID:             toolsetID.String(),
+		ProjectID:      projectID.String(),
+		OrganizationID: organizationID,
+		ToolsetVersion: 1,
+		Tools:          ownTools,
+	}
+
+	for _, mode := range []MatchMode{MatchModeAny, MatchModeAll} {
+		matches, err := store.SearchToolsetTools(ctx, toolset, SearchToolsOptions{
+			Query:     "find tools",
+			Tags:      nil,
+			MatchMode: mode,
+			Limit:     5,
+		})
+		require.NoError(t, err)
+		require.Len(t, matches, 5, "match mode %s", mode)
+		for _, match := range matches {
+			require.True(t, strings.HasPrefix(match.ToolURN, "tools:http:own:"), "match mode %s returned %s", mode, match.ToolURN)
+		}
+	}
 }
