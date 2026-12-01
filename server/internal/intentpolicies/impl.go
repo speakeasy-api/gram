@@ -44,21 +44,20 @@ import (
 
 // Service implements the intentPolicies Goa service.
 type Service struct {
-	tracer      trace.Tracer
-	logger      *slog.Logger
-	db          *pgxpool.Pool
-	auth        *auth.Auth
-	authz       *authz.Engine
-	features    feature.Provider
-	chatWriter  *chat.ChatMessageWriter
-	completion  openrouter.CompletionClient
-	jev         *intentpolicy.JevEvaluator
-	guardrail   intentpolicy.Guardrail
-	engine      *intentpolicy.Engine
-	results     gcp.Publisher[*intentpolicyv1.Assessment]
-	transcripts gcp.Publisher[*intentpolicyv1.TranscriptMessage]
-	redactor    intentpolicy.Redactor
-	now         func() time.Time
+	tracer     trace.Tracer
+	logger     *slog.Logger
+	db         *pgxpool.Pool
+	auth       *auth.Auth
+	authz      *authz.Engine
+	features   feature.Provider
+	chatWriter *chat.ChatMessageWriter
+	completion openrouter.CompletionClient
+	jev        *intentpolicy.JevEvaluator
+	guardrail  intentpolicy.Guardrail
+	engine     *intentpolicy.Engine
+	results    gcp.Publisher[*intentpolicyv1.Assessment]
+	redactor   intentpolicy.Redactor
+	now        func() time.Time
 }
 
 var _ gen.Service = (*Service)(nil)
@@ -66,8 +65,8 @@ var _ gen.Auther = (*Service)(nil)
 
 // NewService builds the service. jevClassifier should be pinned to
 // intentpolicy.JevModel, or classifier.Noop when no key is configured. results
-// receives one event per assessed call and transcripts one per message of the
-// analyzed generation, masked by redactor; a nil publisher publishes nothing.
+// receives one event per assessed call, with arguments and carrying-message
+// text masked by redactor; nil publishes nothing.
 func NewService(
 	logger *slog.Logger,
 	tracerProvider trace.TracerProvider,
@@ -79,7 +78,6 @@ func NewService(
 	completion openrouter.CompletionClient,
 	jevClassifier classifier.Classifier,
 	results gcp.Publisher[*intentpolicyv1.Assessment],
-	transcripts gcp.Publisher[*intentpolicyv1.TranscriptMessage],
 	redactor intentpolicy.Redactor,
 ) (*Service, error) {
 	logger = logger.With(attr.SlogComponent("intentpolicies.api"))
@@ -89,21 +87,20 @@ func NewService(
 		return nil, fmt.Errorf("compile intent guardrail: %w", err)
 	}
 	return &Service{
-		tracer:      tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/intentpolicies"),
-		logger:      logger,
-		db:          db,
-		auth:        auth.New(logger, db, sessions, authzEngine),
-		authz:       authzEngine,
-		features:    features,
-		chatWriter:  chatWriter,
-		completion:  completion,
-		jev:         intentpolicy.NewJevEvaluator(jevClassifier),
-		guardrail:   guardrail,
-		engine:      engine,
-		results:     results,
-		transcripts: transcripts,
-		redactor:    redactor,
-		now:         time.Now,
+		tracer:     tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/intentpolicies"),
+		logger:     logger,
+		db:         db,
+		auth:       auth.New(logger, db, sessions, authzEngine),
+		authz:      authzEngine,
+		features:   features,
+		chatWriter: chatWriter,
+		completion: completion,
+		jev:        intentpolicy.NewJevEvaluator(jevClassifier),
+		guardrail:  guardrail,
+		engine:     engine,
+		results:    results,
+		redactor:   redactor,
+		now:        time.Now,
 	}, nil
 }
 
@@ -215,7 +212,6 @@ func (s *Service) AnalyzeSession(ctx context.Context, payload *gen.AnalyzeSessio
 			Role:       row.Role,
 			ToolCalls:  row.ToolCalls,
 			Content:    row.Content,
-			ToolCallID: conv.FromPGTextOrEmpty[string](row.ToolCallID),
 			Model:      conv.FromPGTextOrEmpty[string](row.Model),
 			CreatedAt:  row.CreatedAt.Time,
 		})
@@ -233,8 +229,7 @@ func (s *Service) AnalyzeSession(ctx context.Context, payload *gen.AnalyzeSessio
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "analyze session").LogError(ctx, logger)
 	}
-	// Windowed analyses of one session share a transcript; the first window exports it.
-	s.publishResults(ctx, logger, authCtx, chatID, *generation, requestedAt, analysis, messages, payload.Offset == 0)
+	s.publishResults(ctx, logger, authCtx, *generation, requestedAt, analysis, messages)
 	return buildAnalysisView(chatID, *generation, analysis), nil
 }
 
@@ -242,12 +237,10 @@ func (s *Service) AnalyzeSession(ctx context.Context, payload *gen.AnalyzeSessio
 const publishTimeout = 30 * time.Second
 
 // publishResults publishes one event per assessment without delaying the
-// response. When transcript is set it also exports the analyzed generation's
-// messages; masking and publishing them happen in the background. Failures
-// are logged and never fail the analysis.
-func (s *Service) publishResults(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, chatID uuid.UUID, generation int32, requestedAt time.Time, analysis intentpolicy.Analysis, messages []intentpolicy.MessageRow, transcript bool) {
-	exportTranscript := transcript && s.transcripts != nil && len(messages) > 0
-	if s.results == nil || (len(analysis.Assessments) == 0 && !exportTranscript) {
+// response: masking the arguments and carrying-message text, and publishing,
+// happen in the background. Failures are logged and never fail the analysis.
+func (s *Service) publishResults(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, generation int32, requestedAt time.Time, analysis intentpolicy.Analysis, messages []intentpolicy.MessageRow) {
+	if s.results == nil || len(analysis.Assessments) == 0 {
 		return
 	}
 	analysisID, err := uuid.NewV7()
@@ -268,26 +261,19 @@ func (s *Service) publishResults(ctx context.Context, logger *slog.Logger, authC
 	}
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
-	pending := make([]gcp.PublishResult, 0, len(analysis.Assessments))
-	for _, a := range analysis.Assessments {
-		pending = append(pending, s.results.Publish(pubCtx, intentpolicy.Record(rc, analysis.Guardrail, a)))
-	}
 	go func() {
 		defer cancel()
+		masker := intentpolicy.NewContentMasker(s.redactor, messages)
+		pending := make([]gcp.PublishResult, 0, len(analysis.Assessments))
+		for _, a := range analysis.Assessments {
+			r := intentpolicy.Record(rc, analysis.Guardrail, a)
+			if err := masker.Attach(pubCtx, r, a); err != nil {
+				logger.WarnContext(pubCtx, "mask intent assessments", attr.SlogError(err))
+				break
+			}
+			pending = append(pending, s.results.Publish(pubCtx, r))
+		}
 		settle(pubCtx, logger, "intent assessments", pending)
-		if !exportTranscript {
-			return
-		}
-		records, err := intentpolicy.TranscriptRecords(pubCtx, s.redactor, rc, chatID, messages)
-		if err != nil {
-			logger.WarnContext(pubCtx, "export intent transcript", attr.SlogError(err))
-			return
-		}
-		published := make([]gcp.PublishResult, 0, len(records))
-		for _, r := range records {
-			published = append(published, s.transcripts.Publish(pubCtx, r))
-		}
-		settle(pubCtx, logger, "intent transcript messages", published)
 	}()
 }
 

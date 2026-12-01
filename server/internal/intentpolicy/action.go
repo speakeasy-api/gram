@@ -13,7 +13,7 @@ import (
 )
 
 // MessageRow is the subset of a stored chat message needed to extract calls
-// and export the transcript.
+// and export the text of the messages that carried them.
 type MessageRow struct {
 	// ID is the message id.
 	ID uuid.UUID
@@ -32,9 +32,6 @@ type MessageRow struct {
 
 	// Content is the stored message text.
 	Content string
-
-	// ToolCallID is the call a tool result answers.
-	ToolCallID string
 
 	// Model is the model that produced an assistant message, when recorded.
 	Model string

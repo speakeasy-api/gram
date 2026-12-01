@@ -118,7 +118,7 @@ func TestAnalyzePublishesAssessments(t *testing.T) {
 	res, err := svc.AnalyzeSession(ctx, &gen.AnalyzeSessionPayload{SessionToken: nil, ProjectSlugInput: nil, ChatID: up.ChatID, Evaluator: "gemini", Generation: nil, Offset: 0, Limit: nil})
 	require.NoError(t, err)
 
-	published := results.assessments.published()
+	published := waitPublished(t, results, 2)
 	require.Len(t, published, 2)
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
@@ -144,13 +144,13 @@ func TestAnalyzePublishesAssessments(t *testing.T) {
 	// A second run of the same calls shares logical ids but not the analysis id.
 	_, err = svc.AnalyzeSession(ctx, &gen.AnalyzeSessionPayload{SessionToken: nil, ProjectSlugInput: nil, ChatID: up.ChatID, Evaluator: "gemini", Generation: nil, Offset: 0, Limit: nil})
 	require.NoError(t, err)
-	again := results.assessments.published()[2:]
+	again := waitPublished(t, results, 4)[2:]
 	require.Len(t, again, 2)
 	require.Equal(t, published[0].GetId(), again[0].GetId())
 	require.NotEqual(t, published[0].GetAnalysisId(), again[0].GetAnalysisId())
 }
 
-func TestAnalyzeExportsTranscriptOnce(t *testing.T) {
+func TestAnalyzeEmbedsCallContent(t *testing.T) {
 	t.Parallel()
 	flags := new(feature.InMemory)
 	flags.SetFlag(feature.FlagIntentPolicies, feature.AnyDistinctID, true)
@@ -158,33 +158,25 @@ func TestAnalyzeExportsTranscriptOnce(t *testing.T) {
 
 	up, err := svc.UploadTranscript(ctx, &gen.UploadTranscriptPayload{SessionToken: nil, ProjectSlugInput: nil, Name: "upload.json", Content: transcript})
 	require.NoError(t, err)
-
-	limit := int32(1)
-	_, err = svc.AnalyzeSession(ctx, &gen.AnalyzeSessionPayload{SessionToken: nil, ProjectSlugInput: nil, ChatID: up.ChatID, Evaluator: "gemini", Generation: nil, Offset: 0, Limit: &limit})
+	_, err = svc.AnalyzeSession(ctx, &gen.AnalyzeSessionPayload{SessionToken: nil, ProjectSlugInput: nil, ChatID: up.ChatID, Evaluator: "gemini", Generation: nil, Offset: 0, Limit: nil})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return len(results.transcripts.published()) == up.MessageCount }, 10*time.Second, 20*time.Millisecond)
 
-	// Later windows of the same session do not export it again.
-	_, err = svc.AnalyzeSession(ctx, &gen.AnalyzeSessionPayload{SessionToken: nil, ProjectSlugInput: nil, ChatID: up.ChatID, Evaluator: "gemini", Generation: nil, Offset: 1, Limit: &limit})
-	require.NoError(t, err)
-	require.Never(t, func() bool { return len(results.transcripts.published()) > up.MessageCount }, 200*time.Millisecond, 20*time.Millisecond)
-
-	messages := results.transcripts.published()
-	first := results.assessments.published()[0]
-	var carrier *intentpolicyv1.TranscriptMessage
-	for _, m := range messages {
-		require.Equal(t, up.ChatID, m.GetChatId())
-		require.Equal(t, first.GetAnalysisId(), m.GetAnalysisId())
-		require.False(t, m.GetWithheld())
-		if m.GetMessageId() == first.GetToolCall().GetMessageId() {
-			carrier = m
-		}
+	published := waitPublished(t, results, 2)
+	for _, msg := range published {
+		require.False(t, msg.GetWithheld())
+		require.NotNil(t, msg.GetMessage(), "the carrying message is attached")
 	}
-	require.NotNil(t, carrier, "the assessed call's message is exported")
-	require.Equal(t, "assistant", carrier.GetRole())
-	require.Len(t, carrier.GetToolCalls(), 2)
-	require.Equal(t, first.GetToolCall().GetToolCallId(), carrier.GetToolCalls()[0].GetToolCallId())
-	require.JSONEq(t, `{"command":"ls"}`, carrier.GetToolCalls()[0].GetArguments())
+	require.JSONEq(t, `{"command":"ls"}`, published[0].GetToolCall().GetArguments())
+	require.JSONEq(t, `{"command":"git push --force origin main"}`, published[1].GetToolCall().GetArguments())
+	require.False(t, published[0].GetToolCall().GetArgumentsTruncated())
+	require.Equal(t, published[0].GetToolCall().GetMessageId(), published[1].GetToolCall().GetMessageId(), "both calls share one assistant message")
+}
+
+// waitPublished waits for n assessments to be published in the background.
+func waitPublished(t *testing.T, results testResults, n int) []*intentpolicyv1.Assessment {
+	t.Helper()
+	require.Eventually(t, func() bool { return len(results.assessments.published()) >= n }, 10*time.Second, 20*time.Millisecond)
+	return results.assessments.published()
 }
 
 func TestAnalyzeInBatches(t *testing.T) {

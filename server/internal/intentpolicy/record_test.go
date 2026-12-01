@@ -120,6 +120,10 @@ func TestRecordEncodesThroughLakeBinding(t *testing.T) {
 	require.Equal(t, "m1", value("__pubsub", "message_id").String())
 	_, ok := f.Schema().Lookup("tool_call", "arguments_sha256")
 	require.False(t, ok, "no argument digest is stored")
+	for _, path := range [][]string{{"tool_call", "arguments"}, {"message", "content"}, {"redacted"}, {"withheld"}} {
+		_, ok = f.Schema().Lookup(path...)
+		require.True(t, ok, "column %v exists", path)
+	}
 }
 
 func sampleRecord(t *testing.T) *intentpolicyv1.Assessment {

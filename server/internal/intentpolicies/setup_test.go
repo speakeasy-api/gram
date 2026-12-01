@@ -138,7 +138,6 @@ func (p *recordingPublisher[M]) published() []M {
 // testResults holds what a test service published.
 type testResults struct {
 	assessments *recordingPublisher[*intentpolicyv1.Assessment]
-	transcripts *recordingPublisher[*intentpolicyv1.TranscriptMessage]
 }
 
 func newTestServiceWithResults(t *testing.T, jev classifier.Classifier, flags feature.Provider) (context.Context, *intentpolicies.Service, testResults) {
@@ -164,12 +163,11 @@ func newTestServiceWithResults(t *testing.T, jev classifier.Classifier, flags fe
 
 	results := testResults{
 		assessments: &recordingPublisher[*intentpolicyv1.Assessment]{mu: sync.Mutex{}, messages: nil},
-		transcripts: &recordingPublisher[*intentpolicyv1.TranscriptMessage]{mu: sync.Mutex{}, messages: nil},
 	}
 	writer, shutdown := chat.NewChatMessageWriter(logger, conn, nil)
 	t.Cleanup(func() { _ = shutdown(context.Background()) })
 
-	svc, err := intentpolicies.NewService(logger, tracerProvider, conn, sessionManager, authzEngine, flags, writer, geminiStub{CompletionClient: nil, body: geminiBenign}, jev, results.assessments, results.transcripts, chatredact.New())
+	svc, err := intentpolicies.NewService(logger, tracerProvider, conn, sessionManager, authzEngine, flags, writer, geminiStub{CompletionClient: nil, body: geminiBenign}, jev, results.assessments, chatredact.New())
 	require.NoError(t, err)
 	return ctx, svc, results
 }

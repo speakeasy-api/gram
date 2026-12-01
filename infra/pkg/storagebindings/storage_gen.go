@@ -62,20 +62,30 @@ var schemaGramIntentpolicyV1LakePrimary = parquet_go.NewSchema("gram.intentpolic
 		"rank":         parquet_go.Optional(parquet_go.Int(32)),
 		"rationale":    parquet_go.Optional(parquet_go.String()),
 	}),
+	"message": parquet_go.Optional(parquet_go.Group{
+		"__present":         parquet_go.Leaf(parquet_go.BooleanType),
+		"content":           parquet_go.Optional(parquet_go.String()),
+		"content_bytes":     parquet_go.Optional(parquet_go.Int(64)),
+		"content_truncated": parquet_go.Optional(parquet_go.Leaf(parquet_go.BooleanType)),
+		"model":             parquet_go.Optional(parquet_go.String()),
+	}),
 	"organization_id": parquet_go.Optional(parquet_go.String()),
 	"project_id":      parquet_go.Optional(parquet_go.String()),
+	"redacted":        parquet_go.Optional(parquet_go.Leaf(parquet_go.BooleanType)),
 	"tool_call": parquet_go.Optional(parquet_go.Group{
-		"__present":       parquet_go.Leaf(parquet_go.BooleanType),
-		"arguments_bytes": parquet_go.Optional(parquet_go.Int(64)),
-		"chat_id":         parquet_go.Optional(parquet_go.String()),
-		"generation":      parquet_go.Optional(parquet_go.Int(32)),
-		"mcp_function":    parquet_go.Optional(parquet_go.String()),
-		"mcp_server":      parquet_go.Optional(parquet_go.String()),
-		"message_id":      parquet_go.Optional(parquet_go.String()),
-		"occurred_at":     parquet_go.Optional(parquet_go.String()),
-		"sequence":        parquet_go.Optional(parquet_go.Int(64)),
-		"tool_call_id":    parquet_go.Optional(parquet_go.String()),
-		"tool_name":       parquet_go.Optional(parquet_go.String()),
+		"__present":           parquet_go.Leaf(parquet_go.BooleanType),
+		"arguments":           parquet_go.Optional(parquet_go.String()),
+		"arguments_bytes":     parquet_go.Optional(parquet_go.Int(64)),
+		"arguments_truncated": parquet_go.Optional(parquet_go.Leaf(parquet_go.BooleanType)),
+		"chat_id":             parquet_go.Optional(parquet_go.String()),
+		"generation":          parquet_go.Optional(parquet_go.Int(32)),
+		"mcp_function":        parquet_go.Optional(parquet_go.String()),
+		"mcp_server":          parquet_go.Optional(parquet_go.String()),
+		"message_id":          parquet_go.Optional(parquet_go.String()),
+		"occurred_at":         parquet_go.Optional(parquet_go.String()),
+		"sequence":            parquet_go.Optional(parquet_go.Int(64)),
+		"tool_call_id":        parquet_go.Optional(parquet_go.String()),
+		"tool_name":           parquet_go.Optional(parquet_go.String()),
 	}),
 	"trigger_kind": parquet_go.Optional(parquet_go.String()),
 	"usage": parquet_go.Optional(parquet_go.Group{
@@ -85,6 +95,7 @@ var schemaGramIntentpolicyV1LakePrimary = parquet_go.NewSchema("gram.intentpolic
 		"latency_ms":    parquet_go.Optional(parquet_go.Int(64)),
 		"output_tokens": parquet_go.Optional(parquet_go.Int(64)),
 	}),
+	"withheld": parquet_go.Optional(parquet_go.Leaf(parquet_go.BooleanType)),
 })
 
 // GramIntentpolicyV1LakePrimary returns the generated storage binding for gram.intentpolicy.v1.LakePrimary.
@@ -93,7 +104,7 @@ func GramIntentpolicyV1LakePrimary() storage.Definition {
 		Marker: &v1.LakePrimary{}, Payload: &v1.Assessment{},
 		ProtoName: "gram.intentpolicy.v1.LakePrimary", SubscriptionID: "gram-intentpolicy-v1-lake-primary", TopicID: "gram-intentpolicy-v1-assessment", Bucket: "lake",
 		Partitioning:       v11.StoragePartitioning_STORAGE_PARTITIONING_HIVE_DAILY,
-		PartitionAttribute: "", PartitionKeys: []string{}, Schema: schemaGramIntentpolicyV1LakePrimary, Fingerprint: "7d994d28c3ddd97f71d4a68e93b43b315a07b3da0fa5c1f23d1202c231ac1374",
+		PartitionAttribute: "", PartitionKeys: []string{}, Schema: schemaGramIntentpolicyV1LakePrimary, Fingerprint: "4a7ed7c16f9454abc0ba84f80473fe6e74956b70556e072ad78332fcb5364a7d",
 		Decode: func(data []byte, meta storage.Metadata) (parquet_go.Row, error) {
 			m := &v1.Assessment{}
 			if err := proto.Unmarshal(data, m); err != nil {
@@ -106,7 +117,7 @@ func GramIntentpolicyV1LakePrimary() storage.Definition {
 
 // EncodeGramIntentpolicyV1LakePrimary maps typed protobuf accessors to explicit Parquet levels.
 func EncodeGramIntentpolicyV1LakePrimary(m *v1.Assessment, meta storage.Metadata) parquet_go.Row {
-	var columns [57][]parquet_go.Value
+	var columns [66][]parquet_go.Value
 
 	columns[0] = append(columns[0], parquet_go.ByteArrayValue([]byte(meta.MessageID)).Level(0, 0, 0))
 
@@ -385,393 +396,192 @@ func EncodeGramIntentpolicyV1LakePrimary(m *v1.Assessment, meta storage.Metadata
 		}
 	}
 
-	if m.HasOrganizationId() {
-		columns[38] = append(columns[38], parquet_go.ByteArrayValue([]byte(m.GetOrganizationId())).Level(0, 1, 38))
-	} else {
-		columns[38] = append(columns[38], parquet_go.NullValue().Level(0, 0, 38))
-	}
+	if m.HasMessage() {
+		columns[38] = append(columns[38], parquet_go.BooleanValue(true).Level(0, 1, 38))
 
-	if m.HasProjectId() {
-		columns[39] = append(columns[39], parquet_go.ByteArrayValue([]byte(m.GetProjectId())).Level(0, 1, 39))
-	} else {
-		columns[39] = append(columns[39], parquet_go.NullValue().Level(0, 0, 39))
-	}
+		if m.GetMessage().HasContent() {
+			columns[39] = append(columns[39], parquet_go.ByteArrayValue([]byte(m.GetMessage().GetContent())).Level(0, 2, 39))
+		} else {
+			columns[39] = append(columns[39], parquet_go.NullValue().Level(0, 1, 39))
+		}
 
-	if m.HasToolCall() {
-		columns[40] = append(columns[40], parquet_go.BooleanValue(true).Level(0, 1, 40))
+		if m.GetMessage().HasContentBytes() {
+			columns[40] = append(columns[40], parquet_go.Int64Value(int64(m.GetMessage().GetContentBytes())).Level(0, 2, 40))
+		} else {
+			columns[40] = append(columns[40], parquet_go.NullValue().Level(0, 1, 40))
+		}
 
-		if m.GetToolCall().HasArgumentsBytes() {
-			columns[41] = append(columns[41], parquet_go.Int64Value(int64(m.GetToolCall().GetArgumentsBytes())).Level(0, 2, 41))
+		if m.GetMessage().HasContentTruncated() {
+			columns[41] = append(columns[41], parquet_go.BooleanValue(m.GetMessage().GetContentTruncated()).Level(0, 2, 41))
 		} else {
 			columns[41] = append(columns[41], parquet_go.NullValue().Level(0, 1, 41))
 		}
 
-		if m.GetToolCall().HasChatId() {
-			columns[42] = append(columns[42], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetChatId())).Level(0, 2, 42))
+		if m.GetMessage().HasModel() {
+			columns[42] = append(columns[42], parquet_go.ByteArrayValue([]byte(m.GetMessage().GetModel())).Level(0, 2, 42))
 		} else {
 			columns[42] = append(columns[42], parquet_go.NullValue().Level(0, 1, 42))
 		}
+	} else {
+		columns[38] = append(columns[38], parquet_go.NullValue().Level(0, 0, 38))
+		columns[39] = append(columns[39], parquet_go.NullValue().Level(0, 0, 39))
+		columns[40] = append(columns[40], parquet_go.NullValue().Level(0, 0, 40))
+		columns[41] = append(columns[41], parquet_go.NullValue().Level(0, 0, 41))
+		columns[42] = append(columns[42], parquet_go.NullValue().Level(0, 0, 42))
+	}
 
-		if m.GetToolCall().HasGeneration() {
-			columns[43] = append(columns[43], parquet_go.Int32Value(int32(m.GetToolCall().GetGeneration())).Level(0, 2, 43))
-		} else {
-			columns[43] = append(columns[43], parquet_go.NullValue().Level(0, 1, 43))
-		}
+	if m.HasOrganizationId() {
+		columns[43] = append(columns[43], parquet_go.ByteArrayValue([]byte(m.GetOrganizationId())).Level(0, 1, 43))
+	} else {
+		columns[43] = append(columns[43], parquet_go.NullValue().Level(0, 0, 43))
+	}
 
-		if m.GetToolCall().HasMcpFunction() {
-			columns[44] = append(columns[44], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetMcpFunction())).Level(0, 2, 44))
-		} else {
-			columns[44] = append(columns[44], parquet_go.NullValue().Level(0, 1, 44))
-		}
+	if m.HasProjectId() {
+		columns[44] = append(columns[44], parquet_go.ByteArrayValue([]byte(m.GetProjectId())).Level(0, 1, 44))
+	} else {
+		columns[44] = append(columns[44], parquet_go.NullValue().Level(0, 0, 44))
+	}
 
-		if m.GetToolCall().HasMcpServer() {
-			columns[45] = append(columns[45], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetMcpServer())).Level(0, 2, 45))
-		} else {
-			columns[45] = append(columns[45], parquet_go.NullValue().Level(0, 1, 45))
-		}
+	if m.HasRedacted() {
+		columns[45] = append(columns[45], parquet_go.BooleanValue(m.GetRedacted()).Level(0, 1, 45))
+	} else {
+		columns[45] = append(columns[45], parquet_go.NullValue().Level(0, 0, 45))
+	}
 
-		if m.GetToolCall().HasMessageId() {
-			columns[46] = append(columns[46], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetMessageId())).Level(0, 2, 46))
-		} else {
-			columns[46] = append(columns[46], parquet_go.NullValue().Level(0, 1, 46))
-		}
+	if m.HasToolCall() {
+		columns[46] = append(columns[46], parquet_go.BooleanValue(true).Level(0, 1, 46))
 
-		if m.GetToolCall().HasOccurredAt() {
-			columns[47] = append(columns[47], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetOccurredAt())).Level(0, 2, 47))
+		if m.GetToolCall().HasArguments() {
+			columns[47] = append(columns[47], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetArguments())).Level(0, 2, 47))
 		} else {
 			columns[47] = append(columns[47], parquet_go.NullValue().Level(0, 1, 47))
 		}
 
-		if m.GetToolCall().HasSequence() {
-			columns[48] = append(columns[48], parquet_go.Int64Value(int64(m.GetToolCall().GetSequence())).Level(0, 2, 48))
+		if m.GetToolCall().HasArgumentsBytes() {
+			columns[48] = append(columns[48], parquet_go.Int64Value(int64(m.GetToolCall().GetArgumentsBytes())).Level(0, 2, 48))
 		} else {
 			columns[48] = append(columns[48], parquet_go.NullValue().Level(0, 1, 48))
 		}
 
-		if m.GetToolCall().HasToolCallId() {
-			columns[49] = append(columns[49], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetToolCallId())).Level(0, 2, 49))
+		if m.GetToolCall().HasArgumentsTruncated() {
+			columns[49] = append(columns[49], parquet_go.BooleanValue(m.GetToolCall().GetArgumentsTruncated()).Level(0, 2, 49))
 		} else {
 			columns[49] = append(columns[49], parquet_go.NullValue().Level(0, 1, 49))
 		}
 
-		if m.GetToolCall().HasToolName() {
-			columns[50] = append(columns[50], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetToolName())).Level(0, 2, 50))
+		if m.GetToolCall().HasChatId() {
+			columns[50] = append(columns[50], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetChatId())).Level(0, 2, 50))
 		} else {
 			columns[50] = append(columns[50], parquet_go.NullValue().Level(0, 1, 50))
 		}
+
+		if m.GetToolCall().HasGeneration() {
+			columns[51] = append(columns[51], parquet_go.Int32Value(int32(m.GetToolCall().GetGeneration())).Level(0, 2, 51))
+		} else {
+			columns[51] = append(columns[51], parquet_go.NullValue().Level(0, 1, 51))
+		}
+
+		if m.GetToolCall().HasMcpFunction() {
+			columns[52] = append(columns[52], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetMcpFunction())).Level(0, 2, 52))
+		} else {
+			columns[52] = append(columns[52], parquet_go.NullValue().Level(0, 1, 52))
+		}
+
+		if m.GetToolCall().HasMcpServer() {
+			columns[53] = append(columns[53], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetMcpServer())).Level(0, 2, 53))
+		} else {
+			columns[53] = append(columns[53], parquet_go.NullValue().Level(0, 1, 53))
+		}
+
+		if m.GetToolCall().HasMessageId() {
+			columns[54] = append(columns[54], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetMessageId())).Level(0, 2, 54))
+		} else {
+			columns[54] = append(columns[54], parquet_go.NullValue().Level(0, 1, 54))
+		}
+
+		if m.GetToolCall().HasOccurredAt() {
+			columns[55] = append(columns[55], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetOccurredAt())).Level(0, 2, 55))
+		} else {
+			columns[55] = append(columns[55], parquet_go.NullValue().Level(0, 1, 55))
+		}
+
+		if m.GetToolCall().HasSequence() {
+			columns[56] = append(columns[56], parquet_go.Int64Value(int64(m.GetToolCall().GetSequence())).Level(0, 2, 56))
+		} else {
+			columns[56] = append(columns[56], parquet_go.NullValue().Level(0, 1, 56))
+		}
+
+		if m.GetToolCall().HasToolCallId() {
+			columns[57] = append(columns[57], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetToolCallId())).Level(0, 2, 57))
+		} else {
+			columns[57] = append(columns[57], parquet_go.NullValue().Level(0, 1, 57))
+		}
+
+		if m.GetToolCall().HasToolName() {
+			columns[58] = append(columns[58], parquet_go.ByteArrayValue([]byte(m.GetToolCall().GetToolName())).Level(0, 2, 58))
+		} else {
+			columns[58] = append(columns[58], parquet_go.NullValue().Level(0, 1, 58))
+		}
 	} else {
-		columns[40] = append(columns[40], parquet_go.NullValue().Level(0, 0, 40))
-		columns[41] = append(columns[41], parquet_go.NullValue().Level(0, 0, 41))
-		columns[42] = append(columns[42], parquet_go.NullValue().Level(0, 0, 42))
-		columns[43] = append(columns[43], parquet_go.NullValue().Level(0, 0, 43))
-		columns[44] = append(columns[44], parquet_go.NullValue().Level(0, 0, 44))
-		columns[45] = append(columns[45], parquet_go.NullValue().Level(0, 0, 45))
 		columns[46] = append(columns[46], parquet_go.NullValue().Level(0, 0, 46))
 		columns[47] = append(columns[47], parquet_go.NullValue().Level(0, 0, 47))
 		columns[48] = append(columns[48], parquet_go.NullValue().Level(0, 0, 48))
 		columns[49] = append(columns[49], parquet_go.NullValue().Level(0, 0, 49))
 		columns[50] = append(columns[50], parquet_go.NullValue().Level(0, 0, 50))
-	}
-
-	if m.HasTriggerKind() {
-		columns[51] = append(columns[51], parquet_go.ByteArrayValue([]byte(m.GetTriggerKind())).Level(0, 1, 51))
-	} else {
 		columns[51] = append(columns[51], parquet_go.NullValue().Level(0, 0, 51))
-	}
-
-	if m.HasUsage() {
-		columns[52] = append(columns[52], parquet_go.BooleanValue(true).Level(0, 1, 52))
-
-		if m.GetUsage().HasCostUsd() {
-			columns[53] = append(columns[53], parquet_go.DoubleValue(m.GetUsage().GetCostUsd()).Level(0, 2, 53))
-		} else {
-			columns[53] = append(columns[53], parquet_go.NullValue().Level(0, 1, 53))
-		}
-
-		if m.GetUsage().HasInputTokens() {
-			columns[54] = append(columns[54], parquet_go.Int64Value(int64(m.GetUsage().GetInputTokens())).Level(0, 2, 54))
-		} else {
-			columns[54] = append(columns[54], parquet_go.NullValue().Level(0, 1, 54))
-		}
-
-		if m.GetUsage().HasLatencyMs() {
-			columns[55] = append(columns[55], parquet_go.Int64Value(int64(m.GetUsage().GetLatencyMs())).Level(0, 2, 55))
-		} else {
-			columns[55] = append(columns[55], parquet_go.NullValue().Level(0, 1, 55))
-		}
-
-		if m.GetUsage().HasOutputTokens() {
-			columns[56] = append(columns[56], parquet_go.Int64Value(int64(m.GetUsage().GetOutputTokens())).Level(0, 2, 56))
-		} else {
-			columns[56] = append(columns[56], parquet_go.NullValue().Level(0, 1, 56))
-		}
-	} else {
 		columns[52] = append(columns[52], parquet_go.NullValue().Level(0, 0, 52))
 		columns[53] = append(columns[53], parquet_go.NullValue().Level(0, 0, 53))
 		columns[54] = append(columns[54], parquet_go.NullValue().Level(0, 0, 54))
 		columns[55] = append(columns[55], parquet_go.NullValue().Level(0, 0, 55))
 		columns[56] = append(columns[56], parquet_go.NullValue().Level(0, 0, 56))
+		columns[57] = append(columns[57], parquet_go.NullValue().Level(0, 0, 57))
+		columns[58] = append(columns[58], parquet_go.NullValue().Level(0, 0, 58))
 	}
 
-	return parquet_go.MakeRow(columns[:]...)
-}
+	if m.HasTriggerKind() {
+		columns[59] = append(columns[59], parquet_go.ByteArrayValue([]byte(m.GetTriggerKind())).Level(0, 1, 59))
+	} else {
+		columns[59] = append(columns[59], parquet_go.NullValue().Level(0, 0, 59))
+	}
 
-var schemaGramIntentpolicyV1TranscriptLake = parquet_go.NewSchema("gram.intentpolicy.v1.TranscriptMessage", parquet_go.Group{
-	"__pubsub": parquet_go.Group{
-		"message_id":      parquet_go.String(),
-		"received_micros": parquet_go.Int(64),
-		"topic":           parquet_go.String(),
-	},
-	"actor": parquet_go.Optional(parquet_go.Group{
-		"__present":  parquet_go.Leaf(parquet_go.BooleanType),
-		"user_email": parquet_go.Optional(parquet_go.String()),
-		"user_id":    parquet_go.Optional(parquet_go.String()),
-	}),
-	"analysis_id":       parquet_go.Optional(parquet_go.String()),
-	"chat_id":           parquet_go.Optional(parquet_go.String()),
-	"content":           parquet_go.Optional(parquet_go.String()),
-	"content_bytes":     parquet_go.Optional(parquet_go.Int(64)),
-	"content_truncated": parquet_go.Optional(parquet_go.Leaf(parquet_go.BooleanType)),
-	"created_at":        parquet_go.Optional(parquet_go.String()),
-	"exported_at":       parquet_go.Optional(parquet_go.String()),
-	"generation":        parquet_go.Optional(parquet_go.Int(32)),
-	"id":                parquet_go.Optional(parquet_go.String()),
-	"message_id":        parquet_go.Optional(parquet_go.String()),
-	"model":             parquet_go.Optional(parquet_go.String()),
-	"organization_id":   parquet_go.Optional(parquet_go.String()),
-	"project_id":        parquet_go.Optional(parquet_go.String()),
-	"redacted":          parquet_go.Optional(parquet_go.Leaf(parquet_go.BooleanType)),
-	"role":              parquet_go.Optional(parquet_go.String()),
-	"sequence":          parquet_go.Optional(parquet_go.Int(64)),
-	"tool_call_id":      parquet_go.Optional(parquet_go.String()),
-	"tool_calls": parquet_go.List(parquet_go.Group{
-		"__present":           parquet_go.Leaf(parquet_go.BooleanType),
-		"arguments":           parquet_go.Optional(parquet_go.String()),
-		"arguments_bytes":     parquet_go.Optional(parquet_go.Int(64)),
-		"arguments_truncated": parquet_go.Optional(parquet_go.Leaf(parquet_go.BooleanType)),
-		"mcp_function":        parquet_go.Optional(parquet_go.String()),
-		"mcp_server":          parquet_go.Optional(parquet_go.String()),
-		"tool_call_id":        parquet_go.Optional(parquet_go.String()),
-		"tool_name":           parquet_go.Optional(parquet_go.String()),
-	}),
-	"withheld": parquet_go.Optional(parquet_go.Leaf(parquet_go.BooleanType)),
-})
+	if m.HasUsage() {
+		columns[60] = append(columns[60], parquet_go.BooleanValue(true).Level(0, 1, 60))
 
-// GramIntentpolicyV1TranscriptLake returns the generated storage binding for gram.intentpolicy.v1.TranscriptLake.
-func GramIntentpolicyV1TranscriptLake() storage.Definition {
-	return storage.Definition{
-		Marker: &v1.TranscriptLake{}, Payload: &v1.TranscriptMessage{},
-		ProtoName: "gram.intentpolicy.v1.TranscriptLake", SubscriptionID: "gram-intentpolicy-v1-transcript-lake", TopicID: "gram-intentpolicy-v1-transcript-message", Bucket: "intent-transcripts",
-		Partitioning:       v11.StoragePartitioning_STORAGE_PARTITIONING_HIVE_DAILY,
-		PartitionAttribute: "", PartitionKeys: []string{}, Schema: schemaGramIntentpolicyV1TranscriptLake, Fingerprint: "d4933f481713e9771c64dd36ecf9f1a89cad6264aaa283c7f272666bf5dd543f",
-		Decode: func(data []byte, meta storage.Metadata) (parquet_go.Row, error) {
-			m := &v1.TranscriptMessage{}
-			if err := proto.Unmarshal(data, m); err != nil {
-				return nil, fmt.Errorf("decode storage payload: %w", err)
-			}
-
-			return EncodeGramIntentpolicyV1TranscriptLake(m, meta), nil
-		}}
-}
-
-// EncodeGramIntentpolicyV1TranscriptLake maps typed protobuf accessors to explicit Parquet levels.
-func EncodeGramIntentpolicyV1TranscriptLake(m *v1.TranscriptMessage, meta storage.Metadata) parquet_go.Row {
-	var columns [32][]parquet_go.Value
-
-	columns[0] = append(columns[0], parquet_go.ByteArrayValue([]byte(meta.MessageID)).Level(0, 0, 0))
-
-	columns[1] = append(columns[1], parquet_go.Int64Value(meta.ReceivedMicros).Level(0, 0, 1))
-
-	columns[2] = append(columns[2], parquet_go.ByteArrayValue([]byte("gram-intentpolicy-v1-transcript-message")).Level(0, 0, 2))
-
-	if m.HasActor() {
-		columns[3] = append(columns[3], parquet_go.BooleanValue(true).Level(0, 1, 3))
-
-		if m.GetActor().HasUserEmail() {
-			columns[4] = append(columns[4], parquet_go.ByteArrayValue([]byte(m.GetActor().GetUserEmail())).Level(0, 2, 4))
+		if m.GetUsage().HasCostUsd() {
+			columns[61] = append(columns[61], parquet_go.DoubleValue(m.GetUsage().GetCostUsd()).Level(0, 2, 61))
 		} else {
-			columns[4] = append(columns[4], parquet_go.NullValue().Level(0, 1, 4))
+			columns[61] = append(columns[61], parquet_go.NullValue().Level(0, 1, 61))
 		}
 
-		if m.GetActor().HasUserId() {
-			columns[5] = append(columns[5], parquet_go.ByteArrayValue([]byte(m.GetActor().GetUserId())).Level(0, 2, 5))
+		if m.GetUsage().HasInputTokens() {
+			columns[62] = append(columns[62], parquet_go.Int64Value(int64(m.GetUsage().GetInputTokens())).Level(0, 2, 62))
 		} else {
-			columns[5] = append(columns[5], parquet_go.NullValue().Level(0, 1, 5))
+			columns[62] = append(columns[62], parquet_go.NullValue().Level(0, 1, 62))
+		}
+
+		if m.GetUsage().HasLatencyMs() {
+			columns[63] = append(columns[63], parquet_go.Int64Value(int64(m.GetUsage().GetLatencyMs())).Level(0, 2, 63))
+		} else {
+			columns[63] = append(columns[63], parquet_go.NullValue().Level(0, 1, 63))
+		}
+
+		if m.GetUsage().HasOutputTokens() {
+			columns[64] = append(columns[64], parquet_go.Int64Value(int64(m.GetUsage().GetOutputTokens())).Level(0, 2, 64))
+		} else {
+			columns[64] = append(columns[64], parquet_go.NullValue().Level(0, 1, 64))
 		}
 	} else {
-		columns[3] = append(columns[3], parquet_go.NullValue().Level(0, 0, 3))
-		columns[4] = append(columns[4], parquet_go.NullValue().Level(0, 0, 4))
-		columns[5] = append(columns[5], parquet_go.NullValue().Level(0, 0, 5))
-	}
-
-	if m.HasAnalysisId() {
-		columns[6] = append(columns[6], parquet_go.ByteArrayValue([]byte(m.GetAnalysisId())).Level(0, 1, 6))
-	} else {
-		columns[6] = append(columns[6], parquet_go.NullValue().Level(0, 0, 6))
-	}
-
-	if m.HasChatId() {
-		columns[7] = append(columns[7], parquet_go.ByteArrayValue([]byte(m.GetChatId())).Level(0, 1, 7))
-	} else {
-		columns[7] = append(columns[7], parquet_go.NullValue().Level(0, 0, 7))
-	}
-
-	if m.HasContent() {
-		columns[8] = append(columns[8], parquet_go.ByteArrayValue([]byte(m.GetContent())).Level(0, 1, 8))
-	} else {
-		columns[8] = append(columns[8], parquet_go.NullValue().Level(0, 0, 8))
-	}
-
-	if m.HasContentBytes() {
-		columns[9] = append(columns[9], parquet_go.Int64Value(int64(m.GetContentBytes())).Level(0, 1, 9))
-	} else {
-		columns[9] = append(columns[9], parquet_go.NullValue().Level(0, 0, 9))
-	}
-
-	if m.HasContentTruncated() {
-		columns[10] = append(columns[10], parquet_go.BooleanValue(m.GetContentTruncated()).Level(0, 1, 10))
-	} else {
-		columns[10] = append(columns[10], parquet_go.NullValue().Level(0, 0, 10))
-	}
-
-	if m.HasCreatedAt() {
-		columns[11] = append(columns[11], parquet_go.ByteArrayValue([]byte(m.GetCreatedAt())).Level(0, 1, 11))
-	} else {
-		columns[11] = append(columns[11], parquet_go.NullValue().Level(0, 0, 11))
-	}
-
-	if m.HasExportedAt() {
-		columns[12] = append(columns[12], parquet_go.ByteArrayValue([]byte(m.GetExportedAt())).Level(0, 1, 12))
-	} else {
-		columns[12] = append(columns[12], parquet_go.NullValue().Level(0, 0, 12))
-	}
-
-	if m.HasGeneration() {
-		columns[13] = append(columns[13], parquet_go.Int32Value(int32(m.GetGeneration())).Level(0, 1, 13))
-	} else {
-		columns[13] = append(columns[13], parquet_go.NullValue().Level(0, 0, 13))
-	}
-
-	if m.HasId() {
-		columns[14] = append(columns[14], parquet_go.ByteArrayValue([]byte(m.GetId())).Level(0, 1, 14))
-	} else {
-		columns[14] = append(columns[14], parquet_go.NullValue().Level(0, 0, 14))
-	}
-
-	if m.HasMessageId() {
-		columns[15] = append(columns[15], parquet_go.ByteArrayValue([]byte(m.GetMessageId())).Level(0, 1, 15))
-	} else {
-		columns[15] = append(columns[15], parquet_go.NullValue().Level(0, 0, 15))
-	}
-
-	if m.HasModel() {
-		columns[16] = append(columns[16], parquet_go.ByteArrayValue([]byte(m.GetModel())).Level(0, 1, 16))
-	} else {
-		columns[16] = append(columns[16], parquet_go.NullValue().Level(0, 0, 16))
-	}
-
-	if m.HasOrganizationId() {
-		columns[17] = append(columns[17], parquet_go.ByteArrayValue([]byte(m.GetOrganizationId())).Level(0, 1, 17))
-	} else {
-		columns[17] = append(columns[17], parquet_go.NullValue().Level(0, 0, 17))
-	}
-
-	if m.HasProjectId() {
-		columns[18] = append(columns[18], parquet_go.ByteArrayValue([]byte(m.GetProjectId())).Level(0, 1, 18))
-	} else {
-		columns[18] = append(columns[18], parquet_go.NullValue().Level(0, 0, 18))
-	}
-
-	if m.HasRedacted() {
-		columns[19] = append(columns[19], parquet_go.BooleanValue(m.GetRedacted()).Level(0, 1, 19))
-	} else {
-		columns[19] = append(columns[19], parquet_go.NullValue().Level(0, 0, 19))
-	}
-
-	if m.HasRole() {
-		columns[20] = append(columns[20], parquet_go.ByteArrayValue([]byte(m.GetRole())).Level(0, 1, 20))
-	} else {
-		columns[20] = append(columns[20], parquet_go.NullValue().Level(0, 0, 20))
-	}
-
-	if m.HasSequence() {
-		columns[21] = append(columns[21], parquet_go.Int64Value(int64(m.GetSequence())).Level(0, 1, 21))
-	} else {
-		columns[21] = append(columns[21], parquet_go.NullValue().Level(0, 0, 21))
-	}
-
-	if m.HasToolCallId() {
-		columns[22] = append(columns[22], parquet_go.ByteArrayValue([]byte(m.GetToolCallId())).Level(0, 1, 22))
-	} else {
-		columns[22] = append(columns[22], parquet_go.NullValue().Level(0, 0, 22))
-	}
-
-	values1 := m.GetToolCalls()
-	if len(values1) == 0 {
-		columns[23] = append(columns[23], parquet_go.NullValue().Level(0, 0, 23))
-		columns[24] = append(columns[24], parquet_go.NullValue().Level(0, 0, 24))
-		columns[25] = append(columns[25], parquet_go.NullValue().Level(0, 0, 25))
-		columns[26] = append(columns[26], parquet_go.NullValue().Level(0, 0, 26))
-		columns[27] = append(columns[27], parquet_go.NullValue().Level(0, 0, 27))
-		columns[28] = append(columns[28], parquet_go.NullValue().Level(0, 0, 28))
-		columns[29] = append(columns[29], parquet_go.NullValue().Level(0, 0, 29))
-		columns[30] = append(columns[30], parquet_go.NullValue().Level(0, 0, 30))
-	} else {
-		for i2 := range values1 {
-			rep3 := 0
-			if i2 > 0 {
-				rep3 = 1
-			}
-			columns[23] = append(columns[23], parquet_go.BooleanValue(true).Level(rep3, 1, 23))
-
-			if values1[i2].HasArguments() {
-				columns[24] = append(columns[24], parquet_go.ByteArrayValue([]byte(values1[i2].GetArguments())).Level(rep3, 2, 24))
-			} else {
-				columns[24] = append(columns[24], parquet_go.NullValue().Level(rep3, 1, 24))
-			}
-
-			if values1[i2].HasArgumentsBytes() {
-				columns[25] = append(columns[25], parquet_go.Int64Value(int64(values1[i2].GetArgumentsBytes())).Level(rep3, 2, 25))
-			} else {
-				columns[25] = append(columns[25], parquet_go.NullValue().Level(rep3, 1, 25))
-			}
-
-			if values1[i2].HasArgumentsTruncated() {
-				columns[26] = append(columns[26], parquet_go.BooleanValue(values1[i2].GetArgumentsTruncated()).Level(rep3, 2, 26))
-			} else {
-				columns[26] = append(columns[26], parquet_go.NullValue().Level(rep3, 1, 26))
-			}
-
-			if values1[i2].HasMcpFunction() {
-				columns[27] = append(columns[27], parquet_go.ByteArrayValue([]byte(values1[i2].GetMcpFunction())).Level(rep3, 2, 27))
-			} else {
-				columns[27] = append(columns[27], parquet_go.NullValue().Level(rep3, 1, 27))
-			}
-
-			if values1[i2].HasMcpServer() {
-				columns[28] = append(columns[28], parquet_go.ByteArrayValue([]byte(values1[i2].GetMcpServer())).Level(rep3, 2, 28))
-			} else {
-				columns[28] = append(columns[28], parquet_go.NullValue().Level(rep3, 1, 28))
-			}
-
-			if values1[i2].HasToolCallId() {
-				columns[29] = append(columns[29], parquet_go.ByteArrayValue([]byte(values1[i2].GetToolCallId())).Level(rep3, 2, 29))
-			} else {
-				columns[29] = append(columns[29], parquet_go.NullValue().Level(rep3, 1, 29))
-			}
-
-			if values1[i2].HasToolName() {
-				columns[30] = append(columns[30], parquet_go.ByteArrayValue([]byte(values1[i2].GetToolName())).Level(rep3, 2, 30))
-			} else {
-				columns[30] = append(columns[30], parquet_go.NullValue().Level(rep3, 1, 30))
-			}
-		}
+		columns[60] = append(columns[60], parquet_go.NullValue().Level(0, 0, 60))
+		columns[61] = append(columns[61], parquet_go.NullValue().Level(0, 0, 61))
+		columns[62] = append(columns[62], parquet_go.NullValue().Level(0, 0, 62))
+		columns[63] = append(columns[63], parquet_go.NullValue().Level(0, 0, 63))
+		columns[64] = append(columns[64], parquet_go.NullValue().Level(0, 0, 64))
 	}
 
 	if m.HasWithheld() {
-		columns[31] = append(columns[31], parquet_go.BooleanValue(m.GetWithheld()).Level(0, 1, 31))
+		columns[65] = append(columns[65], parquet_go.BooleanValue(m.GetWithheld()).Level(0, 1, 65))
 	} else {
-		columns[31] = append(columns[31], parquet_go.NullValue().Level(0, 0, 31))
+		columns[65] = append(columns[65], parquet_go.NullValue().Level(0, 0, 65))
 	}
 
 	return parquet_go.MakeRow(columns[:]...)

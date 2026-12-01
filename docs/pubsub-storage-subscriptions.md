@@ -247,8 +247,8 @@ choose an `evaluation_attempt_id`, since evaluation and storage are at least onc
 `gram.intentpolicy.v1.LakePrimary` stores `gram.intentpolicy.v1.Assessment` in the
 `lake` bucket as daily UTC-partitioned Parquet. The intent policies service
 publishes one event per judged tool call from `intentPolicies.analyzeSession`.
-Publishes are started before the response is sent but not awaited by it; their
-outcomes are collected in the background and failures are only logged.
+Masking and publishing run in the background after the response is built;
+failures are only logged.
 `gram streams` starts the consumer alongside the signals reading consumer, with
 the same deployment prerequisites (subscription, bucket mapping and
 object-creator permission).
@@ -256,9 +256,15 @@ object-creator permission).
 Rows carry organization, project and requesting user, the chat, generation,
 message and tool call, guardrail id and version, evaluator kind, provider, model
 and prompt version, labels, contract outcomes, decision, usage and timestamps.
-Arguments are not stored, not even as a digest, since an unkeyed hash of
-low-entropy arguments can be reversed by guessing; `tool_call.arguments_bytes`
-gives their size and `tool_call.message_id` joins back to the chat message.
+Rows are self-contained: `tool_call.arguments` holds the call's arguments and
+`message.content` the text of the assistant message that made it, so a judged
+call can be read without joining back to the chat. Both pass through
+`chatredact` first, which masks detected secrets but not other sensitive text;
+`redacted` records that something was masked. If the scan fails, both are left
+out and `withheld` is set. Each value is cut to 1 MiB on a rune boundary, with
+`tool_call.arguments_truncated` / `message.content_truncated` and the original
+sizes in `tool_call.arguments_bytes` / `message.content_bytes`. A message that
+made several judged calls repeats its text on each of their rows.
 `analysis_id` groups one request's rows. `id` is stable for the same call
 (chat, generation, message and tool call id), guardrail version and model, so
 the latest row per `id` is the current result:

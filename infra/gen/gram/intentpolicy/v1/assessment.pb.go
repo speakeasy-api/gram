@@ -77,8 +77,12 @@ func (x Assessment_Label_Kind) Number() protoreflect.EnumNumber {
 // Analysis and delivery are at-least-once: the same id can carry different
 // answers from different analyses. Storage consumers deduplicate on id and pick
 // the latest evaluated_at, or group by analysis_id to compare runs.
-// Tool-call arguments are never published, not even as a digest. Join back to the chat message
-// through chat_id and message_id when the arguments are needed.
+// Each row is self-contained: it carries the call's arguments and the text of
+// the assistant message that made the call, so a judged call can be read
+// without joining back to the chat. Secrets detected by the chat redactor are
+// masked before publishing; other sensitive text is not. A failed scan
+// withholds both (withheld), and long values are cut (the *_truncated flags,
+// with original sizes in *_bytes).
 type Assessment struct {
 	state                          protoimpl.MessageState         `protogen:"opaque.v1"`
 	xxx_hidden_Id                  *string                        `protobuf:"bytes,1,opt,name=id"`
@@ -98,6 +102,9 @@ type Assessment struct {
 	xxx_hidden_TriggerKind         *string                        `protobuf:"bytes,15,opt,name=trigger_kind,json=triggerKind"`
 	xxx_hidden_AnalysisRequestedAt *string                        `protobuf:"bytes,16,opt,name=analysis_requested_at,json=analysisRequestedAt"`
 	xxx_hidden_EvaluatedAt         *string                        `protobuf:"bytes,17,opt,name=evaluated_at,json=evaluatedAt"`
+	xxx_hidden_Message             *Assessment_CarryingMessage    `protobuf:"bytes,18,opt,name=message"`
+	xxx_hidden_Redacted            bool                           `protobuf:"varint,19,opt,name=redacted"`
+	xxx_hidden_Withheld            bool                           `protobuf:"varint,20,opt,name=withheld"`
 	XXX_raceDetectHookData         protoimpl.RaceDetectHookData
 	XXX_presence                   [1]uint32
 	unknownFields                  protoimpl.UnknownFields
@@ -279,24 +286,45 @@ func (x *Assessment) GetEvaluatedAt() string {
 	return ""
 }
 
+func (x *Assessment) GetMessage() *Assessment_CarryingMessage {
+	if x != nil {
+		return x.xxx_hidden_Message
+	}
+	return nil
+}
+
+func (x *Assessment) GetRedacted() bool {
+	if x != nil {
+		return x.xxx_hidden_Redacted
+	}
+	return false
+}
+
+func (x *Assessment) GetWithheld() bool {
+	if x != nil {
+		return x.xxx_hidden_Withheld
+	}
+	return false
+}
+
 func (x *Assessment) SetId(v string) {
 	x.xxx_hidden_Id = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 20)
 }
 
 func (x *Assessment) SetAnalysisId(v string) {
 	x.xxx_hidden_AnalysisId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 20)
 }
 
 func (x *Assessment) SetOrganizationId(v string) {
 	x.xxx_hidden_OrganizationId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 20)
 }
 
 func (x *Assessment) SetProjectId(v string) {
 	x.xxx_hidden_ProjectId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 20)
 }
 
 func (x *Assessment) SetActor(v *Assessment_Actor) {
@@ -317,7 +345,7 @@ func (x *Assessment) SetEvaluator(v *Assessment_Evaluator) {
 
 func (x *Assessment) SetDecision(v string) {
 	x.xxx_hidden_Decision = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 20)
 }
 
 func (x *Assessment) SetDecidedBy(v []string) {
@@ -334,7 +362,7 @@ func (x *Assessment) SetLabels(v []*Assessment_Label) {
 
 func (x *Assessment) SetEvaluatorError(v string) {
 	x.xxx_hidden_EvaluatorError = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 12, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 12, 20)
 }
 
 func (x *Assessment) SetUsage(v *Assessment_Usage) {
@@ -343,17 +371,31 @@ func (x *Assessment) SetUsage(v *Assessment_Usage) {
 
 func (x *Assessment) SetTriggerKind(v string) {
 	x.xxx_hidden_TriggerKind = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 14, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 14, 20)
 }
 
 func (x *Assessment) SetAnalysisRequestedAt(v string) {
 	x.xxx_hidden_AnalysisRequestedAt = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 15, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 15, 20)
 }
 
 func (x *Assessment) SetEvaluatedAt(v string) {
 	x.xxx_hidden_EvaluatedAt = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 16, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 16, 20)
+}
+
+func (x *Assessment) SetMessage(v *Assessment_CarryingMessage) {
+	x.xxx_hidden_Message = v
+}
+
+func (x *Assessment) SetRedacted(v bool) {
+	x.xxx_hidden_Redacted = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 18, 20)
+}
+
+func (x *Assessment) SetWithheld(v bool) {
+	x.xxx_hidden_Withheld = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 19, 20)
 }
 
 func (x *Assessment) HasId() bool {
@@ -454,6 +496,27 @@ func (x *Assessment) HasEvaluatedAt() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 16)
 }
 
+func (x *Assessment) HasMessage() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Message != nil
+}
+
+func (x *Assessment) HasRedacted() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 18)
+}
+
+func (x *Assessment) HasWithheld() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 19)
+}
+
 func (x *Assessment) ClearId() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_Id = nil
@@ -519,6 +582,20 @@ func (x *Assessment) ClearEvaluatedAt() {
 	x.xxx_hidden_EvaluatedAt = nil
 }
 
+func (x *Assessment) ClearMessage() {
+	x.xxx_hidden_Message = nil
+}
+
+func (x *Assessment) ClearRedacted() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 18)
+	x.xxx_hidden_Redacted = false
+}
+
+func (x *Assessment) ClearWithheld() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 19)
+	x.xxx_hidden_Withheld = false
+}
+
 type Assessment_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -553,6 +630,12 @@ type Assessment_builder struct {
 	AnalysisRequestedAt *string
 	// UTC RFC3339Nano time this assessment was produced.
 	EvaluatedAt *string
+	Message     *Assessment_CarryingMessage
+	// Something was masked in the exported arguments or message text. Always
+	// false when withheld, since nothing was exported.
+	Redacted *bool
+	// The redactor failed, so arguments and message text were left out.
+	Withheld *bool
 }
 
 func (b0 Assessment_builder) Build() *Assessment {
@@ -560,19 +643,19 @@ func (b0 Assessment_builder) Build() *Assessment {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.Id != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 20)
 		x.xxx_hidden_Id = b.Id
 	}
 	if b.AnalysisId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 20)
 		x.xxx_hidden_AnalysisId = b.AnalysisId
 	}
 	if b.OrganizationId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 20)
 		x.xxx_hidden_OrganizationId = b.OrganizationId
 	}
 	if b.ProjectId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 20)
 		x.xxx_hidden_ProjectId = b.ProjectId
 	}
 	x.xxx_hidden_Actor = b.Actor
@@ -580,28 +663,37 @@ func (b0 Assessment_builder) Build() *Assessment {
 	x.xxx_hidden_Guardrail = b.Guardrail
 	x.xxx_hidden_Evaluator = b.Evaluator
 	if b.Decision != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 20)
 		x.xxx_hidden_Decision = b.Decision
 	}
 	x.xxx_hidden_DecidedBy = b.DecidedBy
 	x.xxx_hidden_Contracts = &b.Contracts
 	x.xxx_hidden_Labels = &b.Labels
 	if b.EvaluatorError != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 12, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 12, 20)
 		x.xxx_hidden_EvaluatorError = b.EvaluatorError
 	}
 	x.xxx_hidden_Usage = b.Usage
 	if b.TriggerKind != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 14, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 14, 20)
 		x.xxx_hidden_TriggerKind = b.TriggerKind
 	}
 	if b.AnalysisRequestedAt != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 15, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 15, 20)
 		x.xxx_hidden_AnalysisRequestedAt = b.AnalysisRequestedAt
 	}
 	if b.EvaluatedAt != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 16, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 16, 20)
 		x.xxx_hidden_EvaluatedAt = b.EvaluatedAt
+	}
+	x.xxx_hidden_Message = b.Message
+	if b.Redacted != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 18, 20)
+		x.xxx_hidden_Redacted = *b.Redacted
+	}
+	if b.Withheld != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 19, 20)
+		x.xxx_hidden_Withheld = *b.Withheld
 	}
 	return m0
 }
@@ -722,21 +814,23 @@ func (b0 Assessment_Actor_builder) Build() *Assessment_Actor {
 
 // The recorded tool call that was assessed.
 type Assessment_ToolCall struct {
-	state                     protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_ChatId         *string                `protobuf:"bytes,1,opt,name=chat_id,json=chatId"`
-	xxx_hidden_Generation     int32                  `protobuf:"varint,2,opt,name=generation"`
-	xxx_hidden_MessageId      *string                `protobuf:"bytes,3,opt,name=message_id,json=messageId"`
-	xxx_hidden_Sequence       int64                  `protobuf:"varint,4,opt,name=sequence"`
-	xxx_hidden_ToolCallId     *string                `protobuf:"bytes,5,opt,name=tool_call_id,json=toolCallId"`
-	xxx_hidden_ToolName       *string                `protobuf:"bytes,6,opt,name=tool_name,json=toolName"`
-	xxx_hidden_McpServer      *string                `protobuf:"bytes,7,opt,name=mcp_server,json=mcpServer"`
-	xxx_hidden_McpFunction    *string                `protobuf:"bytes,8,opt,name=mcp_function,json=mcpFunction"`
-	xxx_hidden_ArgumentsBytes int64                  `protobuf:"varint,9,opt,name=arguments_bytes,json=argumentsBytes"`
-	xxx_hidden_OccurredAt     *string                `protobuf:"bytes,10,opt,name=occurred_at,json=occurredAt"`
-	XXX_raceDetectHookData    protoimpl.RaceDetectHookData
-	XXX_presence              [1]uint32
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	state                         protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_ChatId             *string                `protobuf:"bytes,1,opt,name=chat_id,json=chatId"`
+	xxx_hidden_Generation         int32                  `protobuf:"varint,2,opt,name=generation"`
+	xxx_hidden_MessageId          *string                `protobuf:"bytes,3,opt,name=message_id,json=messageId"`
+	xxx_hidden_Sequence           int64                  `protobuf:"varint,4,opt,name=sequence"`
+	xxx_hidden_ToolCallId         *string                `protobuf:"bytes,5,opt,name=tool_call_id,json=toolCallId"`
+	xxx_hidden_ToolName           *string                `protobuf:"bytes,6,opt,name=tool_name,json=toolName"`
+	xxx_hidden_McpServer          *string                `protobuf:"bytes,7,opt,name=mcp_server,json=mcpServer"`
+	xxx_hidden_McpFunction        *string                `protobuf:"bytes,8,opt,name=mcp_function,json=mcpFunction"`
+	xxx_hidden_ArgumentsBytes     int64                  `protobuf:"varint,9,opt,name=arguments_bytes,json=argumentsBytes"`
+	xxx_hidden_OccurredAt         *string                `protobuf:"bytes,10,opt,name=occurred_at,json=occurredAt"`
+	xxx_hidden_Arguments          *string                `protobuf:"bytes,11,opt,name=arguments"`
+	xxx_hidden_ArgumentsTruncated bool                   `protobuf:"varint,12,opt,name=arguments_truncated,json=argumentsTruncated"`
+	XXX_raceDetectHookData        protoimpl.RaceDetectHookData
+	XXX_presence                  [1]uint32
+	unknownFields                 protoimpl.UnknownFields
+	sizeCache                     protoimpl.SizeCache
 }
 
 func (x *Assessment_ToolCall) Reset() {
@@ -855,54 +949,81 @@ func (x *Assessment_ToolCall) GetOccurredAt() string {
 	return ""
 }
 
+func (x *Assessment_ToolCall) GetArguments() string {
+	if x != nil {
+		if x.xxx_hidden_Arguments != nil {
+			return *x.xxx_hidden_Arguments
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *Assessment_ToolCall) GetArgumentsTruncated() bool {
+	if x != nil {
+		return x.xxx_hidden_ArgumentsTruncated
+	}
+	return false
+}
+
 func (x *Assessment_ToolCall) SetChatId(v string) {
 	x.xxx_hidden_ChatId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 12)
 }
 
 func (x *Assessment_ToolCall) SetGeneration(v int32) {
 	x.xxx_hidden_Generation = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 12)
 }
 
 func (x *Assessment_ToolCall) SetMessageId(v string) {
 	x.xxx_hidden_MessageId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 12)
 }
 
 func (x *Assessment_ToolCall) SetSequence(v int64) {
 	x.xxx_hidden_Sequence = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 12)
 }
 
 func (x *Assessment_ToolCall) SetToolCallId(v string) {
 	x.xxx_hidden_ToolCallId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 12)
 }
 
 func (x *Assessment_ToolCall) SetToolName(v string) {
 	x.xxx_hidden_ToolName = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 12)
 }
 
 func (x *Assessment_ToolCall) SetMcpServer(v string) {
 	x.xxx_hidden_McpServer = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 12)
 }
 
 func (x *Assessment_ToolCall) SetMcpFunction(v string) {
 	x.xxx_hidden_McpFunction = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 12)
 }
 
 func (x *Assessment_ToolCall) SetArgumentsBytes(v int64) {
 	x.xxx_hidden_ArgumentsBytes = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 12)
 }
 
 func (x *Assessment_ToolCall) SetOccurredAt(v string) {
 	x.xxx_hidden_OccurredAt = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 9, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 9, 12)
+}
+
+func (x *Assessment_ToolCall) SetArguments(v string) {
+	x.xxx_hidden_Arguments = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 10, 12)
+}
+
+func (x *Assessment_ToolCall) SetArgumentsTruncated(v bool) {
+	x.xxx_hidden_ArgumentsTruncated = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 11, 12)
 }
 
 func (x *Assessment_ToolCall) HasChatId() bool {
@@ -975,6 +1096,20 @@ func (x *Assessment_ToolCall) HasOccurredAt() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 9)
 }
 
+func (x *Assessment_ToolCall) HasArguments() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 10)
+}
+
+func (x *Assessment_ToolCall) HasArgumentsTruncated() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 11)
+}
+
 func (x *Assessment_ToolCall) ClearChatId() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_ChatId = nil
@@ -1025,6 +1160,16 @@ func (x *Assessment_ToolCall) ClearOccurredAt() {
 	x.xxx_hidden_OccurredAt = nil
 }
 
+func (x *Assessment_ToolCall) ClearArguments() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 10)
+	x.xxx_hidden_Arguments = nil
+}
+
+func (x *Assessment_ToolCall) ClearArgumentsTruncated() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 11)
+	x.xxx_hidden_ArgumentsTruncated = false
+}
+
 type Assessment_ToolCall_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -1048,6 +1193,10 @@ type Assessment_ToolCall_builder struct {
 	ArgumentsBytes *int64
 	// UTC RFC3339Nano time the carrying message was recorded.
 	OccurredAt *string
+	// Argument payload with detected secrets masked, cut to 1 MiB. Absent when
+	// withheld.
+	Arguments          *string
+	ArgumentsTruncated *bool
 }
 
 func (b0 Assessment_ToolCall_builder) Build() *Assessment_ToolCall {
@@ -1055,44 +1204,52 @@ func (b0 Assessment_ToolCall_builder) Build() *Assessment_ToolCall {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.ChatId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 12)
 		x.xxx_hidden_ChatId = b.ChatId
 	}
 	if b.Generation != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 12)
 		x.xxx_hidden_Generation = *b.Generation
 	}
 	if b.MessageId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 12)
 		x.xxx_hidden_MessageId = b.MessageId
 	}
 	if b.Sequence != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 12)
 		x.xxx_hidden_Sequence = *b.Sequence
 	}
 	if b.ToolCallId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 12)
 		x.xxx_hidden_ToolCallId = b.ToolCallId
 	}
 	if b.ToolName != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 12)
 		x.xxx_hidden_ToolName = b.ToolName
 	}
 	if b.McpServer != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 12)
 		x.xxx_hidden_McpServer = b.McpServer
 	}
 	if b.McpFunction != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 12)
 		x.xxx_hidden_McpFunction = b.McpFunction
 	}
 	if b.ArgumentsBytes != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 12)
 		x.xxx_hidden_ArgumentsBytes = *b.ArgumentsBytes
 	}
 	if b.OccurredAt != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 9, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 9, 12)
 		x.xxx_hidden_OccurredAt = b.OccurredAt
+	}
+	if b.Arguments != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 10, 12)
+		x.xxx_hidden_Arguments = b.Arguments
+	}
+	if b.ArgumentsTruncated != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 11, 12)
+		x.xxx_hidden_ArgumentsTruncated = *b.ArgumentsTruncated
 	}
 	return m0
 }
@@ -2022,11 +2179,187 @@ func (b0 Assessment_ContractOutcome_builder) Build() *Assessment_ContractOutcome
 	return m0
 }
 
+// The assistant message that carried the call.
+type Assessment_CarryingMessage struct {
+	state                       protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Content          *string                `protobuf:"bytes,1,opt,name=content"`
+	xxx_hidden_ContentBytes     int64                  `protobuf:"varint,2,opt,name=content_bytes,json=contentBytes"`
+	xxx_hidden_ContentTruncated bool                   `protobuf:"varint,3,opt,name=content_truncated,json=contentTruncated"`
+	xxx_hidden_Model            *string                `protobuf:"bytes,4,opt,name=model"`
+	XXX_raceDetectHookData      protoimpl.RaceDetectHookData
+	XXX_presence                [1]uint32
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
+}
+
+func (x *Assessment_CarryingMessage) Reset() {
+	*x = Assessment_CarryingMessage{}
+	mi := &file_gram_intentpolicy_v1_assessment_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Assessment_CarryingMessage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Assessment_CarryingMessage) ProtoMessage() {}
+
+func (x *Assessment_CarryingMessage) ProtoReflect() protoreflect.Message {
+	mi := &file_gram_intentpolicy_v1_assessment_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *Assessment_CarryingMessage) GetContent() string {
+	if x != nil {
+		if x.xxx_hidden_Content != nil {
+			return *x.xxx_hidden_Content
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *Assessment_CarryingMessage) GetContentBytes() int64 {
+	if x != nil {
+		return x.xxx_hidden_ContentBytes
+	}
+	return 0
+}
+
+func (x *Assessment_CarryingMessage) GetContentTruncated() bool {
+	if x != nil {
+		return x.xxx_hidden_ContentTruncated
+	}
+	return false
+}
+
+func (x *Assessment_CarryingMessage) GetModel() string {
+	if x != nil {
+		if x.xxx_hidden_Model != nil {
+			return *x.xxx_hidden_Model
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *Assessment_CarryingMessage) SetContent(v string) {
+	x.xxx_hidden_Content = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 4)
+}
+
+func (x *Assessment_CarryingMessage) SetContentBytes(v int64) {
+	x.xxx_hidden_ContentBytes = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 4)
+}
+
+func (x *Assessment_CarryingMessage) SetContentTruncated(v bool) {
+	x.xxx_hidden_ContentTruncated = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 4)
+}
+
+func (x *Assessment_CarryingMessage) SetModel(v string) {
+	x.xxx_hidden_Model = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 4)
+}
+
+func (x *Assessment_CarryingMessage) HasContent() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *Assessment_CarryingMessage) HasContentBytes() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 1)
+}
+
+func (x *Assessment_CarryingMessage) HasContentTruncated() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 2)
+}
+
+func (x *Assessment_CarryingMessage) HasModel() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 3)
+}
+
+func (x *Assessment_CarryingMessage) ClearContent() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_Content = nil
+}
+
+func (x *Assessment_CarryingMessage) ClearContentBytes() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
+	x.xxx_hidden_ContentBytes = 0
+}
+
+func (x *Assessment_CarryingMessage) ClearContentTruncated() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 2)
+	x.xxx_hidden_ContentTruncated = false
+}
+
+func (x *Assessment_CarryingMessage) ClearModel() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 3)
+	x.xxx_hidden_Model = nil
+}
+
+type Assessment_CarryingMessage_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// Message text with detected secrets masked, cut to 1 MiB. Absent when
+	// withheld.
+	Content *string
+	// Byte length of the stored text before masking or truncation.
+	ContentBytes     *int64
+	ContentTruncated *bool
+	// Model that produced the message, when recorded.
+	Model *string
+}
+
+func (b0 Assessment_CarryingMessage_builder) Build() *Assessment_CarryingMessage {
+	m0 := &Assessment_CarryingMessage{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.Content != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 4)
+		x.xxx_hidden_Content = b.Content
+	}
+	if b.ContentBytes != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 4)
+		x.xxx_hidden_ContentBytes = *b.ContentBytes
+	}
+	if b.ContentTruncated != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 4)
+		x.xxx_hidden_ContentTruncated = *b.ContentTruncated
+	}
+	if b.Model != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 4)
+		x.xxx_hidden_Model = b.Model
+	}
+	return m0
+}
+
 var File_gram_intentpolicy_v1_assessment_proto protoreflect.FileDescriptor
 
 const file_gram_intentpolicy_v1_assessment_proto_rawDesc = "" +
 	"\n" +
-	"%gram/intentpolicy/v1/assessment.proto\x12\x14gram.intentpolicy.v1\x1a\x1bgcp/pubsub/v1/options.proto\"\x94\x12\n" +
+	"%gram/intentpolicy/v1/assessment.proto\x12\x14gram.intentpolicy.v1\x1a\x1bgcp/pubsub/v1/options.proto\"\xfd\x14\n" +
 	"\n" +
 	"Assessment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
@@ -2049,11 +2382,14 @@ const file_gram_intentpolicy_v1_assessment_proto_rawDesc = "" +
 	"\x05usage\x18\x0e \x01(\v2&.gram.intentpolicy.v1.Assessment.UsageR\x05usage\x12!\n" +
 	"\ftrigger_kind\x18\x0f \x01(\tR\vtriggerKind\x122\n" +
 	"\x15analysis_requested_at\x18\x10 \x01(\tR\x13analysisRequestedAt\x12!\n" +
-	"\fevaluated_at\x18\x11 \x01(\tR\vevaluatedAt\x1a?\n" +
+	"\fevaluated_at\x18\x11 \x01(\tR\vevaluatedAt\x12J\n" +
+	"\amessage\x18\x12 \x01(\v20.gram.intentpolicy.v1.Assessment.CarryingMessageR\amessage\x12\x1a\n" +
+	"\bredacted\x18\x13 \x01(\bR\bredacted\x12\x1a\n" +
+	"\bwithheld\x18\x14 \x01(\bR\bwithheld\x1a?\n" +
 	"\x05Actor\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1d\n" +
 	"\n" +
-	"user_email\x18\x02 \x01(\tR\tuserEmail\x1a\xc9\x02\n" +
+	"user_email\x18\x02 \x01(\tR\tuserEmail\x1a\x98\x03\n" +
 	"\bToolCall\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12\x1e\n" +
 	"\n" +
@@ -2071,7 +2407,9 @@ const file_gram_intentpolicy_v1_assessment_proto_rawDesc = "" +
 	"\x0farguments_bytes\x18\t \x01(\x03R\x0eargumentsBytes\x12\x1f\n" +
 	"\voccurred_at\x18\n" +
 	" \x01(\tR\n" +
-	"occurredAt\x1ax\n" +
+	"occurredAt\x12\x1c\n" +
+	"\targuments\x18\v \x01(\tR\targuments\x12/\n" +
+	"\x13arguments_truncated\x18\f \x01(\bR\x12argumentsTruncated\x1ax\n" +
 	"\tEvaluator\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x14\n" +
@@ -2113,11 +2451,16 @@ const file_gram_intentpolicy_v1_assessment_proto_rawDesc = "" +
 	"\x06inputs\x18\x04 \x03(\v2<.gram.intentpolicy.v1.Assessment.ContractOutcome.InputsEntryR\x06inputs\x1a9\n" +
 	"\vInputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a\x93\x01\n" +
+	"\x0fCarryingMessage\x12\x18\n" +
+	"\acontent\x18\x01 \x01(\tR\acontent\x12#\n" +
+	"\rcontent_bytes\x18\x02 \x01(\x03R\fcontentBytes\x12+\n" +
+	"\x11content_truncated\x18\x03 \x01(\bR\x10contentTruncated\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model:\n" +
 	"\x8a\xb5\x18\x06\x12\x04\b\x80\x8c\x15BMZKgithub.com/speakeasy-api/gram/infra/gen/gram/intentpolicy/v1;intentpolicyv1b\beditionsp\xe9\a"
 
 var file_gram_intentpolicy_v1_assessment_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_gram_intentpolicy_v1_assessment_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_gram_intentpolicy_v1_assessment_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_gram_intentpolicy_v1_assessment_proto_goTypes = []any{
 	(Assessment_Label_Kind)(0),         // 0: gram.intentpolicy.v1.Assessment.Label.Kind
 	(*Assessment)(nil),                 // 1: gram.intentpolicy.v1.Assessment
@@ -2128,8 +2471,9 @@ var file_gram_intentpolicy_v1_assessment_proto_goTypes = []any{
 	(*Assessment_Usage)(nil),           // 6: gram.intentpolicy.v1.Assessment.Usage
 	(*Assessment_Label)(nil),           // 7: gram.intentpolicy.v1.Assessment.Label
 	(*Assessment_ContractOutcome)(nil), // 8: gram.intentpolicy.v1.Assessment.ContractOutcome
-	nil,                                // 9: gram.intentpolicy.v1.Assessment.Label.DistributionEntry
-	nil,                                // 10: gram.intentpolicy.v1.Assessment.ContractOutcome.InputsEntry
+	(*Assessment_CarryingMessage)(nil), // 9: gram.intentpolicy.v1.Assessment.CarryingMessage
+	nil,                                // 10: gram.intentpolicy.v1.Assessment.Label.DistributionEntry
+	nil,                                // 11: gram.intentpolicy.v1.Assessment.ContractOutcome.InputsEntry
 }
 var file_gram_intentpolicy_v1_assessment_proto_depIdxs = []int32{
 	2,  // 0: gram.intentpolicy.v1.Assessment.actor:type_name -> gram.intentpolicy.v1.Assessment.Actor
@@ -2139,14 +2483,15 @@ var file_gram_intentpolicy_v1_assessment_proto_depIdxs = []int32{
 	8,  // 4: gram.intentpolicy.v1.Assessment.contracts:type_name -> gram.intentpolicy.v1.Assessment.ContractOutcome
 	7,  // 5: gram.intentpolicy.v1.Assessment.labels:type_name -> gram.intentpolicy.v1.Assessment.Label
 	6,  // 6: gram.intentpolicy.v1.Assessment.usage:type_name -> gram.intentpolicy.v1.Assessment.Usage
-	0,  // 7: gram.intentpolicy.v1.Assessment.Label.kind:type_name -> gram.intentpolicy.v1.Assessment.Label.Kind
-	9,  // 8: gram.intentpolicy.v1.Assessment.Label.distribution:type_name -> gram.intentpolicy.v1.Assessment.Label.DistributionEntry
-	10, // 9: gram.intentpolicy.v1.Assessment.ContractOutcome.inputs:type_name -> gram.intentpolicy.v1.Assessment.ContractOutcome.InputsEntry
-	10, // [10:10] is the sub-list for method output_type
-	10, // [10:10] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	9,  // 7: gram.intentpolicy.v1.Assessment.message:type_name -> gram.intentpolicy.v1.Assessment.CarryingMessage
+	0,  // 8: gram.intentpolicy.v1.Assessment.Label.kind:type_name -> gram.intentpolicy.v1.Assessment.Label.Kind
+	10, // 9: gram.intentpolicy.v1.Assessment.Label.distribution:type_name -> gram.intentpolicy.v1.Assessment.Label.DistributionEntry
+	11, // 10: gram.intentpolicy.v1.Assessment.ContractOutcome.inputs:type_name -> gram.intentpolicy.v1.Assessment.ContractOutcome.InputsEntry
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_gram_intentpolicy_v1_assessment_proto_init() }
@@ -2160,7 +2505,7 @@ func file_gram_intentpolicy_v1_assessment_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gram_intentpolicy_v1_assessment_proto_rawDesc), len(file_gram_intentpolicy_v1_assessment_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
