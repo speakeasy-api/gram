@@ -515,6 +515,7 @@ func (c *Client) GetMarketplaceSettings(ctx context.Context, p *GetMarketplaceSe
 // UpdateMarketplaceSettings calls the "updateMarketplaceSettings" endpoint of
 // the "plugins" service.
 // UpdateMarketplaceSettings may return the following errors:
+//   - "failed_precondition" (type *goa.ServiceError): resource is not in a valid state for this operation
 //   - "unauthorized" (type *goa.ServiceError): unauthorized access
 //   - "forbidden" (type *goa.ServiceError): permission denied
 //   - "bad_request" (type *goa.ServiceError): request is invalid

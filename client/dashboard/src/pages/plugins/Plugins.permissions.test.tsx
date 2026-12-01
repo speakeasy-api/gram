@@ -20,6 +20,10 @@ const state = vi.hoisted(() => ({
   publishError: undefined as unknown,
   toastError: vi.fn(),
   settings: vi.fn(),
+  settingsOptions: undefined as
+    | { onError?: (error: unknown) => Promise<void> | void }
+    | undefined,
+  invalidateSettings: vi.fn(),
   settingsRead: vi.fn(),
 }));
 vi.mock("@gram/client/react-query/organizationGateway.js", () => ({
@@ -89,7 +93,7 @@ vi.mock("@gram/client/react-query/publishStatus", () => ({
 vi.mock("@gram/client/react-query/marketplaceSettings", () => ({
   useMarketplaceSettingsSuspense: state.settingsRead,
   useMarketplaceSettings: () => ({ data: { effectiveName: "example" } }),
-  invalidateAllMarketplaceSettings: vi.fn(),
+  invalidateAllMarketplaceSettings: state.invalidateSettings,
 }));
 vi.mock("@gram/client/react-query/createPlugin", () => ({
   useCreatePluginMutation: () => ({ mutate: state.create }),
@@ -112,7 +116,12 @@ vi.mock("sonner", () => ({
   }),
 }));
 vi.mock("@gram/client/react-query/updateMarketplaceSettings", () => ({
-  useUpdateMarketplaceSettingsMutation: () => ({ mutate: state.settings }),
+  useUpdateMarketplaceSettingsMutation: (options?: {
+    onError?: (error: unknown) => Promise<void> | void;
+  }) => {
+    state.settingsOptions = options;
+    return { mutate: state.settings };
+  },
 }));
 vi.mock("@/components/page-templates", () => ({
   ResourceListPage: ({
@@ -288,6 +297,16 @@ describe("Plugins index authorization", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sync plugins" }));
     expect(state.toastError).toHaveBeenCalledTimes(1);
     expect(state.toastError).toHaveBeenCalledWith(expected);
+  });
+  it("shows a refused settings republish once and refreshes the saved settings", async () => {
+    state.admin = true;
+    render(page());
+    await state.settingsOptions?.onError?.(
+      Object.assign(new Error(REFUSAL), { statusCode: 412 }),
+    );
+    expect(state.toastError).toHaveBeenCalledTimes(1);
+    expect(state.toastError).toHaveBeenCalledWith(REFUSAL);
+    expect(state.invalidateSettings).toHaveBeenCalledTimes(1);
   });
   it("keeps both automatic settings off and collapsed under Advanced settings", () => {
     render(page());

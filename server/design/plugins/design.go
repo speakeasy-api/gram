@@ -507,11 +507,18 @@ var _ = Service("plugins", func() {
 
 		Result(UpdateMarketplaceSettingsResult)
 
+		// Refused when the republish finds a plugin server with no usable
+		// package address. The settings are saved before the republish.
+		Error(string(oops.CodeFailedPrecondition), func() { Description(oops.CodeFailedPrecondition.UserMessage()) })
+
 		HTTP(func() {
 			POST("/rpc/plugins.updateMarketplaceSettings")
 			security.SessionHeader()
 			security.ProjectHeader()
 			Response(StatusOK)
+			Response(string(oops.CodeFailedPrecondition), StatusPreconditionFailed, func() {
+				ContentType("application/json")
+			})
 		})
 
 		Meta("openapi:operationId", "updateMarketplaceSettings")

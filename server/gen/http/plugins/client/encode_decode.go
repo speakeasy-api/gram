@@ -4902,6 +4902,7 @@ func EncodeUpdateMarketplaceSettingsRequest(encoder func(*http.Request) goahttp.
 // returned by the plugins updateMarketplaceSettings endpoint. restoreBody
 // controls whether the response body should be restored after having been read.
 // DecodeUpdateMarketplaceSettingsResponse may return the following errors:
+//   - "failed_precondition" (type *goa.ServiceError): http.StatusPreconditionFailed
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -4944,6 +4945,20 @@ func DecodeUpdateMarketplaceSettingsResponse(decoder func(*http.Response) goahtt
 			}
 			res := NewUpdateMarketplaceSettingsResultOK(&body)
 			return res, nil
+		case http.StatusPreconditionFailed:
+			var (
+				body UpdateMarketplaceSettingsFailedPreconditionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("plugins", "updateMarketplaceSettings", err)
+			}
+			err = ValidateUpdateMarketplaceSettingsFailedPreconditionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("plugins", "updateMarketplaceSettings", err)
+			}
+			return nil, NewUpdateMarketplaceSettingsFailedPrecondition(&body)
 		case http.StatusUnauthorized:
 			var (
 				body UpdateMarketplaceSettingsUnauthorizedResponseBody

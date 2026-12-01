@@ -174,33 +174,45 @@ function WritablePluginStatusBanner({
       (plugin) => !selectedIdSet.has(plugin.id),
     );
     if (toAdd.length === 0 && toRemove.length === 0) return;
-    try {
-      await Promise.all([
-        ...toAdd.map((pluginId) =>
-          addServerMutation.mutateAsync({
-            security: { sessionHeaderGramSession: "" },
-            request: {
-              addPluginServerForm: {
-                pluginId,
-                ...(server.kind === "toolset"
-                  ? { toolsetId: server.id }
-                  : { mcpServerId: server.id }),
-                policy: "required",
-              },
+    // Every write settles before anything else, so the refresh below never
+    // reads a half-applied membership.
+    const writes = await Promise.allSettled([
+      ...toAdd.map((pluginId) =>
+        addServerMutation.mutateAsync({
+          security: { sessionHeaderGramSession: "" },
+          request: {
+            addPluginServerForm: {
+              pluginId,
+              ...(server.kind === "toolset"
+                ? { toolsetId: server.id }
+                : { mcpServerId: server.id }),
+              policy: "required",
             },
-          }),
-        ),
-        ...toRemove.map((plugin) => {
-          const serverId = plugin.servers?.find((s) =>
-            serverMatchesRef(s, server),
-          )?.id;
-          if (!serverId) return Promise.resolve();
-          return removeServerMutation.mutateAsync({
-            security: { sessionHeaderGramSession: "" },
-            request: { id: serverId, pluginId: plugin.id },
-          });
+          },
         }),
-      ]);
+      ),
+      ...toRemove.map((plugin) => {
+        const serverId = plugin.servers?.find((s) =>
+          serverMatchesRef(s, server),
+        )?.id;
+        if (!serverId) return Promise.resolve();
+        return removeServerMutation.mutateAsync({
+          security: { sessionHeaderGramSession: "" },
+          request: { id: serverId, pluginId: plugin.id },
+        });
+      }),
+    ]);
+    const failedWrite = writes.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    try {
+      if (failedWrite) {
+        toast.error(
+          apiErrorMessage(failedWrite.reason) ??
+            "Failed to update plugin membership",
+        );
+        return;
+      }
       const publishResult = await publishMutation.mutateAsync({
         security: { sessionHeaderGramSession: "" },
         request: {

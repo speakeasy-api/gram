@@ -4421,6 +4421,25 @@ type GetMarketplaceSettingsUnavailableResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// UpdateMarketplaceSettingsFailedPreconditionResponseBody is the type of the
+// "plugins" service "updateMarketplaceSettings" endpoint HTTP response body
+// for the "failed_precondition" error.
+type UpdateMarketplaceSettingsFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // UpdateMarketplaceSettingsUnauthorizedResponseBody is the type of the
 // "plugins" service "updateMarketplaceSettings" endpoint HTTP response body
 // for the "unauthorized" error.
@@ -8208,6 +8227,21 @@ func NewGetMarketplaceSettingsGatewayErrorResponseBody(res *goa.ServiceError) *G
 // "plugins" service.
 func NewGetMarketplaceSettingsUnavailableResponseBody(res *goa.ServiceError) *GetMarketplaceSettingsUnavailableResponseBody {
 	body := &GetMarketplaceSettingsUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateMarketplaceSettingsFailedPreconditionResponseBody builds the HTTP
+// response body from the result of the "updateMarketplaceSettings" endpoint of
+// the "plugins" service.
+func NewUpdateMarketplaceSettingsFailedPreconditionResponseBody(res *goa.ServiceError) *UpdateMarketplaceSettingsFailedPreconditionResponseBody {
+	body := &UpdateMarketplaceSettingsFailedPreconditionResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,

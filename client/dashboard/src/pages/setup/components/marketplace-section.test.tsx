@@ -13,8 +13,23 @@ vi.mock("@gram/client/react-query/publishStatus", () => ({
   usePublishStatus: () => publishStatus.current,
   invalidateAllPublishStatus: vi.fn(),
 }));
+const publishHook = vi.hoisted(() => ({
+  options: undefined as { onError?: (error: unknown) => void } | undefined,
+  toastError: vi.fn(),
+}));
 vi.mock("@gram/client/react-query/publishPlugins", () => ({
-  usePublishPluginsMutation: () => ({ mutate: vi.fn(), isPending: false }),
+  usePublishPluginsMutation: (options?: {
+    onError?: (error: unknown) => void;
+  }) => {
+    publishHook.options = options;
+    return { mutate: vi.fn(), isPending: false };
+  },
+}));
+vi.mock("sonner", () => ({
+  toast: Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: publishHook.toastError,
+  }),
 }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("@/pages/plugins/PublishDialog", () => ({
@@ -25,6 +40,30 @@ vi.mock("@/pages/plugins/PublishDialog", () => ({
 afterEach(cleanup);
 beforeEach(() => {
   publishStatus.current = { data: { connected: false }, isLoading: false };
+  publishHook.toastError.mockClear();
+});
+
+it.each([
+  [
+    "the server's refusal",
+    Object.assign(
+      new Error(
+        'Plugin packages can\'t include server "Bad API" in plugin "Tools": it has no public address.',
+      ),
+      { statusCode: 412 },
+    ),
+    'Plugin packages can\'t include server "Bad API" in plugin "Tools": it has no public address.',
+  ],
+  [
+    "the generic text",
+    new TypeError(""),
+    "Failed to publish plugins to GitHub",
+  ],
+])("toasts %s once when publishing fails", (_name, error, expected) => {
+  render(<MarketplaceSection index={1} description="Needed for this card." />);
+  publishHook.options?.onError?.(error);
+  expect(publishHook.toastError).toHaveBeenCalledTimes(1);
+  expect(publishHook.toastError).toHaveBeenCalledWith(expected);
 });
 
 it("keeps the publish prompt when the status read fails", () => {

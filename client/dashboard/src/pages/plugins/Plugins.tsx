@@ -301,8 +301,15 @@ function PluginsContent({
           invalidateAllPublishStatus(queryClient),
         ]);
       },
-      onError: () => {
-        toast.error("Failed to update marketplace settings");
+      onError: async (error) => {
+        toast.error(
+          apiErrorMessage(error) ?? "Failed to update marketplace settings",
+        );
+        // A refused republish comes after the settings were saved.
+        await Promise.all([
+          invalidateAllMarketplaceSettings(queryClient),
+          invalidateAllPublishStatus(queryClient),
+        ]);
       },
     });
 

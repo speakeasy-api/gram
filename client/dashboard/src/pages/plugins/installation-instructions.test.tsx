@@ -27,10 +27,22 @@ vi.mock("@gram/client/react-query/publishStatus", () => ({
   }),
   invalidateAllPublishStatus: vi.fn<() => void>(),
 }));
+const publishHook = vi.hoisted(() => ({
+  options: undefined as { onError?: (error: unknown) => void } | undefined,
+  toastError: vi.fn(),
+}));
 vi.mock("@gram/client/react-query/publishPlugins", () => ({
-  usePublishPluginsMutation: () => ({
-    mutate: vi.fn<() => void>(),
-    isPending: false,
+  usePublishPluginsMutation: (options?: {
+    onError?: (error: unknown) => void;
+  }) => {
+    publishHook.options = options;
+    return { mutate: vi.fn<() => void>(), isPending: false };
+  },
+}));
+vi.mock("sonner", () => ({
+  toast: Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: publishHook.toastError,
   }),
 }));
 vi.mock("./usePluginQueryScope", () => ({
@@ -43,6 +55,7 @@ vi.mock("@/components/code", () => ({
 afterEach(() => {
   cleanup();
   access.canWritePlugin = false;
+  publishHook.toastError.mockClear();
 });
 
 function bodyText(): string {
@@ -104,6 +117,29 @@ describe("installation instructions", () => {
       screen.getByRole("button", { name: "Add collaborators" }),
     ).toBeDefined();
   });
+
+  it.each([
+    [
+      "the server's refusal",
+      Object.assign(
+        new Error(
+          'Plugin packages can\'t include server "Bad API" in plugin "Tools": it has no public address.',
+        ),
+        { statusCode: 412 },
+      ),
+      'Plugin packages can\'t include server "Bad API" in plugin "Tools": it has no public address.',
+    ],
+    ["the generic text", new TypeError(""), "Failed to add collaborators"],
+  ])(
+    "toasts %s once when adding collaborators fails",
+    (_name, error, expected) => {
+      access.canWritePlugin = true;
+      openProvider("opencode");
+      publishHook.options?.onError?.(error);
+      expect(publishHook.toastError).toHaveBeenCalledTimes(1);
+      expect(publishHook.toastError).toHaveBeenCalledWith(expected);
+    },
+  );
 
   it("offers Pro/Max personal marketplaces and ZIPs without claiming a vendor restriction", () => {
     const text = openProvider("Claude Cowork");

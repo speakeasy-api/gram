@@ -203,6 +203,47 @@ func TestUnaddressablePackageRefusalsOverHTTP(t *testing.T) {
 	}
 }
 
+func TestMarketplaceSettingsRepublishRefusalOverHTTP(t *testing.T) {
+	t.Parallel()
+	mock := &mockGitHubPublisher{}
+	ctx, ti := newTestPluginsServiceWithGitHub(t, mock)
+	ac, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	plugin, err := ti.service.CreatePlugin(ctx, &gen.CreatePluginPayload{Name: "Settings refusal"})
+	require.NoError(t, err)
+	bad := createTestMcpServer(t, ctx, ti.conn, "Bad API", mcpservers.VisibilityPublic)
+	_, err = ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{PluginID: plugin.ID, McpServerID: conv.PtrEmpty(bad.idStr), Policy: "required"})
+	require.NoError(t, err)
+	_, err = ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
+	require.NoError(t, err)
+	_, err = testrepo.New(ti.conn).SetMCPServerNetworkAccessModeFixture(ctx, testrepo.SetMCPServerNetworkAccessModeFixtureParams{
+		NetworkAccessMode: pgtype.Text{String: "private_only", Valid: true}, ID: bad.id, ProjectID: *ac.ProjectID,
+	})
+	require.NoError(t, err)
+
+	mux := goahttp.NewMuxer()
+	plugins.Attach(mux, ti.service)
+	req := httptest.NewRequest(http.MethodPost, "/rpc/plugins.updateMarketplaceSettings", strings.NewReader(`{"marketplace_name":"renamed-market"}`)).WithContext(authztest.WithAdminGrants(ctx))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Gram-Session", *ac.SessionID)
+	req.Header.Set("Gram-Project", *ac.ProjectSlug)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusPreconditionFailed, rec.Code, rec.Body.String())
+	var body struct {
+		Name    string `json:"name"`
+		Message string `json:"message"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, "failed_precondition", body.Name)
+	require.Contains(t, body.Message, `server "Bad API" in plugin "Settings refusal"`)
+
+	settings, err := ti.service.GetMarketplaceSettings(ctx, &gen.GetMarketplaceSettingsPayload{})
+	require.NoError(t, err)
+	require.NotNil(t, settings.MarketplaceName)
+	require.Equal(t, "renamed-market", *settings.MarketplaceName)
+}
+
 func deleteServerEndpoints(t *testing.T, ctx context.Context, ti *testInstance, projectID, serverID uuid.UUID) {
 	t.Helper()
 	endpoints, err := mcpendpointsrepo.New(ti.conn).ListMCPEndpointsByMCPServerID(ctx, mcpendpointsrepo.ListMCPEndpointsByMCPServerIDParams{
