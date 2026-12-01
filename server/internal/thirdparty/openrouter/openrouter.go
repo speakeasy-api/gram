@@ -438,6 +438,14 @@ type OpenRouter struct {
 	// hash, which is what the usage ledger is checked against.
 	sharedKeyHashes map[KeyType]string
 
+	// usageCache caches metered monthly usage for limit enforcement on
+	// federated inference, where OpenRouter enforces no per-organization
+	// limit.
+	usageCache *meteredUsageCache
+
+	// now is the clock limit enforcement reads.
+	now func() time.Time
+
 	// inferenceURL is the partition's Endpoints.Inference outside of tests.
 	inferenceURL string
 
@@ -466,9 +474,9 @@ func WithAIProviderKeys(keys *aiproviderkeys.Keys) Option {
 // An inference identity replaces the organization's own key of the matching
 // type: no key is minted or decrypted, and usage is attributed to the
 // organization through the user field every inference request carries. The
-// shared key the tokens act as has no per-organization monthly limit, so
-// OpenRouter no longer enforces one; only the disable causes recorded on an
-// organization's existing key row still stop its inference.
+// shared key the tokens act as has no per-organization monthly limit, so the
+// organization's limit and disable causes, held in its key row or a
+// policy-only row, are enforced locally against the usage ledger.
 //
 // The management-read identity replaces the provisioning key on requests that
 // only read: key usage by hash and spend analytics.
@@ -536,6 +544,8 @@ func New(logger *slog.Logger, tracerProvider trace.TracerProvider, guardianPolic
 		staffOrg:        staffOrg,
 		federation:      federation.Disabled(),
 		sharedKeyHashes: nil,
+		usageCache:      newMeteredUsageCache(),
+		now:             time.Now,
 		inferenceURL:    endpoints.Inference,
 		managementURL:   endpoints.Management,
 	}
@@ -589,6 +599,11 @@ func (o *OpenRouter) federatedInferenceToken(ctx context.Context, orgID string, 
 	}
 	if EffectiveDisabled(key.Disabled, key.DisableCauses) {
 		return "", fmt.Errorf("resolve %s key: %w", keyType, ErrPlatformKeyDisabled)
+	}
+	// The shared key the token acts as has no limit per organization, so the
+	// organization's monthly limit is enforced here, against metered usage.
+	if err := o.enforceMonthlyLimit(ctx, orgID, keyType, key.MonthlyCredits); err != nil {
+		return "", err
 	}
 
 	token, err := o.federation.Token(ctx, inferenceIdentity(keyType))
