@@ -80,7 +80,7 @@ vi.mock("sonner", () => ({
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 const server = {
@@ -126,5 +126,39 @@ describe("PluginStatusBanner save", () => {
     expect(state.publish).not.toHaveBeenCalled();
     expect(state.invalidatePlugins).toHaveBeenCalledTimes(1);
     expect(state.invalidatePublishStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks a second save until the refresh after a refused publish lands", async () => {
+    state.add.mockResolvedValue(undefined);
+    state.publish.mockRejectedValue(
+      Object.assign(new Error("Plugin packages can't include server."), {
+        statusCode: 412,
+      }),
+    );
+    let finishRefresh: () => void = () => {};
+    state.invalidatePlugins.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finishRefresh = resolve;
+      }),
+    );
+
+    render(<PluginStatusBanner server={server} />);
+    fireEvent.click(screen.getByRole("button", { name: "Plugins" }));
+    fireEvent.click(screen.getAllByRole("checkbox")[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    await act(async () => {});
+
+    expect(state.toastError).toHaveBeenCalledTimes(1);
+    const button = screen.getByRole("button", { name: "Publishing" });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(state.add).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finishRefresh();
+    });
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
+    expect(state.add).toHaveBeenCalledTimes(1);
   });
 });

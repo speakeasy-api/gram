@@ -27,7 +27,7 @@ import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { HostedServerRef } from "./MCPOverviewTab";
 import { serverMatchesRef } from "./serverMatchesRef";
@@ -100,6 +100,10 @@ function WritablePluginStatusBanner({
     });
   const [selectedPluginIds, setSelectedPluginIds] = useState<string[]>([]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
+  // Held from the first write until the refresh lands, so a second click
+  // can't repeat writes that already committed.
+  const [isSaveInProgress, setIsSaveInProgress] = useState(false);
+  const saveInProgressRef = useRef(false);
 
   // handleSave toasts each failure itself, so these opt out of the global
   // "Request failed" toast.
@@ -156,6 +160,7 @@ function WritablePluginStatusBanner({
     selectedPluginIds.some((id) => !memberIdSet.has(id)) ||
     memberPlugins.some((plugin) => !selectedIdSet.has(plugin.id));
   const isSaving =
+    isSaveInProgress ||
     addServerMutation.isPending ||
     removeServerMutation.isPending ||
     publishMutation.isPending;
@@ -174,6 +179,9 @@ function WritablePluginStatusBanner({
       (plugin) => !selectedIdSet.has(plugin.id),
     );
     if (toAdd.length === 0 && toRemove.length === 0) return;
+    if (saveInProgressRef.current) return;
+    saveInProgressRef.current = true;
+    setIsSaveInProgress(true);
     // Every write settles before anything else, so the refresh below never
     // reads a half-applied membership.
     const writes = await Promise.allSettled([
@@ -236,11 +244,16 @@ function WritablePluginStatusBanner({
         apiErrorMessage(error) ?? "Failed to update plugin membership",
       );
     } finally {
-      // Membership may have changed even when the publish was refused.
-      await Promise.all([
-        invalidateAllPlugins(queryClient),
-        invalidateAllPublishStatus(queryClient),
-      ]);
+      try {
+        // Membership may have changed even when the publish was refused.
+        await Promise.all([
+          invalidateAllPlugins(queryClient),
+          invalidateAllPublishStatus(queryClient),
+        ]);
+      } finally {
+        saveInProgressRef.current = false;
+        setIsSaveInProgress(false);
+      }
     }
   };
 
