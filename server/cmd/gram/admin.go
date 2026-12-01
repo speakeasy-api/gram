@@ -113,6 +113,7 @@ func newAdminCommand() *cli.Command {
 			Usage:   "HTTP address to listen on",
 			EnvVars: []string{"GRAM_ADMIN_CONTROL_ADDRESS"},
 		},
+		controlDebugEndpointsCLIFlag(),
 		&cli.StringFlag{
 			Name:     "admin-server-url",
 			Usage:    "The URL of the admin server",
@@ -721,9 +722,9 @@ func newAdminCommand() *cli.Command {
 
 			{
 				controlServer := control.Server{
-					Address:          c.String("control-address"),
-					Logger:           logger.With(attr.SlogComponent("control")),
-					DisableProfiling: false,
+					Address:              c.String("control-address"),
+					Logger:               logger.With(attr.SlogComponent("control")),
+					EnableDebugEndpoints: c.Bool(controlDebugEndpointsFlag),
 				}
 
 				listenAddr := srv.Addr
