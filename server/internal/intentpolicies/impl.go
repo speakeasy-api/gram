@@ -56,6 +56,7 @@ type Service struct {
 	guardrail  intentpolicy.Guardrail
 	engine     *intentpolicy.Engine
 	results    gcp.Publisher[*intentpolicyv1.Assessment]
+	redactor   intentpolicy.Redactor
 	now        func() time.Time
 }
 
@@ -64,7 +65,8 @@ var _ gen.Auther = (*Service)(nil)
 
 // NewService builds the service. jevClassifier should be pinned to
 // intentpolicy.JevModel, or classifier.Noop when no key is configured. results
-// receives one event per assessed call; nil publishes nothing.
+// receives one event per assessed call, with arguments and carrying-message
+// text masked by redactor; nil publishes nothing.
 func NewService(
 	logger *slog.Logger,
 	tracerProvider trace.TracerProvider,
@@ -76,6 +78,7 @@ func NewService(
 	completion openrouter.CompletionClient,
 	jevClassifier classifier.Classifier,
 	results gcp.Publisher[*intentpolicyv1.Assessment],
+	redactor intentpolicy.Redactor,
 ) (*Service, error) {
 	logger = logger.With(attr.SlogComponent("intentpolicies.api"))
 	guardrail := intentpolicy.DefaultGuardrail()
@@ -96,6 +99,7 @@ func NewService(
 		guardrail:  guardrail,
 		engine:     engine,
 		results:    results,
+		redactor:   redactor,
 		now:        time.Now,
 	}, nil
 }
@@ -207,6 +211,8 @@ func (s *Service) AnalyzeSession(ctx context.Context, payload *gen.AnalyzeSessio
 			Generation: row.Generation,
 			Role:       row.Role,
 			ToolCalls:  row.ToolCalls,
+			Content:    row.Content,
+			Model:      conv.FromPGTextOrEmpty[string](row.Model),
 			CreatedAt:  row.CreatedAt.Time,
 		})
 	}
@@ -223,7 +229,7 @@ func (s *Service) AnalyzeSession(ctx context.Context, payload *gen.AnalyzeSessio
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "analyze session").LogError(ctx, logger)
 	}
-	s.publishResults(ctx, logger, authCtx, *generation, requestedAt, analysis)
+	s.publishResults(ctx, logger, authCtx, *generation, requestedAt, analysis, messages)
 	return buildAnalysisView(chatID, *generation, analysis), nil
 }
 
@@ -231,8 +237,9 @@ func (s *Service) AnalyzeSession(ctx context.Context, payload *gen.AnalyzeSessio
 const publishTimeout = 30 * time.Second
 
 // publishResults publishes one event per assessment without delaying the
-// response. Failures are logged and never fail the analysis.
-func (s *Service) publishResults(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, generation int32, requestedAt time.Time, analysis intentpolicy.Analysis) {
+// response: masking the arguments and carrying-message text, and publishing,
+// happen in the background. Failures are logged and never fail the analysis.
+func (s *Service) publishResults(ctx context.Context, logger *slog.Logger, authCtx *contextvalues.AuthContext, generation int32, requestedAt time.Time, analysis intentpolicy.Analysis, messages []intentpolicy.MessageRow) {
 	if s.results == nil || len(analysis.Assessments) == 0 {
 		return
 	}
@@ -254,35 +261,47 @@ func (s *Service) publishResults(ctx context.Context, logger *slog.Logger, authC
 	}
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
-	pending := make([]gcp.PublishResult, 0, len(analysis.Assessments))
-	for _, a := range analysis.Assessments {
-		pending = append(pending, s.results.Publish(pubCtx, intentpolicy.Record(rc, analysis.Guardrail, a)))
-	}
 	go func() {
 		defer cancel()
-		failed, unsettled := 0, 0
-		var firstErr error
-		for _, p := range pending {
-			_, err := p.Get(pubCtx)
-			switch {
-			case err == nil:
-			case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
-				// The message may still be delivered; only its outcome is unknown.
-				unsettled++
-			default:
-				failed++
-				if firstErr == nil {
-					firstErr = err
-				}
+		masker := intentpolicy.NewContentMasker(s.redactor, messages)
+		pending := make([]gcp.PublishResult, 0, len(analysis.Assessments))
+		for _, a := range analysis.Assessments {
+			r := intentpolicy.Record(rc, analysis.Guardrail, a)
+			if err := masker.Attach(pubCtx, r, a); err != nil {
+				logger.WarnContext(pubCtx, "mask intent assessments", attr.SlogError(err))
+				break
+			}
+			pending = append(pending, s.results.Publish(pubCtx, r))
+		}
+		settle(pubCtx, logger, "intent assessments", pending)
+	}()
+}
+
+// settle waits for publishes and logs failures and publishes whose outcome
+// was still unknown at the deadline.
+func settle(ctx context.Context, logger *slog.Logger, what string, pending []gcp.PublishResult) {
+	failed, unsettled := 0, 0
+	var firstErr error
+	for _, p := range pending {
+		_, err := p.Get(ctx)
+		switch {
+		case err == nil:
+		case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
+			// The message may still be delivered; only its outcome is unknown.
+			unsettled++
+		default:
+			failed++
+			if firstErr == nil {
+				firstErr = err
 			}
 		}
-		if failed > 0 {
-			logger.ErrorContext(pubCtx, "publish intent assessments", attr.SlogError(firstErr), attr.SlogValueInt(failed))
-		}
-		if unsettled > 0 {
-			logger.WarnContext(pubCtx, "intent assessment publishes unsettled before timeout", attr.SlogValueInt(unsettled))
-		}
-	}()
+	}
+	if failed > 0 {
+		logger.ErrorContext(ctx, "publish "+what, attr.SlogError(firstErr), attr.SlogValueInt(failed))
+	}
+	if unsettled > 0 {
+		logger.WarnContext(ctx, what+" publishes unsettled before timeout", attr.SlogValueInt(unsettled))
+	}
 }
 
 // UploadTranscript stores a transcript as a chat in the caller's project.

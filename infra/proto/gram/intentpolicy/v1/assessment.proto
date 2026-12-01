@@ -12,8 +12,12 @@ option go_package = "github.com/speakeasy-api/gram/infra/gen/gram/intentpolicy/v
 // Analysis and delivery are at-least-once: the same id can carry different
 // answers from different analyses. Storage consumers deduplicate on id and pick
 // the latest evaluated_at, or group by analysis_id to compare runs.
-// Tool-call arguments are never published, not even as a digest. Join back to the chat message
-// through chat_id and message_id when the arguments are needed.
+// Each row is self-contained: it carries the call's arguments and the text of
+// the assistant message that made the call, so a judged call can be read
+// without joining back to the chat. Secrets detected by the chat redactor are
+// masked before publishing; other sensitive text is not. A failed scan
+// withholds both (withheld), and long values are cut (the *_truncated flags,
+// with original sizes in *_bytes).
 message Assessment {
   // Who requested the analysis.
   message Actor {
@@ -44,6 +48,10 @@ message Assessment {
     int64 arguments_bytes = 9;
     // UTC RFC3339Nano time the carrying message was recorded.
     string occurred_at = 10;
+    // Argument payload with detected secrets masked, cut to 1 MiB. Absent when
+    // withheld.
+    string arguments = 11;
+    bool arguments_truncated = 12;
   }
   // The evaluator that inferred labels.
   message Evaluator {
@@ -139,6 +147,23 @@ message Assessment {
   string analysis_requested_at = 16;
   // UTC RFC3339Nano time this assessment was produced.
   string evaluated_at = 17;
+  // The assistant message that carried the call.
+  message CarryingMessage {
+    // Message text with detected secrets masked, cut to 1 MiB. Absent when
+    // withheld.
+    string content = 1;
+    // Byte length of the stored text before masking or truncation.
+    int64 content_bytes = 2;
+    bool content_truncated = 3;
+    // Model that produced the message, when recorded.
+    string model = 4;
+  }
+  CarryingMessage message = 18;
+  // Something was masked in the exported arguments or message text. Always
+  // false when withheld, since nothing was exported.
+  bool redacted = 19;
+  // The redactor failed, so arguments and message text were left out.
+  bool withheld = 20;
 
   option (gcp.pubsub.v1.topic) = {
     retention_hint: { seconds: 345600 /* 4 days */ }

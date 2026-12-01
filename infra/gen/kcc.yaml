@@ -129,6 +129,8 @@ pubsub:
             string mcp_function = 8;
             int64 arguments_bytes = 9;
             string occurred_at = 10;
+            string arguments = 11;
+            bool arguments_truncated = 12;
           }
           message Evaluator {
             string kind = 1;
@@ -186,6 +188,15 @@ pubsub:
           string trigger_kind = 15;
           string analysis_requested_at = 16;
           string evaluated_at = 17;
+          message CarryingMessage {
+            string content = 1;
+            int64 content_bytes = 2;
+            bool content_truncated = 3;
+            string model = 4;
+          }
+          CarryingMessage message = 18;
+          bool redacted = 19;
+          bool withheld = 20;
         }
       type: PROTOCOL_BUFFER
   - labels:
