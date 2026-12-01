@@ -119,7 +119,7 @@ func TestQueryReadsAgentThroughItsName(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	base := time.Date(2026, 9, 2, 10, 0, 0, 0, time.UTC)
+	base := recentFixtureTime()
 	call := func(recordID, agentID string, at time.Time) chrepo.AgentEventRow {
 		r := agentEventFixture(ti.organizationID, recordID, "s1", "t1", recordID, "tool_call_result", at.UnixNano())
 		r.ProjectID = ti.projectID
@@ -153,7 +153,7 @@ func TestQueryDerivesFamilyAndVendorFromTheProduct(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
 
-	base := time.Date(2026, 9, 2, 10, 0, 0, 0, time.UTC)
+	base := recentFixtureTime()
 	call := func(recordID, product string, at time.Time) chrepo.AgentEventRow {
 		r := agentEventFixture(ti.organizationID, recordID, "s1", "t1", recordID, "tool_call_result", at.UnixNano())
 		r.ProjectID = ti.projectID
@@ -203,7 +203,7 @@ func TestQueryReadsMCPServerThroughTheOverrideLookup(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
 
-	base := time.Date(2026, 9, 2, 10, 0, 0, 0, time.UTC)
+	base := recentFixtureTime()
 	call := func(recordID, server string, at time.Time) chrepo.AgentEventRow {
 		r := agentEventFixture(ti.organizationID, recordID, "s1", "t1", recordID, "tool_call_result", at.UnixNano())
 		r.ProjectID = ti.projectID
@@ -267,7 +267,7 @@ func TestQuery(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
 
-	base := time.Date(2026, 9, 2, 10, 0, 0, 0, time.UTC)
+	base := recentFixtureTime()
 	row := func(recordID, sessionID, turnID, eventID, eventType, user string, at time.Time) chrepo.AgentEventRow {
 		r := agentEventFixture(ti.organizationID, recordID, sessionID, turnID, eventID, eventType, at.UnixNano())
 		r.ProjectID = ti.projectID
@@ -349,9 +349,9 @@ func TestQuery(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Len(t, result.Rows, 2)
-		require.Equal(t, "2026-09-02T00:00:00Z", result.Rows[0]["time_bucket"])
+		require.Equal(t, base.Truncate(24*time.Hour).Format(time.RFC3339), result.Rows[0]["time_bucket"])
 		require.EqualValues(t, 1, result.Rows[0]["count"])
-		require.Equal(t, "2026-09-03T00:00:00Z", result.Rows[1]["time_bucket"])
+		require.Equal(t, base.Add(24*time.Hour).Truncate(24*time.Hour).Format(time.RFC3339), result.Rows[1]["time_bucket"])
 		require.EqualValues(t, 1, result.Rows[1]["count"])
 	})
 
