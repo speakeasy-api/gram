@@ -1352,6 +1352,16 @@ LEFT JOIN agents acting_agent ON acting_agent.id = c.agent_id
   AND acting_agent.deleted IS FALSE
 WHERE c.id = @id AND c.project_id = @project_id AND c.deleted IS FALSE;
 
+-- name: GetChatWriteTarget :one
+-- Who a chat belongs to, for deciding whether a completion may write to the
+-- chat id its caller supplied. The lookup is by id alone, on purpose: the
+-- caller of this query has to tell an id that names no chat (a new chat) from
+-- one that names a chat in another project (refused), and a soft-deleted chat
+-- still has an owner. Nothing read here is returned to the client.
+SELECT id, project_id, organization_id, user_id, external_user_id, agent_id
+FROM chats
+WHERE id = @id;
+
 -- name: GetChatTitlesByIDs :many
 SELECT id, title, title_manually_set FROM chats
 WHERE id = ANY(@ids::uuid[])

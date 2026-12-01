@@ -2084,6 +2084,13 @@ func (s *Service) HandleCompletion(w http.ResponseWriter, r *http.Request) error
 		}
 	}
 
+	// The header can name any chat, and both the capture strategy and the turn
+	// stream tee write to the id it names, so it is checked before the model
+	// is called.
+	if err := s.authorizeCompletionChat(ctx, authCtx, chatID); err != nil {
+		return err
+	}
+
 	// Setup/onboarding chats come from the dashboard with X-Gram-Source:
 	// assistant + Gram-Chat-ID and, once the assistant exists, a
 	// Gram-Assistant-ID. We link the chat to the assistant AFTER the completion
