@@ -3,7 +3,7 @@ import { remoteSessionClientShortId } from "@/pages/remote-identity-providers/cl
 import type { AuthClient } from "@gram/client/models/components/authclient.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
 
-/** How a stored sign-in reads in "Start from": which one it is, and where. */
+/** How a stored sign-in reads in "Copy from": which one it is, and where. */
 export type StartingSignInRow = {
   title: string;
   /** Unknown until the credentials load, so nothing is claimed before. */
@@ -143,7 +143,7 @@ export function startingSignInRows(
 }
 
 /**
- * A plain match for the "Start from" search: a row stays when every word of
+ * A plain match for the "Copy from" search: a row stays when every word of
  * the query appears in its searchable text. Fuzzy scoring over client IDs and
  * server lists kept unrelated rows.
  */

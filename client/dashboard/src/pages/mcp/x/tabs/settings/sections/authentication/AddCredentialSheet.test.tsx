@@ -435,7 +435,7 @@ describe("AddCredentialSheet", () => {
         },
       ];
     };
-    const picker = () => screen.getByLabelText("Start from (required)");
+    const picker = () => screen.getByLabelText("Copy from (required)");
     const chooseOwnAccount = () => {
       fireEvent.click(
         screen.getByRole("radio", { name: /^Each person's own account/ }),
@@ -485,7 +485,7 @@ describe("AddCredentialSheet", () => {
           /with auth\.example\.com can be used as a starting point yet/,
         ),
       ).toBeTruthy();
-      expect(screen.queryByLabelText("Start from (required)")).toBeNull();
+      expect(screen.queryByLabelText("Copy from (required)")).toBeNull();
       expect(screen.queryByText(/Showing sign-ins for/)).toBeNull();
       expect(screen.getByRole("button", { name: "Show all" })).toBeTruthy();
     });
@@ -662,10 +662,10 @@ describe("AddCredentialSheet", () => {
 
       it("clears a selection outside the narrowed list for good", () => {
         pickFromAll(/Notion/);
-        expect(picker().textContent).toContain("Choose a sign-in");
+        expect(picker().textContent).toContain("Choose a sign-in to copy");
 
         fireEvent.click(screen.getByRole("button", { name: "Show all" }));
-        expect(picker().textContent).toContain("Choose a sign-in");
+        expect(picker().textContent).toContain("Choose a sign-in to copy");
       });
     });
 
@@ -973,7 +973,7 @@ describe("AddCredentialSheet", () => {
       fireEvent.click(
         screen.getByRole("radio", { name: /^New from existing/ }),
       );
-      fireEvent.click(screen.getByLabelText("Start from (required)"));
+      fireEvent.click(screen.getByLabelText("Copy from (required)"));
       fireEvent.click(screen.getByRole("option", { name: /Linear/ }));
       fireEvent.change(screen.getByLabelText("Name (required)"), {
         target: { value: "Linear for engineering" },
@@ -1183,7 +1183,7 @@ describe("AddCredentialSheet", () => {
         screen.getByRole("radio", { name: /^New from existing/ }),
       );
 
-      expect(screen.queryByLabelText("Start from (required)")).toBeNull();
+      expect(screen.queryByLabelText("Copy from (required)")).toBeNull();
       expect(
         screen.getByText(/can be used as a starting point yet/),
       ).toBeTruthy();

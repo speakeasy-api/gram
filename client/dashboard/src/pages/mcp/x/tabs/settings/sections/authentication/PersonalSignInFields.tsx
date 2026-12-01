@@ -147,7 +147,7 @@ export function PersonalSignInFields({
             />
           </span>
         ) : (
-          "Choose a sign-in"
+          "Choose a sign-in to copy"
         )}
       </Combobox>
     );
@@ -188,7 +188,7 @@ export function PersonalSignInFields({
         <div className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="credential-starting-sign-in">
-              Start from (required)
+              Copy from (required)
             </Label>
             {existingBody}
             {!signIns.isLoading &&
