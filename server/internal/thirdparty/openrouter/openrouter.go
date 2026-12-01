@@ -1392,42 +1392,13 @@ func (o *OpenRouter) GetCreditsUsed(ctx context.Context, orgID string, keyType K
 		return 0, 0, fmt.Errorf("read openrouter key for usage: %w", keyErr)
 	}
 
-	// A policy-only row has no upstream key to report usage: the usage
-	// ledger is its only record.
-	if policyOnly(key) {
-		used, err := o.meteredMonthUsage(ctx, orgID, keyType, time.Now())
-		if err != nil {
-			return 0, limit, err
-		}
-		return used, limit, nil
-	}
-
-	// OpenRouter rejects a disabled key's own credentials with 401, so its
-	// usage is read by hash through the management API instead. A process
-	// admitted for management reads uses that path for every key, which
-	// spares decrypting the key only to read its usage.
-	if EffectiveDisabled(key.Disabled, key.DisableCauses) || o.federation.Configured(federation.IdentityManagementRead) {
-		bearer, err := o.managementReadBearer(ctx)
-		if err != nil {
-			return 0, limit, fmt.Errorf("read key usage by hash: %w", err)
-		}
-		used, _, err := o.fetchKeyUsage(ctx, o.managementURL+"/v1/keys/"+url.PathEscape(key.KeyHash.String), bearer)
-		if err != nil {
-			return 0, limit, fmt.Errorf("read key usage by hash: %w", err)
-		}
-		return used, limit, nil
-	}
-
-	apiKey, err := o.keyMaterial(ctx, nil, key)
-	if err != nil {
-		return 0, limit, fmt.Errorf("resolve openrouter key material: %w", err)
-	}
-
-	used, _, err := o.GetKeyUsage(ctx, apiKey)
+	// The usage ledger meters every platform-billed generation, whichever
+	// credential sent it, so it is the organization's complete usage. An
+	// organization key's own usage would miss its federated traffic.
+	used, err := o.meteredMonthUsage(ctx, orgID, keyType, time.Now())
 	if err != nil {
 		return 0, limit, err
 	}
-
 	return used, limit, nil
 }
 
