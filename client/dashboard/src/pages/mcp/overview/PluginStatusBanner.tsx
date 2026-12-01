@@ -1,4 +1,5 @@
 import { StatusDot } from "@/components/ui/StatusDot";
+import { apiErrorMessage } from "@/lib/api-error";
 import { memberAddressIssue } from "@/pages/plugins/address-issue";
 import { usePluginWriteAccess } from "@/hooks/usePluginWriteAccess";
 import { usePluginQueryScope } from "@/pages/plugins/usePluginQueryScope";
@@ -100,9 +101,13 @@ function WritablePluginStatusBanner({
   const [selectedPluginIds, setSelectedPluginIds] = useState<string[]>([]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
 
-  const addServerMutation = useAddPluginServerMutation();
-  const removeServerMutation = useRemovePluginServerMutation();
-  const publishMutation = usePublishPluginsMutation();
+  // handleSave toasts each failure itself, so these opt out of the global
+  // "Request failed" toast.
+  const addServerMutation = useAddPluginServerMutation({ onError: () => {} });
+  const removeServerMutation = useRemovePluginServerMutation({
+    onError: () => {},
+  });
+  const publishMutation = usePublishPluginsMutation({ onError: () => {} });
 
   // Sort+join so the effect only re-fires when membership actually changes,
   // not on every unrelated `data` refetch.
@@ -216,9 +221,7 @@ function WritablePluginStatusBanner({
       });
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Failed to update plugin membership",
+        apiErrorMessage(error) ?? "Failed to update plugin membership",
       );
     } finally {
       // Membership may have changed even when the publish was refused.

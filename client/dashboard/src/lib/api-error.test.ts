@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { describeApiError } from "./api-error";
+import { apiErrorMessage, describeApiError } from "./api-error";
 
 describe("describeApiError", () => {
   it("maps 412 to a precondition with the API message", () => {
@@ -73,5 +73,21 @@ describe("describeApiError", () => {
     expect(describeApiError(undefined).message).toBe(
       "The request failed. Try again.",
     );
+  });
+});
+
+describe("apiErrorMessage", () => {
+  it("returns the API's message for a response error", () => {
+    expect(
+      apiErrorMessage({ statusCode: 412, message: "Plugin packages can't." }),
+    ).toBe("Plugin packages can't.");
+  });
+
+  it("returns nothing for a dump, an empty message, or a non-API error", () => {
+    expect(
+      apiErrorMessage({ statusCode: 500, message: "API error occurred: {}" }),
+    ).toBeUndefined();
+    expect(apiErrorMessage({ statusCode: 412, message: " " })).toBeUndefined();
+    expect(apiErrorMessage(new TypeError("Failed to fetch"))).toBeUndefined();
   });
 });

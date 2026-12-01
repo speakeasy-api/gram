@@ -1,4 +1,5 @@
 import { McpEntityCard } from "@/components/mcp/McpEntityCard";
+import { apiErrorMessage } from "@/lib/api-error";
 import { usePluginQueryScope } from "@/pages/plugins/usePluginQueryScope";
 import { useOrganization } from "@/contexts/Auth";
 import { usePluginWriteAccess } from "@/hooks/usePluginWriteAccess";
@@ -183,11 +184,12 @@ function PluginsContent({
         },
       );
     },
-    onError: () => {
+    onError: (error) => {
       toast.error(
-        publishModeRef.current === "manage"
-          ? "Failed to add collaborators"
-          : "Failed to publish plugins to GitHub",
+        apiErrorMessage(error) ??
+          (publishModeRef.current === "manage"
+            ? "Failed to add collaborators"
+            : "Failed to publish plugins to GitHub"),
       );
     },
   });

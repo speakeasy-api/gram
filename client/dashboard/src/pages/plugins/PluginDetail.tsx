@@ -1,4 +1,5 @@
 import { SourceMcpIcon } from "@/components/sources/SourceCard";
+import { apiErrorMessage } from "@/lib/api-error";
 import { McpEntityCard } from "@/components/mcp/McpEntityCard";
 import { invalidateAllResourceAudience } from "@gram/client/react-query/resourceAudience.js";
 import { usePluginQueryScope } from "@/pages/plugins/usePluginQueryScope";
@@ -350,11 +351,12 @@ function PluginDetailContent({
         },
       );
     },
-    onError: () => {
+    onError: (error) => {
       toast.error(
-        publishModeRef.current === "manage"
-          ? "Failed to add collaborators"
-          : "Failed to publish plugins to GitHub",
+        apiErrorMessage(error) ??
+          (publishModeRef.current === "manage"
+            ? "Failed to add collaborators"
+            : "Failed to publish plugins to GitHub"),
       );
     },
   });

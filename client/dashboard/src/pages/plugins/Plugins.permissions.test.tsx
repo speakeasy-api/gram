@@ -7,6 +7,8 @@ import { ConfigProvider } from "@/components/ui/context/ConfigContext";
 import type { Plugin } from "@gram/client/models/components/plugin.js";
 import type { PublishStatusResult } from "@gram/client/models/components/publishstatusresult.js";
 import type { ReactNode } from "react";
+const REFUSAL =
+  'Plugin packages can\'t include server "Bad API" in plugin "Example plugin": it has no public address.';
 const state = vi.hoisted(() => ({
   writer: true,
   admin: false,
@@ -15,6 +17,8 @@ const state = vi.hoisted(() => ({
   list: vi.fn(),
   create: vi.fn(),
   publish: vi.fn(),
+  publishError: undefined as unknown,
+  toastError: vi.fn(),
   settings: vi.fn(),
   settingsRead: vi.fn(),
 }));
@@ -91,7 +95,21 @@ vi.mock("@gram/client/react-query/createPlugin", () => ({
   useCreatePluginMutation: () => ({ mutate: state.create }),
 }));
 vi.mock("@gram/client/react-query/publishPlugins", () => ({
-  usePublishPluginsMutation: () => ({ mutate: state.publish }),
+  usePublishPluginsMutation: (options?: {
+    onError?: (error: unknown) => void;
+  }) => ({
+    mutate: (variables: unknown) => {
+      state.publish(variables);
+      if (state.publishError !== undefined)
+        options?.onError?.(state.publishError);
+    },
+  }),
+}));
+vi.mock("sonner", () => ({
+  toast: Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: state.toastError,
+  }),
 }));
 vi.mock("@gram/client/react-query/updateMarketplaceSettings", () => ({
   useUpdateMarketplaceSettingsMutation: () => ({ mutate: state.settings }),
@@ -138,6 +156,7 @@ function page() {
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
+  state.publishError = undefined;
   state.writer = true;
   state.admin = false;
   state.read = false;
@@ -251,6 +270,24 @@ describe("Plugins index authorization", () => {
     ).toBeNull();
     expect(state.settings).not.toHaveBeenCalled();
     expect(state.settingsRead).not.toHaveBeenCalled();
+  });
+  it.each([
+    [
+      "the server's refusal",
+      Object.assign(new Error(REFUSAL), { statusCode: 412 }),
+      REFUSAL,
+    ],
+    [
+      "the generic text without a message",
+      new TypeError(""),
+      "Failed to publish plugins to GitHub",
+    ],
+  ])("toasts %s once when Sync plugins fails", (_name, error, expected) => {
+    state.publishError = error;
+    render(page());
+    fireEvent.click(screen.getByRole("button", { name: "Sync plugins" }));
+    expect(state.toastError).toHaveBeenCalledTimes(1);
+    expect(state.toastError).toHaveBeenCalledWith(expected);
   });
   it("keeps both automatic settings off and collapsed under Advanced settings", () => {
     render(page());
