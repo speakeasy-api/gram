@@ -3,15 +3,20 @@ package plugins_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
+	goahttp "goa.design/goa/v3/http"
 
 	httpgen "github.com/speakeasy-api/gram/server/gen/http/plugins/server"
 	gen "github.com/speakeasy-api/gram/server/gen/plugins"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/feature"
@@ -19,12 +24,18 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 const testPrivateDNS = "tail.example"
+
+// Address fragments a plugin read or a refusal must never carry: the
+// unproxied fixture's vendor URL and host, the private DNS name, the
+// platform host and any MCP path.
+var forbiddenAddressParts = []string{"https://vendor.example.com/mcp", "vendor.example.com", testPrivateDNS, "app.getgram.ai", "/mcp"}
 
 func TestPluginReadsReportServerWithNoUsableAddress(t *testing.T) {
 	t.Parallel()
@@ -40,7 +51,7 @@ func TestPluginReadsReportServerWithNoUsableAddress(t *testing.T) {
 		{name: "private-only without a private network", mode: "private_only", wantIssue: "private_network_not_set_up", wantMessage: `Plugin packages can't include server "Bad API" in plugin "Mixed addresses": it is private-only, but the organization's private network is not set up.`},
 		{name: "private-only without a private endpoint", ingress: true, dropEndpoint: true, mode: "private_only", wantIssue: "no_private_endpoint", wantMessage: `Plugin packages can't include server "Bad API" in plugin "Mixed addresses": it is private-only and has no private address.`},
 		{name: "no public endpoint", dropEndpoint: true, mode: "public_only", wantIssue: "no_public_endpoint", wantMessage: `Plugin packages can't include server "Bad API" in plugin "Mixed addresses": it has no public address.`},
-		{name: "unproxied set to private-only", unproxied: true, mode: "private_only", wantIssue: "unproxied_not_public", wantMessage: `Plugin packages can't include server "Bad API" in plugin "Mixed addresses": it connects straight to its vendor, so it can't be private-only.`},
+		{name: "unproxied set to private-only", unproxied: true, mode: "private_only", wantIssue: "unproxied_requires_public_only", wantMessage: `Plugin packages can't include server "Bad API" in plugin "Mixed addresses": it connects straight to its vendor, so its network access must be Public only.`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -145,6 +156,53 @@ func TestPluginReadsReportGatewayWithNoUsableAddress(t *testing.T) {
 	require.Nil(t, mock.lastPushedFiles)
 }
 
+func TestUnaddressablePackageRefusalsOverHTTP(t *testing.T) {
+	t.Parallel()
+	mock := &mockGitHubPublisher{}
+	ctx, ti := newTestPluginsServiceWithGitHub(t, mock)
+	ac, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	plugin, err := ti.service.CreatePlugin(ctx, &gen.CreatePluginPayload{Name: "HTTP refusal"})
+	require.NoError(t, err)
+	bad := createTestMcpServer(t, ctx, ti.conn, "Bad API", mcpservers.VisibilityPublic)
+	_, err = ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{PluginID: plugin.ID, McpServerID: conv.PtrEmpty(bad.idStr), Policy: "required"})
+	require.NoError(t, err)
+	_, err = testrepo.New(ti.conn).SetMCPServerNetworkAccessModeFixture(ctx, testrepo.SetMCPServerNetworkAccessModeFixtureParams{
+		NetworkAccessMode: pgtype.Text{String: "private_only", Valid: true}, ID: bad.id, ProjectID: *ac.ProjectID,
+	})
+	require.NoError(t, err)
+
+	mux := goahttp.NewMuxer()
+	plugins.Attach(mux, ti.service)
+	for _, tc := range []struct {
+		name, method, path, body string
+	}{
+		{name: "publish", method: http.MethodPost, path: "/rpc/plugins.publishPlugins", body: `{}`},
+		{name: "download", method: http.MethodGet, path: "/rpc/plugins.downloadPluginPackage?platform=claude&plugin_id=" + plugin.ID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)).WithContext(authztest.WithAdminGrants(ctx))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Gram-Session", *ac.SessionID)
+			req.Header.Set("Gram-Project", *ac.ProjectSlug)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusPreconditionFailed, rec.Code, rec.Body.String())
+			var body struct {
+				Name    string `json:"name"`
+				Message string `json:"message"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.Equal(t, "failed_precondition", body.Name)
+			require.Contains(t, body.Message, `server "Bad API" in plugin "HTTP refusal"`)
+			for _, part := range forbiddenAddressParts {
+				require.NotContains(t, rec.Body.String(), part)
+			}
+		})
+	}
+}
+
 func deleteServerEndpoints(t *testing.T, ctx context.Context, ti *testInstance, projectID, serverID uuid.UUID) {
 	t.Helper()
 	endpoints, err := mcpendpointsrepo.New(ti.conn).ListMCPEndpointsByMCPServerID(ctx, mcpendpointsrepo.ListMCPEndpointsByMCPServerIDParams{
@@ -187,8 +245,9 @@ func requireNoAddressInJSON(t *testing.T, body any, endpointSlugs ...string) {
 	t.Helper()
 	raw, err := json.Marshal(body)
 	require.NoError(t, err)
-	require.NotContains(t, string(raw), "/mcp/")
-	require.NotContains(t, string(raw), testPrivateDNS)
+	for _, part := range forbiddenAddressParts {
+		require.NotContains(t, string(raw), part)
+	}
 	for _, slug := range endpointSlugs {
 		if slug != "" {
 			require.NotContains(t, string(raw), slug)
@@ -202,6 +261,7 @@ func requireUnpublishable(t *testing.T, err error, wantMessage string) {
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeFailedPrecondition, shareable.Code)
 	require.Equal(t, wantMessage, shareable.Error())
-	require.NotContains(t, shareable.Error(), "/mcp/")
-	require.NotContains(t, shareable.Error(), testPrivateDNS)
+	for _, part := range forbiddenAddressParts {
+		require.NotContains(t, shareable.Error(), part)
+	}
 }

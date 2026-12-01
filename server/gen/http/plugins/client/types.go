@@ -3145,6 +3145,25 @@ type DownloadPluginPackageUnavailableResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// RotateObservabilityCredentialFailedPreconditionResponseBody is the type of
+// the "plugins" service "rotateObservabilityCredential" endpoint HTTP response
+// body for the "failed_precondition" error.
+type RotateObservabilityCredentialFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // RotateObservabilityCredentialUnauthorizedResponseBody is the type of the
 // "plugins" service "rotateObservabilityCredential" endpoint HTTP response
 // body for the "unauthorized" error.
@@ -3959,6 +3978,25 @@ type GetPublishStatusGatewayErrorResponseBody struct {
 // GetPublishStatusUnavailableResponseBody is the type of the "plugins" service
 // "getPublishStatus" endpoint HTTP response body for the "unavailable" error.
 type GetPublishStatusUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// PublishPluginsFailedPreconditionResponseBody is the type of the "plugins"
+// service "publishPlugins" endpoint HTTP response body for the
+// "failed_precondition" error.
+type PublishPluginsFailedPreconditionResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -7330,6 +7368,21 @@ func NewRotateObservabilityCredentialResultOK(body *RotateObservabilityCredentia
 	return v
 }
 
+// NewRotateObservabilityCredentialFailedPrecondition builds a plugins service
+// rotateObservabilityCredential endpoint failed_precondition error.
+func NewRotateObservabilityCredentialFailedPrecondition(body *RotateObservabilityCredentialFailedPreconditionResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
 // NewRotateObservabilityCredentialUnauthorized builds a plugins service
 // rotateObservabilityCredential endpoint unauthorized error.
 func NewRotateObservabilityCredentialUnauthorized(body *RotateObservabilityCredentialUnauthorizedResponseBody) *goa.ServiceError {
@@ -8050,6 +8103,21 @@ func NewGetPublishStatusUnavailable(body *GetPublishStatusUnavailableResponseBod
 func NewPublishPluginsResultOK(body *PublishPluginsResponseBody) *plugins.PublishPluginsResult {
 	v := &plugins.PublishPluginsResult{
 		RepoURL: *body.RepoURL,
+	}
+
+	return v
+}
+
+// NewPublishPluginsFailedPrecondition builds a plugins service publishPlugins
+// endpoint failed_precondition error.
+func NewPublishPluginsFailedPrecondition(body *PublishPluginsFailedPreconditionResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
 	}
 
 	return v
@@ -8832,8 +8900,8 @@ func ValidateAddPluginServerResponseBody(body *AddPluginServerResponseBody) (err
 		}
 	}
 	if body.AddressIssue != nil {
-		if !(*body.AddressIssue == "private_network_not_set_up" || *body.AddressIssue == "no_private_endpoint" || *body.AddressIssue == "no_public_endpoint" || *body.AddressIssue == "unproxied_not_public" || *body.AddressIssue == "unknown_network_mode") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.address_issue", *body.AddressIssue, []any{"private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_not_public", "unknown_network_mode"}))
+		if !(*body.AddressIssue == "private_network_not_set_up" || *body.AddressIssue == "no_private_endpoint" || *body.AddressIssue == "no_public_endpoint" || *body.AddressIssue == "unproxied_requires_public_only" || *body.AddressIssue == "unknown_network_mode") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.address_issue", *body.AddressIssue, []any{"private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_requires_public_only", "unknown_network_mode"}))
 		}
 	}
 	if body.CreatedAt != nil {
@@ -8878,8 +8946,8 @@ func ValidateUpdatePluginServerResponseBody(body *UpdatePluginServerResponseBody
 		}
 	}
 	if body.AddressIssue != nil {
-		if !(*body.AddressIssue == "private_network_not_set_up" || *body.AddressIssue == "no_private_endpoint" || *body.AddressIssue == "no_public_endpoint" || *body.AddressIssue == "unproxied_not_public" || *body.AddressIssue == "unknown_network_mode") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.address_issue", *body.AddressIssue, []any{"private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_not_public", "unknown_network_mode"}))
+		if !(*body.AddressIssue == "private_network_not_set_up" || *body.AddressIssue == "no_private_endpoint" || *body.AddressIssue == "no_public_endpoint" || *body.AddressIssue == "unproxied_requires_public_only" || *body.AddressIssue == "unknown_network_mode") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.address_issue", *body.AddressIssue, []any{"private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_requires_public_only", "unknown_network_mode"}))
 		}
 	}
 	if body.CreatedAt != nil {
@@ -12507,6 +12575,31 @@ func ValidateDownloadPluginPackageUnavailableResponseBody(body *DownloadPluginPa
 	return
 }
 
+// ValidateRotateObservabilityCredentialFailedPreconditionResponseBody runs the
+// validations defined on
+// rotateObservabilityCredential_failed_precondition_response_body
+func ValidateRotateObservabilityCredentialFailedPreconditionResponseBody(body *RotateObservabilityCredentialFailedPreconditionResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
 // ValidateRotateObservabilityCredentialUnauthorizedResponseBody runs the
 // validations defined on
 // rotateObservabilityCredential_unauthorized_response_body
@@ -13574,6 +13667,30 @@ func ValidateGetPublishStatusUnavailableResponseBody(body *GetPublishStatusUnava
 	return
 }
 
+// ValidatePublishPluginsFailedPreconditionResponseBody runs the validations
+// defined on publishPlugins_failed_precondition_response_body
+func ValidatePublishPluginsFailedPreconditionResponseBody(body *PublishPluginsFailedPreconditionResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
 // ValidatePublishPluginsUnauthorizedResponseBody runs the validations defined
 // on publishPlugins_unauthorized_response_body
 func ValidatePublishPluginsUnauthorizedResponseBody(body *PublishPluginsUnauthorizedResponseBody) (err error) {
@@ -14481,8 +14598,8 @@ func ValidatePluginServerResponseBody(body *PluginServerResponseBody) (err error
 		}
 	}
 	if body.AddressIssue != nil {
-		if !(*body.AddressIssue == "private_network_not_set_up" || *body.AddressIssue == "no_private_endpoint" || *body.AddressIssue == "no_public_endpoint" || *body.AddressIssue == "unproxied_not_public" || *body.AddressIssue == "unknown_network_mode") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.address_issue", *body.AddressIssue, []any{"private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_not_public", "unknown_network_mode"}))
+		if !(*body.AddressIssue == "private_network_not_set_up" || *body.AddressIssue == "no_private_endpoint" || *body.AddressIssue == "no_public_endpoint" || *body.AddressIssue == "unproxied_requires_public_only" || *body.AddressIssue == "unknown_network_mode") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.address_issue", *body.AddressIssue, []any{"private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_requires_public_only", "unknown_network_mode"}))
 		}
 	}
 	if body.CreatedAt != nil {

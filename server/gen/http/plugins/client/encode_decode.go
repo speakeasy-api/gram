@@ -3355,6 +3355,7 @@ func EncodeRotateObservabilityCredentialRequest(encoder func(*http.Request) goah
 // returned by the plugins rotateObservabilityCredential endpoint. restoreBody
 // controls whether the response body should be restored after having been read.
 // DecodeRotateObservabilityCredentialResponse may return the following errors:
+//   - "failed_precondition" (type *goa.ServiceError): http.StatusPreconditionFailed
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -3397,6 +3398,20 @@ func DecodeRotateObservabilityCredentialResponse(decoder func(*http.Response) go
 			}
 			res := NewRotateObservabilityCredentialResultOK(&body)
 			return res, nil
+		case http.StatusPreconditionFailed:
+			var (
+				body RotateObservabilityCredentialFailedPreconditionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("plugins", "rotateObservabilityCredential", err)
+			}
+			err = ValidateRotateObservabilityCredentialFailedPreconditionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("plugins", "rotateObservabilityCredential", err)
+			}
+			return nil, NewRotateObservabilityCredentialFailedPrecondition(&body)
 		case http.StatusUnauthorized:
 			var (
 				body RotateObservabilityCredentialUnauthorizedResponseBody
@@ -4368,6 +4383,7 @@ func EncodePublishPluginsRequest(encoder func(*http.Request) goahttp.Encoder) fu
 // plugins publishPlugins endpoint. restoreBody controls whether the response
 // body should be restored after having been read.
 // DecodePublishPluginsResponse may return the following errors:
+//   - "failed_precondition" (type *goa.ServiceError): http.StatusPreconditionFailed
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -4410,6 +4426,20 @@ func DecodePublishPluginsResponse(decoder func(*http.Response) goahttp.Decoder, 
 			}
 			res := NewPublishPluginsResultOK(&body)
 			return res, nil
+		case http.StatusPreconditionFailed:
+			var (
+				body PublishPluginsFailedPreconditionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("plugins", "publishPlugins", err)
+			}
+			err = ValidatePublishPluginsFailedPreconditionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("plugins", "publishPlugins", err)
+			}
+			return nil, NewPublishPluginsFailedPrecondition(&body)
 		case http.StatusUnauthorized:
 			var (
 				body PublishPluginsUnauthorizedResponseBody

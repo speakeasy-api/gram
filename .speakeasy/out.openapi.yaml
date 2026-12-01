@@ -55297,6 +55297,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: 'conflict: resource already exists'
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'failed_precondition: resource is not in a valid state for this operation'
         "415":
           content:
             application/json:
@@ -55507,6 +55513,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: 'conflict: resource already exists'
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'failed_precondition: resource is not in a valid state for this operation'
         "415":
           content:
             application/json:
@@ -114371,7 +114383,7 @@ components:
             - private_network_not_set_up
             - no_private_endpoint
             - no_public_endpoint
-            - unproxied_not_public
+            - unproxied_requires_public_only
             - unknown_network_mode
         created_at:
           type: string

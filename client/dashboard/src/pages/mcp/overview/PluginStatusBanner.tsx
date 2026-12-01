@@ -202,10 +202,6 @@ function WritablePluginStatusBanner({
           publishPluginsRequestBody: { githubUsernames: [] },
         },
       });
-      await Promise.all([
-        invalidateAllPlugins(queryClient),
-        invalidateAllPublishStatus(queryClient),
-      ]);
       toast.success(describeSaveResult(toAdd.length, toRemove.length), {
         description: (
           <a
@@ -224,6 +220,12 @@ function WritablePluginStatusBanner({
           ? error.message
           : "Failed to update plugin membership",
       );
+    } finally {
+      // Membership may have changed even when the publish was refused.
+      await Promise.all([
+        invalidateAllPlugins(queryClient),
+        invalidateAllPublishStatus(queryClient),
+      ]);
     }
   };
 

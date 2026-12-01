@@ -338,11 +338,17 @@ var _ = Service("plugins", func() {
 
 		Result(RotateObservabilityCredentialResult)
 
+		// Refused when a plugin server has no usable package address.
+		Error(string(oops.CodeFailedPrecondition), func() { Description(oops.CodeFailedPrecondition.UserMessage()) })
+
 		HTTP(func() {
 			POST("/rpc/plugins.rotateObservabilityCredential")
 			security.SessionHeader()
 			security.ProjectHeader()
 			Response(StatusOK)
+			Response(string(oops.CodeFailedPrecondition), StatusPreconditionFailed, func() {
+				ContentType("application/json")
+			})
 		})
 
 		Meta("openapi:operationId", "rotateObservabilityCredential")
@@ -449,11 +455,17 @@ var _ = Service("plugins", func() {
 
 		Result(PublishPluginsResult)
 
+		// Refused when a plugin server has no usable package address.
+		Error(string(oops.CodeFailedPrecondition), func() { Description(oops.CodeFailedPrecondition.UserMessage()) })
+
 		HTTP(func() {
 			POST("/rpc/plugins.publishPlugins")
 			security.SessionHeader()
 			security.ProjectHeader()
 			Response(StatusOK)
+			Response(string(oops.CodeFailedPrecondition), StatusPreconditionFailed, func() {
+				ContentType("application/json")
+			})
 		})
 
 		Meta("openapi:operationId", "publishPlugins")
@@ -537,7 +549,7 @@ var PluginServerModel = Type("PluginServer", func() {
 	})
 	Attribute("sort_order", Int32, "Ordering within the plugin.")
 	Attribute("address_issue", String, "Why this server has no usable address, so plugin packages cannot include it. Absent when its address resolves. Set only on plugin reads.", func() {
-		Enum("private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_not_public", "unknown_network_mode")
+		Enum("private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_requires_public_only", "unknown_network_mode")
 	})
 	Attribute("created_at", String, func() {
 		Format(FormatDateTime)

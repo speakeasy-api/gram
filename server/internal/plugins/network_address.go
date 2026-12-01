@@ -18,11 +18,11 @@ import (
 type AddressIssue string
 
 const (
-	AddressIssuePrivateNetworkNotSetUp AddressIssue = "private_network_not_set_up"
-	AddressIssueNoPrivateEndpoint      AddressIssue = "no_private_endpoint"
-	AddressIssueNoPublicEndpoint       AddressIssue = "no_public_endpoint"
-	AddressIssueUnproxiedNotPublic     AddressIssue = "unproxied_not_public"
-	AddressIssueUnknownNetworkMode     AddressIssue = "unknown_network_mode"
+	AddressIssuePrivateNetworkNotSetUp      AddressIssue = "private_network_not_set_up"
+	AddressIssueNoPrivateEndpoint           AddressIssue = "no_private_endpoint"
+	AddressIssueNoPublicEndpoint            AddressIssue = "no_public_endpoint"
+	AddressIssueUnproxiedRequiresPublicOnly AddressIssue = "unproxied_requires_public_only"
+	AddressIssueUnknownNetworkMode          AddressIssue = "unknown_network_mode"
 )
 
 // describe completes "server X in plugin Y ..." for error messages.
@@ -34,8 +34,8 @@ func (i AddressIssue) describe() string {
 		return "is private-only and has no private address"
 	case AddressIssueNoPublicEndpoint:
 		return "has no public address"
-	case AddressIssueUnproxiedNotPublic:
-		return "connects straight to its vendor, so it can't be private-only"
+	case AddressIssueUnproxiedRequiresPublicOnly:
+		return "connects straight to its vendor, so its network access must be Public only"
 	case AddressIssueUnknownNetworkMode:
 		return "has an unknown network access setting"
 	default:
@@ -105,7 +105,7 @@ func remoteServerURL(serverURL string, r repo.ListPluginsWithMcpServersForProjec
 			return "", true, unresolvedAddress(AddressIssueUnknownNetworkMode, fmt.Errorf("unproxied plugin MCP has invalid network mode: %w", err))
 		}
 		if mode != networkaccess.ModePublicOnly {
-			return "", true, unresolvedAddress(AddressIssueUnproxiedNotPublic, errors.New("unproxied plugin MCP cannot use private network mode"))
+			return "", true, unresolvedAddress(AddressIssueUnproxiedRequiresPublicOnly, errors.New("unproxied plugin MCP cannot use private network mode"))
 		}
 		return r.UnproxiedUrl.String, true, nil
 	}

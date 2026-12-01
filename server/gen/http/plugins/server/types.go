@@ -3145,6 +3145,25 @@ type DownloadPluginPackageUnavailableResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// RotateObservabilityCredentialFailedPreconditionResponseBody is the type of
+// the "plugins" service "rotateObservabilityCredential" endpoint HTTP response
+// body for the "failed_precondition" error.
+type RotateObservabilityCredentialFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // RotateObservabilityCredentialUnauthorizedResponseBody is the type of the
 // "plugins" service "rotateObservabilityCredential" endpoint HTTP response
 // body for the "unauthorized" error.
@@ -3959,6 +3978,25 @@ type GetPublishStatusGatewayErrorResponseBody struct {
 // GetPublishStatusUnavailableResponseBody is the type of the "plugins" service
 // "getPublishStatus" endpoint HTTP response body for the "unavailable" error.
 type GetPublishStatusUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// PublishPluginsFailedPreconditionResponseBody is the type of the "plugins"
+// service "publishPlugins" endpoint HTTP response body for the
+// "failed_precondition" error.
+type PublishPluginsFailedPreconditionResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -7179,6 +7217,21 @@ func NewDownloadPluginPackageUnavailableResponseBody(res *goa.ServiceError) *Dow
 	return body
 }
 
+// NewRotateObservabilityCredentialFailedPreconditionResponseBody builds the
+// HTTP response body from the result of the "rotateObservabilityCredential"
+// endpoint of the "plugins" service.
+func NewRotateObservabilityCredentialFailedPreconditionResponseBody(res *goa.ServiceError) *RotateObservabilityCredentialFailedPreconditionResponseBody {
+	body := &RotateObservabilityCredentialFailedPreconditionResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewRotateObservabilityCredentialUnauthorizedResponseBody builds the HTTP
 // response body from the result of the "rotateObservabilityCredential"
 // endpoint of the "plugins" service.
@@ -7820,6 +7873,21 @@ func NewGetPublishStatusGatewayErrorResponseBody(res *goa.ServiceError) *GetPubl
 // from the result of the "getPublishStatus" endpoint of the "plugins" service.
 func NewGetPublishStatusUnavailableResponseBody(res *goa.ServiceError) *GetPublishStatusUnavailableResponseBody {
 	body := &GetPublishStatusUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewPublishPluginsFailedPreconditionResponseBody builds the HTTP response
+// body from the result of the "publishPlugins" endpoint of the "plugins"
+// service.
+func NewPublishPluginsFailedPreconditionResponseBody(res *goa.ServiceError) *PublishPluginsFailedPreconditionResponseBody {
+	body := &PublishPluginsFailedPreconditionResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,

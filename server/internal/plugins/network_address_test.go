@@ -23,7 +23,7 @@ func TestRemoteServerURL(t *testing.T) {
 		{name: "custom domain endpoint wins", row: repo.ListPluginsWithMcpServersForProjectRow{EndpointSlug: "remote", EndpointCustomDomain: pgtype.Text{String: "mcp.acme.example", Valid: true}}, want: "https://mcp.acme.example/mcp/remote"},
 		{name: "unproxied URL is the vendor's", row: repo.ListPluginsWithMcpServersForProjectRow{EndpointSlug: "remote", UnproxiedUrl: vendor}, want: "https://vendor.example/mcp", wantUnproxied: true},
 		{name: "unproxied server with unknown mode", row: repo.ListPluginsWithMcpServersForProjectRow{UnproxiedUrl: vendor, NetworkAccessMode: pgtype.Text{String: "future", Valid: true}}, wantUnproxied: true, wantIssue: AddressIssueUnknownNetworkMode},
-		{name: "unproxied server cannot be private", row: repo.ListPluginsWithMcpServersForProjectRow{UnproxiedUrl: vendor, NetworkAccessMode: pgtype.Text{String: "private_only", Valid: true}}, wantUnproxied: true, wantIssue: AddressIssueUnproxiedNotPublic},
+		{name: "unproxied server cannot be private", row: repo.ListPluginsWithMcpServersForProjectRow{UnproxiedUrl: vendor, NetworkAccessMode: pgtype.Text{String: "private_only", Valid: true}}, wantUnproxied: true, wantIssue: AddressIssueUnproxiedRequiresPublicOnly},
 		{name: "no endpoint fails closed", row: repo.ListPluginsWithMcpServersForProjectRow{}, wantIssue: AddressIssueNoPublicEndpoint},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

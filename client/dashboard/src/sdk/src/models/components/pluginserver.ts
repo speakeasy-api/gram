@@ -17,7 +17,7 @@ export const AddressIssue = {
   PrivateNetworkNotSetUp: "private_network_not_set_up",
   NoPrivateEndpoint: "no_private_endpoint",
   NoPublicEndpoint: "no_public_endpoint",
-  UnproxiedNotPublic: "unproxied_not_public",
+  UnproxiedRequiresPublicOnly: "unproxied_requires_public_only",
   UnknownNetworkMode: "unknown_network_mode",
 } as const;
 /**
