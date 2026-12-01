@@ -20640,7 +20640,7 @@ func hooksUsage() {
 	fmt.Fprintln(os.Stderr, `Receives hook events from coding assistants for tool usage observability.`)
 	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] hooks COMMAND [flags]\n\n", os.Args[0])
 	fmt.Fprintln(os.Stderr, "COMMAND:")
-	fmt.Fprintln(os.Stderr, `    claude: Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event and runs policy checks only when the request authenticates with `+"`"+`Gram-Key`+"`"+` and `+"`"+`Gram-Project`+"`"+`, or with a device-agent token. A request with no credentials, or with an API key that fails to authorize, gets a neutral result: Speakeasy does not record the event or run policy checks. A refused device-agent token or a denied agent key still gets an error.`)
+	fmt.Fprintln(os.Stderr, `    claude: Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event and runs policy checks only when the request sends `+"`"+`Gram-Project`+"`"+` with either `+"`"+`Gram-Key`+"`"+` or `+"`"+`Authorization: Bearer <device-agent token>`+"`"+`. A request with no credentials, or with an API key that fails to authorize, gets a neutral result and is neither recorded nor checked. A device-agent token that is refused or sent without `+"`"+`Gram-Project`+"`"+`, and an agent key denied its grant, get an error.`)
 	fmt.Fprintln(os.Stderr, `    cursor: Endpoint for Cursor hook events. Handles beforeSubmitPrompt, stop, afterAgentResponse, afterAgentThought, preToolUse, postToolUse, postToolUseFailure, beforeMCPExecution, and afterMCPExecution.`)
 	fmt.Fprintln(os.Stderr, `    codex: Endpoint for Codex hook events. Handles SessionStart, PreToolUse, PermissionRequest, PostToolUse, UserPromptSubmit, and Stop.`)
 	fmt.Fprintln(os.Stderr, `    ingest: Feature-first unified endpoint for hook events from supported coding assistants.`)
@@ -20666,7 +20666,7 @@ func hooksClaudeUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event and runs policy checks only when the request authenticates with `+"`"+`Gram-Key`+"`"+` and `+"`"+`Gram-Project`+"`"+`, or with a device-agent token. A request with no credentials, or with an API key that fails to authorize, gets a neutral result: Speakeasy does not record the event or run policy checks. A refused device-agent token or a denied agent key still gets an error.`)
+	fmt.Fprintln(os.Stderr, `Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event and runs policy checks only when the request sends `+"`"+`Gram-Project`+"`"+` with either `+"`"+`Gram-Key`+"`"+` or `+"`"+`Authorization: Bearer <device-agent token>`+"`"+`. A request with no credentials, or with an API key that fails to authorize, gets a neutral result and is neither recorded nor checked. A device-agent token that is refused or sent without `+"`"+`Gram-Project`+"`"+`, and an agent key denied its grant, get an error.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)
