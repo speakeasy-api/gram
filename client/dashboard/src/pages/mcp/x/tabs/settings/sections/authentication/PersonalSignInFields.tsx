@@ -4,13 +4,16 @@ import { FieldError } from "@/components/ui/Field";
 import { Label } from "@/components/ui/Label";
 import { Text } from "@/components/ui/Text";
 import { IssuerLogo, RadioRows } from "@/lib/remote-identity";
+import { useAllAuthClients } from "@/lib/useAllAuthClients";
 import { useRoutes } from "@/routes";
 import { Check, Loader2 } from "lucide-react";
 import { Link } from "react-router";
 import { AuthorizationServerSelect } from "./AuthorizationServerSelect";
 import { ClientTypeFields, OverridesFields } from "./IssuerFormFields";
 import { TUNNELED_DCR_PERMISSION_MESSAGE } from "./issuerFormUtils";
+import { middleTruncate } from "./middleTruncate";
 import { StartingClientFields } from "./StartingClientFields";
+import { startingSignInRow, usedOnLabel } from "./startingSignInRow";
 import type {
   DetectedSignIn,
   PersonalSignInDraft,
@@ -35,9 +38,13 @@ export function PersonalSignInFields({
     (detected.state === "existing" || detected.state === "new") &&
     detected.inUse;
   const { signIns } = f;
+  const credentials = useAllAuthClients();
+  const rowOf = (choice: (typeof f.templates)[number]) =>
+    startingSignInRow(choice, credentials.data ?? []);
   const picked = f.templates.find(
     (choice) => choice.registration.id === f.templateId,
   );
+  const pickedRow = picked ? rowOf(picked) : undefined;
 
   let existingBody: JSX.Element;
   if (signIns.isLoading) {
@@ -64,19 +71,36 @@ export function PersonalSignInFields({
     existingBody = (
       <Combobox
         id="credential-starting-sign-in"
-        items={f.templates.map((choice) => ({
-          value: choice.registration.id,
-          label: choice.label,
-          description: choice.description,
-          keywords: [choice.description],
-          icon: (
-            <IssuerLogo
-              logoAssetId={choice.issuer?.logoAssetId}
-              name={choice.label}
-              size="sm"
-            />
-          ),
-        }))}
+        items={f.templates.map((choice) => {
+          const row = rowOf(choice);
+          return {
+            value: choice.registration.id,
+            label: row.title,
+            description: (
+              <>
+                <span className="block truncate">
+                  {usedOnLabel(row.servers)}
+                </span>
+                <span className="block font-mono" title={row.clientId}>
+                  {middleTruncate(row.clientId, 48)}
+                </span>
+              </>
+            ),
+            keywords: [
+              ...row.servers,
+              row.providerName,
+              row.clientId,
+              choice.description,
+            ],
+            icon: (
+              <IssuerLogo
+                logoAssetId={choice.issuer?.logoAssetId}
+                name={row.providerName}
+                size="sm"
+              />
+            ),
+          };
+        })}
         selected={f.templateId}
         onSelectionChange={(item) => f.selectTemplate(item.value)}
         searchPlaceholder="Search sign-ins…"
@@ -84,16 +108,16 @@ export function PersonalSignInFields({
         className="w-full justify-between"
         contentClassName="w-[min(500px,calc(100vw-2rem))]"
       >
-        {picked ? (
+        {picked && pickedRow ? (
           <span className="flex min-w-0 items-center gap-2">
             <IssuerLogo
               logoAssetId={picked.issuer?.logoAssetId}
-              name={picked.label}
+              name={pickedRow.providerName}
               size="sm"
             />
-            <span className="truncate">{picked.label}</span>
+            <span className="truncate">{pickedRow.title}</span>
             <span className="text-muted-foreground truncate font-normal">
-              {picked.description}
+              {usedOnLabel(pickedRow.servers)}
             </span>
           </span>
         ) : (
@@ -127,7 +151,7 @@ export function PersonalSignInFields({
             value: "existing",
             title: "New from existing",
             description:
-              "Copy a stored sign-in's settings into an independent one.",
+              "Copy a working sign-in, including its authorization server. You can change its scopes.",
           },
         ]}
       />

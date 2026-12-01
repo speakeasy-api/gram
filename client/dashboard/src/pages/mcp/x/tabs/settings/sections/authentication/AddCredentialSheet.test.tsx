@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   issuersLoading: false,
   issuersFailed: false,
   authorizationServers: undefined as string[] | undefined,
+  extraRegistrations: [] as string[],
   discover: vi.fn(),
   getIssuer: vi.fn(),
   fetchMetadata: vi.fn(),
@@ -195,6 +196,7 @@ afterEach(() => {
   mocks.issuersLoading = false;
   mocks.issuersFailed = false;
   mocks.authorizationServers = undefined;
+  mocks.extraRegistrations = [];
   mocks.pickableIssuers = [];
 });
 
@@ -446,7 +448,9 @@ describe("AddCredentialSheet", () => {
 
       expect(screen.getByRole("option", { name: /Linear/ })).toBeTruthy();
       expect(screen.queryByRole("option", { name: /Notion/ })).toBeNull();
-      expect(screen.queryByText("01a1a312")).toBeNull();
+      // The client ID is secondary text, never the name.
+      expect(screen.getByText("01a1a312")).toBeTruthy();
+      expect(screen.getByText("Not used on any server")).toBeTruthy();
     });
 
     it("keeps the other sign-ins one click away", () => {
@@ -622,7 +626,8 @@ describe("AddCredentialSheet", () => {
       openPicker();
       fireEvent.click(screen.getByRole("option", { name: /Linear/ }));
 
-      expect(picker().textContent).toContain("mcp.linear.app");
+      expect(picker().textContent).toContain("Linear");
+      expect(picker().textContent).not.toContain("mcp.linear.app");
     });
 
     describe("Show only", () => {
@@ -707,8 +712,109 @@ describe("AddCredentialSheet", () => {
       renderSheet();
       openPicker();
 
-      expect(screen.getByText("mcp.linear.app · 01a1a312")).toBeTruthy();
-      expect(screen.getByText("mcp.linear.app · second")).toBeTruthy();
+      expect(screen.getByText("01a1a312")).toBeTruthy();
+      expect(screen.getByText("second")).toBeTruthy();
+    });
+
+    describe("copies of one client on different servers", () => {
+      const copies = () => {
+        signInMocks();
+        mocks.registrations = [
+          ...mocks.registrations,
+          {
+            id: "calendar-sign-in",
+            clientId: "shared-app.apps.example.com",
+            credentialOwner: "subject",
+            remoteSessionIssuerId: "linear",
+          },
+          {
+            id: "drive-sign-in",
+            clientId: "shared-app.apps.example.com",
+            credentialOwner: "subject",
+            remoteSessionIssuerId: "linear",
+          },
+          ...mocks.extraRegistrations.map((id) => ({
+            id,
+            clientId: id,
+            credentialOwner: "subject",
+            remoteSessionIssuerId: "linear",
+          })),
+        ];
+        mocks.clientPages = [
+          [
+            client({
+              id: "calendar-credential",
+              name: "Calendar accounts",
+              clientType: "remote_session",
+              remoteSessionClientId: "calendar-sign-in",
+              servers: [
+                {
+                  id: "calendar",
+                  projectId: "project-1",
+                  public: false,
+                  name: "Calendar",
+                },
+              ],
+            }),
+            client({
+              id: "drive-credential",
+              name: "Drive accounts",
+              clientType: "remote_session",
+              remoteSessionClientId: "drive-sign-in",
+              servers: [
+                {
+                  id: "drive",
+                  projectId: "project-1",
+                  public: false,
+                  name: "Drive",
+                },
+              ],
+            }),
+          ],
+        ];
+        mocks.authorizationServers = ["https://mcp.linear.app"];
+        renderSheet();
+        openPicker();
+      };
+
+      it("names each by its credential and the servers that use it", async () => {
+        copies();
+        const calendar = await screen.findByRole("option", {
+          name: /Calendar accounts/,
+        });
+        const drive = screen.getByRole("option", { name: /Drive accounts/ });
+        expect(calendar.textContent).toContain("Used on Calendar");
+        expect(drive.textContent).toContain("Used on Drive");
+        expect(
+          screen.getAllByTitle("shared-app.apps.example.com"),
+        ).toHaveLength(2);
+
+        fireEvent.click(drive);
+        expect(picker().textContent).toContain("Drive accounts");
+        expect(picker().textContent).toContain("Used on Drive");
+      });
+
+      // The list offers search once it holds more than four sign-ins.
+      it.each([
+        ["a server name", "Drive"],
+        ["a client ID", "shared-app"],
+        ["the provider name", "Linear"],
+      ])("finds a sign-in by %s", async (_name, search) => {
+        mocks.extraRegistrations = ["extra-1", "extra-2"];
+        copies();
+        await screen.findByRole("option", { name: /Drive accounts/ });
+        fireEvent.change(screen.getByPlaceholderText("Search sign-ins…"), {
+          target: { value: search },
+        });
+        expect(
+          screen.getByRole("option", { name: /Drive accounts/ }),
+        ).toBeTruthy();
+        if (search === "Drive") {
+          expect(
+            screen.queryByRole("option", { name: /Calendar accounts/ }),
+          ).toBeNull();
+        }
+      });
     });
   });
 
@@ -790,7 +896,7 @@ describe("AddCredentialSheet", () => {
       );
       expect(
         screen.getByText(
-          "Copy a stored sign-in's settings into an independent one.",
+          "Copy a working sign-in, including its authorization server. You can change its scopes.",
         ),
       ).toBeTruthy();
       fireEvent.click(

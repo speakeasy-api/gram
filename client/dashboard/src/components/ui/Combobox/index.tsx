@@ -27,7 +27,8 @@ export type DropdownItem = {
   keywords?: string[];
   onClick?: () => void;
   disabled?: boolean;
-  description?: string;
+  /** A second line under the label; searched only through `keywords`. */
+  description?: ReactNode;
   /** Draws a divider under this item, to set an action apart from choices. */
   separatorAfter?: boolean;
 };
