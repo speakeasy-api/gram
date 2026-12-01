@@ -44,10 +44,9 @@ func TestEvolve_ReplaceFunctions(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{}, // No packages
+		// No packages
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "create initial functions-only deployment")
 
@@ -80,10 +79,9 @@ func TestEvolve_ReplaceFunctions(t *testing.T) {
 				Runtime: "python:3.12",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{}, // Still no packages
+		// Still no packages
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{jsRes.Asset.ID}, // Remove JS functions
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve functions-only deployment")
 
@@ -140,10 +138,8 @@ func TestEvolve_FunctionsFirst(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "create initial functions-only deployment")
 
@@ -175,10 +171,8 @@ func TestEvolve_FunctionsFirst(t *testing.T) {
 			},
 		},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve to add OpenAPI to functions deployment")
 
@@ -231,10 +225,8 @@ func TestEvolve_UpsertFunctions_InitialDeployment(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve initial deployment with functions")
 
@@ -285,7 +277,6 @@ func TestEvolve_UpsertFunctions_AddToExisting(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -317,10 +308,8 @@ func TestEvolve_UpsertFunctions_AddToExisting(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to add functions")
 
@@ -362,7 +351,6 @@ func TestEvolve_UpsertFunctions_UpdateExisting(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -393,10 +381,8 @@ func TestEvolve_UpsertFunctions_UpdateExisting(t *testing.T) {
 				Runtime: "python:3.12",  // Different runtime
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to update functions")
 
@@ -455,10 +441,8 @@ func TestEvolve_UpsertFunctions_Multiple(t *testing.T) {
 				Runtime: "python:3.12",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment with multiple functions")
 
@@ -534,10 +518,8 @@ func TestEvolve_UpsertFunctions_MixedWithOpenAPI(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment with mixed assets")
 
@@ -585,7 +567,6 @@ func TestEvolve_ExcludeFunctions_Single(t *testing.T) {
 				Runtime: "python:3.12",
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -606,10 +587,8 @@ func TestEvolve_ExcludeFunctions_Single(t *testing.T) {
 		DeploymentID:           nil,
 		UpsertOpenapiv3Assets:  []*gen.AddOpenAPIv3DeploymentAssetForm{},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{jsRes.Asset.ID},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to exclude functions")
 
@@ -664,7 +643,6 @@ func TestEvolve_ExcludeFunctions_Multiple(t *testing.T) {
 				Runtime: "python:3.12",
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -685,10 +663,8 @@ func TestEvolve_ExcludeFunctions_Multiple(t *testing.T) {
 		DeploymentID:           nil,
 		UpsertOpenapiv3Assets:  []*gen.AddOpenAPIv3DeploymentAssetForm{},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{jsRes.Asset.ID},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to exclude one function")
 
@@ -727,7 +703,6 @@ func TestEvolve_ExcludeFunctions_All(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -754,10 +729,8 @@ func TestEvolve_ExcludeFunctions_All(t *testing.T) {
 		DeploymentID:           nil,
 		UpsertOpenapiv3Assets:  []*gen.AddOpenAPIv3DeploymentAssetForm{},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{jsRes.Asset.ID},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to exclude all functions")
 
@@ -816,7 +789,6 @@ func TestEvolve_ExcludeFunctions_KeepOpenAPI(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -838,10 +810,8 @@ func TestEvolve_ExcludeFunctions_KeepOpenAPI(t *testing.T) {
 		DeploymentID:           nil,
 		UpsertOpenapiv3Assets:  []*gen.AddOpenAPIv3DeploymentAssetForm{},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{jsRes.Asset.ID},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to exclude functions")
 
@@ -906,7 +876,6 @@ func TestEvolve_Functions_ComplexScenario(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -935,10 +904,8 @@ func TestEvolve_Functions_ComplexScenario(t *testing.T) {
 				Runtime: "python:3.12",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{jsRes.Asset.ID},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment with complex changes")
 
@@ -1001,10 +968,8 @@ func TestEvolve_UpsertFunctions_InvalidAssetID(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 
 	require.Error(t, err)
@@ -1024,10 +989,8 @@ func TestEvolve_ExcludeFunctions_InvalidAssetID(t *testing.T) {
 		DeploymentID:           nil,
 		UpsertOpenapiv3Assets:  []*gen.AddOpenAPIv3DeploymentAssetForm{},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{"invalid-uuid"},
-		ExcludePackages:        []string{},
 	})
 
 	require.Error(t, err)
@@ -1056,10 +1019,8 @@ func TestEvolve_UpsertFunctions_InvalidRuntime(t *testing.T) {
 				Runtime: "java17", // Invalid runtime
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 
 	require.ErrorIs(t, err, deployments.ErrUnsupported)
@@ -1089,10 +1050,8 @@ func TestEvolve_UpsertFunctions_BadToolsManifest(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve should succeed even with bad tools")
 
@@ -1130,10 +1089,8 @@ func TestEvolve_UpsertFunctions_InvalidManifest(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve should succeed but processing should fail")
 
@@ -1172,10 +1129,8 @@ func TestEvolve_WithResources_InitialDeployment(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve initial deployment with functions and resources")
 
@@ -1230,10 +1185,8 @@ func TestEvolve_WithResources_UpdateFunctions(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "create initial deployment")
 
@@ -1262,10 +1215,8 @@ func TestEvolve_WithResources_UpdateFunctions(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to update functions with resources")
 
@@ -1307,10 +1258,8 @@ func TestEvolve_WithResources_AddMultipleFunctions(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "create initial deployment")
 
@@ -1332,10 +1281,8 @@ func TestEvolve_WithResources_AddMultipleFunctions(t *testing.T) {
 				Runtime: "python:3.12",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to add functions with resources")
 
@@ -1390,7 +1337,6 @@ func TestEvolve_WithResources_ExcludeFunctionsWithResources(t *testing.T) {
 				Runtime: "python:3.12",
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -1417,10 +1363,8 @@ func TestEvolve_WithResources_ExcludeFunctionsWithResources(t *testing.T) {
 		DeploymentID:           nil,
 		UpsertOpenapiv3Assets:  []*gen.AddOpenAPIv3DeploymentAssetForm{},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{fres1.Asset.ID}, // Exclude functions with resources
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to exclude functions with resources")
 
@@ -1467,10 +1411,8 @@ func TestEvolve_WithResources_ReplaceResourceFunctions(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "create initial deployment with resources")
 
@@ -1504,10 +1446,8 @@ func TestEvolve_WithResources_ReplaceResourceFunctions(t *testing.T) {
 				Runtime: "python:3.12",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to replace functions")
 
@@ -1570,10 +1510,8 @@ func TestEvolve_WithResources_MixedWithOpenAPI(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment with OpenAPI and functions with resources")
 
@@ -1624,10 +1562,8 @@ func TestEvolve_WithFunctions_AuthInputSaved(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment with functions that have authInput")
 	require.Equal(t, "completed", result.Deployment.Status, "deployment status should be completed")
@@ -1700,10 +1636,8 @@ func TestEvolve_UpdateFunctions_AddAuthInput(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "create initial deployment without authInput")
 	require.Equal(t, "completed", initial.Deployment.Status, "initial deployment status should be completed")
@@ -1735,10 +1669,8 @@ func TestEvolve_UpdateFunctions_AddAuthInput(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to add authInput")
 	require.Equal(t, "completed", evolved.Deployment.Status, "evolved deployment status should be completed")
@@ -1793,10 +1725,8 @@ func TestEvolve_UpdateFunctions_RemoveAuthInput(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "create initial deployment with authInput")
 	require.Equal(t, "completed", initial.Deployment.Status, "initial deployment status should be completed")
@@ -1830,10 +1760,8 @@ func TestEvolve_UpdateFunctions_RemoveAuthInput(t *testing.T) {
 				Runtime: "nodejs:24",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to remove authInput")
 	require.Equal(t, "completed", evolved.Deployment.Status, "evolved deployment status should be completed")
@@ -1871,10 +1799,8 @@ func TestEvolve_UpsertFunctionsSetsMemoryAndScale(t *testing.T) {
 				Scale:     nil,
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "create initial deployment")
 	require.Equal(t, "completed", initial.Deployment.Status)
@@ -1899,10 +1825,8 @@ func TestEvolve_UpsertFunctionsSetsMemoryAndScale(t *testing.T) {
 				Scale:     new(uint(2)),
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to set memory and scale")
 	require.Equal(t, "completed", evolved.Deployment.Status)
@@ -1938,10 +1862,8 @@ func TestEvolve_UpsertFunctionsUpdatesMemoryAndScale(t *testing.T) {
 				Scale:     new(uint(2)),
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "create initial deployment")
 
@@ -1963,10 +1885,8 @@ func TestEvolve_UpsertFunctionsUpdatesMemoryAndScale(t *testing.T) {
 				Scale:     new(uint(4)),
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment to update memory and scale")
 	require.Equal(t, "completed", evolved.Deployment.Status)
@@ -2002,10 +1922,8 @@ func TestEvolve_UpsertFunctionsPreservesMemoryAndScaleWhenOmitted(t *testing.T) 
 				Scale:     new(uint(3)),
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "create initial deployment")
 
@@ -2028,10 +1946,8 @@ func TestEvolve_UpsertFunctionsPreservesMemoryAndScaleWhenOmitted(t *testing.T) 
 				Scale:     nil,
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment without memory and scale")
 	require.Equal(t, "completed", evolved.Deployment.Status)

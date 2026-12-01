@@ -86,10 +86,6 @@ export type HTTPToolDefinition = {
    */
   openapiv3Operation?: string | undefined;
   /**
-   * The name of the source package
-   */
-  packageName?: string | undefined;
-  /**
    * Path for the request
    */
   path: string;
@@ -160,7 +156,6 @@ export const HTTPToolDefinition$inboundSchema: z.ZodMiniType<
     name: z.string(),
     openapiv3_document_id: z.optional(z.string()),
     openapiv3_operation: z.optional(z.string()),
-    package_name: z.optional(z.string()),
     path: z.string(),
     project_id: z.string(),
     response_filter: z.optional(ResponseFilter$inboundSchema),
@@ -188,7 +183,6 @@ export const HTTPToolDefinition$inboundSchema: z.ZodMiniType<
       "http_method": "httpMethod",
       "openapiv3_document_id": "openapiv3DocumentId",
       "openapiv3_operation": "openapiv3Operation",
-      "package_name": "packageName",
       "project_id": "projectId",
       "response_filter": "responseFilter",
       "schema_version": "schemaVersion",

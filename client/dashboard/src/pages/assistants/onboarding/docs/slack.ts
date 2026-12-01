@@ -11,7 +11,7 @@ Wire the assistant end-to-end with the user's Slack workspace: it reads/sends me
 
 ## Default rule: built-in Slack tools + dedicated Slack app credentials
 
-Do not create a Slack toolset, and do not look in \`list_integrations\` or \`list_toolsets\` for a Slack toolset to attach. \`propose_slack_setup\` grants the assistant's agent access to the built-in \`assistant-slack\` toolset, creates a dedicated Slack app credential record for this assistant, and creates the \`slack\` trigger linked to it. Never store \`SLACK_SIGNING_SECRET\`, \`SLACK_BOT_TOKEN\`, or \`SLACK_USER_TOKEN\` in a project environment.
+Do not create a Slack toolset, and do not look in \`list_toolsets\` for a Slack toolset to attach. \`propose_slack_setup\` grants the assistant's agent access to the built-in \`assistant-slack\` toolset, creates a dedicated Slack app credential record for this assistant, and creates the \`slack\` trigger linked to it. Never store \`SLACK_SIGNING_SECRET\`, \`SLACK_BOT_TOKEN\`, or \`SLACK_USER_TOKEN\` in a project environment.
 
 Setting up or updating Slack app credentials requires organization administrator access (\`org:admin\`). If \`propose_slack_setup\` or \`request_slack_credentials\` reports missing permission, tell the user clearly to ask an organization admin to finish connecting Slack.
 

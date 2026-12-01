@@ -277,32 +277,3 @@ type HttpToolDefinition struct {
 	// @access: confidential
 	Deleted bool
 }
-
-type PackageVersion struct {
-	// @access: confidential
-	ID uuid.UUID
-	// @access: confidential
-	PackageID uuid.UUID
-	// @access: confidential
-	DeploymentID uuid.UUID
-	// @access: confidential
-	Visibility string
-	// @access: confidential
-	Major int64
-	// @access: confidential
-	Minor int64
-	// @access: confidential
-	Patch int64
-	// @access: confidential
-	Prerelease pgtype.Text
-	// @access: confidential
-	Build pgtype.Text
-	// @access: confidential
-	CreatedAt pgtype.Timestamptz
-	// @access: confidential
-	UpdatedAt pgtype.Timestamptz
-	// @access: confidential
-	DeletedAt pgtype.Timestamptz
-	// @access: confidential
-	Deleted bool
-}

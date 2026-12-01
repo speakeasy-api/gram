@@ -23,7 +23,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/functions"
 	"github.com/speakeasy-api/gram/server/internal/functionstest"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
-	packages "github.com/speakeasy-api/gram/server/internal/packages"
 	"github.com/speakeasy-api/gram/server/internal/temporal"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/posthog"
@@ -56,7 +55,6 @@ func TestMain(m *testing.M) {
 type testInstance struct {
 	service        *deployments.Service
 	assets         *assets.Service
-	packages       *packages.Service
 	conn           *pgxpool.Pool
 	temporalEnv    *temporal.Environment
 	sessionManager *sessions.Manager
@@ -113,12 +111,10 @@ func newTestDeploymentServiceWithFunctions(t *testing.T, assetStorage assets.Blo
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 	svc := deployments.NewService(logger, tracerProvider, conn, temporalEnv, sessionManager, assetStorage, posthog, testenv.DefaultSiteURL(t), authzEngine, auditLogger, functionsAvailable)
 	assetsSvc := assets.NewService(logger, tracerProvider, guardianPolicy, conn, sessionManager, chatSessionsManager, assetStorage, "test-jwt-secret", authzEngine, auditLogger, functionsAvailable)
-	packagesSvc := packages.NewService(logger, tracerProvider, conn, sessionManager, authzEngine)
 
 	return ctx, &testInstance{
 		service:        svc,
 		assets:         assetsSvc,
-		packages:       packagesSvc,
 		conn:           conn,
 		temporalEnv:    temporalEnv,
 		sessionManager: sessionManager,

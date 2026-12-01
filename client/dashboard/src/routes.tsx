@@ -126,11 +126,6 @@ const ROUTE_STRUCTURE = {
       },
     },
   },
-  integrations: {
-    title: "Integrations",
-    url: "integrations",
-    icon: "package",
-  },
   prompts: {
     title: "Prompts",
     url: "prompts",

@@ -56,7 +56,6 @@ import Environments, {
 } from "./pages/environments/Environments";
 import Home from "./pages/home/Home";
 import { ProjectGuidePage } from "./components/project-guide/ProjectGuidePage";
-import Integrations from "./pages/integrations/Integrations";
 import Login from "./pages/login/Login";
 import ExploreDemo from "./pages/demo/ExploreDemo";
 import SignUp from "./pages/login/SignUp";
@@ -234,9 +233,6 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
         component: ChatConversation,
       },
     },
-  },
-  integrations: {
-    component: Integrations,
   },
   prompts: {
     component: PromptsRoot,

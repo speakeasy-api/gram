@@ -49,6 +49,7 @@ type Deployment struct {
 	// The IDs, as returned from the assets upload service, to uploaded OpenAPI 3.x
 	// documents whose operations will become tool definitions.
 	FunctionsAssets []*DeploymentFunctions
-	// The packages that were deployed.
+	// Always empty: deployments no longer include packages. Kept so older clients
+	// that required it keep working.
 	Packages []*DeploymentPackage
 }

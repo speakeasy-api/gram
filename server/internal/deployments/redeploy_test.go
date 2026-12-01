@@ -12,12 +12,10 @@ import (
 
 	agen "github.com/speakeasy-api/gram/server/gen/assets"
 	gen "github.com/speakeasy-api/gram/server/gen/deployments"
-	pkggen "github.com/speakeasy-api/gram/server/gen/packages"
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
-	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -43,7 +41,6 @@ func TestDeploymentsService_PrepareAndProcessRedeploy(t *testing.T) {
 			Slug:    "initial-doc",
 		}},
 		Functions: []*gen.AddFunctionsForm{},
-		Packages:  []*gen.AddDeploymentPackageForm{},
 	})
 	require.NoError(t, err)
 
@@ -110,7 +107,6 @@ func TestDeploymentsService_Redeploy_BasicCloning(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -199,7 +195,6 @@ func TestDeploymentsService_Redeploy_WithOpenAPIv3(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -234,136 +229,6 @@ func TestDeploymentsService_Redeploy_WithOpenAPIv3(t *testing.T) {
 	require.ElementsMatch(t, assetNames, []string{"todo-doc", "petstore-doc"}, "unexpected asset names")
 }
 
-func TestDeploymentsService_Redeploy_WithPackages(t *testing.T) {
-	t.Parallel()
-
-	assetStorage := assetstest.NewTestBlobStore(t)
-	ctx, ti := newTestDeploymentService(t, assetStorage)
-
-	// Create external package
-	otherCtx := authztest.InitAuthContext(t, t.Context(), ti.conn, ti.sessionManager)
-	bs := bytes.NewBuffer(testenv.ReadFixture(t, "fixtures/todo-valid.yaml"))
-	packageAsset, err := ti.assets.UploadOpenAPIv3(otherCtx, &agen.UploadOpenAPIv3Form{
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
-		ContentType:      "application/x-yaml",
-		ContentLength:    int64(bs.Len()),
-	}, io.NopCloser(bs))
-	require.NoError(t, err, "upload package asset")
-
-	packageDep, err := ti.service.CreateDeployment(otherCtx, &gen.CreateDeploymentPayload{
-		IdempotencyKey: "test-package-deployment",
-		Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{
-			{
-				AssetID: packageAsset.Asset.ID,
-				Name:    "package-doc",
-				Slug:    "package-doc",
-			},
-		},
-		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
-		GithubRepo:       nil,
-		GithubPr:         nil,
-		GithubSha:        nil,
-		ExternalID:       nil,
-		ExternalURL:      nil,
-	})
-	require.NoError(t, err, "create package deployment")
-
-	_, err = ti.packages.CreatePackage(otherCtx, &pkggen.CreatePackagePayload{
-		Name:             "test-package",
-		Title:            "Test Package",
-		Summary:          "Test Package Summary",
-		Description:      nil,
-		URL:              nil,
-		Keywords:         nil,
-		ImageAssetID:     nil,
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
-	})
-	require.NoError(t, err, "create package")
-
-	ver, err := ti.packages.Publish(otherCtx, &pkggen.PublishPayload{
-		ProjectSlugInput: nil,
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		Name:             "test-package",
-		Version:          "1.0.0",
-		DeploymentID:     packageDep.Deployment.ID,
-		Visibility:       "public",
-	})
-	require.NoError(t, err, "publish package")
-
-	// Upload asset for main project
-	bs1 := bytes.NewBuffer(testenv.ReadFixture(t, "fixtures/petstore-valid.yaml"))
-	ares1, err := ti.assets.UploadOpenAPIv3(ctx, &agen.UploadOpenAPIv3Form{
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
-		ContentType:      "application/x-yaml",
-		ContentLength:    int64(bs1.Len()),
-	}, io.NopCloser(bs1))
-	require.NoError(t, err, "upload asset")
-
-	// Create deployment with asset and package
-	initial, err := ti.service.CreateDeployment(ctx, &gen.CreateDeploymentPayload{
-		IdempotencyKey: "test-deployment-with-package",
-		Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{
-			{
-				AssetID: ares1.Asset.ID,
-				Name:    "main-doc",
-				Slug:    "main-doc",
-			},
-		},
-		Functions: []*gen.AddFunctionsForm{},
-		Packages: []*gen.AddDeploymentPackageForm{
-			{
-				Name:    "test-package",
-				Version: new("1.0.0"),
-			},
-		},
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
-		GithubRepo:       nil,
-		GithubPr:         nil,
-		GithubSha:        nil,
-		ExternalID:       nil,
-		ExternalURL:      nil,
-	})
-	require.NoError(t, err, "create initial deployment")
-	require.Equal(t, "completed", initial.Deployment.Status, "initial deployment status is not completed")
-	require.Len(t, initial.Deployment.Openapiv3Assets, 1, "expected 1 asset in initial deployment")
-	require.Len(t, initial.Deployment.Packages, 1, "expected 1 package in initial deployment")
-
-	// Redeploy the deployment
-	redeployed, err := ti.service.Redeploy(ctx, &gen.RedeployPayload{
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
-		DeploymentID:     initial.Deployment.ID,
-	})
-	require.NoError(t, err, "redeploy deployment")
-
-	// Verify both assets and packages are cloned
-	require.NotEqual(t, initial.Deployment.ID, redeployed.Deployment.ID, "redeployed deployment should have different ID")
-	require.Equal(t, "completed", redeployed.Deployment.Status, "redeployed deployment status is not completed")
-	require.Len(t, redeployed.Deployment.Openapiv3Assets, 1, "expected 1 openapi asset")
-	require.Len(t, redeployed.Deployment.Packages, 1, "expected 1 package")
-
-	// Verify asset details
-	require.Equal(t, "main-doc", redeployed.Deployment.Openapiv3Assets[0].Name, "unexpected asset name")
-
-	// Verify package details
-	require.Equal(t, "test-package", redeployed.Deployment.Packages[0].Name, "unexpected package name")
-	require.Equal(t, ver.Version.Semver, redeployed.Deployment.Packages[0].Version, "unexpected package version")
-}
-
 func TestDeploymentsService_Redeploy_AuditLog(t *testing.T) {
 	t.Parallel()
 
@@ -390,7 +255,6 @@ func TestDeploymentsService_Redeploy_AuditLog(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -520,65 +384,6 @@ func TestDeploymentsService_Redeploy_ComplexDeployment(t *testing.T) {
 	assetStorage := assetstest.NewTestBlobStore(t)
 	ctx, ti := newTestDeploymentService(t, assetStorage)
 
-	// Create external package
-	otherCtx := authztest.InitAuthContext(t, t.Context(), ti.conn, ti.sessionManager)
-	bs := bytes.NewBuffer(testenv.ReadFixture(t, "fixtures/todo-valid.yaml"))
-	packageAsset, err := ti.assets.UploadOpenAPIv3(otherCtx, &agen.UploadOpenAPIv3Form{
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
-		ContentType:      "application/x-yaml",
-		ContentLength:    int64(bs.Len()),
-	}, io.NopCloser(bs))
-	require.NoError(t, err, "upload package asset")
-
-	packageDep, err := ti.service.CreateDeployment(otherCtx, &gen.CreateDeploymentPayload{
-		IdempotencyKey: "test-package-deployment",
-		Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{
-			{
-				AssetID: packageAsset.Asset.ID,
-				Name:    "package-doc",
-				Slug:    "package-doc",
-			},
-		},
-		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
-		GithubRepo:       nil,
-		GithubPr:         nil,
-		GithubSha:        nil,
-		ExternalID:       nil,
-		ExternalURL:      nil,
-	})
-	require.NoError(t, err, "create package deployment")
-
-	_, err = ti.packages.CreatePackage(otherCtx, &pkggen.CreatePackagePayload{
-		Name:             "external-package",
-		Title:            "External Package",
-		Summary:          "External Package Summary",
-		Description:      nil,
-		URL:              nil,
-		Keywords:         nil,
-		ImageAssetID:     nil,
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
-	})
-	require.NoError(t, err, "create external package")
-
-	_, err = ti.packages.Publish(otherCtx, &pkggen.PublishPayload{
-		ProjectSlugInput: nil,
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		Name:             "external-package",
-		Version:          "1.0.0",
-		DeploymentID:     packageDep.Deployment.ID,
-		Visibility:       "public",
-	})
-	require.NoError(t, err, "publish external package")
-
 	// Upload multiple assets for main project
 	bs1 := bytes.NewBuffer(testenv.ReadFixture(t, "fixtures/todo-valid.yaml"))
 	ares1, err := ti.assets.UploadOpenAPIv3(ctx, &agen.UploadOpenAPIv3Form{
@@ -600,7 +405,7 @@ func TestDeploymentsService_Redeploy_ComplexDeployment(t *testing.T) {
 	}, io.NopCloser(bs2))
 	require.NoError(t, err, "upload second asset")
 
-	// Create complex deployment with multiple assets and packages
+	// Create complex deployment with multiple assets
 	initial, err := ti.service.CreateDeployment(ctx, &gen.CreateDeploymentPayload{
 		IdempotencyKey: "test-complex-deployment",
 		Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{
@@ -615,13 +420,7 @@ func TestDeploymentsService_Redeploy_ComplexDeployment(t *testing.T) {
 				Slug:    "petstore-api",
 			},
 		},
-		Functions: []*gen.AddFunctionsForm{},
-		Packages: []*gen.AddDeploymentPackageForm{
-			{
-				Name:    "external-package",
-				Version: new("1.0.0"),
-			},
-		},
+		Functions:        []*gen.AddFunctionsForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -634,7 +433,6 @@ func TestDeploymentsService_Redeploy_ComplexDeployment(t *testing.T) {
 	require.NoError(t, err, "create complex deployment")
 	require.Equal(t, "completed", initial.Deployment.Status, "initial deployment status is not completed")
 	require.Len(t, initial.Deployment.Openapiv3Assets, 2, "expected 2 assets in initial deployment")
-	require.Len(t, initial.Deployment.Packages, 1, "expected 1 package in initial deployment")
 
 	// Redeploy the complex deployment
 	redeployed, err := ti.service.Redeploy(ctx, &gen.RedeployPayload{
@@ -656,10 +454,6 @@ func TestDeploymentsService_Redeploy_ComplexDeployment(t *testing.T) {
 		return a.Name
 	})
 	require.ElementsMatch(t, assetNames, []string{"todo-api", "petstore-api"}, "unexpected asset names")
-
-	// Verify packages
-	require.Len(t, redeployed.Deployment.Packages, 1, "expected 1 package")
-	require.Equal(t, "external-package", redeployed.Deployment.Packages[0].Name, "unexpected package name")
 
 	// Verify metadata is cloned
 	require.Equal(t, initial.Deployment.GithubRepo, redeployed.Deployment.GithubRepo, "github repo should be cloned")
@@ -691,7 +485,6 @@ func TestDeploymentsService_Redeploy_ClonesMemoryAndScale(t *testing.T) {
 				Scale:     new(uint(3)),
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -750,7 +543,6 @@ func TestDeploymentsService_Redeploy_CarriesInfraOverridesForward(t *testing.T) 
 				Scale:     new(uint(3)),
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -828,7 +620,6 @@ func TestDeploymentsService_Redeploy_DefaultsNullMemoryAndScale(t *testing.T) {
 				Scale:     new(uint(2)),
 			},
 		},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,

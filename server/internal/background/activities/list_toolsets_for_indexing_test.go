@@ -14,7 +14,6 @@ import (
 	deploymentsrepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	packagesrepo "github.com/speakeasy-api/gram/server/internal/packages/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	ragrepo "github.com/speakeasy-api/gram/server/internal/rag/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -88,37 +87,16 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 	packageDeploymentID := createCompletedDeployment(t, db, organizationID, packageProject.ID)
 	packageToolURN := urn.NewTool(urn.ToolKindHTTP, "package-api", "package-tool")
 	createHTTPToolDefinition(t, db, packageProject.ID, packageDeploymentID, packageToolURN)
-	packageID, err := packagesrepo.New(db).CreatePackage(ctx, packagesrepo.CreatePackageParams{
-		Name:            "test-package-" + uuid.NewString()[:8],
-		Title:           pgtype.Text{},
-		Summary:         pgtype.Text{},
-		Url:             pgtype.Text{},
-		DescriptionRaw:  pgtype.Text{},
-		DescriptionHtml: pgtype.Text{},
-		Keywords:        []string{},
-		OrganizationID:  organizationID,
-		ProjectID:       packageProject.ID,
-		ImageAssetID:    uuid.NullUUID{},
+	// A legacy package install no longer makes its tools resolvable, so a
+	// toolset holding only package tools is not indexed.
+	testenv.InstallLegacyPackage(t, ctx, db, testenv.LegacyPackage{
+		Name:                  "test-package-" + uuid.NewString()[:8],
+		OrganizationID:        organizationID,
+		PublisherProjectID:    packageProject.ID,
+		PublisherDeploymentID: packageDeploymentID,
+		ConsumerDeploymentID:  deploymentID,
 	})
-	require.NoError(t, err)
-	packageVersion, err := packagesrepo.New(db).CreatePackageVersion(ctx, packagesrepo.CreatePackageVersionParams{
-		PackageID:    packageID,
-		DeploymentID: packageDeploymentID,
-		Major:        1,
-		Minor:        0,
-		Patch:        0,
-		Prerelease:   pgtype.Text{},
-		Build:        pgtype.Text{},
-		Visibility:   "public",
-	})
-	require.NoError(t, err)
-	_, err = deploymentsrepo.New(db).UpsertDeploymentPackage(ctx, deploymentsrepo.UpsertDeploymentPackageParams{
-		DeploymentID: deploymentID,
-		PackageID:    packageID,
-		VersionID:    packageVersion.ID,
-	})
-	require.NoError(t, err)
-	packageToolset := createMCPToolset(t, db, organizationID, project.ID, "package", []urn.Tool{packageToolURN})
+	createMCPToolset(t, db, organizationID, project.ID, "package", []urn.Tool{packageToolURN})
 	createMCPToolset(t, db, organizationID, project.ID, "dangling", []urn.Tool{
 		urn.NewTool(urn.ToolKindHTTP, "test-api", "deleted-tool"),
 	})
@@ -141,12 +119,6 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		ProjectID:      project.ID,
 		ToolsetID:      hostedToolset.ID,
 		ToolsetSlug:    "hosted",
-		ToolsetVersion: 1,
-		DeploymentID:   deploymentID,
-	}, {
-		ProjectID:      project.ID,
-		ToolsetID:      packageToolset.ID,
-		ToolsetSlug:    "package",
 		ToolsetVersion: 1,
 		DeploymentID:   deploymentID,
 	}}, targets)
@@ -180,17 +152,6 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		Tags:           []string{},
 	})
 	require.NoError(t, err)
-	_, err = ragrepo.New(db).InsertToolsetEmbedding(ctx, ragrepo.InsertToolsetEmbeddingParams{
-		ProjectID:      project.ID,
-		ToolsetID:      packageToolset.ID,
-		ToolsetVersion: 1,
-		EntryKey:       "tools:package",
-		EmbeddingModel: "test-model",
-		Embedding1536:  pgvector.NewVector(make([]float32, 1536)),
-		Payload:        []byte(fmt.Sprintf(`{"_gramIndexDeploymentId":%q}`, deploymentID)),
-		Tags:           []string{},
-	})
-	require.NoError(t, err)
 
 	targets, err = activity.Do(ctx, activities.ListToolsetsForIndexingInput{RotationSeed: 2, ScanLimit: 100, ProjectIDs: projectIDs})
 	require.NoError(t, err)
@@ -198,12 +159,6 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 
 	newDeploymentID := createCompletedDeployment(t, db, organizationID, project.ID)
 	createHTTPToolDefinition(t, db, project.ID, newDeploymentID, validToolURN)
-	_, err = deploymentsrepo.New(db).UpsertDeploymentPackage(ctx, deploymentsrepo.UpsertDeploymentPackageParams{
-		DeploymentID: newDeploymentID,
-		PackageID:    packageID,
-		VersionID:    packageVersion.ID,
-	})
-	require.NoError(t, err)
 	indexed, err = ragrepo.New(db).ToolsetToolsAreIndexed(ctx, ragrepo.ToolsetToolsAreIndexedParams{
 		ProjectID:      project.ID,
 		ToolsetID:      validToolset.ID,
@@ -223,12 +178,6 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		ProjectID:      project.ID,
 		ToolsetID:      hostedToolset.ID,
 		ToolsetSlug:    "hosted",
-		ToolsetVersion: 1,
-		DeploymentID:   newDeploymentID,
-	}, {
-		ProjectID:      project.ID,
-		ToolsetID:      packageToolset.ID,
-		ToolsetSlug:    "package",
 		ToolsetVersion: 1,
 		DeploymentID:   newDeploymentID,
 	}}, targets)

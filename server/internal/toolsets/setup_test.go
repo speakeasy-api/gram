@@ -36,7 +36,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
-	packages "github.com/speakeasy-api/gram/server/internal/packages"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/plugins/marketplacetokens/marketplacetokenstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -79,7 +78,6 @@ type testInstance struct {
 	feature        *feature.InMemory
 	deployments    *deployments.Service
 	assets         *assets.Service
-	packages       *packages.Service
 	conn           *pgxpool.Pool
 	temporalEnv    *temporal.Environment
 	sessionManager *sessions.Manager
@@ -135,7 +133,6 @@ func newTestToolsetsService(t *testing.T, policies ...*guardian.Policy) (context
 	svc := toolsets.NewService(logger, tracerProvider, guardianPolicy, conn, sessionManager, nil, authzEngine, auditLogger, temporalEnv, false, revoker)
 	deploymentsSvc := deployments.NewService(logger, tracerProvider, conn, temporalEnv, sessionManager, assetStorage, posthog, testenv.DefaultSiteURL(t), authzEngine, auditLogger, true)
 	assetsSvc := assets.NewService(logger, tracerProvider, guardianPolicy, conn, sessionManager, chatSessionsManager, assetStorage, "test-jwt-secret", authzEngine, auditLogger, true)
-	packagesSvc := packages.NewService(logger, tracerProvider, conn, sessionManager, authzEngine)
 
 	return ctx, &testInstance{
 		service:        svc,
@@ -143,7 +140,6 @@ func newTestToolsetsService(t *testing.T, policies ...*guardian.Policy) (context
 		feature:        f,
 		deployments:    deploymentsSvc,
 		assets:         assetsSvc,
-		packages:       packagesSvc,
 		conn:           conn,
 		temporalEnv:    temporalEnv,
 		sessionManager: sessionManager,
@@ -270,7 +266,6 @@ func createPetstoreDeployment(t *testing.T, ctx context.Context, ti *testInstanc
 			},
 		},
 		Functions:        []*dgen.AddFunctionsForm{},
-		Packages:         []*dgen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -324,7 +319,6 @@ func createTodoDeploymentWithDocs(t *testing.T, ctx context.Context, ti *testIns
 		IdempotencyKey:   idempotencyKey,
 		Openapiv3Assets:  assetForms,
 		Functions:        []*dgen.AddFunctionsForm{},
-		Packages:         []*dgen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -431,7 +425,6 @@ func createFunctionsDeployment(t *testing.T, ctx context.Context, ti *testInstan
 				Runtime: "nodejs:24",
 			},
 		},
-		Packages:         []*dgen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -464,7 +457,6 @@ func createFunctionsDeploymentWithResources(t *testing.T, ctx context.Context, t
 				Runtime: "nodejs:24",
 			},
 		},
-		Packages:         []*dgen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,

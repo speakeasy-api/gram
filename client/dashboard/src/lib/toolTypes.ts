@@ -149,7 +149,6 @@ export const getToolSourceLabel = (
 
   switch (tool.type) {
     case "http":
-      if (tool.packageName) return tool.packageName;
       if (tool.openapiv3DocumentId && documentIdToName) {
         return documentIdToName[tool.openapiv3DocumentId] || "OpenAPI";
       }
@@ -172,7 +171,6 @@ const getToolSourcePrefix = (tool: Tool, context: ToolDisplayContext = {}) => {
 
   switch (tool.type) {
     case "http":
-      if (tool.packageName) return tool.packageName;
       if (tool.openapiv3DocumentId && documentIdToSlug) {
         return documentIdToSlug[tool.openapiv3DocumentId];
       }

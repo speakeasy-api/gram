@@ -131,22 +131,12 @@ SELECT
   deployments_functions.runtime as deployments_functions_runtime,
   deployments_functions.scale as deployments_functions_scale,
   deployments_functions.memory_mib as deployments_functions_memory_mib,
-  deployments_packages.package_id as deployment_package_id,
-  packages.name as package_name,
-  package_versions.major as package_version_major,
-  package_versions.minor as package_version_minor,
-  package_versions.patch as package_version_patch,
-  package_versions.prerelease as package_version_prerelease,
-  package_versions.build as package_version_build,
   COALESCE(openapiv3_tool_counts.tool_count, 0) as openapiv3_tool_count,
   COALESCE(functions_tool_counts.tool_count, 0) as functions_tool_count
 FROM deployments
 LEFT JOIN deployments_openapiv3_assets ON deployments.id = deployments_openapiv3_assets.deployment_id
 LEFT JOIN deployments_functions ON deployments.id = deployments_functions.deployment_id
-LEFT JOIN deployments_packages ON deployments.id = deployments_packages.deployment_id
 LEFT JOIN latest_status ON deployments.id = latest_status.deployment_id
-LEFT JOIN packages ON deployments_packages.package_id = packages.id
-LEFT JOIN package_versions ON deployments_packages.version_id = package_versions.id
 LEFT JOIN openapiv3_tool_counts ON deployments.id = openapiv3_tool_counts.deployment_id
 LEFT JOIN functions_tool_counts ON deployments.id = functions_tool_counts.deployment_id
 WHERE deployments.id = @id AND deployments.project_id = @project_id;
@@ -257,21 +247,6 @@ SELECT
 FROM deployments as current
 WHERE current.id = @id AND current.project_id = @project_id
 RETURNING id;
-
--- name: CloneDeploymentPackages :many
-INSERT INTO deployments_packages (
-  deployment_id
-  , package_id
-  , version_id
-)
-SELECT 
-  @clone_deployment_id
-  , current.package_id
-  , current.version_id
-FROM deployments_packages as current
-WHERE current.deployment_id = @original_deployment_id
-  AND current.package_id <> ALL (@excluded_ids::uuid[])
-RETURNING id, package_id, version_id;
 
 -- name: CloneDeploymentOpenAPIv3Assets :many
 INSERT INTO deployments_openapiv3_assets (
@@ -460,21 +435,6 @@ SET
   , scale = COALESCE(EXCLUDED.scale, deployments_functions.scale)
 RETURNING id, asset_id, name, slug;
 
--- name: UpsertDeploymentPackage :one
-INSERT INTO deployments_packages (
-  deployment_id
-  , package_id
-  , version_id
-) VALUES (
-  @deployment_id,
-  @package_id,
-  @version_id
-)
-ON CONFLICT (deployment_id, package_id) DO UPDATE
-SET
-  version_id = EXCLUDED.version_id
-RETURNING id;
-
 -- name: CreateOpenAPIv3ToolDefinition :one
 INSERT INTO http_tool_definitions (
     project_id
@@ -642,16 +602,6 @@ INSERT INTO function_resource_definitions (
   , @meta
 )
 RETURNING *;
-
--- name: DescribeDeploymentPackages :many
-SELECT 
-  deployments_packages.id as deployment_package_id
-  , packages.name as package_name
-  , sqlc.embed(package_versions)
-FROM deployments_packages
-INNER JOIN packages ON deployments_packages.package_id = packages.id
-INNER JOIN package_versions ON deployments_packages.version_id = package_versions.id
-WHERE deployments_packages.deployment_id = @deployment_id;
 
 -- name: DangerouslyClearDeploymentTools :execrows
 DELETE FROM http_tool_definitions

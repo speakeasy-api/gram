@@ -176,54 +176,6 @@ func (q *Queries) CloneDeploymentOpenAPIv3Assets(ctx context.Context, arg CloneD
 	return items, nil
 }
 
-const cloneDeploymentPackages = `-- name: CloneDeploymentPackages :many
-INSERT INTO deployments_packages (
-  deployment_id
-  , package_id
-  , version_id
-)
-SELECT 
-  $1
-  , current.package_id
-  , current.version_id
-FROM deployments_packages as current
-WHERE current.deployment_id = $2
-  AND current.package_id <> ALL ($3::uuid[])
-RETURNING id, package_id, version_id
-`
-
-type CloneDeploymentPackagesParams struct {
-	CloneDeploymentID    uuid.UUID
-	OriginalDeploymentID uuid.UUID
-	ExcludedIds          []uuid.UUID
-}
-
-type CloneDeploymentPackagesRow struct {
-	ID        uuid.UUID
-	PackageID uuid.UUID
-	VersionID uuid.UUID
-}
-
-func (q *Queries) CloneDeploymentPackages(ctx context.Context, arg CloneDeploymentPackagesParams) ([]CloneDeploymentPackagesRow, error) {
-	rows, err := q.db.Query(ctx, cloneDeploymentPackages, arg.CloneDeploymentID, arg.OriginalDeploymentID, arg.ExcludedIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CloneDeploymentPackagesRow
-	for rows.Next() {
-		var i CloneDeploymentPackagesRow
-		if err := rows.Scan(&i.ID, &i.PackageID, &i.VersionID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const cloneDeploymentToolFunctions = `-- name: CloneDeploymentToolFunctions :many
 INSERT INTO function_tool_definitions (
   deployment_id
@@ -859,59 +811,6 @@ func (q *Queries) DangerouslyClearDeploymentTools(ctx context.Context, arg Dange
 	return result.RowsAffected(), nil
 }
 
-const describeDeploymentPackages = `-- name: DescribeDeploymentPackages :many
-SELECT 
-  deployments_packages.id as deployment_package_id
-  , packages.name as package_name
-  , package_versions.id, package_versions.package_id, package_versions.deployment_id, package_versions.visibility, package_versions.major, package_versions.minor, package_versions.patch, package_versions.prerelease, package_versions.build, package_versions.created_at, package_versions.updated_at, package_versions.deleted_at, package_versions.deleted
-FROM deployments_packages
-INNER JOIN packages ON deployments_packages.package_id = packages.id
-INNER JOIN package_versions ON deployments_packages.version_id = package_versions.id
-WHERE deployments_packages.deployment_id = $1
-`
-
-type DescribeDeploymentPackagesRow struct {
-	DeploymentPackageID uuid.UUID
-	PackageName         string
-	PackageVersion      PackageVersion
-}
-
-func (q *Queries) DescribeDeploymentPackages(ctx context.Context, deploymentID uuid.UUID) ([]DescribeDeploymentPackagesRow, error) {
-	rows, err := q.db.Query(ctx, describeDeploymentPackages, deploymentID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []DescribeDeploymentPackagesRow
-	for rows.Next() {
-		var i DescribeDeploymentPackagesRow
-		if err := rows.Scan(
-			&i.DeploymentPackageID,
-			&i.PackageName,
-			&i.PackageVersion.ID,
-			&i.PackageVersion.PackageID,
-			&i.PackageVersion.DeploymentID,
-			&i.PackageVersion.Visibility,
-			&i.PackageVersion.Major,
-			&i.PackageVersion.Minor,
-			&i.PackageVersion.Patch,
-			&i.PackageVersion.Prerelease,
-			&i.PackageVersion.Build,
-			&i.PackageVersion.CreatedAt,
-			&i.PackageVersion.UpdatedAt,
-			&i.PackageVersion.DeletedAt,
-			&i.PackageVersion.Deleted,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getActiveDeploymentID = `-- name: GetActiveDeploymentID :one
 SELECT d.id
 FROM deployments d
@@ -1257,22 +1156,12 @@ SELECT
   deployments_functions.runtime as deployments_functions_runtime,
   deployments_functions.scale as deployments_functions_scale,
   deployments_functions.memory_mib as deployments_functions_memory_mib,
-  deployments_packages.package_id as deployment_package_id,
-  packages.name as package_name,
-  package_versions.major as package_version_major,
-  package_versions.minor as package_version_minor,
-  package_versions.patch as package_version_patch,
-  package_versions.prerelease as package_version_prerelease,
-  package_versions.build as package_version_build,
   COALESCE(openapiv3_tool_counts.tool_count, 0) as openapiv3_tool_count,
   COALESCE(functions_tool_counts.tool_count, 0) as functions_tool_count
 FROM deployments
 LEFT JOIN deployments_openapiv3_assets ON deployments.id = deployments_openapiv3_assets.deployment_id
 LEFT JOIN deployments_functions ON deployments.id = deployments_functions.deployment_id
-LEFT JOIN deployments_packages ON deployments.id = deployments_packages.deployment_id
 LEFT JOIN latest_status ON deployments.id = latest_status.deployment_id
-LEFT JOIN packages ON deployments_packages.package_id = packages.id
-LEFT JOIN package_versions ON deployments_packages.version_id = package_versions.id
 LEFT JOIN openapiv3_tool_counts ON deployments.id = openapiv3_tool_counts.deployment_id
 LEFT JOIN functions_tool_counts ON deployments.id = functions_tool_counts.deployment_id
 WHERE deployments.id = $1 AND deployments.project_id = $2
@@ -1297,13 +1186,6 @@ type GetDeploymentWithAssetsRow struct {
 	DeploymentsFunctionsRuntime      pgtype.Text
 	DeploymentsFunctionsScale        pgtype.Int4
 	DeploymentsFunctionsMemoryMib    pgtype.Int4
-	DeploymentPackageID              uuid.NullUUID
-	PackageName                      pgtype.Text
-	PackageVersionMajor              pgtype.Int8
-	PackageVersionMinor              pgtype.Int8
-	PackageVersionPatch              pgtype.Int8
-	PackageVersionPrerelease         pgtype.Text
-	PackageVersionBuild              pgtype.Text
 	Openapiv3ToolCount               int64
 	FunctionsToolCount               int64
 }
@@ -1344,13 +1226,6 @@ func (q *Queries) GetDeploymentWithAssets(ctx context.Context, arg GetDeployment
 			&i.DeploymentsFunctionsRuntime,
 			&i.DeploymentsFunctionsScale,
 			&i.DeploymentsFunctionsMemoryMib,
-			&i.DeploymentPackageID,
-			&i.PackageName,
-			&i.PackageVersionMajor,
-			&i.PackageVersionMinor,
-			&i.PackageVersionPatch,
-			&i.PackageVersionPrerelease,
-			&i.PackageVersionBuild,
 			&i.Openapiv3ToolCount,
 			&i.FunctionsToolCount,
 		); err != nil {
@@ -1971,33 +1846,4 @@ func (q *Queries) UpsertDeploymentOpenAPIv3Asset(ctx context.Context, arg Upsert
 		&i.Slug,
 	)
 	return i, err
-}
-
-const upsertDeploymentPackage = `-- name: UpsertDeploymentPackage :one
-INSERT INTO deployments_packages (
-  deployment_id
-  , package_id
-  , version_id
-) VALUES (
-  $1,
-  $2,
-  $3
-)
-ON CONFLICT (deployment_id, package_id) DO UPDATE
-SET
-  version_id = EXCLUDED.version_id
-RETURNING id
-`
-
-type UpsertDeploymentPackageParams struct {
-	DeploymentID uuid.UUID
-	PackageID    uuid.UUID
-	VersionID    uuid.UUID
-}
-
-func (q *Queries) UpsertDeploymentPackage(ctx context.Context, arg UpsertDeploymentPackageParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, upsertDeploymentPackage, arg.DeploymentID, arg.PackageID, arg.VersionID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
 }

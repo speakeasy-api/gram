@@ -11,7 +11,6 @@ import (
 	assetsrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
 	deploymentsrepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	"github.com/speakeasy-api/gram/server/internal/mv"
-	packagesrepo "github.com/speakeasy-api/gram/server/internal/packages/repo"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
 	templatesrepo "github.com/speakeasy-api/gram/server/internal/templates/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -72,25 +71,19 @@ func seedSummaryFunctionTool(t *testing.T, ctx context.Context, ti *testInstance
 	require.NoError(t, err)
 }
 
-// seedSummaryPackageTool publishes a package from another project with one HTTP tool and installs it on consumerDeploymentID.
+// seedSummaryPackageTool installs a legacy package from another project, with one HTTP tool, on consumerDeploymentID.
 func seedSummaryPackageTool(t *testing.T, ctx context.Context, ti *testInstance, organizationID string, consumerDeploymentID uuid.UUID, toolURN urn.Tool, name string) {
 	t.Helper()
 	publisherProjectID := seedSummaryProject(t, ctx, ti, organizationID)
 	publisherDeploymentID := seedSummaryDeployment(t, ctx, ti, organizationID, publisherProjectID)
 	seedSummaryHTTPTool(t, ctx, ti, publisherProjectID, publisherDeploymentID, toolURN, name)
-	packages := packagesrepo.New(ti.conn)
-	packageID, err := packages.CreatePackage(ctx, packagesrepo.CreatePackageParams{
-		Name: "summary-" + uuid.NewString()[:8], Keywords: []string{}, OrganizationID: organizationID, ProjectID: publisherProjectID,
+	testenv.InstallLegacyPackage(t, ctx, ti.conn, testenv.LegacyPackage{
+		Name:                  "summary-" + uuid.NewString()[:8],
+		OrganizationID:        organizationID,
+		PublisherProjectID:    publisherProjectID,
+		PublisherDeploymentID: publisherDeploymentID,
+		ConsumerDeploymentID:  consumerDeploymentID,
 	})
-	require.NoError(t, err)
-	version, err := packages.CreatePackageVersion(ctx, packagesrepo.CreatePackageVersionParams{
-		PackageID: packageID, DeploymentID: publisherDeploymentID, Major: 1, Visibility: "public",
-	})
-	require.NoError(t, err)
-	_, err = deploymentsrepo.New(ti.conn).UpsertDeploymentPackage(ctx, deploymentsrepo.UpsertDeploymentPackageParams{
-		DeploymentID: consumerDeploymentID, PackageID: packageID, VersionID: version.ID,
-	})
-	require.NoError(t, err)
 }
 
 func describeSummaryToolset(t *testing.T, ctx context.Context, ti *testInstance, projectID uuid.UUID, toolset toolsetsrepo.Toolset) *types.Toolset {
@@ -136,8 +129,9 @@ func TestMcpServerSummary_CountsOnlyToolsTheToolsetServes(t *testing.T) {
 	})
 	server := seedSummaryServer(t, ctx, ti, projectID, toolset.ID)
 
-	// list_pets (two URNs, one name), get_rates from the package, greet, and the registered platform tool.
-	const want = 4
+	// list_pets (two URNs, one name), greet, and the registered platform tool.
+	// get_rates comes from a legacy package install, which no longer resolves.
+	const want = 3
 	described := describeSummaryToolset(t, ctx, ti, projectID, toolset)
 	require.Len(t, described.Tools, want)
 	require.Equal(t, want, getSummaryServer(t, ctx, ti, server.ID).Toolset.ToolCount)

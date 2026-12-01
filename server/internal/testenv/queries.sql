@@ -2852,3 +2852,24 @@ UPDATE organization_metadata
 SET whitelisted = @whitelisted,
     disabled_at = CASE WHEN @disabled::boolean THEN clock_timestamp() ELSE NULL END
 WHERE id = @id;
+
+-- name: InstallLegacyPackageFixture :exec
+-- Writes the rows the retired packages feature left behind: a package owned by
+-- publisher_project_id, a public 1.0.0 version that points at
+-- publisher_deployment_id, and an install of that version on
+-- consumer_deployment_id. Nothing in the product reads these rows any more;
+-- tests use them to prove that.
+WITH package AS (
+  INSERT INTO packages (name, organization_id, project_id)
+  VALUES (@name, @organization_id, @publisher_project_id)
+  RETURNING id
+),
+version AS (
+  INSERT INTO package_versions (package_id, deployment_id, visibility, major, minor, patch)
+  SELECT package.id, @publisher_deployment_id, 'public', 1, 0, 0
+  FROM package
+  RETURNING id, package_id
+)
+INSERT INTO deployments_packages (deployment_id, package_id, version_id)
+SELECT @consumer_deployment_id, version.package_id, version.id
+FROM version;
