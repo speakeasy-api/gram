@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1422,7 +1423,7 @@ func TestAdminCauseReconcileUsesReplacementHashAndOverlappingDesiredState(t *tes
 	mu.Unlock()
 	require.Equal(t, []string{"billing_inactive"}, readDisableCauses(t, ctx, ti, orgID, "chat"))
 	require.NoError(t, testrepo.New(ti.conn).SetOpenRouterAPIKeyHashFixture(ctx, testrepo.SetOpenRouterAPIKeyHashFixtureParams{
-		OrganizationID: orgID, KeyType: "chat", KeyHash: "replacement-hash",
+		OrganizationID: orgID, KeyType: "chat", KeyHash: pgtype.Text{String: "replacement-hash", Valid: true},
 	}))
 
 	view, err := ti.service.EnableKey(adminCtx, &gen.EnableKeyPayload{OrganizationID: orgID, KeyType: "chat"})

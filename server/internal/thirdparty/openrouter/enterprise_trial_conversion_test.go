@@ -128,7 +128,7 @@ func TestPrepareEnterpriseTrialConversionKeyWithDBConcurrentGuardFailure(t *test
 		{
 			name: "stale snapshot after key hash replacement",
 			hook: func(ctx context.Context, db DBTX, orgID string) error {
-				return testrepo.New(db).SetOpenRouterAPIKeyHashFixture(ctx, testrepo.SetOpenRouterAPIKeyHashFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), KeyHash: "replacement-hash-" + orgID})
+				return testrepo.New(db).SetOpenRouterAPIKeyHashFixture(ctx, testrepo.SetOpenRouterAPIKeyHashFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), KeyHash: pgtype.Text{String: "replacement-hash-" + orgID, Valid: true}})
 			},
 			wantHash:   func(orgID string) string { return "replacement-hash-" + orgID },
 			wantCauses: []string{"trial_demotion"},
@@ -170,7 +170,7 @@ func TestPrepareEnterpriseTrialConversionKeyWithDBConcurrentGuardFailure(t *test
 
 			current, err := testrepo.New(tx).GetOpenRouterAPIKeyStateFixture(ctx, testrepo.GetOpenRouterAPIKeyStateFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat)})
 			require.NoError(t, err)
-			require.Equal(t, tt.wantHash(orgID), current.KeyHash)
+			require.Equal(t, tt.wantHash(orgID), current.KeyHash.String)
 			require.EqualValues(t, 5, current.MonthlyCredits, "guard failure must not raise credits")
 			require.True(t, current.Disabled)
 			require.Equal(t, tt.wantCauses, current.DisableCauses, "guard failure must not remove causes")

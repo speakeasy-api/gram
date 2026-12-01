@@ -201,3 +201,21 @@ func usageSourceText(source string) pgtype.Text {
 	source = strings.ReplaceAll(strings.ToValidUTF8(source, ""), "\x00", "")
 	return pgtype.Text{String: source, Valid: source != ""}
 }
+
+// meteredMonthUsage returns the organization's metered usage of keyType in
+// the UTC calendar month containing now: the same window as OpenRouter's
+// monthly limit reset.
+func (o *OpenRouter) meteredMonthUsage(ctx context.Context, orgID string, keyType KeyType, now time.Time) (float64, error) {
+	now = now.UTC()
+	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	used, err := o.repo.SumOpenRouterUsage(ctx, repo.SumOpenRouterUsageParams{
+		OrganizationID: orgID,
+		KeyType:        string(keyType.OrDefault()),
+		StartDay:       pgtype.Date{Time: start, InfinityModifier: pgtype.Finite, Valid: true},
+		EndDay:         pgtype.Date{Time: start.AddDate(0, 1, 0), InfinityModifier: pgtype.Finite, Valid: true},
+	})
+	if err != nil {
+		return 0, fmt.Errorf("sum metered openrouter usage: %w", err)
+	}
+	return used, nil
+}

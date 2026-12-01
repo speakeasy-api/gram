@@ -159,7 +159,9 @@ func (o *OpenRouter) prepareKeyPolicyWithDB(ctx context.Context, db DBTX, orgID 
 	if err != nil {
 		return EnterpriseTrialConversionKeyChange{}, fmt.Errorf("prepare OpenRouter API key policy: %w", err)
 	}
-	if row.BeforeKeyHash != snapshot.KeyHash || !row.AfterKeyHash.Valid || row.AfterKeyHash.String != row.BeforeKeyHash {
+	// The update only returns a row when the hash still matched, so a
+	// missing updated state, not a NULL hash, signals a concurrent change.
+	if row.BeforeKeyHash != snapshot.KeyHash || !row.AfterMonthlyCredits.Valid || row.AfterKeyHash != row.BeforeKeyHash {
 		return EnterpriseTrialConversionKeyChange{}, fmt.Errorf("prepare OpenRouter API key policy: %w", errEnterpriseTrialConversionKeyChangedConcurrently)
 	}
 	if !row.AfterMonthlyCredits.Valid || !row.AfterDisabled.Valid || row.AfterDisableCauses == nil {

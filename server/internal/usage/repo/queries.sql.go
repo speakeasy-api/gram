@@ -1249,7 +1249,7 @@ SET disable_causes = ARRAY(
     END
 WHERE organization_id = $2
   AND key_type = 'chat'
-  AND key_hash = $3
+  AND key_hash IS NOT DISTINCT FROM $3::text
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE
 `
@@ -1257,7 +1257,7 @@ WHERE organization_id = $2
 type RecoverPaygOpenRouterChatKeyParams struct {
 	MonthlyCredits int64
 	OrganizationID string
-	KeyHash        string
+	KeyHash        pgtype.Text
 }
 
 func (q *Queries) RecoverPaygOpenRouterChatKey(ctx context.Context, arg RecoverPaygOpenRouterChatKeyParams) (int64, error) {

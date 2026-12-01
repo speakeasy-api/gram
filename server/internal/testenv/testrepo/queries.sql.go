@@ -2787,7 +2787,7 @@ type GetOpenRouterAPIKeyStateFixtureParams struct {
 }
 
 type GetOpenRouterAPIKeyStateFixtureRow struct {
-	KeyHash        string
+	KeyHash        pgtype.Text
 	MonthlyCredits int64
 	Disabled       bool
 	DisableCauses  []string
@@ -7965,7 +7965,7 @@ WHERE organization_id = $2
 `
 
 type SetOpenRouterAPIKeyHashFixtureParams struct {
-	KeyHash        string
+	KeyHash        pgtype.Text
 	OrganizationID string
 	KeyType        string
 }

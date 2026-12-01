@@ -95,8 +95,8 @@ WITH existing AS MATERIALIZED (
   FROM desired
   WHERE keys.organization_id = @organization_id
     AND keys.key_type = @key_type
-    AND keys.key_hash = desired.key_hash
-    AND keys.key_hash = @expected_key_hash
+    AND keys.key_hash IS NOT DISTINCT FROM desired.key_hash
+    AND keys.key_hash IS NOT DISTINCT FROM sqlc.narg('expected_key_hash')::text
     AND keys.deleted IS FALSE
     AND keys.disable_causes IS NOT NULL
   RETURNING keys.key_hash, keys.monthly_credits, keys.disabled, keys.disable_causes
@@ -146,7 +146,7 @@ SET disable_causes = CASE
     END
 WHERE organization_id = @organization_id
   AND key_type = @key_type
-  AND key_hash = @key_hash
+  AND key_hash IS NOT DISTINCT FROM sqlc.narg('key_hash')::text
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE
 RETURNING *;
@@ -184,7 +184,7 @@ SET disable_causes = CASE
     END
 WHERE organization_id = @organization_id
   AND key_type = @key_type
-  AND key_hash = @key_hash
+  AND key_hash IS NOT DISTINCT FROM sqlc.narg('key_hash')::text
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE
 RETURNING *;
@@ -274,3 +274,35 @@ SELECT * FROM openrouter_usage_daily
 WHERE organization_id = @organization_id
   AND key_type = @key_type
   AND day = @day;
+
+-- name: CreateOpenRouterPolicyRow :one
+-- Stores an organization's limit and disable causes for a key type it uses
+-- through federated access tokens. The row holds no key material and no key
+-- hash: there is no upstream key of its own. No rows means a row already
+-- exists, so the caller re-reads it.
+INSERT INTO openrouter_api_keys (
+    organization_id
+  , key_type
+  , key_hash
+  , monthly_credits
+  , disable_causes
+) VALUES (
+    @organization_id::text
+  , @key_type::text
+  , NULL
+  , @monthly_credits::bigint
+  , '{}'::text[]
+)
+ON CONFLICT (organization_id, key_type) DO NOTHING
+RETURNING *;
+
+-- name: SumOpenRouterUsage :one
+-- Metered usage for one organization and key type over the half-open UTC day
+-- range [start_day, end_day).
+SELECT COALESCE(SUM(cost_usd), 0)::float8 AS cost_usd
+FROM openrouter_usage_daily
+WHERE organization_id = @organization_id
+  AND key_type = @key_type
+  AND day >= @start_day::date
+  AND day < @end_day::date;
+

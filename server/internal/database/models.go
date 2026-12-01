@@ -4889,7 +4889,7 @@ type OpenrouterApiKey struct {
 	// @access: secret-restricted
 	KeyOrgEncrypted pgtype.Text
 	// @access: secret-restricted
-	KeyHash string
+	KeyHash pgtype.Text
 	// @access: restricted
 	MonthlyCredits int64
 	// @access: confidential

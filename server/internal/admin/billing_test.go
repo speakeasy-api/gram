@@ -412,11 +412,11 @@ func TestGetInferenceKeysUsesCanonicalOrganizationIDAndReturnsConfiguredState(t 
 	})
 	require.NoError(t, err)
 	_, err = openRouterRepo.AddOpenRouterAPIKeyDisableCause(ctx, orrepo.AddOpenRouterAPIKeyDisableCauseParams{
-		OrganizationID: "org_inference", KeyType: "chat", KeyHash: "hash-chat", DisableCause: "admin_lock",
+		OrganizationID: "org_inference", KeyType: "chat", KeyHash: pgtype.Text{String: "hash-chat", Valid: true}, DisableCause: "admin_lock",
 	})
 	require.NoError(t, err)
 	_, err = openRouterRepo.AddOpenRouterAPIKeyDisableCause(ctx, orrepo.AddOpenRouterAPIKeyDisableCauseParams{
-		OrganizationID: "org_inference", KeyType: "chat", KeyHash: "hash-chat", DisableCause: "future_policy",
+		OrganizationID: "org_inference", KeyType: "chat", KeyHash: pgtype.Text{String: "hash-chat", Valid: true}, DisableCause: "future_policy",
 	})
 	require.NoError(t, err)
 	err = openRouterRepo.DisableOpenRouterAPIKey(ctx, orrepo.DisableOpenRouterAPIKeyParams{

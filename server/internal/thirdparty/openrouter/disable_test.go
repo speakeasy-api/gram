@@ -233,7 +233,7 @@ func TestAddAPIKeyDisableCauseRejectsRotationAfterValidUpstreamResponse(t *testi
 	require.NoError(t, err)
 	upstream.interceptPatch(func() {
 		_, updateErr := queries.UpdateOpenRouterKey(ctx, repo.UpdateOpenRouterKeyParams{
-			MonthlyCredits: 100, KeyHash: "rotated-hash",
+			MonthlyCredits: 100, KeyHash: pgtype.Text{String: "rotated-hash", Valid: true},
 			OrganizationID: orgID, KeyType: string(KeyTypeChat),
 		})
 		require.NoError(t, updateErr)
@@ -244,7 +244,7 @@ func TestAddAPIKeyDisableCauseRejectsRotationAfterValidUpstreamResponse(t *testi
 
 	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(KeyTypeChat)})
 	require.NoError(t, err)
-	require.Equal(t, "rotated-hash", row.KeyHash)
+	require.Equal(t, "rotated-hash", row.KeyHash.String)
 	require.Empty(t, row.DisableCauses)
 }
 
@@ -723,7 +723,7 @@ func TestRefreshAPIKeyLimit_KeepsLockdownThatLandsMidRefresh(t *testing.T) {
 		_, err := queries.AddOpenRouterAPIKeyDisableCause(ctx, repo.AddOpenRouterAPIKeyDisableCauseParams{
 			OrganizationID: orgID,
 			KeyType:        string(KeyTypeInternal),
-			KeyHash:        "hash-1",
+			KeyHash:        pgtype.Text{String: "hash-1", Valid: true},
 			DisableCause:   string(DisableCauseAdminLock),
 		})
 		locked <- err
@@ -758,7 +758,7 @@ func TestRefreshAPIKeyLimit_RejectsChangedUpstreamIdentity(t *testing.T) {
 		OrganizationID: orgID,
 		KeyType:        string(KeyTypeChat),
 		MonthlyCredits: 100,
-		KeyHash:        "hash-stored",
+		KeyHash:        pgtype.Text{String: "hash-stored", Valid: true},
 	})
 	require.NoError(t, err)
 
@@ -771,7 +771,7 @@ func TestRefreshAPIKeyLimit_RejectsChangedUpstreamIdentity(t *testing.T) {
 		KeyType:        string(KeyTypeChat),
 	})
 	require.NoError(t, err)
-	require.Equal(t, "hash-stored", row.KeyHash)
+	require.Equal(t, "hash-stored", row.KeyHash.String)
 	require.Equal(t, int64(100), row.MonthlyCredits)
 }
 

@@ -67,7 +67,7 @@ SET disable_causes = CASE
     END
 WHERE organization_id = $2
   AND key_type = $3
-  AND key_hash = $4
+  AND key_hash IS NOT DISTINCT FROM $4::text
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE
 RETURNING organization_id, key_type, key_encrypted, key_org_encrypted, key_hash, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
@@ -77,7 +77,7 @@ type AddOpenRouterAPIKeyDisableCauseParams struct {
 	DisableCause   string
 	OrganizationID string
 	KeyType        string
-	KeyHash        string
+	KeyHash        pgtype.Text
 }
 
 func (q *Queries) AddOpenRouterAPIKeyDisableCause(ctx context.Context, arg AddOpenRouterAPIKeyDisableCauseParams) (OpenrouterApiKey, error) {
@@ -197,6 +197,54 @@ func (q *Queries) CreateOpenRouterAPIKey(ctx context.Context, arg CreateOpenRout
 		arg.MonthlyCredits,
 		arg.DecidedGeneration,
 	)
+	var i OpenrouterApiKey
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.KeyType,
+		&i.KeyEncrypted,
+		&i.KeyOrgEncrypted,
+		&i.KeyHash,
+		&i.MonthlyCredits,
+		&i.Disabled,
+		&i.DisableCauses,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const createOpenRouterPolicyRow = `-- name: CreateOpenRouterPolicyRow :one
+INSERT INTO openrouter_api_keys (
+    organization_id
+  , key_type
+  , key_hash
+  , monthly_credits
+  , disable_causes
+) VALUES (
+    $1::text
+  , $2::text
+  , NULL
+  , $3::bigint
+  , '{}'::text[]
+)
+ON CONFLICT (organization_id, key_type) DO NOTHING
+RETURNING organization_id, key_type, key_encrypted, key_org_encrypted, key_hash, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
+`
+
+type CreateOpenRouterPolicyRowParams struct {
+	OrganizationID string
+	KeyType        string
+	MonthlyCredits int64
+}
+
+// Stores an organization's limit and disable causes for a key type it uses
+// through federated access tokens. The row holds no key material and no key
+// hash: there is no upstream key of its own. No rows means a row already
+// exists, so the caller re-reads it.
+func (q *Queries) CreateOpenRouterPolicyRow(ctx context.Context, arg CreateOpenRouterPolicyRowParams) (OpenrouterApiKey, error) {
+	row := q.db.QueryRow(ctx, createOpenRouterPolicyRow, arg.OrganizationID, arg.KeyType, arg.MonthlyCredits)
 	var i OpenrouterApiKey
 	err := row.Scan(
 		&i.OrganizationID,
@@ -373,8 +421,8 @@ WITH existing AS MATERIALIZED (
   FROM desired
   WHERE keys.organization_id = $1
     AND keys.key_type = $2
-    AND keys.key_hash = desired.key_hash
-    AND keys.key_hash = $6
+    AND keys.key_hash IS NOT DISTINCT FROM desired.key_hash
+    AND keys.key_hash IS NOT DISTINCT FROM $6::text
     AND keys.deleted IS FALSE
     AND keys.disable_causes IS NOT NULL
   RETURNING keys.key_hash, keys.monthly_credits, keys.disabled, keys.disable_causes
@@ -399,12 +447,12 @@ type PrepareAPIKeyPolicyParams struct {
 	MonthlyCredits  pgtype.Int8
 	EnterpriseFloor pgtype.Int8
 	RemoveCauses    []string
-	ExpectedKeyHash string
+	ExpectedKeyHash pgtype.Text
 }
 
 type PrepareAPIKeyPolicyRow struct {
 	KeyType              string
-	BeforeKeyHash        string
+	BeforeKeyHash        pgtype.Text
 	BeforeMonthlyCredits int64
 	BeforeDisabled       bool
 	BeforeDisableCauses  []string
@@ -554,7 +602,7 @@ SET disable_causes = CASE
     END
 WHERE organization_id = $4
   AND key_type = $5
-  AND key_hash = $6
+  AND key_hash IS NOT DISTINCT FROM $6::text
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE
 RETURNING organization_id, key_type, key_encrypted, key_org_encrypted, key_hash, monthly_credits, disabled, disable_causes, created_at, updated_at, deleted_at, deleted
@@ -566,7 +614,7 @@ type RemoveOpenRouterAPIKeyDisableCauseParams struct {
 	MonthlyCredits       int64
 	OrganizationID       string
 	KeyType              string
-	KeyHash              string
+	KeyHash              pgtype.Text
 }
 
 func (q *Queries) RemoveOpenRouterAPIKeyDisableCause(ctx context.Context, arg RemoveOpenRouterAPIKeyDisableCauseParams) (OpenrouterApiKey, error) {
@@ -596,6 +644,36 @@ func (q *Queries) RemoveOpenRouterAPIKeyDisableCause(ctx context.Context, arg Re
 	return i, err
 }
 
+const sumOpenRouterUsage = `-- name: SumOpenRouterUsage :one
+SELECT COALESCE(SUM(cost_usd), 0)::float8 AS cost_usd
+FROM openrouter_usage_daily
+WHERE organization_id = $1
+  AND key_type = $2
+  AND day >= $3::date
+  AND day < $4::date
+`
+
+type SumOpenRouterUsageParams struct {
+	OrganizationID string
+	KeyType        string
+	StartDay       pgtype.Date
+	EndDay         pgtype.Date
+}
+
+// Metered usage for one organization and key type over the half-open UTC day
+// range [start_day, end_day).
+func (q *Queries) SumOpenRouterUsage(ctx context.Context, arg SumOpenRouterUsageParams) (float64, error) {
+	row := q.db.QueryRow(ctx, sumOpenRouterUsage,
+		arg.OrganizationID,
+		arg.KeyType,
+		arg.StartDay,
+		arg.EndDay,
+	)
+	var cost_usd float64
+	err := row.Scan(&cost_usd)
+	return cost_usd, err
+}
+
 const updateOpenRouterKey = `-- name: UpdateOpenRouterKey :one
 UPDATE openrouter_api_keys
 SET monthly_credits = $1, key_hash = $2,
@@ -608,7 +686,7 @@ RETURNING organization_id, key_type, key_encrypted, key_org_encrypted, key_hash,
 
 type UpdateOpenRouterKeyParams struct {
 	MonthlyCredits int64
-	KeyHash        string
+	KeyHash        pgtype.Text
 	OrganizationID string
 	KeyType        string
 }
