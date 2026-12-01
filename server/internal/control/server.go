@@ -15,6 +15,7 @@ import (
 type Server struct {
 	Address string
 	Logger  *slog.Logger
+
 	// Exposes pprof and a forced-panic route; off unless explicitly enabled.
 	EnableDebugEndpoints bool
 }
