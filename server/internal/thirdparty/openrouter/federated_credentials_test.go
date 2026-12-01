@@ -42,9 +42,10 @@ func newTestFederation(t *testing.T, policyIDs federation.PolicyIDs) *federation
 	require.NoError(t, os.WriteFile(tokenFile, []byte("subject.jwt.test"), 0o600))
 
 	source, err := federation.New(server.Client(), federation.Config{
-		TokenURL:         server.URL,
-		SubjectTokenFile: tokenFile,
-		PolicyIDs:        policyIDs,
+		InferenceTokenURL:  server.URL,
+		ManagementTokenURL: server.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          policyIDs,
 	}, time.Now)
 	require.NoError(t, err)
 

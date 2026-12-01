@@ -272,7 +272,7 @@ func runMCPServer(c *cli.Context, shutdown *mcpServerShutdown) error {
 	if serviceEnv == "local" {
 		openRouter = openrouter.NewDevelopment(c.String("openrouter-dev-key"))
 	} else {
-		openRouterFederation, err := newOpenRouterFederation(c, guardianPolicy)
+		openRouterFederation, err := newOpenRouterFederation(c, guardianPolicy, orEndpoints)
 		if err != nil {
 			return err
 		}

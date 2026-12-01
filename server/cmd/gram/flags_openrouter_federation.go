@@ -50,12 +50,18 @@ func openRouterFederationFlags() []cli.Flag {
 // newOpenRouterFederation builds the OpenRouter option that authenticates
 // with federated access tokens for the identities this process is configured
 // for. With no policy id set, the option leaves every credential as it is.
-func newOpenRouterFederation(c *cli.Context, guardianPolicy *guardian.Policy) (openrouter.Option, error) {
+//
+// Each identity exchanges on the host its token is presented to: inference
+// identities on the partition's inference host, so a regional partition
+// obtains its tokens in-region, and the management identity on the
+// management host.
+func newOpenRouterFederation(c *cli.Context, guardianPolicy *guardian.Policy, endpoints openrouter.Endpoints) (openrouter.Option, error) {
 	source, err := federation.New(
 		guardianPolicy.PooledClient(guardian.WithDefaultRetryConfig()),
 		federation.Config{
-			TokenURL:         federation.TokenURL,
-			SubjectTokenFile: c.String(openRouterFederationTokenFileFlag),
+			InferenceTokenURL:  federation.TokenURLFor(endpoints.Inference),
+			ManagementTokenURL: federation.TokenURLFor(endpoints.Management),
+			SubjectTokenFile:   c.String(openRouterFederationTokenFileFlag),
 			PolicyIDs: federation.PolicyIDs{
 				Inference:         c.String(openRouterFederationInferencePolicyFlag),
 				InferenceInternal: c.String(openRouterFederationInternalPolicyFlag),

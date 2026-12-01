@@ -977,7 +977,7 @@ func newAdminOpenRouter(
 		return admin.TrialKeysUnavailable{}
 	}
 
-	openRouterFederation, err := newOpenRouterFederation(c, guardianPolicy)
+	openRouterFederation, err := newOpenRouterFederation(c, guardianPolicy, openrouter.EndpointsFor(PullPartition(ctx)))
 	if err != nil {
 		logger.ErrorContext(ctx, "admin OpenRouter operations are unavailable: OpenRouter federation is misconfigured", attr.SlogError(err))
 		return admin.TrialKeysUnavailable{}

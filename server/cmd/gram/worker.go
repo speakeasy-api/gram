@@ -587,7 +587,7 @@ func newWorkerCommand() *cli.Command {
 			if c.String("environment") == "local" {
 				openRouter = openrouter.NewDevelopment(c.String("openrouter-dev-key"))
 			} else {
-				openRouterFederation, err := newOpenRouterFederation(c, guardianPolicy)
+				openRouterFederation, err := newOpenRouterFederation(c, guardianPolicy, orEndpoints)
 				if err != nil {
 					return err
 				}

@@ -27,9 +27,16 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 )
 
-// TokenURL is OpenRouter's token exchange endpoint. OpenRouter keeps account
-// records on its global host, so every partition exchanges there.
+// TokenURL is OpenRouter's token exchange endpoint on its global host.
 const TokenURL = "https://openrouter.ai/api/v1/oauth/token" //nolint:gosec // public endpoint URL, not a credential
+
+// TokenURLFor returns the token exchange endpoint on the OpenRouter host whose
+// API base URL is baseURL, such as "https://eu.openrouter.ai/api". Every
+// OpenRouter host serves the exchange, so a workload can obtain its token
+// from the host it will present it to.
+func TokenURLFor(baseURL string) string {
+	return strings.TrimSuffix(baseURL, "/") + "/v1/oauth/token"
+}
 
 // paramFederationPolicyID names the federation policy OpenRouter evaluates.
 // It is an OpenRouter extension to the RFC 8693 request and binds the
@@ -84,8 +91,15 @@ type Doer interface {
 
 // Config selects the workload's subject token and its federation policies.
 type Config struct {
-	// TokenURL is the token exchange endpoint. Empty selects TokenURL.
-	TokenURL string
+	// InferenceTokenURL is the token exchange endpoint for IdentityInference
+	// and IdentityInferenceInternal. It belongs on the host inference is sent
+	// to, which is in-region for a regional partition. Empty selects TokenURL.
+	InferenceTokenURL string
+
+	// ManagementTokenURL is the token exchange endpoint for
+	// IdentityManagementRead. It belongs on the host management requests are
+	// sent to, which is the global host. Empty selects TokenURL.
+	ManagementTokenURL string
 
 	// SubjectTokenFile is the path of the JWT the workload's identity
 	// provider issued. It is read again on every exchange, because the
@@ -114,7 +128,6 @@ type PolicyIDs struct {
 // and caches each one until shortly before it expires.
 type Source struct {
 	client           Doer
-	tokenURL         string
 	subjectTokenFile string
 	now              func() time.Time
 
@@ -128,6 +141,9 @@ type identityState struct {
 	// policyID is the OpenRouter federation policy this identity exchanges
 	// against.
 	policyID string
+
+	// tokenURL is the token exchange endpoint this identity exchanges at.
+	tokenURL string
 
 	// mu serializes exchanges, so concurrent callers that find the token
 	// stale share a single exchange instead of each presenting the subject
@@ -146,7 +162,6 @@ type identityState struct {
 func Disabled() *Source {
 	return &Source{
 		client:           http.DefaultClient,
-		tokenURL:         TokenURL,
 		subjectTokenFile: "",
 		now:              time.Now,
 		identities:       make(map[Identity]*identityState),
@@ -157,38 +172,51 @@ func Disabled() *Source {
 // policy id yields a Source equivalent to Disabled. Configuring a policy
 // without a subject token file is an error: the exchange could never succeed.
 func New(client Doer, cfg Config, now func() time.Time) (*Source, error) {
+	inferenceTokenURL, err := tokenURLOrDefault(cfg.InferenceTokenURL)
+	if err != nil {
+		return nil, fmt.Errorf("openrouter federation: parse inference token URL: %w", err)
+	}
+	managementTokenURL, err := tokenURLOrDefault(cfg.ManagementTokenURL)
+	if err != nil {
+		return nil, fmt.Errorf("openrouter federation: parse management token URL: %w", err)
+	}
+
 	identities := make(map[Identity]*identityState)
-	configure := func(identity Identity, policyID string) {
+	configure := func(identity Identity, policyID, tokenURL string) {
 		policyID = strings.TrimSpace(policyID)
 		if policyID == "" {
 			return
 		}
 
-		identities[identity] = &identityState{policyID: policyID, mu: sync.Mutex{}, token: "", refreshAt: time.Time{}}
+		identities[identity] = &identityState{policyID: policyID, tokenURL: tokenURL, mu: sync.Mutex{}, token: "", refreshAt: time.Time{}}
 	}
-	configure(IdentityInference, cfg.PolicyIDs.Inference)
-	configure(IdentityInferenceInternal, cfg.PolicyIDs.InferenceInternal)
-	configure(IdentityManagementRead, cfg.PolicyIDs.ManagementRead)
+	configure(IdentityInference, cfg.PolicyIDs.Inference, inferenceTokenURL)
+	configure(IdentityInferenceInternal, cfg.PolicyIDs.InferenceInternal, inferenceTokenURL)
+	configure(IdentityManagementRead, cfg.PolicyIDs.ManagementRead, managementTokenURL)
 
 	if len(identities) > 0 && cfg.SubjectTokenFile == "" {
 		return nil, errors.New("openrouter federation: a federation policy is configured without a subject token file")
 	}
 
-	tokenURL := cfg.TokenURL
-	if tokenURL == "" {
-		tokenURL = TokenURL
-	}
-	if _, err := url.ParseRequestURI(tokenURL); err != nil {
-		return nil, fmt.Errorf("openrouter federation: parse token URL: %w", err)
-	}
-
 	return &Source{
 		client:           client,
-		tokenURL:         tokenURL,
 		subjectTokenFile: cfg.SubjectTokenFile,
 		now:              now,
 		identities:       identities,
 	}, nil
+}
+
+// tokenURLOrDefault returns tokenURL, or TokenURL when it is empty, after
+// checking that it parses as an absolute URL.
+func tokenURLOrDefault(tokenURL string) (string, error) {
+	if tokenURL == "" {
+		tokenURL = TokenURL
+	}
+	if _, err := url.ParseRequestURI(tokenURL); err != nil {
+		return "", fmt.Errorf("parse %q: %w", tokenURL, err)
+	}
+
+	return tokenURL, nil
 }
 
 // Configured reports whether identity has a federation policy.
@@ -214,7 +242,7 @@ func (s *Source) Token(ctx context.Context, identity Identity) (string, error) {
 		return state.token, nil
 	}
 
-	token, lifetime, err := s.exchange(ctx, state.policyID)
+	token, lifetime, err := s.exchange(ctx, state.tokenURL, state.policyID)
 	if err != nil {
 		return "", fmt.Errorf("exchange OpenRouter %s token: %w", identity, err)
 	}
@@ -244,7 +272,7 @@ type tokenResponse struct {
 	ExpiresIn int64 `json:"expires_in"`
 }
 
-func (s *Source) exchange(ctx context.Context, policyID string) (string, time.Duration, error) {
+func (s *Source) exchange(ctx context.Context, tokenURL, policyID string) (string, time.Duration, error) {
 	subjectToken, err := os.ReadFile(s.subjectTokenFile)
 	if err != nil {
 		return "", 0, fmt.Errorf("read subject token file: %w", err)
@@ -259,7 +287,7 @@ func (s *Source) exchange(ctx context.Context, policyID string) (string, time.Du
 	ctx, cancel := context.WithTimeout(ctx, exchangeTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.tokenURL, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", 0, fmt.Errorf("build request: %w", err)
 	}

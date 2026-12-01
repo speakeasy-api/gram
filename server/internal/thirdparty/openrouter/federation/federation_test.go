@@ -106,9 +106,10 @@ func TestSource_TokenExchangesSubjectTokenForPolicy(t *testing.T) {
 	writeSubjectToken(t, tokenFile, "subject.jwt.one\n")
 
 	source, err := federation.New(server.Client(), federation.Config{
-		TokenURL:         server.URL,
-		SubjectTokenFile: tokenFile,
-		PolicyIDs:        federation.PolicyIDs{Inference: "policy-inference"},
+		InferenceTokenURL:  server.URL,
+		ManagementTokenURL: server.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
 	}, time.Now)
 	require.NoError(t, err)
 
@@ -137,9 +138,10 @@ func TestSource_TokenIsCachedUntilRefreshMargin(t *testing.T) {
 
 	now := &clock{now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
 	source, err := federation.New(server.Client(), federation.Config{
-		TokenURL:         server.URL,
-		SubjectTokenFile: tokenFile,
-		PolicyIDs:        federation.PolicyIDs{Inference: "policy-inference"},
+		InferenceTokenURL:  server.URL,
+		ManagementTokenURL: server.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
 	}, now.Now)
 	require.NoError(t, err)
 
@@ -178,9 +180,10 @@ func TestSource_ShortLivedTokenRefreshesHalfwayThroughItsLife(t *testing.T) {
 
 	now := &clock{now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
 	source, err := federation.New(server.Client(), federation.Config{
-		TokenURL:         server.URL,
-		SubjectTokenFile: tokenFile,
-		PolicyIDs:        federation.PolicyIDs{Inference: "policy-inference"},
+		InferenceTokenURL:  server.URL,
+		ManagementTokenURL: server.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
 	}, now.Now)
 	require.NoError(t, err)
 
@@ -209,9 +212,10 @@ func TestSource_IdentitiesExchangeAgainstTheirOwnPolicy(t *testing.T) {
 	writeSubjectToken(t, tokenFile, "subject.jwt.one")
 
 	source, err := federation.New(server.Client(), federation.Config{
-		TokenURL:         server.URL,
-		SubjectTokenFile: tokenFile,
-		PolicyIDs:        federation.PolicyIDs{Inference: "policy-inference", InferenceInternal: "policy-internal", ManagementRead: "  "},
+		InferenceTokenURL:  server.URL,
+		ManagementTokenURL: server.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference", InferenceInternal: "policy-internal", ManagementRead: "  "},
 	}, time.Now)
 	require.NoError(t, err)
 
@@ -245,9 +249,10 @@ func TestSource_ConcurrentCallersShareOneExchange(t *testing.T) {
 	writeSubjectToken(t, tokenFile, "subject.jwt.one")
 
 	source, err := federation.New(server.Client(), federation.Config{
-		TokenURL:         server.URL,
-		SubjectTokenFile: tokenFile,
-		PolicyIDs:        federation.PolicyIDs{Inference: "policy-inference"},
+		InferenceTokenURL:  server.URL,
+		ManagementTokenURL: server.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
 	}, time.Now)
 	require.NoError(t, err)
 
@@ -284,9 +289,10 @@ func TestSource_RejectedExchangeReportsOAuthError(t *testing.T) {
 	writeSubjectToken(t, tokenFile, "subject.jwt.one")
 
 	source, err := federation.New(server.Client(), federation.Config{
-		TokenURL:         server.URL,
-		SubjectTokenFile: tokenFile,
-		PolicyIDs:        federation.PolicyIDs{Inference: "policy-inference"},
+		InferenceTokenURL:  server.URL,
+		ManagementTokenURL: server.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
 	}, time.Now)
 	require.NoError(t, err)
 
@@ -324,9 +330,10 @@ func TestSource_MalformedResponsesAreRejected(t *testing.T) {
 			writeSubjectToken(t, tokenFile, "subject.jwt.one")
 
 			source, err := federation.New(server.Client(), federation.Config{
-				TokenURL:         server.URL,
-				SubjectTokenFile: tokenFile,
-				PolicyIDs:        federation.PolicyIDs{Inference: "policy-inference"},
+				InferenceTokenURL:  server.URL,
+				ManagementTokenURL: server.URL,
+				SubjectTokenFile:   tokenFile,
+				PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
 			}, time.Now)
 			require.NoError(t, err)
 
@@ -340,9 +347,10 @@ func TestSource_MissingSubjectTokenFileFailsTheExchange(t *testing.T) {
 	t.Parallel()
 
 	source, err := federation.New(http.DefaultClient, federation.Config{
-		TokenURL:         "",
-		SubjectTokenFile: filepath.Join(t.TempDir(), "absent"),
-		PolicyIDs:        federation.PolicyIDs{Inference: "policy-inference"},
+		InferenceTokenURL:  "",
+		ManagementTokenURL: "",
+		SubjectTokenFile:   filepath.Join(t.TempDir(), "absent"),
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
 	}, time.Now)
 	require.NoError(t, err)
 
@@ -354,9 +362,10 @@ func TestNew_PolicyWithoutSubjectTokenFileIsAnError(t *testing.T) {
 	t.Parallel()
 
 	_, err := federation.New(http.DefaultClient, federation.Config{
-		TokenURL:         "",
-		SubjectTokenFile: "",
-		PolicyIDs:        federation.PolicyIDs{Inference: "policy-inference"},
+		InferenceTokenURL:  "",
+		ManagementTokenURL: "",
+		SubjectTokenFile:   "",
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
 	}, time.Now)
 	require.Error(t, err)
 }
@@ -369,4 +378,59 @@ func TestDisabled_ConfiguresNoIdentity(t *testing.T) {
 
 	_, err := source.Token(t.Context(), federation.IdentityInference)
 	require.ErrorIs(t, err, federation.ErrNotConfigured)
+}
+
+func TestSource_IdentitiesExchangeOnTheirOwnHost(t *testing.T) {
+	t.Parallel()
+
+	inferenceEndpoint := &tokenEndpoint{expiresIn: 900}
+	inferenceServer := httptest.NewServer(inferenceEndpoint)
+	t.Cleanup(inferenceServer.Close)
+	managementEndpoint := &tokenEndpoint{expiresIn: 900}
+	managementServer := httptest.NewServer(managementEndpoint)
+	t.Cleanup(managementServer.Close)
+
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	writeSubjectToken(t, tokenFile, "subject.jwt.one")
+
+	source, err := federation.New(http.DefaultClient, federation.Config{
+		InferenceTokenURL:  inferenceServer.URL,
+		ManagementTokenURL: managementServer.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference", InferenceInternal: "policy-internal", ManagementRead: "policy-management"},
+	}, time.Now)
+	require.NoError(t, err)
+
+	for _, identity := range []federation.Identity{federation.IdentityInference, federation.IdentityInferenceInternal, federation.IdentityManagementRead} {
+		_, err := source.Token(t.Context(), identity)
+		require.NoError(t, err)
+	}
+
+	inference := inferenceEndpoint.recorded()
+	require.Len(t, inference, 2)
+	require.Equal(t, "policy-inference", inference[0].policyID)
+	require.Equal(t, "policy-internal", inference[1].policyID)
+
+	management := managementEndpoint.recorded()
+	require.Len(t, management, 1)
+	require.Equal(t, "policy-management", management[0].policyID)
+}
+
+func TestNew_InvalidTokenURLIsAnError(t *testing.T) {
+	t.Parallel()
+
+	_, err := federation.New(http.DefaultClient, federation.Config{
+		InferenceTokenURL:  "not a url",
+		ManagementTokenURL: "",
+		SubjectTokenFile:   "",
+		PolicyIDs:          federation.PolicyIDs{},
+	}, time.Now)
+	require.Error(t, err)
+}
+
+func TestTokenURLFor(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, federation.TokenURL, federation.TokenURLFor("https://openrouter.ai/api"))
+	require.Equal(t, "https://eu.openrouter.ai/api/v1/oauth/token", federation.TokenURLFor("https://eu.openrouter.ai/api/"))
 }
