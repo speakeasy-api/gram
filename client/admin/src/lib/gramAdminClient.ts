@@ -1,3 +1,8 @@
+import { adminApplyPluginRepositoryMigrations } from "@gram/admin-client/funcs/adminApplyPluginRepositoryMigrations";
+import { adminReprovisionPluginRepository } from "@gram/admin-client/funcs/adminReprovisionPluginRepository";
+import type { AdminPluginRepositoryMigrationOutcome } from "@gram/admin-client/models/components/adminpluginrepositorymigrationoutcome";
+import type { AdminPluginRepositoryReprovisionResult } from "@gram/admin-client/models/components/adminpluginrepositoryreprovisionresult";
+import type { AdminPluginRepositoryMigrationEntry } from "@gram/admin-client/models/components/adminpluginrepositorymigrationentry";
 import {
   redirecting,
   redirectingClient as sharedRedirectingClient,
@@ -1450,4 +1455,38 @@ export function bulkDisableOrganizations(
   request: BulkDisableOrganizationsRequestBody,
 ): Promise<AdminBulkDisableOrganizationsResult> {
   return redirecting(bulkDisableOrganizationsMutation.mutationFn({ request }));
+}
+
+export async function applyPluginRepositoryMigrations(
+  entries: AdminPluginRepositoryMigrationEntry[],
+  dryRun: boolean,
+): Promise<AdminPluginRepositoryMigrationOutcome[]> {
+  const { items } = await redirecting(
+    unwrapAsync(
+      adminApplyPluginRepositoryMigrations(
+        redirectingClient,
+        { entries, dryRun },
+        { retries: { strategy: "none" } },
+      ),
+    ),
+  );
+  return items;
+}
+
+// Pass replaceRepositoryId, the currently bound repository ID, to retire that
+// binding and replace it with a new repository.
+export function reprovisionPluginRepository(
+  projectId: string,
+  reason: string,
+  replaceRepositoryId?: string,
+): Promise<AdminPluginRepositoryReprovisionResult> {
+  return redirecting(
+    unwrapAsync(
+      adminReprovisionPluginRepository(
+        redirectingClient,
+        { projectId, reason, replaceRepositoryId },
+        { retries: { strategy: "none" } },
+      ),
+    ),
+  );
 }

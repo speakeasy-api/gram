@@ -40,7 +40,7 @@ Or with collaborators:
 
 3. **Generate files.** `GeneratePluginPackages()` builds a `map[string][]byte` with all platform configs, marketplace manifests, README, and hook scripts. See [Package Format](./package-format.md) for the exact file tree.
 
-4. **Push to GitHub.** The server calls `CreateRepo()` (no-op if repo exists) then `PushFiles()` with a single commit. The repo name is `<project-slug>-plugins` under the configured org.
+4. **Push to GitHub.** On first publish, Speakeasy requests a new private repository named `<org-slug>-<project-slug>-plugins`. If GitHub reports that the name is taken, Speakeasy tries a name with the project UUID appended. It records the repository ID from the successful creation and pushes a single commit with a token restricted to that ID. Later publishes use the saved binding; changing a project slug does not move the repository.
 
 5. **Mint marketplace token.** On first publish, a 256-bit base64url token is generated. The token is never stored in plaintext. `plugin_github_connections` stores its SHA-256 hash (`marketplace_token_hash`), which the marketplace proxy looks it up by, and a sealed copy, which the server opens to show the install URL again (see `server/internal/plugins/marketplacetokens`). This token becomes part of the marketplace proxy URL served by Speakeasy:
 
@@ -54,6 +54,33 @@ Or with collaborators:
 
 > **Keys are minted before the GitHub push.** If the push fails, the keys are discarded and not persisted to the database. On retry the flow starts over.
 
+## Migrating existing repositories in the staff admin app
+
+A legacy publishing connection identifies a repository by name only. To keep serving the same repository, use **Plugin repository migrations** in the staff admin app. Binding the original repository does not move it or change the customer's install URL.
+
+1. Match the project to the immutable GitHub repository ID using independent historical records. For example, correlate the project's original publish with the GitHub App's repository creation event. A current name match or a screenshot of today's repository is not evidence of that link.
+2. Enter or import the project ID, GitHub repository ID **as a string**, and a reference to the historical evidence. Preview the batch. The live check confirms that the supplied ID still points to the expected private repository; staff are responsible for verifying the historical link.
+3. Apply the verified rows and check the outcome for each project. Previews, applies, and recovery all draw from one GitHub request budget per installation, so a large backlog may need several passes.
+4. When the original identity cannot be established, leave the connection unbound or provision a **new** private repository for that project. An unbound connection cannot publish or serve marketplace installations. This does not recover the old contents, transfer GitHub collaborators, or update direct GitHub install URLs. Publish packages to the replacement before directing users to it.
+
+Recovery of an unbound project is refused with a conflict, before any GitHub call, when the stored installation or owner differs from the admin app's configured GitHub installation and owner. Fix the configuration rather than recovering into a destination the publisher would refuse.
+
+### Replacing a binding
+
+An existing binding is never changed by a plain apply. Use **Replace** on a bound row in the inventory when the bound repository was deleted, renamed, transferred, or made public, or when the GitHub App was reinstalled under a new installation ID. Every replacement names the repository ID it expects to retire; if the binding changed since the inventory was loaded, the request is refused. Each replacement is recorded in the staff audit log with the previous binding.
+
+- **Same repository ID.** For a rename or a reinstallation, enter the bound ID and, after a rename, the repository's current name. GitHub verifies the ID, name, and privacy against the configured installation. The binding and connection move to that installation and name, and publication history is kept.
+- **Another existing repository ID.** Enter the ID with a reference to independent evidence, as for a migration. The old binding is retired and its ID stays reserved, so no project can bind it again.
+- **New repository.** Provision a replacement to retire the binding and create a new private repository.
+
+Replacement is the explicit path for moving a project to the configured installation or owner. A different repository starts with no publication state, so its first publish sends the current hooks version. Provisioning a new repository, or binding a different ID, is therefore refused with a precondition error unless the organization is cleared for the current hooks version in **Hooks rollout**. Only the staff organization and rollout pins count; an organization cleared only by the legacy rollout flag needs a pin first. Every replacement preserves the marketplace install token and URL. A transient GitHub error never rebinds a project; only a definitive answer from GitHub, or a confirmed create, changes a binding.
+
+### Interrupted recovery
+
+If GitHub creates a repository but the request fails before the binding is saved, an unused private repository may remain. Before retrying, refresh the migration inventory and check for a binding. A retry first requests the preferred recovery name `plugins-<project ID>-recovery`. If that name is taken, it tries up to two names with a random suffix, and it binds only the ID returned by a create that succeeded in the same request. It never adopts an existing repository by name. If every name is taken, the request fails with a conflict.
+
+Reconcile orphaned repositories using the GitHub organization's audit log: match each repository creation by the GitHub App to a recovery attempt, and confirm no binding records its ID. Never adopt, reuse, or delete a repository based on its name alone.
+
 ## GitHub App topology
 
 | Environment | GitHub App          | Org                 | Secrets location                                           |
@@ -62,7 +89,7 @@ Or with collaborators:
 | test        | Non-prod app (same) | Non-prod org (same) | Non-prod GCP Secret Manager (`test_gram_plugins_github_*`) |
 | prod        | Prod app            | Prod org            | Prod GCP Secret Manager (`prod_gram_plugins_github_*`)     |
 
-Dev and test share one GitHub App and one org. This means plugin repos published from dev and test land in the same org — no namespace collision risk because project slugs are globally unique across environments.
+Dev and test share one GitHub App and one org. Repository names can collide within that namespace; a matching name does not identify the owning project.
 
 ## Marketplace proxy
 

@@ -854,3 +854,42 @@ func TestRotateObservabilityCredential_PublishedRotationReportsUnretiredKeys(t *
 	require.Equal(t, result.Key, publishedHooksAPIKey(t, mock, claudeObservability),
 		"the published plugin must embed the returned credential")
 }
+
+// A leaked credential stays replaceable while the marketplace repository waits
+// for staff to bind it: the rotation completes in the database and reports the
+// marketplace update as deferred.
+func TestRotateObservabilityCredential_DefersMarketplaceWhenRepositoryUnbound(t *testing.T) {
+	t.Parallel()
+
+	mock := &mockGitHubPublisher{}
+	features := &feature.InMemory{}
+	ctx, ti := newTestPluginsServiceWithGitHubAndFeatures(t, mock, features)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	features.SetFlagPayload(feature.FlagHooksRollout, authCtx.ActiveOrganizationID, []byte(`{"version": 9999}`))
+
+	publishTestObservabilityProject(t, ctx, ti, "rotate-unbound")
+	_, err := ti.conn.Exec(ctx, //nolint:glint // notestingrawsql: simulate a legacy connection with no binding.
+		"DELETE FROM plugin_repository_bindings WHERE project_id = $1", *authCtx.ProjectID)
+	require.NoError(t, err)
+	before := listHooksKeys(t, ctx, ti.conn)
+	require.NotEmpty(t, before)
+	mock.pushFilesCalled = false
+
+	result, err := ti.service.RotateObservabilityCredential(ctx, rotateObservabilityPayload("revoke_immediately"))
+	require.NoError(t, err)
+	require.False(t, result.MarketplaceRepublished)
+	require.NotNil(t, result.MarketplaceUpdateDeferred)
+	require.True(t, *result.MarketplaceUpdateDeferred)
+	require.True(t, result.PreviousKeysRetired)
+	require.Len(t, result.PreviousKeys, len(before))
+	require.False(t, mock.pushFilesCalled)
+
+	for _, key := range before {
+		_, err = keysrepo.New(ti.conn).GetAPIKeyByKeyHash(ctx, key.KeyHash)
+		require.ErrorIs(t, err, pgx.ErrNoRows, "the revoked key must stop authenticating")
+	}
+	after := listHooksKeys(t, ctx, ti.conn)
+	require.Len(t, after, 1)
+	require.Equal(t, result.KeyPrefix, after[0].KeyPrefix)
+}

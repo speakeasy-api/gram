@@ -95,13 +95,19 @@ func (s *Service) ResolvePublicationEvidence(ctx context.Context, organizationID
 		}
 	}
 
-	conn, err := s.repo.GetGitHubConnection(ctx, projectID)
+	destination, err := s.repo.GetPluginPublishDestination(ctx, projectID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return evidenceWithAddresses(selectedInfos, nil, true), nil
 		}
 		return nil, fmt.Errorf("read project publication fingerprints: %w", err)
 	}
+	if !destination.Bound {
+		// The marketplace refuses a repository without a verified binding, so
+		// nothing published there is installable, whatever its fingerprints say.
+		return evidenceWithAddresses(selectedInfos, new(false), false), nil
+	}
+	conn := destination.PluginGithubConnection
 
 	if len(conn.PublishedMcpFingerprints) == 0 {
 		// A connection that predates fingerprinting can't say whether a
