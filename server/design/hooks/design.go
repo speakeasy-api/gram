@@ -400,14 +400,10 @@ var _ = Service("hooks", func() {
 	Method("claude", func() {
 		Description("Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure.")
 
-		// Gram-Key + Gram-Project are OPTIONAL on this endpoint during the
-		// migration off the OTEL-only attribution flow. When both are set
-		// (e.g. by the per-org observability plugin's hook script) the handler uses
-		// them to attribute hooks directly. When absent, the handler falls
-		// back to looking up Redis session metadata seeded by the OTEL
-		// /rpc/hooks.otel/v1/logs endpoint. Once all customers move to
-		// plugin-based attribution, this method should switch to the same
-		// Security() block as Method("cursor").
+		// No Security(): the handler authenticates Gram-Key + Gram-Project or a
+		// device-agent token itself, and acknowledges an unauthenticated event
+		// with an allow result without recording it, because the hook script
+		// turns any non-2xx into "block every tool call".
 		Payload(func() {
 			Extend(ClaudeHookPayload)
 			Attribute("apikey_token", String, "Optional API key for plugin-driven attribution.")

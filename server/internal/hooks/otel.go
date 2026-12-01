@@ -191,11 +191,8 @@ func (s *Service) ingestOTLPLogs(ctx context.Context, logger *slog.Logger, paylo
 		)
 
 		_, metadataErr := s.getSessionMetadata(ctx, completeMetadata.SessionID)
-		// owned: this project holds the session id (its entry is cached, or this
-		// batch's write succeeds). foreign: another project holds it, so this
-		// batch stamps its own rows but adopts neither the cached identity nor
-		// the unauthenticated hooks. A cache error sets neither.
-		owned := metadataErr == nil
+		// foreign: another project holds the session id, so this batch stamps
+		// its own rows but does not adopt the cached identity.
 		foreign := errors.Is(metadataErr, errSessionMetadataOtherProject)
 
 		// Attribute the account: classify team vs personal, link it to the
@@ -267,7 +264,6 @@ func (s *Service) ingestOTLPLogs(ctx context.Context, logger *slog.Logger, paylo
 		if !linkFailed && !agent && !foreign {
 			switch err := s.cacheSessionMetadata(ctx, completeMetadata); {
 			case err == nil:
-				owned = true
 			case errors.Is(err, errSessionMetadataOtherProject):
 				foreign = true
 			default:
@@ -278,16 +274,14 @@ func (s *Service) ingestOTLPLogs(ctx context.Context, logger *slog.Logger, paylo
 			}
 		}
 		if foreign {
-			owned = false
 			sessionLogger.WarnContext(ctx, "session id already attributed to another project; not adopting it",
 				attr.SlogEvent("claude_logs_session_owned_by_other_project"),
 			)
 		}
 
-		// Agent batches never adopt buffered hooks. Unauthenticated hooks flush
-		// only once this project owns the session id.
+		// Agent batches never adopt buffered hooks.
 		if !agent {
-			s.flushPendingHooks(ctx, completeMetadata.SessionID, &completeMetadata, owned)
+			s.flushPendingHooks(ctx, completeMetadata.SessionID, &completeMetadata)
 		}
 
 		sessionLogger.InfoContext(ctx, "Stored session metadata",

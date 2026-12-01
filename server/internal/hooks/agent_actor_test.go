@@ -360,8 +360,6 @@ func claudePluginPrompt(sessionID string) *gen.ClaudePayload {
 func requireNothingRecorded(t *testing.T, ctx context.Context, ti *testInstance, sessionID string, projectID uuid.UUID) {
 	t.Helper()
 	var buffered []gen.ClaudePayload
-	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey("", sessionID), 0, -1, &buffered))
-	require.Empty(t, buffered, "a denied agent event is never buffered for OTEL attribution")
 	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey(projectID.String(), sessionID), 0, -1, &buffered))
 	require.Empty(t, buffered, "a denied agent event is never buffered under its project either")
 	_, err := chatRepo.New(ti.conn).GetChat(ctx, chatRepo.GetChatParams{ID: sessionIDToUUID(sessionID), ProjectID: projectID})
@@ -403,22 +401,6 @@ func TestClaude_AgentKeyFailingAdmissionRejected(t *testing.T) {
 	require.ErrorAs(t, err, &oopsErr)
 	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
 	requireNothingRecorded(t, ctx, ti, sessionID, *authCtx.ProjectID)
-}
-
-func TestClaude_InvalidCredentialsStillFallBack(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.auth = stubAuthorizer(func() (context.Context, error) {
-		return t.Context(), errors.New("invalid api key")
-	})
-
-	sessionID := "invalid-key-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	require.NoError(t, err, "bad or missing credentials keep the unauthenticated fallback")
-
-	var buffered []gen.ClaudePayload
-	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey("", sessionID), 0, -1, &buffered))
-	require.Len(t, buffered, 1)
 }
 
 func TestClearAgentAccountIdentity(t *testing.T) {

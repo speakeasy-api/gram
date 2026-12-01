@@ -269,8 +269,6 @@ func (d *formDecoder) Decode(v any) error {
 func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *gen.ClaudeHookResult, err error) {
 	start := time.Now()
 
-	// project_slug header may be set even when the API key isn't validated
-	// yet on this optional-auth endpoint — log it as a hint up front.
 	projectSlugHint := conv.PtrValOr(payload.ProjectSlugInput, "")
 	hasPluginAuth := hasOptionalPluginAuth(payload)
 
@@ -299,9 +297,7 @@ func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *
 	}()
 
 	if token := pluginDeviceAgentToken(payload.DeviceAgentToken); token != "" {
-		// A headless device is never downgraded to the OTEL-buffered path: its
-		// events have no human session to be attributed to, and its relay
-		// handles a refusal (exchange again, or apply its fail policy).
+		// A refused device keeps its error: its relay exchanges again or applies its fail policy.
 		authedCtx, err := s.authorizeWorkloadPluginRequest(ctx, token, projectSlugHint)
 		if err != nil {
 			outcome = hookMetricOutcomeUnauthorized
@@ -314,16 +310,7 @@ func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *
 		ctx = authedCtx
 		logger = s.withAuthContext(ctx, logger)
 	} else if hasPluginAuth {
-		// Auth is optional. Returning a 401 on failure deadlocks the client:
-		// send_hook.sh maps any non-2xx to "block all tool calls", but
-		// recovering (e.g. `gram login`) requires Bash, which the hook just
-		// blocked. On failure we leave ctx unchanged and fall through to the
-		// same path a no-headers request takes — recordHook buffers the event
-		// in Redis, and the OTEL Logs endpoint flushes it once the session is
-		// validated. Policies that need auth context degrade gracefully.
 		if authedCtx, err := s.authorizePluginRequest(ctx, conv.PtrValOr(payload.ApikeyToken, ""), projectSlugHint); errors.Is(err, errAgentHooksDenied) {
-			// An authenticated agent key that fails its grant never falls back
-			// to the unauthenticated buffer, where OTEL could attribute it to a human.
 			outcome = hookMetricOutcomeUnauthorized
 			authLogger.WarnContext(ctx, "agent key denied on claude hook",
 				attr.SlogEvent("claude_hook_agent_denied"),
@@ -332,10 +319,11 @@ func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *
 			return nil, oops.E(oops.CodeForbidden, err, "agent key is not permitted to send hook events")
 		} else if err != nil {
 			outcome = hookMetricOutcomeUnauthorized
-			authLogger.WarnContext(ctx, "plugin auth failed on claude hook; falling back to OTEL-buffered path",
+			authLogger.WarnContext(ctx, "plugin auth failed on claude hook; event dropped",
 				attr.SlogEvent("claude_hook_auth_failed"),
 				attr.SlogError(err),
 			)
+			return makeHookResult(payload.HookEventName), nil
 		} else {
 			ctx = authedCtx
 			logger = s.withAuthContext(ctx, logger)
@@ -344,9 +332,16 @@ func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *
 			)
 		}
 	}
-	if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil {
-		orgSlug = authCtx.OrganizationSlug
+	// Acknowledged, not refused: the hook script turns any non-2xx into "block every tool call".
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
+		outcome = hookMetricOutcomeUnauthenticated
+		authLogger.WarnContext(ctx, "unauthenticated claude hook acknowledged without processing",
+			attr.SlogEvent("claude_hook_unauthenticated"),
+		)
+		return makeHookResult(payload.HookEventName), nil
 	}
+	orgSlug = authCtx.OrganizationSlug
 
 	// Scope the session id before anything reads it: the actor is known now.
 	if sessionID, changed := scopedSessionPtr(ctx, payload.SessionID); changed {
@@ -688,7 +683,7 @@ func payloadInventoryIsFresh(payload *gen.ClaudePayload) bool {
 // Callers treat a returned error as fail-closed.
 func (s *Service) resolveMCPListForEnforcement(ctx context.Context, payload *gen.ClaudePayload, sessionID string) ([]MCPServerEntry, error) {
 	entries, variant, ok := s.parseMCPInventoryFromPayload(ctx, payload)
-	projectID := s.mcpListProjectID(ctx, sessionID)
+	projectID := s.mcpListProjectID(ctx)
 
 	if ok && payloadInventoryIsFresh(payload) {
 		s.cacheMCPListSnapshot(ctx, projectID, sessionID, entries, variant)
@@ -852,7 +847,7 @@ func (s *Service) recordHook(ctx context.Context, payload *gen.ClaudePayload) {
 	// Every hook event for this session is a heartbeat — extend the MCP
 	// list snapshot TTL so it survives long-running sessions and only
 	// expires after ~12h of true inactivity.
-	s.refreshMCPListTTL(ctx, s.mcpListProjectID(ctx, sessionID), sessionID)
+	s.refreshMCPListTTL(ctx, s.mcpListProjectID(ctx), sessionID)
 
 	// An agent actor persists on its auth identity at once; buffering would
 	// let a later OTEL export re-attribute the event to a human.
@@ -871,13 +866,8 @@ func (s *Service) recordHook(ctx context.Context, payload *gen.ClaudePayload) {
 
 	payloadUserEmail := strings.TrimSpace(conv.PtrValOr(payload.UserEmail, ""))
 
-	// Both plugin-authenticated and OTEL-only requests go through the same
-	// Redis-buffered flow: persist when session metadata is in the cache,
-	// buffer otherwise so flushPendingHooks can re-persist with full
-	// attribution once /rpc/hooks.otel.logs lands. Newer plugin hooks may
-	// carry user_email from the device agent; use it immediately when present
-	// so Claude can attribute hooks before OTEL logs arrive. Older hooks still
-	// fall back to buffering.
+	// Persist when OTEL has cached the session or the hook carries an email;
+	// otherwise buffer under the project until OTEL attributes it.
 	authMetadata, hasAuthMetadata := s.claudeAuthContextMetadata(ctx, sessionID, payloadUserEmail)
 
 	metadata, err := s.getSessionMetadata(ctx, sessionID)
@@ -1032,26 +1022,29 @@ func (s *Service) persistHook(ctx context.Context, payload *gen.ClaudePayload, m
 // organization or project seeded under the same client-reported session id.
 var errSessionMetadataOtherProject = errors.New("session metadata belongs to another project")
 
-// getSessionMetadata returns the cached metadata for a session. Authenticated
-// callers only see their own org and project's entry; unauthenticated Claude
-// hooks see any entry, since the session id is all that ties them to it.
+// errSessionMetadataUnauthenticated reports a session metadata read with no authenticated project.
+var errSessionMetadataUnauthenticated = errors.New("session metadata read without an authenticated project")
+
+// getSessionMetadata returns the cached metadata for a session when it belongs to the caller's org and project.
 func (s *Service) getSessionMetadata(ctx context.Context, sessionID string) (SessionMetadata, error) {
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
+		return SessionMetadata{}, fmt.Errorf("get session metadata: %w", errSessionMetadataUnauthenticated)
+	}
 	var metadata SessionMetadata
 	err := s.cache.Get(ctx, sessionCacheKey(sessionID), &metadata)
 	if err != nil {
 		return SessionMetadata{}, fmt.Errorf("get session metadata: %w", err)
 	}
-	if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.ProjectID != nil &&
-		(metadata.GramOrgID != authCtx.ActiveOrganizationID || metadata.ProjectID != authCtx.ProjectID.String()) {
+	if metadata.GramOrgID != authCtx.ActiveOrganizationID || metadata.ProjectID != authCtx.ProjectID.String() {
 		return SessionMetadata{}, fmt.Errorf("get session metadata: %w", errSessionMetadataOtherProject)
 	}
 	return metadata, nil
 }
 
 // cacheSessionMetadata stores a session's cached identity unless another org or
-// project already holds it, since unauthenticated hooks resolve their project
-// from this entry. The first write claims the session atomically; later writes
-// update only a same-project entry.
+// project already holds it. The first write claims the session atomically;
+// later writes update only a same-project entry.
 func (s *Service) cacheSessionMetadata(ctx context.Context, metadata SessionMetadata) error {
 	key := sessionCacheKey(metadata.SessionID)
 	conditional, ok := s.cache.(cache.ConditionalCache)

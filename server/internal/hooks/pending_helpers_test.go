@@ -1,7 +1,6 @@
 package hooks
 
 import (
-	"context"
 	"sync"
 	"testing"
 	"time"
@@ -16,13 +15,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	telemetryrepo "github.com/speakeasy-api/gram/server/internal/telemetry/repo"
 )
-
-// otelOnlyCtx returns a context that simulates the OTEL flow: no auth
-// context attached, so recordHook routes through the Redis-session
-// lookup + bufferHook fallback rather than the plugin attribution path.
-func otelOnlyCtx(ctx context.Context) context.Context {
-	return contextvalues.SetAuthContext(ctx, nil)
-}
 
 // MCP-routed tool calls must carry the resolved server identifier on every
 // telemetry log via gram.mcp.match — for *every* MCP tool call regardless
@@ -517,13 +509,10 @@ var (
 	toolUseID2 = "toolu_234"
 )
 
-// TestBufferHook_AtomicAppend tests that buffering hooks uses atomic RPUSH.
-// Exercises the OTEL fallback path (no plugin auth headers) so recordHook
-// routes through the Redis buffer rather than the plugin attribution path.
+// An authenticated hook with no cached session and no email is buffered under its project.
 func TestBufferHook_AtomicAppend(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
-	ctx = otelOnlyCtx(ctx)
 
 	sessionID := uuid.NewString()
 	toolName := "test_tool"
@@ -544,7 +533,7 @@ func TestBufferHook_AtomicAppend(t *testing.T) {
 	require.NotNil(t, result)
 
 	// Verify the hook was buffered in Redis by checking the key exists
-	redisKey := "hook:pending:" + sessionID
+	redisKey := hookPendingCacheKey(testProjectID(t, ctx), sessionID)
 	exists, err := ti.redisClient.Exists(ctx, redisKey).Result()
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), exists, "Hook should be buffered in Redis")
@@ -555,12 +544,10 @@ func TestBufferHook_AtomicAppend(t *testing.T) {
 	assert.Equal(t, int64(1), length, "Should have exactly one buffered hook")
 }
 
-// TestBufferHook_MultipleConcurrent tests that concurrent buffering works
-// correctly under the OTEL fallback path.
+// TestBufferHook_MultipleConcurrent tests that concurrent buffering works correctly.
 func TestBufferHook_MultipleConcurrent(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
-	ctx = otelOnlyCtx(ctx)
 
 	sessionID := uuid.NewString()
 	numHooks := 50
@@ -589,7 +576,7 @@ func TestBufferHook_MultipleConcurrent(t *testing.T) {
 	wg.Wait()
 
 	// Verify all hooks were buffered atomically
-	redisKey := "hook:pending:" + sessionID
+	redisKey := hookPendingCacheKey(testProjectID(t, ctx), sessionID)
 	length, err := ti.redisClient.LLen(ctx, redisKey).Result()
 	require.NoError(t, err)
 	assert.Equal(t, int64(numHooks), length, "All hooks should be buffered atomically without race conditions")
@@ -601,6 +588,8 @@ func TestFlushPendingHooks_DirectCall(t *testing.T) {
 	ctx, ti := newTestHooksService(t)
 
 	sessionID := uuid.NewString()
+	projectID := uuid.NewString()
+	redisKey := hookPendingCacheKey(projectID, sessionID)
 
 	// Buffer multiple hooks using the cache directly
 	cacheAdapter := cache.NewRedisCacheAdapter(ti.redisClient)
@@ -613,12 +602,11 @@ func TestFlushPendingHooks_DirectCall(t *testing.T) {
 			ToolUseID:     &toolUseID,
 		}
 
-		err := cacheAdapter.ListAppend(ctx, "hook:pending:"+sessionID, payload, 24*time.Hour)
+		err := cacheAdapter.ListAppend(ctx, redisKey, payload, 24*time.Hour)
 		require.NoError(t, err)
 	}
 
 	// Verify hooks are buffered
-	redisKey := "hook:pending:" + sessionID
 	lengthBefore, err := ti.redisClient.LLen(ctx, redisKey).Result()
 	require.NoError(t, err)
 	assert.Equal(t, int64(numHooks), lengthBefore)
@@ -631,11 +619,11 @@ func TestFlushPendingHooks_DirectCall(t *testing.T) {
 		UserID:        "",
 		ExternalOrgID: "claude-org-123",
 		GramOrgID:     uuid.NewString(),
-		ProjectID:     uuid.NewString(),
+		ProjectID:     projectID,
 	}
 
 	// Call flushPendingHooks directly
-	ti.service.flushPendingHooks(ctx, sessionID, &metadata, true)
+	ti.service.flushPendingHooks(ctx, sessionID, &metadata)
 
 	// Verify hooks were flushed (Redis list should be deleted)
 	exists, err := ti.redisClient.Exists(ctx, redisKey).Result()
@@ -644,8 +632,7 @@ func TestFlushPendingHooks_DirectCall(t *testing.T) {
 }
 
 // Hooks from an authenticated request buffer under that request's project and
-// flush only for that project. A flush that has not confirmed ownership of the
-// session id leaves the unauthenticated buffer alone.
+// flush only for that project.
 func TestFlushPendingHooks_ProjectScopedBuffer(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
@@ -653,15 +640,12 @@ func TestFlushPendingHooks_ProjectScopedBuffer(t *testing.T) {
 	sessionID := uuid.NewString()
 	projectID := testProjectID(t, ctx)
 	scopedKey := hookPendingCacheKey(projectID, sessionID)
-	unscopedKey := hookPendingCacheKey("", sessionID)
-	for _, key := range []string{scopedKey, unscopedKey} {
-		require.NoError(t, ti.service.cache.ListAppend(ctx, key, hooks.ClaudePayload{
-			HookEventName: "PreToolUse",
-			SessionID:     &sessionID,
-			ToolName:      &toolName,
-			ToolUseID:     &toolUseID,
-		}, time.Hour))
-	}
+	require.NoError(t, ti.service.cache.ListAppend(ctx, scopedKey, hooks.ClaudePayload{
+		HookEventName: "PreToolUse",
+		SessionID:     &sessionID,
+		ToolName:      &toolName,
+		ToolUseID:     &toolUseID,
+	}, time.Hour))
 	metadataFor := func(projectID string) SessionMetadata {
 		return SessionMetadata{
 			SessionID:     sessionID,
@@ -681,16 +665,14 @@ func TestFlushPendingHooks_ProjectScopedBuffer(t *testing.T) {
 	}
 
 	other := metadataFor(uuid.NewString())
-	ti.service.flushPendingHooks(ctx, sessionID, &other, false)
+	ti.service.flushPendingHooks(ctx, sessionID, &other)
 	require.Equal(t, int64(1), listLen(scopedKey), "another project never flushes this project's buffer")
-	require.Equal(t, int64(1), listLen(unscopedKey), "an unconfirmed owner leaves unauthenticated hooks alone")
 
 	own := metadataFor(projectID)
-	ti.service.flushPendingHooks(ctx, sessionID, &own, false)
+	ti.service.flushPendingHooks(ctx, sessionID, &own)
 	exists, err := ti.redisClient.Exists(ctx, scopedKey).Result()
 	require.NoError(t, err)
 	require.Equal(t, int64(0), exists, "the owning project flushes its buffer")
-	require.Equal(t, int64(1), listLen(unscopedKey))
 }
 
 // TestFlushPendingHooks_EmptyList tests flushing when there are no pending hooks
@@ -712,21 +694,20 @@ func TestFlushPendingHooks_EmptyList(t *testing.T) {
 	}
 
 	// Call flushPendingHooks with no buffered hooks (should not error)
-	ti.service.flushPendingHooks(ctx, sessionID, &metadata, true)
+	ti.service.flushPendingHooks(ctx, sessionID, &metadata)
 
 	// Verify no Redis key was created
-	redisKey := "hook:pending:" + sessionID
+	redisKey := hookPendingCacheKey(metadata.ProjectID, sessionID)
 	exists, err := ti.redisClient.Exists(ctx, redisKey).Result()
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), exists)
 }
 
-// TestBufferAndFlush_MultipleSessionsConcurrent exercises buffering and
-// flushing across multiple sessions under the OTEL fallback path.
+// TestBufferAndFlush_MultipleSessionsConcurrent exercises buffering across multiple sessions.
 func TestBufferAndFlush_MultipleSessionsConcurrent(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
-	ctx = otelOnlyCtx(ctx)
+	projectID := testProjectID(t, ctx)
 
 	numSessions := 10
 	hooksPerSession := 5
@@ -757,7 +738,7 @@ func TestBufferAndFlush_MultipleSessionsConcurrent(t *testing.T) {
 			}
 
 			// Verify hooks are buffered for this session
-			redisKey := "hook:pending:" + sessionID
+			redisKey := hookPendingCacheKey(projectID, sessionID)
 			length, err := ti.redisClient.LLen(ctx, redisKey).Result()
 			assert.NoError(t, err)
 			assert.Equal(t, int64(hooksPerSession), length)

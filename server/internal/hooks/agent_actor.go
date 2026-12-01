@@ -165,22 +165,12 @@ var selfReportedIdentityKeys = []attr.Key{
 	attr.BillingModeKey,
 }
 
-// mcpListProjectID returns the project a session's MCP inventory keys are
-// scoped to, or "" if none. An authenticated request uses its own project. An
-// unauthenticated Claude hook uses the project in its cached session metadata,
-// which it may read under but claimMCPListSnapshot never lets it write.
-func (s *Service) mcpListProjectID(ctx context.Context, sessionID string) string {
+// mcpListProjectID returns the authenticated project a session's MCP inventory keys are scoped to, or "".
+func (s *Service) mcpListProjectID(ctx context.Context) string {
 	if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.ProjectID != nil {
 		return authCtx.ProjectID.String()
 	}
-	if sessionID == "" || isAgentActor(ctx) {
-		return ""
-	}
-	metadata, err := s.getSessionMetadata(ctx, sessionID)
-	if err != nil {
-		return ""
-	}
-	return metadata.ProjectID
+	return ""
 }
 
 // mcpListOwner records the actor that wrote a session's MCP-list snapshot, so

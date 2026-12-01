@@ -1066,7 +1066,7 @@ func (s *Service) cacheCanonicalMCPList(ctx context.Context, sessionID string, e
 	ctx, span := s.tracer.Start(ctx, "hooks.cacheCanonicalMCPList")
 	defer span.End()
 
-	projectID := s.mcpListProjectID(ctx, sessionID)
+	projectID := s.mcpListProjectID(ctx)
 	if sessionID == "" || projectID == "" {
 		return
 	}
@@ -1162,7 +1162,7 @@ func (s *Service) canonicalClientReportsMCPInventory(ctx context.Context, payloa
 		return true
 	}
 	sessionID := canonicalSessionID(payload)
-	projectID := s.mcpListProjectID(ctx, sessionID)
+	projectID := s.mcpListProjectID(ctx)
 	if sessionID == "" || projectID == "" {
 		return false
 	}

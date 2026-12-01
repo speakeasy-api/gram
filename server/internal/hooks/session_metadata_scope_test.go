@@ -3,7 +3,6 @@ package hooks
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -68,9 +67,8 @@ func TestGetSessionMetadata_OtherProjectIsMissForAuthenticatedReader(t *testing.
 	_, err := ti.service.getSessionMetadata(ctx, sessionID)
 	require.ErrorIs(t, err, errSessionMetadataOtherProject, "another project's identity is never lent out")
 
-	// Unauthenticated callers are not project-scoped.
 	_, err = ti.service.getSessionMetadata(t.Context(), sessionID)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, errSessionMetadataUnauthenticated, "a session id alone never reveals its owner")
 }
 
 func TestCacheSessionMetadata_RefusesOtherProjectOverwrite(t *testing.T) {
@@ -119,8 +117,7 @@ func TestCacheSessionMetadata_ConcurrentFirstClaimsHaveOneWinner(t *testing.T) {
 	}
 }
 
-// Another project's OTEL export neither re-points an attributed session nor
-// flushes its unauthenticated hooks.
+// Another project's OTEL export does not re-point an attributed session.
 func TestClaudeOTELLogs_DoesNotAdoptOtherProjectSession(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
@@ -128,20 +125,12 @@ func TestClaudeOTELLogs_DoesNotAdoptOtherProjectSession(t *testing.T) {
 
 	sessionID := uuid.NewString()
 	require.NoError(t, ti.service.cacheSessionMetadata(ctx, testSessionMetadata(t, ctx, sessionID)))
-	prompt := "owner prompt"
-	require.NoError(t, ti.service.cache.ListAppend(ctx, hookPendingCacheKey("", sessionID), gen.ClaudePayload{
-		HookEventName: "UserPromptSubmit", SessionID: &sessionID, Prompt: &prompt,
-	}, time.Minute))
 
 	require.NoError(t, ti.service.Logs(siblingCtx, claudeSessionLogsPayload(sessionID, "intruder@example.com")))
 
 	owned, err := ti.service.getSessionMetadata(ctx, sessionID)
 	require.NoError(t, err, "the owning project's session metadata survives")
 	require.Equal(t, "owner@example.com", owned.UserEmail)
-
-	var buffered []gen.ClaudePayload
-	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey("", sessionID), 0, -1, &buffered))
-	require.Len(t, buffered, 1, "the session's unauthenticated hooks are not flushed into another project")
 }
 
 // An authenticated hook is only flushed by its own project's OTEL export.
