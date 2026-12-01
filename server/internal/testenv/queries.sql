@@ -2873,3 +2873,9 @@ version AS (
 INSERT INTO deployments_packages (deployment_id, package_id, version_id)
 SELECT @consumer_deployment_id, version.package_id, version.id
 FROM version;
+
+-- name: CountLegacyPackageInstallsFixture :one
+-- Counts the package installs recorded on one deployment.
+SELECT COUNT(*)
+FROM deployments_packages
+WHERE deployment_id = @deployment_id;

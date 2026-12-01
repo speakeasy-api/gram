@@ -35,3 +35,14 @@ func InstallLegacyPackage(t *testing.T, ctx context.Context, db testrepo.DBTX, p
 	})
 	require.NoError(t, err)
 }
+
+// CountLegacyPackageInstalls returns how many package installs a deployment
+// has recorded.
+func CountLegacyPackageInstalls(t *testing.T, ctx context.Context, db testrepo.DBTX, deploymentID uuid.UUID) int64 {
+	t.Helper()
+
+	count, err := testrepo.New(db).CountLegacyPackageInstallsFixture(ctx, deploymentID)
+	require.NoError(t, err)
+
+	return count
+}

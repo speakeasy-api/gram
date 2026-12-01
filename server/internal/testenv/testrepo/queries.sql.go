@@ -476,6 +476,20 @@ func (q *Queries) CountFunctionsAccess(ctx context.Context, arg CountFunctionsAc
 	return count, err
 }
 
+const countLegacyPackageInstallsFixture = `-- name: CountLegacyPackageInstallsFixture :one
+SELECT COUNT(*)
+FROM deployments_packages
+WHERE deployment_id = $1
+`
+
+// Counts the package installs recorded on one deployment.
+func (q *Queries) CountLegacyPackageInstallsFixture(ctx context.Context, deploymentID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countLegacyPackageInstallsFixture, deploymentID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countLiveWorkloadDeviceKeysFixture = `-- name: CountLiveWorkloadDeviceKeysFixture :one
 SELECT count(*)
 FROM workload_device_keys
