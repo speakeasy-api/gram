@@ -5154,6 +5154,7 @@ func unmarshalPluginServerResponseBodyToPluginsPluginServer(v *PluginServerRespo
 		DisplayName:     *v.DisplayName,
 		Policy:          *v.Policy,
 		SortOrder:       *v.SortOrder,
+		AddressIssue:    v.AddressIssue,
 		CreatedAt:       *v.CreatedAt,
 	}
 

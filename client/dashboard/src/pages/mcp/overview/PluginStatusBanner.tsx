@@ -298,8 +298,14 @@ function WritablePluginStatusBanner({
     </Button>
   );
 
-  const statusLabel =
-    isTrulyPublished || marketplaceUnknown
+  // Publishing fails while this server has no usable address.
+  const addressIssue = memberPlugins
+    .flatMap((plugin) => plugin.servers ?? [])
+    .find((s) => serverMatchesRef(s, server) && s.addressIssue)?.addressIssue;
+
+  const statusLabel = addressIssue
+    ? "Can't be published"
+    : isTrulyPublished || marketplaceUnknown
       ? `In ${memberPlugins.length} plugin${memberPlugins.length > 1 ? "s" : ""}`
       : isPublished
         ? "Marketplace needs setup"
@@ -307,19 +313,23 @@ function WritablePluginStatusBanner({
 
   // Plugins are optional, so a server in none is neutral; one in a plugin
   // nobody can install yet is the case worth a warning.
-  const statusTone = isTrulyPublished
-    ? "success"
-    : isPublished && !marketplaceUnknown
-      ? "warning"
-      : "neutral";
+  const statusTone = addressIssue
+    ? "warning"
+    : isTrulyPublished
+      ? "success"
+      : isPublished && !marketplaceUnknown
+        ? "warning"
+        : "neutral";
 
-  const statusHint = isTrulyPublished
-    ? memberPlugins.map((plugin) => plugin.name).join(", ")
-    : marketplaceUnknown
-      ? "Couldn't check whether the marketplace is set up."
-      : isPublished && !marketplaceReady
-        ? "Set up the marketplace on the Plugins page to make it installable."
-        : "Add it to a plugin so your team can install it.";
+  const statusHint = addressIssue
+    ? addressIssue
+    : isTrulyPublished
+      ? memberPlugins.map((plugin) => plugin.name).join(", ")
+      : marketplaceUnknown
+        ? "Couldn't check whether the marketplace is set up."
+        : isPublished && !marketplaceReady
+          ? "Set up the marketplace on the Plugins page to make it installable."
+          : "Add it to a plugin so your team can install it.";
 
   return (
     <SettingsSection>

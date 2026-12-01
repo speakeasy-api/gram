@@ -1575,7 +1575,7 @@ function PublishFreshnessIndicator({
   );
 }
 
-function PluginServerCard({
+export function PluginServerCard({
   server,
   toolset,
   mcpServer,
@@ -1645,7 +1645,15 @@ function PluginServerCard({
           {server.displayName}
         </Text>
         <div className="flex items-center gap-2">
-          {notYetPublished ? (
+          {server.addressIssue ? (
+            <Badge
+              variant="warning"
+              className="text-xs"
+              title={server.addressIssue}
+            >
+              No address
+            </Badge>
+          ) : notYetPublished ? (
             <Badge
               variant="warning"
               className="text-xs"
@@ -1681,6 +1689,12 @@ function PluginServerCard({
           ) : null}
         </div>
       </div>
+
+      {server.addressIssue && (
+        <Text muted small className="block">
+          {server.addressIssue}
+        </Text>
+      )}
 
       <div className="mt-auto flex items-center justify-between gap-2 pt-2">
         {isRemote ? (

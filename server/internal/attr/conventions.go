@@ -931,6 +931,7 @@ const (
 	PKCEMethodKey                     = attribute.Key("gram.pkce.method")
 	PKCESupportKey                    = attribute.Key("gram.pkce.support")
 	PluginSlugKey                     = attribute.Key("gram.plugin.slug")
+	PluginServerIDsKey                = attribute.Key("gram.plugin_server.ids")
 	ProductFeatureNameKey             = attribute.Key("gram.product.feature.name")
 	ProjectIDKey                      = attribute.Key("gram.project.id")
 	ProjectNameKey                    = attribute.Key("gram.project.name")
@@ -4150,6 +4151,9 @@ func SlogToolsetID(v string) slog.Attr      { return slog.String(string(ToolsetI
 
 func PluginSlug(v string) attribute.KeyValue { return PluginSlugKey.String(v) }
 func SlogPluginSlug(v string) slog.Attr      { return slog.String(string(PluginSlugKey), v) }
+
+func PluginServerIDs(v []string) attribute.KeyValue { return PluginServerIDsKey.StringSlice(v) }
+func SlogPluginServerIDs(v []string) slog.Attr      { return slog.Any(string(PluginServerIDsKey), v) }
 
 func ToolsetSlug(v string) attribute.KeyValue { return ToolsetSlugKey.String(v) }
 func SlogToolsetSlug(v string) slog.Attr      { return slog.String(string(ToolsetSlugKey), v) }

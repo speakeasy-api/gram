@@ -285,8 +285,11 @@ type AddPluginServerResponseBody struct {
 	// Whether this server is required or optional.
 	Policy *string `form:"policy,omitempty" json:"policy,omitempty" xml:"policy,omitempty"`
 	// Ordering within the plugin.
-	SortOrder *int32  `form:"sort_order,omitempty" json:"sort_order,omitempty" xml:"sort_order,omitempty"`
-	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	SortOrder *int32 `form:"sort_order,omitempty" json:"sort_order,omitempty" xml:"sort_order,omitempty"`
+	// Why this server has no usable address, so published packages cannot include
+	// it. Absent when its address resolves. Set only on plugin reads.
+	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
+	CreatedAt    *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }
 
 // UpdatePluginServerResponseBody is the type of the "plugins" service
@@ -309,8 +312,11 @@ type UpdatePluginServerResponseBody struct {
 	// Whether this server is required or optional.
 	Policy *string `form:"policy,omitempty" json:"policy,omitempty" xml:"policy,omitempty"`
 	// Ordering within the plugin.
-	SortOrder *int32  `form:"sort_order,omitempty" json:"sort_order,omitempty" xml:"sort_order,omitempty"`
-	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	SortOrder *int32 `form:"sort_order,omitempty" json:"sort_order,omitempty" xml:"sort_order,omitempty"`
+	// Why this server has no usable address, so published packages cannot include
+	// it. Absent when its address resolves. Set only on plugin reads.
+	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
+	CreatedAt    *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }
 
 // SetPluginAssignmentsResponseBody is the type of the "plugins" service
@@ -4656,8 +4662,11 @@ type PluginServerResponseBody struct {
 	// Whether this server is required or optional.
 	Policy *string `form:"policy,omitempty" json:"policy,omitempty" xml:"policy,omitempty"`
 	// Ordering within the plugin.
-	SortOrder *int32  `form:"sort_order,omitempty" json:"sort_order,omitempty" xml:"sort_order,omitempty"`
-	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	SortOrder *int32 `form:"sort_order,omitempty" json:"sort_order,omitempty" xml:"sort_order,omitempty"`
+	// Why this server has no usable address, so published packages cannot include
+	// it. Absent when its address resolves. Set only on plugin reads.
+	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
+	CreatedAt    *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }
 
 // PluginAssignmentResponseBody is used to define fields on response body types.
@@ -6225,6 +6234,7 @@ func NewAddPluginServerPluginServerCreated(body *AddPluginServerResponseBody) *p
 		DisplayName:     *body.DisplayName,
 		Policy:          *body.Policy,
 		SortOrder:       *body.SortOrder,
+		AddressIssue:    body.AddressIssue,
 		CreatedAt:       *body.CreatedAt,
 	}
 
@@ -6407,6 +6417,7 @@ func NewUpdatePluginServerPluginServerOK(body *UpdatePluginServerResponseBody) *
 		DisplayName:     *body.DisplayName,
 		Policy:          *body.Policy,
 		SortOrder:       *body.SortOrder,
+		AddressIssue:    body.AddressIssue,
 		CreatedAt:       *body.CreatedAt,
 	}
 

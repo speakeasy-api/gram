@@ -4743,6 +4743,7 @@ func marshalPluginsPluginServerToPluginServerResponseBody(v *plugins.PluginServe
 		DisplayName:     v.DisplayName,
 		Policy:          v.Policy,
 		SortOrder:       v.SortOrder,
+		AddressIssue:    v.AddressIssue,
 		CreatedAt:       v.CreatedAt,
 	}
 

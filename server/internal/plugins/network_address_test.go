@@ -22,6 +22,7 @@ func TestRemoteServerURL(t *testing.T) {
 		{name: "endpoint on the server URL", row: repo.ListPluginsWithMcpServersForProjectRow{EndpointSlug: "remote"}, want: "https://public.example/mcp/remote"},
 		{name: "custom domain endpoint wins", row: repo.ListPluginsWithMcpServersForProjectRow{EndpointSlug: "remote", EndpointCustomDomain: pgtype.Text{String: "mcp.acme.example", Valid: true}}, want: "https://mcp.acme.example/mcp/remote"},
 		{name: "unproxied URL is the vendor's", row: repo.ListPluginsWithMcpServersForProjectRow{EndpointSlug: "remote", UnproxiedUrl: vendor}, want: "https://vendor.example/mcp", wantUnproxied: true},
+		{name: "unproxied server with unknown mode", row: repo.ListPluginsWithMcpServersForProjectRow{UnproxiedUrl: vendor, NetworkAccessMode: pgtype.Text{String: "future", Valid: true}}, wantUnproxied: true, wantError: true},
 		{name: "unproxied server cannot be private", row: repo.ListPluginsWithMcpServersForProjectRow{UnproxiedUrl: vendor, NetworkAccessMode: pgtype.Text{String: "private_only", Valid: true}}, wantUnproxied: true, wantError: true},
 		{name: "no endpoint fails closed", row: repo.ListPluginsWithMcpServersForProjectRow{}, wantError: true},
 	} {
@@ -30,7 +31,9 @@ func TestRemoteServerURL(t *testing.T) {
 			got, unproxied, err := remoteServerURL("https://public.example", tc.row)
 			require.Equal(t, tc.wantUnproxied, unproxied)
 			if tc.wantError {
-				require.Error(t, err)
+				reason, ok := addressIssue(err)
+				require.True(t, ok)
+				require.NotEmpty(t, reason)
 				return
 			}
 			require.NoError(t, err)
@@ -62,8 +65,10 @@ func TestPackageMCPURL(t *testing.T) {
 			t.Parallel()
 			got, err := packageMCPURL(tc.mode, "https://public.example", tc.publicSlug, tc.privateDNS, tc.privateSlug)
 			if tc.wantError {
-				require.Error(t, err)
 				require.Empty(t, got)
+				reason, ok := addressIssue(err)
+				require.True(t, ok)
+				require.NotEmpty(t, reason)
 				return
 			}
 			require.NoError(t, err)

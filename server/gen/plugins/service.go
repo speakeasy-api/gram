@@ -399,7 +399,10 @@ type PluginServer struct {
 	Policy string
 	// Ordering within the plugin.
 	SortOrder int32
-	CreatedAt string
+	// Why this server has no usable address, so published packages cannot include
+	// it. Absent when its address resolves. Set only on plugin reads.
+	AddressIssue *string
+	CreatedAt    string
 }
 
 // PublishPluginsPayload is the payload type of the plugins service

@@ -114364,6 +114364,9 @@ components:
     PluginServer:
       type: object
       properties:
+        address_issue:
+          type: string
+          description: Why this server has no usable address, so published packages cannot include it. Absent when its address resolves. Set only on plugin reads.
         created_at:
           type: string
           format: date-time
