@@ -10,6 +10,7 @@ import { Check, Loader2 } from "lucide-react";
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { AuthorizationServerSelect } from "./AuthorizationServerSelect";
+import { ClientIdHint } from "./ClientIdHint";
 import { ClientTypeFields, OverridesFields } from "./IssuerFormFields";
 import { TUNNELED_DCR_PERMISSION_MESSAGE } from "./issuerFormUtils";
 import { StartingClientFields } from "./StartingClientFields";
@@ -102,14 +103,7 @@ export function PersonalSignInFields({
                     {row.usedOn.label}
                   </span>
                 ) : null}
-                <span
-                  aria-hidden="true"
-                  className="block truncate font-mono"
-                  title={row.clientId}
-                >
-                  {row.shownClientId}
-                </span>
-                <span className="sr-only">{row.clientId}</span>
+                <ClientIdHint shown={row.shortClientId} full={row.clientId} />
               </>
             ),
             keywords: [...row.keywords, choice.description],
@@ -146,14 +140,11 @@ export function PersonalSignInFields({
               size="sm"
             />
             <span className="min-w-0 truncate">{pickedRow.title}</span>
-            <span
-              aria-hidden="true"
-              className="text-muted-foreground shrink-0 font-mono text-xs font-normal"
-              title={pickedRow.clientId}
-            >
-              {pickedRow.shortClientId}
-            </span>
-            <span className="sr-only">{pickedRow.clientId}</span>
+            <ClientIdHint
+              shown={pickedRow.shortClientId}
+              full={pickedRow.clientId}
+              className="text-muted-foreground shrink-0 text-xs font-normal"
+            />
           </span>
         ) : (
           "Choose a sign-in"

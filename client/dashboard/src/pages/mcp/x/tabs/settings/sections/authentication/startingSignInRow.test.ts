@@ -2,7 +2,7 @@
 import type { AuthClient } from "@gram/client/models/components/authclient.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
 import { describe, expect, it } from "vitest";
-import { startingSignInRows } from "./startingSignInRow";
+import { startOfClientId, startingSignInRows } from "./startingSignInRow";
 
 const signIn = {
   id: "sign-in",
@@ -122,10 +122,29 @@ describe("startingSignInRows", () => {
       [],
       "here",
     ).get("hosted-id")!;
-    expect(row.shownClientId).toBe("hosted-id");
+    expect(row.shortClientId).toBe("hosted-id");
     expect(row.clientId).toBe(
       "https://app.example.com/oauth/client-metadata/hosted-id",
     );
     expect(row.usedOn?.label).toBe("Not used on any server");
+  });
+});
+
+describe("startOfClientId", () => {
+  it("keeps the start, where two clients of one provider differ", () => {
+    const a = startOfClientId(
+      "481920375516-k2v9qc7m0aplnx4e8rjt5ws1dyb3hfgu.apps.googleusercontent.com",
+    );
+    const b = startOfClientId(
+      "481920375516-p7d3xw0ztr6nqk1fsjm4ec9vay2lhbuo.apps.googleusercontent.com",
+    );
+    expect(a).toBe("481920375516-k2v9qc7m0ap…");
+    expect(b).toBe("481920375516-p7d3xw0ztr6…");
+    expect(a).not.toBe(b);
+  });
+
+  it("shows a short ID in full", () => {
+    expect(startOfClientId("abc123")).toBe("abc123");
+    expect(startOfClientId("x".repeat(24))).toBe("x".repeat(24));
   });
 });

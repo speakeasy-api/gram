@@ -458,7 +458,8 @@ describe("AddCredentialSheet", () => {
       expect(screen.getByRole("option", { name: /Linear/ })).toBeTruthy();
       expect(screen.queryByRole("option", { name: /Notion/ })).toBeNull();
       // The client ID is secondary text, never the name.
-      expect(screen.getByTitle("01a1a312")).toBeTruthy();
+      // Short enough to show in full: once visibly, once for screen readers.
+      expect(screen.getAllByText("01a1a312")).toHaveLength(2);
       expect(await screen.findByText("Not used on any server")).toBeTruthy();
     });
 
@@ -721,8 +722,9 @@ describe("AddCredentialSheet", () => {
       renderSheet();
       openPicker();
 
-      expect(screen.getByTitle("01a1a312")).toBeTruthy();
-      expect(screen.getByTitle("second")).toBeTruthy();
+      // Short enough to show in full: once visibly, once for screen readers.
+      expect(screen.getAllByText("01a1a312")).toHaveLength(2);
+      expect(screen.getAllByText("second")).toHaveLength(2);
     });
 
     describe("copies of one client on different servers", () => {
@@ -794,9 +796,12 @@ describe("AddCredentialSheet", () => {
         const drive = screen.getByRole("option", { name: /Drive accounts/ });
         expect(calendar.textContent).toContain("Used on Calendar");
         expect(drive.textContent).toContain("Used on Drive");
-        expect(
-          screen.getAllByTitle("shared-app.apps.example.com"),
-        ).toHaveLength(2);
+        expect(screen.getAllByText("shared-app.apps.example.…")).toHaveLength(
+          2,
+        );
+        expect(screen.getAllByText("shared-app.apps.example.com")).toHaveLength(
+          2,
+        );
 
         fireEvent.click(drive);
         expect(picker().textContent).toContain("Drive accounts");
@@ -806,8 +811,29 @@ describe("AddCredentialSheet", () => {
           within(picker()).getByTitle("Drive accounts · Used on Drive"),
         ).toBeTruthy();
         expect(
-          within(picker()).getByTitle("shared-app.apps.example.com"),
+          within(picker()).getByText("shared-app.apps.example.…"),
         ).toBeTruthy();
+        expect(
+          within(picker()).getByText("shared-app.apps.example.com"),
+        ).toBeTruthy();
+      });
+
+      it("shows the full client ID on hover without closing the list", async () => {
+        copies();
+        const drive = await screen.findByRole("option", {
+          name: /Drive accounts/,
+        });
+        const short = within(drive).getByText("shared-app.apps.example.…");
+        fireEvent.pointerMove(short, { pointerType: "mouse" });
+        const tooltip = await screen.findByRole("tooltip");
+        expect(tooltip.textContent).toContain("shared-app.apps.example.com");
+        expect(screen.getByRole("option", { name: /Drive accounts/ })).toBe(
+          drive,
+        );
+
+        // Clicking the ID still picks its row.
+        fireEvent.click(short);
+        expect(picker().textContent).toContain("Drive accounts");
       });
 
       // The list offers search once it holds more than four sign-ins.

@@ -2,17 +2,14 @@ import { serverLabel } from "@/lib/auth-clients";
 import { remoteSessionClientShortId } from "@/pages/remote-identity-providers/clientDisplay";
 import type { AuthClient } from "@gram/client/models/components/authclient.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
-import { middleTruncate } from "./middleTruncate";
 
 /** How a stored sign-in reads in "Start from": which one it is, and where. */
 export type StartingSignInRow = {
   title: string;
   /** Unknown until the credentials load, so nothing is claimed before. */
   usedOn: { label: string; full: string } | null;
-  /** The client ID as shown: shortened so the part that differs stays, or a
-   * hosted client's short id instead of its metadata URL. */
-  shownClientId: string;
-  /** A short fixed form for the closed picker, where the name comes first. */
+  /** The client ID's start, where client IDs differ, or a hosted client's
+   * short id instead of its metadata URL. */
   shortClientId: string;
   clientId: string;
   keywords: string[];
@@ -25,6 +22,18 @@ const SHOWN_SERVERS = 2;
 function joinList(items: string[]): string {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+const SHOWN_CLIENT_ID = 24;
+
+/**
+ * The start of a client ID. Providers share long tails such as
+ * ".apps.googleusercontent.com", so the start is what tells two apart.
+ */
+export function startOfClientId(clientId: string): string {
+  return clientId.length <= SHOWN_CLIENT_ID
+    ? clientId
+    : `${clientId.slice(0, SHOWN_CLIENT_ID)}…`;
 }
 
 /** Same order for every admin, whatever their locale. */
@@ -113,12 +122,9 @@ export function startingSignInRows(
     rows.set(registration.id, {
       title,
       usedOn: credentials ? row : null,
-      shownClientId: hosted
-        ? remoteSessionClientShortId(registration)
-        : middleTruncate(registration.clientId, 48),
       shortClientId: hosted
         ? remoteSessionClientShortId(registration)
-        : middleTruncate(registration.clientId, 18),
+        : startOfClientId(registration.clientId),
       clientId: registration.clientId,
       keywords: [
         ...owners.map((owner) => owner.name),
