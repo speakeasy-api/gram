@@ -26,8 +26,9 @@ func TestControlServer_DebugEndpointsOffByDefault(t *testing.T) {
 
 	mux := (&Server{}).newMux(okHandler())
 
-	require.Equal(t, http.StatusNotFound, serve(t, mux, http.MethodGet, "/debug/pprof/"))
-	require.Equal(t, http.StatusNotFound, serve(t, mux, http.MethodGet, "/debug/pprof/cmdline"))
+	for _, path := range []string{"/debug/pprof/", "/debug/pprof/cmdline", "/debug/pprof/profile", "/debug/pprof/symbol", "/debug/pprof/trace"} {
+		require.Equal(t, http.StatusNotFound, serve(t, mux, http.MethodGet, path), path)
+	}
 	require.Equal(t, http.StatusNotFound, serve(t, mux, http.MethodPost, "/panic"))
 	require.Equal(t, http.StatusOK, serve(t, mux, http.MethodGet, "/healthz"))
 	require.Equal(t, http.StatusOK, serve(t, mux, http.MethodGet, "/livez"))
