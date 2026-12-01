@@ -171,13 +171,14 @@ export function PersonalSignInFields({
           {
             value: "scratch",
             title: "New from scratch",
-            description: "Set up a new sign-in with an authorization server.",
+            description:
+              "Use a new OAuth app. You choose the authorization server, then enter a client ID and secret or let Speakeasy register one.",
           },
           {
             value: "existing",
             title: "New from existing",
             description:
-              "Copy a stored sign-in and its authorization server. You can change its scopes.",
+              "Reuse an OAuth app another server already uses. Copies its authorization server, client ID and secret. You can change the scopes.",
           },
         ]}
       />

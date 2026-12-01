@@ -1018,7 +1018,7 @@ describe("AddCredentialSheet", () => {
       );
       expect(
         screen.getByText(
-          "Copy a stored sign-in and its authorization server. You can change its scopes.",
+          "Reuse an OAuth app another server already uses. Copies its authorization server, client ID and secret. You can change the scopes.",
         ),
       ).toBeTruthy();
       fireEvent.click(
