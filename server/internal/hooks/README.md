@@ -174,10 +174,8 @@ offset, a batch at a time within one Stop's 15-second budget.
 
 ## Legacy Compatibility
 
-The legacy Claude path still uses the Redis-buffered validation pattern for installations that depend on Claude OTEL metadata:
+The legacy Claude endpoint (`/rpc/hooks.claude`) records an event only when the request authenticates with `Gram-Key` and `Gram-Project`, or with a device-agent token:
 
-1. Unauthenticated Claude hook events may arrive before identity is known.
-2. Authenticated OTEL logs populate `session:metadata:{session_id}`.
-3. Buffered hook events are replayed once metadata is available.
-
-Do not remove or change these compatibility paths until installed legacy hooks have a migration path.
+1. An authenticated event whose session OTEL has not cached yet, and that carries no user email, is buffered under its own project (`hook:pending:v2:{project_id}:{session_id}`).
+2. That project's authenticated OTEL logs populate `session:metadata:{session_id}` and flush the project's buffer.
+3. An event without valid credentials is acknowledged with an allow result and dropped. It is not buffered, attributed, or scanned.

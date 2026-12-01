@@ -262,11 +262,9 @@ func (s *Service) ingestOTLPLogs(ctx context.Context, logger *slog.Logger, paylo
 		// flushing the remaining sessions in the batch.
 		// Agent sessions never seed the human-keyed session cache.
 		if !linkFailed && !agent && !foreign {
-			switch err := s.cacheSessionMetadata(ctx, completeMetadata); {
-			case err == nil:
-			case errors.Is(err, errSessionMetadataOtherProject):
+			if err := s.cacheSessionMetadata(ctx, completeMetadata); errors.Is(err, errSessionMetadataOtherProject) {
 				foreign = true
-			default:
+			} else if err != nil {
 				sessionLogger.ErrorContext(ctx, "Failed to store session metadata",
 					attr.SlogEvent("claude_logs_cache_set_failed"),
 					attr.SlogError(err),

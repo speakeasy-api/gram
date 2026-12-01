@@ -19,8 +19,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-var errAgentHookUnscoped = errors.New("agent hook request has no project scope")
-
 // errAgentHooksDenied marks an authenticated agent key that failed admission,
 // its hooks grant, or project access; it is rejected, never downgraded.
 var errAgentHooksDenied = errors.New("agent key denied hooks ingest")

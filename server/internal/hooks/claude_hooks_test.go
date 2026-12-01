@@ -17,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/hookevents"
 	"github.com/speakeasy-api/gram/server/internal/risk"
 	telemetryrepo "github.com/speakeasy-api/gram/server/internal/telemetry/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
 
 // stubBlockingShadowMCPScanner is a RiskScanner that always reports a
@@ -769,8 +770,7 @@ func TestClaude_RecordHook_PersistsAuthContextProjectIgnoringOtherProjectMetadat
 
 	// The attribution the hook persists under carries none of the other
 	// project's account identity.
-	resolved, err := ti.service.resolveClaudeSessionMetadata(ctx, sessionID, userEmail)
-	require.NoError(t, err)
+	resolved := ti.service.resolveClaudeSessionMetadata(ctx, sessionID, userEmail)
 	assert.Equal(t, authCtx.ProjectID.String(), resolved.ProjectID)
 	assert.Equal(t, userEmail, resolved.UserEmail)
 	assert.Empty(t, resolved.ExternalOrgID, "another project's provider org never leaks into this session")
@@ -1001,10 +1001,15 @@ func unauthenticatedClaudeHooks(sessionID string) []*gen.ClaudePayload {
 	return payloads
 }
 
+// stubShadowMCPPolicyID is the policy stubBlockingShadowMCPScanner reports.
+var stubShadowMCPPolicyID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
 // requireClaudeHooksDropped sends every unauthenticated event and asserts each
 // gets the neutral result and leaves no trace in Redis, ClickHouse or Postgres.
 func requireClaudeHooksDropped(t *testing.T, ctx context.Context, ti *testInstance, sessionID string, withCredentials func(*gen.ClaudePayload)) {
 	t.Helper()
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+	ti.service.riskScanner = stubBlockingShadowMCPScanner{}
 	chClient := enableHookTelemetryLogger(t, ctx, ti)
 	authCtx := hookAuthContext(t, ctx)
 	start := time.Now()
@@ -1025,6 +1030,29 @@ func requireClaudeHooksDropped(t *testing.T, ctx context.Context, ti *testInstan
 	require.NoError(t, err)
 	require.Subset(t, []string{sessionCacheKey(sessionID)}, keys, "nothing is buffered or cached for the session")
 
+	chats := chatRepo.New(ti.conn)
+	chatParams := chatRepo.ListChatMessagesParams{ChatID: sessionIDToUUID(sessionID), ProjectID: *authCtx.ProjectID}
+	messages, err := chats.ListChatMessages(ctx, chatParams)
+	require.NoError(t, err)
+	require.Empty(t, messages, "no chat message is written for the session")
+
+	requireNoPolicyEvidence := func() {
+		t.Helper()
+		results, err := testrepo.New(ti.conn).ListRiskResultsAll(ctx, testrepo.ListRiskResultsAllParams{
+			ProjectID:    *authCtx.ProjectID,
+			RiskPolicyID: stubShadowMCPPolicyID,
+		})
+		require.NoError(t, err)
+		require.Empty(t, results, "no shadow-MCP risk result is recorded")
+		inventory, err := chClient.ListShadowMCPInventoryURLs(ctx, telemetryrepo.ListShadowMCPInventoryURLsParams{
+			GramProjectID: authCtx.ProjectID.String(),
+			Limit:         50,
+		})
+		require.NoError(t, err)
+		require.Empty(t, inventory, "no shadow-MCP inventory is recorded")
+	}
+	requireNoPolicyEvidence()
+
 	// A credentialed event in the same session proves the write path is live.
 	controlTool := "Bash"
 	controlToolUseID := "toolu_control_" + uuid.NewString()
@@ -1035,6 +1063,7 @@ func requireClaudeHooksDropped(t *testing.T, ctx context.Context, ti *testInstan
 		UserEmail:     &controlEmail,
 		ToolName:      &controlTool,
 		ToolUseID:     &controlToolUseID,
+		ToolResponse:  map[string]any{"control": true},
 	})
 	require.NoError(t, err)
 
@@ -1049,19 +1078,16 @@ func requireClaudeHooksDropped(t *testing.T, ctx context.Context, ti *testInstan
 		})
 		assert.NoError(c, err)
 		assert.NotEmpty(c, logs)
+		messages, err = chats.ListChatMessages(ctx, chatParams)
+		assert.NoError(c, err)
+		assert.NotEmpty(c, messages)
 	}, 10*time.Second, 50*time.Millisecond)
 	require.Len(t, logs, 1, "only the credentialed event reaches ClickHouse")
 	require.NotNil(t, logs[0].TraceID)
 	require.Equal(t, hashToolCallIDToTraceID(controlToolUseID), *logs[0].TraceID)
-
-	messages, err := chatRepo.New(ti.conn).ListChatMessages(ctx, chatRepo.ListChatMessagesParams{
-		ChatID:    sessionIDToUUID(sessionID),
-		ProjectID: *authCtx.ProjectID,
-	})
-	require.NoError(t, err)
-	for _, message := range messages {
-		require.NotEqual(t, "unauthenticated prompt", message.Content, "the unauthenticated prompt is never persisted")
-	}
+	require.Len(t, messages, 1, "only the credentialed event reaches the chat")
+	require.Equal(t, controlToolUseID, messages[0].ToolCallID.String)
+	requireNoPolicyEvidence()
 }
 
 // A sender with no credentials cannot write into the org that owns a session id.
@@ -1092,6 +1118,56 @@ func TestClaude_InvalidAPIKeyForKnownSessionWritesNothing(t *testing.T) {
 		payload.ApikeyToken = new("gram_key_expired_or_invalid")
 		payload.ProjectSlugInput = new("some-project")
 	})
+}
+
+// Half a credential is no credential: the event is acknowledged and dropped.
+func TestClaude_PartialCredentialsForKnownSessionWriteNothing(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name            string
+		withCredentials func(*gen.ClaudePayload)
+	}{
+		{name: "Gram-Key only", withCredentials: func(p *gen.ClaudePayload) { p.ApikeyToken = new("gram_key_without_project") }},
+		{name: "Gram-Project only", withCredentials: func(p *gen.ClaudePayload) { p.ProjectSlugInput = new("some-project") }},
+		{name: "non device-agent bearer", withCredentials: func(p *gen.ClaudePayload) { p.DeviceAgentToken = new("Bearer x") }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestHooksService(t)
+			sessionID := uuid.NewString()
+			require.NoError(t, ti.service.cacheSessionMetadata(ctx, testSessionMetadata(t, ctx, sessionID)))
+
+			requireClaudeHooksDropped(t, ctx, ti, sessionID, tc.withCredentials)
+		})
+	}
+}
+
+// A valid device-agent token still records the event under its project.
+func TestClaude_ValidDeviceAgentTokenRecordsHook(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+	authCtx := hookAuthContext(t, ctx)
+	workload := newHooksWorkload(t, ctx, ti)
+
+	admitted, err := ti.service.authorizeWorkloadPluginRequest(t.Context(), workload.token, workload.projectSlug)
+	require.NoError(t, err)
+	sessionID := "device-agent-" + uuid.NewString()
+	payload := workloadClaudePrompt(workload.token, workload.projectSlug, sessionID)
+	_, err = ti.service.Claude(t.Context(), payload)
+	require.NoError(t, err)
+
+	var messages []chatRepo.ChatMessage
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		messages, err = chatRepo.New(ti.conn).ListChatMessages(ctx, chatRepo.ListChatMessagesParams{
+			ChatID:    sessionIDToUUID(agentSessionID(admitted, sessionID)),
+			ProjectID: *authCtx.ProjectID,
+		})
+		assert.NoError(c, err)
+		assert.Len(c, messages, 1)
+	}, 10*time.Second, 25*time.Millisecond)
+	require.Equal(t, *payload.Prompt, messages[0].Content)
 }
 
 // An unknown session id is not buffered for a later OTEL export to adopt.

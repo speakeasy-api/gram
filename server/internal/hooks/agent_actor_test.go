@@ -199,8 +199,7 @@ func TestResolveClaudeSessionMetadata_AgentIgnoresCachedHuman(t *testing.T) {
 		ProjectID:           authCtx.ProjectID.String(),
 	}, time.Hour))
 
-	metadata, err := ti.service.resolveClaudeSessionMetadata(agentKeyContext(t, ctx, ti), sessionID, humanEmail)
-	require.NoError(t, err)
+	metadata := ti.service.resolveClaudeSessionMetadata(agentKeyContext(t, ctx, ti), sessionID, humanEmail)
 	require.Empty(t, metadata.UserEmail)
 	require.Empty(t, metadata.UserID)
 }

@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -95,4 +96,17 @@ func TestClaudeSessionStartNoticesLegacyEndpoint(t *testing.T) {
 	require.True(t, *result.Continue)
 	require.NotNil(t, result.SystemMessage)
 	require.Equal(t, legacyHooksNotice, *result.SystemMessage)
+
+	// A SessionStart that is dropped for missing or invalid credentials still carries the notice.
+	ti.service.auth = stubAuthorizer(func() (context.Context, error) {
+		return t.Context(), errors.New("invalid api key")
+	})
+	unauthenticated := &gen.ClaudePayload{HookEventName: "SessionStart", SessionID: &sessionID}
+	invalidKey := &gen.ClaudePayload{HookEventName: "SessionStart", SessionID: &sessionID, ApikeyToken: new("gram_key_invalid"), ProjectSlugInput: new("some-project")}
+	for _, payload := range []*gen.ClaudePayload{unauthenticated, invalidKey} {
+		result, err = ti.service.Claude(t.Context(), payload)
+		require.NoError(t, err)
+		require.Equal(t, ti.service.sessionStartResult("SessionStart"), result)
+		require.Equal(t, legacyHooksNotice, *result.SystemMessage)
+	}
 }

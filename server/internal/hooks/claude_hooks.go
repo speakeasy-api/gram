@@ -88,13 +88,12 @@ func (*requestTooLargeResponse) StatusCode() int { return http.StatusRequestEnti
 const claudeShadowMCPMetadataUnavailableReason = "Speakeasy could not verify this MCP tool call. Try restarting Claude, or running /reload-plugins."
 
 // Diagnostic codes appended to claudeShadowMCPMetadataUnavailableReason. The
-// three fail-closed branches that can't verify an MCP call all surface the
+// fail-closed branches that can't verify an MCP call all surface the
 // same generic copy, so the code is the only thing that tells a user (or
 // support) which branch denied the call from the message alone. They mirror
 // the slog event suffixes on each branch.
 const (
 	denyCodeNoSession   = "NO_SESSION"
-	denyCodeNoMetadata  = "NO_METADATA"
 	denyCodeNoUserEmail = "NO_USER_EMAIL"
 )
 
@@ -278,6 +277,7 @@ func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *
 		attr.SlogToolName(conv.PtrValOr(payload.ToolName, "")),
 		attr.SlogProjectSlug(projectSlugHint),
 		attr.SlogHookHasPluginAuth(hasPluginAuth),
+		attr.SlogHookHasAPIKey(conv.PtrValOr(payload.ApikeyToken, "") != ""),
 	)
 	// The actor is unknown until plugin auth, so pre-auth lines carry the raw id.
 	authLogger := logger.With(attr.SlogGenAIConversationID(conv.PtrValOr(payload.SessionID, "")))
@@ -323,7 +323,7 @@ func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *
 				attr.SlogEvent("claude_hook_auth_failed"),
 				attr.SlogError(err),
 			)
-			return makeHookResult(payload.HookEventName), nil
+			return s.droppedHookResult(payload.HookEventName), nil
 		} else {
 			ctx = authedCtx
 			logger = s.withAuthContext(ctx, logger)
@@ -336,10 +336,10 @@ func (s *Service) Claude(ctx context.Context, payload *gen.ClaudePayload) (res *
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		outcome = hookMetricOutcomeUnauthenticated
-		authLogger.WarnContext(ctx, "unauthenticated claude hook acknowledged without processing",
+		authLogger.InfoContext(ctx, "unauthenticated claude hook acknowledged without processing",
 			attr.SlogEvent("claude_hook_unauthenticated"),
 		)
-		return makeHookResult(payload.HookEventName), nil
+		return s.droppedHookResult(payload.HookEventName), nil
 	}
 	orgSlug = authCtx.OrganizationSlug
 
@@ -453,17 +453,15 @@ func (s *Service) normalizeClaudeHookEvent(ctx context.Context, payload *gen.Cla
 
 	sessionID := conv.PtrValOr(payload.SessionID, "")
 	if sessionID != "" {
-		metadata, err := s.resolveClaudeSessionMetadata(ctx, sessionID, strings.TrimSpace(conv.PtrValOr(payload.UserEmail, "")))
-		if err == nil {
-			if projectID, parseErr := uuid.Parse(metadata.ProjectID); parseErr == nil {
-				eventContext = hookevents.EventContext{
-					OrganizationID: metadata.GramOrgID,
-					ProjectID:      projectID,
-					User: hookevents.User{
-						ID:    metadata.UserID,
-						Email: strings.TrimSpace(metadata.UserEmail),
-					},
-				}
+		metadata := s.resolveClaudeSessionMetadata(ctx, sessionID, strings.TrimSpace(conv.PtrValOr(payload.UserEmail, "")))
+		if projectID, parseErr := uuid.Parse(metadata.ProjectID); parseErr == nil {
+			eventContext = hookevents.EventContext{
+				OrganizationID: metadata.GramOrgID,
+				ProjectID:      projectID,
+				User: hookevents.User{
+					ID:    metadata.UserID,
+					Email: strings.TrimSpace(metadata.UserEmail),
+				},
 			}
 		}
 	}
@@ -486,16 +484,27 @@ func (s *Service) handleSessionStart(ctx context.Context, ev *hookevents.Session
 		return makeHookResult(ev.RawEventType), nil
 	}
 	s.captureMCPListSnapshot(ctx, payload)
+	return s.sessionStartResult(ev.RawEventType), nil
+}
 
-	// Always allow sessions to start
+// sessionStartResult always lets the session start, with the upgrade notice when a version policy is set.
+func (s *Service) sessionStartResult(hookEventName string) *gen.ClaudeHookResult {
 	continueVal := true
-	result := makeHookResult(ev.RawEventType)
+	result := makeHookResult(hookEventName)
 	result.Continue = &continueVal
 	if s.versionPolicy.Latest != nil {
 		notice := legacyHooksNotice
 		result.SystemMessage = &notice
 	}
-	return result, nil
+	return result
+}
+
+// droppedHookResult answers an event recorded nowhere; SessionStart still carries the upgrade notice.
+func (s *Service) droppedHookResult(hookEventName string) *gen.ClaudeHookResult {
+	if event, ok := parseClaudeHookEvent(hookEventName); ok && event == HookEventSessionStart && s.versionPolicy.Latest != nil {
+		return s.sessionStartResult(hookEventName)
+	}
+	return makeHookResult(hookEventName)
 }
 
 // handleConfigChange re-syncs the cached MCP inventory when Claude reports a
@@ -741,11 +750,8 @@ func hasOptionalPluginAuth(payload *gen.ClaudePayload) bool {
 		payload.ProjectSlugInput != nil && *payload.ProjectSlugInput != ""
 }
 
-// authorizePluginRequest validates the API key and project slug supplied
-// by a plugin-driven request on the optional-auth hook endpoints (claude,
-// ingest). Returns the auth-populated context on success, or an error on
-// either failure (the request explicitly tried to authenticate, so callers
-// don't silently treat it as an unauthenticated request).
+// authorizePluginRequest checks the Gram-Key and Gram-Project that the claude and ingest
+// handlers authenticate themselves; an agent refusal wraps errAgentHooksDenied.
 func (s *Service) authorizePluginRequest(ctx context.Context, key, projectSlug string) (context.Context, error) {
 	keyScheme := &security.APIKeyScheme{
 		Name:           constants.KeySecurityScheme,
@@ -852,14 +858,7 @@ func (s *Service) recordHook(ctx context.Context, payload *gen.ClaudePayload) {
 	// An agent actor persists on its auth identity at once; buffering would
 	// let a later OTEL export re-attribute the event to a human.
 	if isAgentActor(ctx) {
-		metadata, err := s.resolveClaudeSessionMetadata(ctx, sessionID, "")
-		if err != nil {
-			logger.WarnContext(ctx, "dropping agent claude hook without project scope",
-				attr.SlogEvent("claude_hook_agent_unscoped"),
-				attr.SlogError(err),
-			)
-			return
-		}
+		metadata := s.resolveClaudeSessionMetadata(ctx, sessionID, "")
 		go s.persistHook(ctx, payload, &metadata)
 		return
 	}
@@ -947,38 +946,27 @@ func (s *Service) claudeAuthContextMetadata(ctx context.Context, sessionID, user
 	return metadata, true
 }
 
-func (s *Service) resolveClaudeSessionMetadata(ctx context.Context, sessionID, userEmail string) (SessionMetadata, error) {
+// resolveClaudeSessionMetadata attributes a session to the request's project,
+// enriched from the cached OTEL entry; ProjectID is "" without an authenticated project.
+func (s *Service) resolveClaudeSessionMetadata(ctx context.Context, sessionID, userEmail string) SessionMetadata {
 	// An agent actor ignores the payload email and adopts only the cached
 	// session's surface fields.
 	if isAgentActor(ctx) {
-		if metadata, ok := s.claudeAuthContextMetadata(ctx, sessionID, ""); ok {
-			if cached, err := s.getSessionMetadata(ctx, sessionID); err == nil {
-				view := agentSessionView(cached, metadata.GramOrgID, metadata.ProjectID)
-				metadata.ServiceName = view.ServiceName
-				metadata.Hostname = view.Hostname
-				metadata.Cwd = view.Cwd
-			}
-			return metadata, nil
+		metadata, _ := s.claudeAuthContextMetadata(ctx, sessionID, "")
+		if cached, err := s.getSessionMetadata(ctx, sessionID); err == nil {
+			view := agentSessionView(cached, metadata.GramOrgID, metadata.ProjectID)
+			metadata.ServiceName = view.ServiceName
+			metadata.Hostname = view.Hostname
+			metadata.Cwd = view.Cwd
 		}
-		return SessionMetadata{}, errAgentHookUnscoped
+		return metadata
 	}
 
-	authMetadata, hasAuthMetadata := s.claudeAuthContextMetadata(ctx, sessionID, strings.TrimSpace(userEmail))
-
-	metadata, err := s.getSessionMetadata(ctx, sessionID)
-	if err == nil {
-		if hasAuthMetadata {
-			metadata = s.mergeClaudeAuthContextMetadata(ctx, authMetadata, metadata)
-		} else {
-			metadata.UserID = s.resolveUserByEmail(ctx, metadata.UserEmail, metadata.GramOrgID)
-		}
-		return metadata, nil
+	authMetadata, _ := s.claudeAuthContextMetadata(ctx, sessionID, strings.TrimSpace(userEmail))
+	if cached, err := s.getSessionMetadata(ctx, sessionID); err == nil {
+		return s.mergeClaudeAuthContextMetadata(ctx, authMetadata, cached)
 	}
-
-	if hasAuthMetadata {
-		return authMetadata, nil
-	}
-	return SessionMetadata{}, err
+	return authMetadata
 }
 
 func (s *Service) persistHook(ctx context.Context, payload *gen.ClaudePayload, metadata *SessionMetadata) {
@@ -1140,7 +1128,7 @@ func (s *Service) handlePreToolUse(ctx context.Context, ev *hookevents.BeforeToo
 			// skipped, so read it nil-safe instead of dereferencing.
 			metadata, metaErr := s.getSessionMetadata(ctx, conv.PtrValOr(payload.SessionID, ""))
 			if isAgentActor(ctx) {
-				metadata, metaErr = s.resolveClaudeSessionMetadata(ctx, conv.PtrValOr(payload.SessionID, ""), "")
+				metadata, metaErr = s.resolveClaudeSessionMetadata(ctx, conv.PtrValOr(payload.SessionID, ""), ""), nil
 			}
 			if metaErr == nil {
 				s.writeClaudeBlockToClickHouse(ctx, payload, &metadata, auditReason)
@@ -1223,28 +1211,9 @@ func (s *Service) handlePreToolUse(ctx context.Context, ev *hookevents.BeforeToo
 		)
 		return denyUnverifiedMCP(denyCodeNoSession)
 	}
-	// Plugin path: when the request authenticated via Gram-Key + Gram-Project,
-	// org/project come from the auth context — same pattern as recordHook.
-	// This lets the shadow-MCP guard run on the very first PreToolUse of a
-	// session, before OTEL Logs has had a chance to seed Redis. Redis is still
-	// consulted to enrich UserEmail / ServiceName / ExternalOrgID for the
-	// downstream ClickHouse row, but absence of cached fields is non-fatal.
+	// Org and project come from the auth context; cached OTEL fields only enrich them.
 	payloadUserEmail := strings.TrimSpace(conv.PtrValOr(payload.UserEmail, ""))
-	metadata, err := s.resolveClaudeSessionMetadata(ctx, sessionID, payloadUserEmail)
-	if err != nil {
-		// OTEL path with no cached metadata yet. Native tools are already
-		// skipped above; MCP calls must fail closed because buffered telemetry
-		// cannot undo an already-allowed tool call.
-		s.logger.WarnContext(ctx, "claude PreToolUse fired before session metadata available; denying MCP tool call",
-			attr.SlogEvent("claude_hook_pretooluse_no_metadata"),
-			attr.SlogHookSource("claude"),
-			attr.SlogHookEvent(payload.HookEventName),
-			attr.SlogGenAIConversationID(sessionID),
-			attr.SlogToolName(rawToolName),
-			attr.SlogError(err),
-		)
-		return denyUnverifiedMCP(denyCodeNoMetadata)
-	}
+	metadata := s.resolveClaudeSessionMetadata(ctx, sessionID, payloadUserEmail)
 	if strings.TrimSpace(metadata.UserEmail) == "" && !isAgentActor(ctx) {
 		s.logger.WarnContext(ctx, "claude PreToolUse metadata has no user email; denying MCP tool call",
 			attr.SlogEvent("claude_hook_pretooluse_no_user_email"),
