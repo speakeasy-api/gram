@@ -17,7 +17,12 @@ import (
 // Receives hook events from coding assistants for tool usage observability.
 type Service interface {
 	// Unified endpoint for all Claude Code hook events. Handles SessionStart,
-	// PreToolUse, PostToolUse, and PostToolUseFailure.
+	// PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event
+	// and runs policy checks only when the request authenticates with `Gram-Key`
+	// and `Gram-Project`, or with a device-agent token. A request with no
+	// credentials, or with an API key that fails to authorize, gets a neutral
+	// result: Speakeasy does not record the event or run policy checks. A refused
+	// device-agent token or a denied agent key still gets an error.
 	Claude(context.Context, *ClaudePayload) (res *ClaudeHookResult, err error)
 	// Endpoint for Cursor hook events. Handles beforeSubmitPrompt, stop,
 	// afterAgentResponse, afterAgentThought, preToolUse, postToolUse,
@@ -92,12 +97,16 @@ type ClaudeHookResult struct {
 
 // ClaudePayload is the payload type of the hooks service claude method.
 type ClaudePayload struct {
-	// Optional API key for plugin-driven attribution.
+	// API key with the hooks scope. Together with `Gram-Project` it lets Speakeasy
+	// record the event and run policy checks. Without it, or if it fails to
+	// authorize, the request gets a neutral result and the event is not recorded.
 	ApikeyToken *string
-	// Optional project slug for plugin-driven attribution.
+	// Project slug the event belongs to. Required with `Gram-Key` or a
+	// device-agent token for Speakeasy to record the event and run policy checks.
 	ProjectSlugInput *string
-	// Optional `Bearer` device-agent token a headless device presents in place of
-	// an API key.
+	// `Bearer` device-agent token a headless device presents in place of an API
+	// key. With `Gram-Project` it lets Speakeasy record the event and run policy
+	// checks; a refused token gets an error.
 	DeviceAgentToken *string
 	// Optional endpoint hostname supplied by the Speakeasy hook plugin.
 	HookHostname *string

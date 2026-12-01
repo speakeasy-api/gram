@@ -398,17 +398,15 @@ var _ = Service("hooks", func() {
 	shared.DeclareErrorResponses()
 
 	Method("claude", func() {
-		Description("Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure.")
+		Description("Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event and runs policy checks only when the request authenticates with `Gram-Key` and `Gram-Project`, or with a device-agent token. A request with no credentials, or with an API key that fails to authorize, gets a neutral result: Speakeasy does not record the event or run policy checks. A refused device-agent token or a denied agent key still gets an error.")
 
-		// No Security(): the handler authenticates Gram-Key + Gram-Project or a
-		// device-agent token itself, and acknowledges an unauthenticated event
-		// with an allow result without recording it, because the hook script
-		// turns any non-2xx into "block every tool call".
+		// No Security(): the handler authenticates itself so an unauthenticated
+		// event gets a 2xx; the hook script turns any non-2xx into "block every tool call".
 		Payload(func() {
 			Extend(ClaudeHookPayload)
-			Attribute("apikey_token", String, "Optional API key for plugin-driven attribution.")
-			Attribute("project_slug_input", String, "Optional project slug for plugin-driven attribution.")
-			Attribute("device_agent_token", String, "Optional `Bearer` device-agent token a headless device presents in place of an API key.")
+			Attribute("apikey_token", String, "API key with the hooks scope. Together with `Gram-Project` it lets Speakeasy record the event and run policy checks. Without it, or if it fails to authorize, the request gets a neutral result and the event is not recorded.")
+			Attribute("project_slug_input", String, "Project slug the event belongs to. Required with `Gram-Key` or a device-agent token for Speakeasy to record the event and run policy checks.")
+			Attribute("device_agent_token", String, "`Bearer` device-agent token a headless device presents in place of an API key. With `Gram-Project` it lets Speakeasy record the event and run policy checks; a refused token gets an error.")
 			Attribute("hook_hostname", String, "Optional endpoint hostname supplied by the Speakeasy hook plugin.")
 			Attribute("idempotency_key", String, "Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.")
 		})

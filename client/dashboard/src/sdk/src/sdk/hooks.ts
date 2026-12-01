@@ -54,7 +54,7 @@ export class Hooks extends ClientSDK {
    * claude hooks
    *
    * @remarks
-   * Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure.
+   * Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event and runs policy checks only when the request authenticates with `Gram-Key` and `Gram-Project`, or with a device-agent token. A request with no credentials, or with an API key that fails to authorize, gets a neutral result: Speakeasy does not record the event or run policy checks. A refused device-agent token or a denied agent key still gets an error.
    */
   async hooksNumberClaude(
     request: HooksNumberClaudeRequest,

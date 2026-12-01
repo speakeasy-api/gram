@@ -30293,23 +30293,23 @@ paths:
       tags:
         - hooks
       summary: claude hooks
-      description: Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure.
+      description: 'Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event and runs policy checks only when the request authenticates with `Gram-Key` and `Gram-Project`, or with a device-agent token. A request with no credentials, or with an API key that fails to authorize, gets a neutral result: Speakeasy does not record the event or run policy checks. A refused device-agent token or a denied agent key still gets an error.'
       operationId: hooks#claude
       parameters:
         - name: Gram-Key
           in: header
-          description: Optional API key for plugin-driven attribution.
+          description: API key with the hooks scope. Together with `Gram-Project` it lets Speakeasy record the event and run policy checks. Without it, or if it fails to authorize, the request gets a neutral result and the event is not recorded.
           allowEmptyValue: true
           schema:
             type: string
-            description: Optional API key for plugin-driven attribution.
+            description: API key with the hooks scope. Together with `Gram-Project` it lets Speakeasy record the event and run policy checks. Without it, or if it fails to authorize, the request gets a neutral result and the event is not recorded.
         - name: Gram-Project
           in: header
-          description: Optional project slug for plugin-driven attribution.
+          description: Project slug the event belongs to. Required with `Gram-Key` or a device-agent token for Speakeasy to record the event and run policy checks.
           allowEmptyValue: true
           schema:
             type: string
-            description: Optional project slug for plugin-driven attribution.
+            description: Project slug the event belongs to. Required with `Gram-Key` or a device-agent token for Speakeasy to record the event and run policy checks.
         - name: X-Gram-Hook-Hostname
           in: header
           description: Optional endpoint hostname supplied by the Speakeasy hook plugin.
