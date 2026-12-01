@@ -1,33 +1,46 @@
 package plugins_test
 
 import (
-	"fmt"
+	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
+	httpgen "github.com/speakeasy-api/gram/server/gen/http/plugins/server"
 	gen "github.com/speakeasy-api/gram/server/gen/plugins"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/feature"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
+	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
+	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
+
+const testPrivateDNS = "tail.example"
 
 func TestPluginReadsReportServerWithNoUsableAddress(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		unproxied    bool
+		ingress      bool
 		dropEndpoint bool
 		mode         string
-		wantReason   string
+		wantIssue    string
+		wantMessage  string
 	}{
-		{name: "private-only without a private address", mode: "private_only", wantReason: "This server is private-only and has no private address. Give it a private endpoint or allow public access."},
-		{name: "no public endpoint", dropEndpoint: true, mode: "public_only", wantReason: "This server has no public address. Give it an endpoint."},
-		{name: "unproxied set to private-only", unproxied: true, mode: "private_only", wantReason: "This server connects straight to its vendor, so it cannot be private-only. Allow public access."},
+		{name: "private-only without a private network", mode: "private_only", wantIssue: "private_network_not_set_up", wantMessage: `Plugin packages can't include server "Bad API" in plugin "Mixed addresses": it is private-only, but the organization's private network is not set up.`},
+		{name: "private-only without a private endpoint", ingress: true, dropEndpoint: true, mode: "private_only", wantIssue: "no_private_endpoint", wantMessage: `Plugin packages can't include server "Bad API" in plugin "Mixed addresses": it is private-only and has no private address.`},
+		{name: "no public endpoint", dropEndpoint: true, mode: "public_only", wantIssue: "no_public_endpoint", wantMessage: `Plugin packages can't include server "Bad API" in plugin "Mixed addresses": it has no public address.`},
+		{name: "unproxied set to private-only", unproxied: true, mode: "private_only", wantIssue: "unproxied_not_public", wantMessage: `Plugin packages can't include server "Bad API" in plugin "Mixed addresses": it connects straight to its vendor, so it can't be private-only.`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -43,19 +56,17 @@ func TestPluginReadsReportServerWithNoUsableAddress(t *testing.T) {
 			if tc.unproxied {
 				bad = createTestUnproxiedMcpServer(t, ctx, ti.conn, "Bad API", mcpservers.VisibilityPublic)
 			}
-			_, err = ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{PluginID: plugin.ID, McpServerID: conv.PtrEmpty(good.idStr), Policy: "required"})
+			goodMember, err := ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{PluginID: plugin.ID, McpServerID: conv.PtrEmpty(good.idStr), Policy: "required"})
 			require.NoError(t, err)
 			badMember, err := ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{PluginID: plugin.ID, McpServerID: conv.PtrEmpty(bad.idStr), Policy: "optional"})
 			require.NoError(t, err)
+			if tc.ingress {
+				require.NoError(t, testrepo.New(ti.conn).InsertNetworkIngressFixture(ctx, testrepo.InsertNetworkIngressFixtureParams{
+					ID: uuid.New(), OrganizationID: ac.ActiveOrganizationID, DnsName: pgtype.Text{String: testPrivateDNS, Valid: true},
+				}))
+			}
 			if tc.dropEndpoint {
-				endpoints, err := mcpendpointsrepo.New(ti.conn).ListMCPEndpointsByMCPServerID(ctx, mcpendpointsrepo.ListMCPEndpointsByMCPServerIDParams{
-					ProjectID: *ac.ProjectID, McpServerID: bad.id,
-				})
-				require.NoError(t, err)
-				for _, e := range endpoints {
-					_, err = mcpendpointsrepo.New(ti.conn).DeleteMCPEndpoint(ctx, mcpendpointsrepo.DeleteMCPEndpointParams{ID: e.ID, ProjectID: *ac.ProjectID})
-					require.NoError(t, err)
-				}
+				deleteServerEndpoints(t, ctx, ti, *ac.ProjectID, bad.id)
 			}
 			rows, err := testrepo.New(ti.conn).SetMCPServerNetworkAccessModeFixture(ctx, testrepo.SetMCPServerNetworkAccessModeFixtureParams{
 				NetworkAccessMode: pgtype.Text{String: tc.mode, Valid: true}, ID: bad.id, ProjectID: *ac.ProjectID,
@@ -65,50 +76,132 @@ func TestPluginReadsReportServerWithNoUsableAddress(t *testing.T) {
 
 			list, err := ti.service.ListPlugins(ctx, &gen.ListPluginsPayload{})
 			require.NoError(t, err)
-			var listed *gen.Plugin
-			for _, p := range list.Plugins {
-				if p.ID == plugin.ID {
-					listed = p
-				}
-			}
-			require.NotNil(t, listed)
+			listed := findListedPlugin(t, list, plugin.ID)
 			require.False(t, listed.AgentPluginsV1Compatible)
-			requireAddressIssues(t, listed, badMember.ID, tc.wantReason)
-			for _, srv := range listed.Servers {
-				dump := fmt.Sprintf("%#v", *srv)
-				require.NotContains(t, dump, "/mcp/")
-				if bad.endpointSlug != "" {
-					require.NotContains(t, dump, bad.endpointSlug)
-				}
-			}
+			requireAddressIssues(t, listed, goodMember.ID, badMember.ID, tc.wantIssue)
+			requireNoAddressInJSON(t, httpgen.NewListPluginsResponseBody(list), good.endpointSlug, bad.endpointSlug)
 
 			got, err := ti.service.GetPlugin(ctx, &gen.GetPluginPayload{ID: plugin.ID})
 			require.NoError(t, err)
-			requireAddressIssues(t, got, badMember.ID, tc.wantReason)
+			requireAddressIssues(t, got, goodMember.ID, badMember.ID, tc.wantIssue)
+			requireNoAddressInJSON(t, httpgen.NewGetPluginResponseBody(got), good.endpointSlug, bad.endpointSlug)
 
 			_, err = ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
-			var publishErr *oops.ShareableError
-			require.ErrorAs(t, err, &publishErr)
-			require.Equal(t, oops.CodeUnexpected, publishErr.Code)
+			requireUnpublishable(t, err, tc.wantMessage)
 			require.Nil(t, mock.lastPushedFiles)
 
 			_, _, err = ti.service.DownloadPluginPackage(ctx, &gen.DownloadPluginPackagePayload{PluginID: plugin.ID, Platform: "claude"})
-			var downloadErr *oops.ShareableError
-			require.ErrorAs(t, err, &downloadErr)
-			require.Equal(t, oops.CodeUnexpected, downloadErr.Code)
+			requireUnpublishable(t, err, tc.wantMessage)
 		})
 	}
 }
 
-func requireAddressIssues(t *testing.T, plugin *gen.Plugin, badMemberID, wantReason string) {
+func TestPluginReadsReportGatewayWithNoUsableAddress(t *testing.T) {
+	t.Parallel()
+	features := &feature.InMemory{}
+	mock := &mockGitHubPublisher{}
+	ctx, ti := newTestPluginsServiceWithGitHubAndFeatures(t, mock, features)
+	ac, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	features.SetFlag(feature.FlagGatewayPluginMembership, ac.ActiveOrganizationID, true)
+	ti.service.WithDistributionAdmission(admission.NewGuard())
+
+	plugin, err := ti.service.CreatePlugin(ctx, &gen.CreatePluginPayload{Name: "Gateway addresses"})
+	require.NoError(t, err)
+	good := createTestMcpServer(t, ctx, ti.conn, "Good API", mcpservers.VisibilityPublic)
+	goodMember, err := ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{PluginID: plugin.ID, McpServerID: conv.PtrEmpty(good.idStr), Policy: "required"})
+	require.NoError(t, err)
+
+	issuer, err := usersessionsrepo.New(ti.conn).CreateUserSessionIssuer(ctx, usersessionsrepo.CreateUserSessionIssuerParams{
+		ProjectID: *ac.ProjectID, OrganizationID: conv.ToPGText(ac.ActiveOrganizationID), Slug: "gateway-address-issuer",
+		AuthnChallengeMode: "interactive", SessionDuration: pgtype.Interval{Microseconds: time.Hour.Microseconds(), Valid: true},
+	})
+	require.NoError(t, err)
+	gateway, err := metamcprepo.New(ti.conn).CreateMetaMCPServer(ctx, metamcprepo.CreateMetaMCPServerParams{
+		OrganizationID: ac.ActiveOrganizationID, ProjectID: *ac.ProjectID, Name: "Gateway", Visibility: "private",
+		UserSessionIssuerID: uuid.NullUUID{UUID: issuer.ID, Valid: true}, NetworkAccessMode: pgtype.Text{},
+	})
+	require.NoError(t, err)
+	endpoint, err := mcpendpointsrepo.New(ti.conn).CreateMCPEndpoint(ctx, mcpendpointsrepo.CreateMCPEndpointParams{
+		ProjectID: *ac.ProjectID, MetaMcpServerID: uuid.NullUUID{UUID: gateway.ID, Valid: true}, Slug: "gateway-address-test",
+	})
+	require.NoError(t, err)
+	gatewayMember, err := ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{
+		PluginID: plugin.ID, MetaMcpServerID: conv.PtrEmpty(gateway.ID.String()), Policy: "optional",
+	})
+	require.NoError(t, err)
+	_, err = mcpendpointsrepo.New(ti.conn).DeleteMCPEndpoint(ctx, mcpendpointsrepo.DeleteMCPEndpointParams{ID: endpoint.ID, ProjectID: *ac.ProjectID})
+	require.NoError(t, err)
+
+	list, err := ti.service.ListPlugins(ctx, &gen.ListPluginsPayload{})
+	require.NoError(t, err)
+	listed := findListedPlugin(t, list, plugin.ID)
+	require.False(t, listed.AgentPluginsV1Compatible)
+	requireAddressIssues(t, listed, goodMember.ID, gatewayMember.ID, "no_public_endpoint")
+	requireNoAddressInJSON(t, httpgen.NewListPluginsResponseBody(list), good.endpointSlug, endpoint.Slug)
+
+	_, err = ti.service.PublishPlugins(ctx, &gen.PublishPluginsPayload{})
+	requireUnpublishable(t, err, `Plugin packages can't include server "Gateway" in plugin "Gateway addresses": it has no public address.`)
+	require.Nil(t, mock.lastPushedFiles)
+}
+
+func deleteServerEndpoints(t *testing.T, ctx context.Context, ti *testInstance, projectID, serverID uuid.UUID) {
+	t.Helper()
+	endpoints, err := mcpendpointsrepo.New(ti.conn).ListMCPEndpointsByMCPServerID(ctx, mcpendpointsrepo.ListMCPEndpointsByMCPServerIDParams{
+		ProjectID: projectID, McpServerID: serverID,
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, endpoints)
+	for _, e := range endpoints {
+		_, err = mcpendpointsrepo.New(ti.conn).DeleteMCPEndpoint(ctx, mcpendpointsrepo.DeleteMCPEndpointParams{ID: e.ID, ProjectID: projectID})
+		require.NoError(t, err)
+	}
+}
+
+func findListedPlugin(t *testing.T, list *gen.ListPluginsResult, pluginID string) *gen.Plugin {
+	t.Helper()
+	for _, p := range list.Plugins {
+		if p.ID == pluginID {
+			return p
+		}
+	}
+	require.FailNow(t, "plugin not listed", pluginID)
+	return nil
+}
+
+func requireAddressIssues(t *testing.T, plugin *gen.Plugin, goodMemberID, badMemberID, wantIssue string) {
 	t.Helper()
 	require.Len(t, plugin.Servers, 2)
+	byID := make(map[string]*gen.PluginServer, len(plugin.Servers))
 	for _, srv := range plugin.Servers {
-		if srv.ID == badMemberID {
-			require.NotNil(t, srv.AddressIssue)
-			require.Equal(t, wantReason, *srv.AddressIssue)
-			continue
-		}
-		require.Nil(t, srv.AddressIssue)
+		byID[srv.ID] = srv
 	}
+	require.Contains(t, byID, goodMemberID)
+	require.Nil(t, byID[goodMemberID].AddressIssue)
+	require.Contains(t, byID, badMemberID)
+	require.NotNil(t, byID[badMemberID].AddressIssue)
+	require.Equal(t, wantIssue, *byID[badMemberID].AddressIssue)
+}
+
+func requireNoAddressInJSON(t *testing.T, body any, endpointSlugs ...string) {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "/mcp/")
+	require.NotContains(t, string(raw), testPrivateDNS)
+	for _, slug := range endpointSlugs {
+		if slug != "" {
+			require.NotContains(t, string(raw), slug)
+		}
+	}
+}
+
+func requireUnpublishable(t *testing.T, err error, wantMessage string) {
+	t.Helper()
+	var shareable *oops.ShareableError
+	require.ErrorAs(t, err, &shareable)
+	require.Equal(t, oops.CodeFailedPrecondition, shareable.Code)
+	require.Equal(t, wantMessage, shareable.Error())
+	require.NotContains(t, shareable.Error(), "/mcp/")
+	require.NotContains(t, shareable.Error(), testPrivateDNS)
 }

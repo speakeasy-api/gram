@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AddressIssue } from "@gram/client/models/components/pluginserver.js";
 import { PluginServerCard } from "./PluginDetail";
 
 vi.mock("@/contexts/Sdk", () => ({ useSdkClient: () => ({}) }));
@@ -11,9 +12,9 @@ vi.mock("@/components/sources/SourceCard", () => ({
 afterEach(cleanup);
 
 const reason =
-  "This server is private-only and has no private address. Give it a private endpoint or allow public access.";
+  "Add a private endpoint for this private-only server, or allow public access.";
 
-function renderCard(addressIssue?: string) {
+function renderCard(addressIssue?: AddressIssue) {
   render(
     <PluginServerCard
       server={{
@@ -36,7 +37,7 @@ function renderCard(addressIssue?: string) {
 
 describe("PluginServerCard address issue", () => {
   it("marks a server with no usable address and shows why", () => {
-    renderCard(reason);
+    renderCard("no_private_endpoint");
 
     expect(screen.getByText("Private API")).toBeTruthy();
     expect(screen.getByText("No address")).toBeTruthy();

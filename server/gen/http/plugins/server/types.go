@@ -286,8 +286,8 @@ type AddPluginServerResponseBody struct {
 	Policy string `form:"policy" json:"policy" xml:"policy"`
 	// Ordering within the plugin.
 	SortOrder int32 `form:"sort_order" json:"sort_order" xml:"sort_order"`
-	// Why this server has no usable address, so published packages cannot include
-	// it. Absent when its address resolves. Set only on plugin reads.
+	// Why this server has no usable address, so plugin packages cannot include it.
+	// Absent when its address resolves. Set only on plugin reads.
 	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
 	CreatedAt    string  `form:"created_at" json:"created_at" xml:"created_at"`
 }
@@ -313,8 +313,8 @@ type UpdatePluginServerResponseBody struct {
 	Policy string `form:"policy" json:"policy" xml:"policy"`
 	// Ordering within the plugin.
 	SortOrder int32 `form:"sort_order" json:"sort_order" xml:"sort_order"`
-	// Why this server has no usable address, so published packages cannot include
-	// it. Absent when its address resolves. Set only on plugin reads.
+	// Why this server has no usable address, so plugin packages cannot include it.
+	// Absent when its address resolves. Set only on plugin reads.
 	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
 	CreatedAt    string  `form:"created_at" json:"created_at" xml:"created_at"`
 }
@@ -4663,8 +4663,8 @@ type PluginServerResponseBody struct {
 	Policy string `form:"policy" json:"policy" xml:"policy"`
 	// Ordering within the plugin.
 	SortOrder int32 `form:"sort_order" json:"sort_order" xml:"sort_order"`
-	// Why this server has no usable address, so published packages cannot include
-	// it. Absent when its address resolves. Set only on plugin reads.
+	// Why this server has no usable address, so plugin packages cannot include it.
+	// Absent when its address resolves. Set only on plugin reads.
 	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
 	CreatedAt    string  `form:"created_at" json:"created_at" xml:"created_at"`
 }

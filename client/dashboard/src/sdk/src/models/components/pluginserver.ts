@@ -11,6 +11,21 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
+ * Why this server has no usable address, so plugin packages cannot include it. Absent when its address resolves. Set only on plugin reads.
+ */
+export const AddressIssue = {
+  PrivateNetworkNotSetUp: "private_network_not_set_up",
+  NoPrivateEndpoint: "no_private_endpoint",
+  NoPublicEndpoint: "no_public_endpoint",
+  UnproxiedNotPublic: "unproxied_not_public",
+  UnknownNetworkMode: "unknown_network_mode",
+} as const;
+/**
+ * Why this server has no usable address, so plugin packages cannot include it. Absent when its address resolves. Set only on plugin reads.
+ */
+export type AddressIssue = OpenEnum<typeof AddressIssue>;
+
+/**
  * Whether this server is required or optional.
  */
 export const PluginServerPolicy = {
@@ -24,9 +39,9 @@ export type PluginServerPolicy = OpenEnum<typeof PluginServerPolicy>;
 
 export type PluginServer = {
   /**
-   * Why this server has no usable address, so published packages cannot include it. Absent when its address resolves. Set only on plugin reads.
+   * Why this server has no usable address, so plugin packages cannot include it. Absent when its address resolves. Set only on plugin reads.
    */
-  addressIssue?: string | undefined;
+  addressIssue?: AddressIssue | undefined;
   createdAt: Date;
   /**
    * Display name shown in generated plugin config.
@@ -59,6 +74,10 @@ export type PluginServer = {
 };
 
 /** @internal */
+export const AddressIssue$inboundSchema: z.ZodMiniType<AddressIssue, unknown> =
+  openEnums.inboundSchema(AddressIssue);
+
+/** @internal */
 export const PluginServerPolicy$inboundSchema: z.ZodMiniType<
   PluginServerPolicy,
   unknown
@@ -68,7 +87,7 @@ export const PluginServerPolicy$inboundSchema: z.ZodMiniType<
 export const PluginServer$inboundSchema: z.ZodMiniType<PluginServer, unknown> =
   z.pipe(
     z.object({
-      address_issue: z.optional(z.string()),
+      address_issue: z.optional(AddressIssue$inboundSchema),
       created_at: z.pipe(
         z.iso.datetime({ offset: true }),
         z.transform(v => new Date(v)),

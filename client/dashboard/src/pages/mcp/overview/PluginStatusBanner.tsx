@@ -1,4 +1,5 @@
 import { StatusDot } from "@/components/ui/StatusDot";
+import { memberAddressIssue } from "@/pages/plugins/address-issue";
 import { usePluginWriteAccess } from "@/hooks/usePluginWriteAccess";
 import { usePluginQueryScope } from "@/pages/plugins/usePluginQueryScope";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -299,9 +300,10 @@ function WritablePluginStatusBanner({
   );
 
   // Publishing fails while this server has no usable address.
-  const addressIssue = memberPlugins
-    .flatMap((plugin) => plugin.servers ?? [])
-    .find((s) => serverMatchesRef(s, server) && s.addressIssue)?.addressIssue;
+  const addressIssue = memberAddressIssue(
+    memberPlugins.flatMap((plugin) => plugin.servers ?? []),
+    (s) => serverMatchesRef(s, server),
+  );
 
   const statusLabel = addressIssue
     ? "Can't be published"

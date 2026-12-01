@@ -25,6 +25,7 @@ import {
 } from "@/components/mcp/ServerPickerSheet";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Text } from "@/components/ui/Text";
+import { addressIssueMessage } from "./address-issue";
 import { openSafeExternalUrl } from "@/lib/safe-external-url";
 import { cn } from "@/lib/utils";
 import { mcpServerRouteParam } from "@/lib/sources";
@@ -1592,7 +1593,7 @@ export function PluginServerCard({
   onRemove?: () => void;
   /** Undefined when the marketplace has never been published. */
   lastPublishedAt: Date | undefined;
-}) {
+}): JSX.Element {
   const routes = useRoutes();
 
   // Hosted rows resolve to their toolset; other MCP server rows are remote.
@@ -1649,7 +1650,7 @@ export function PluginServerCard({
             <Badge
               variant="warning"
               className="text-xs"
-              title={server.addressIssue}
+              title={addressIssueMessage(server.addressIssue)}
             >
               No address
             </Badge>
@@ -1692,7 +1693,7 @@ export function PluginServerCard({
 
       {server.addressIssue && (
         <Text muted small className="block">
-          {server.addressIssue}
+          {addressIssueMessage(server.addressIssue)}
         </Text>
       )}
 

@@ -3787,15 +3787,19 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, address
 	}
 
 	var unresolvedServerIDs []string
-	unresolved := func(pb *pluginBuild, serverID uuid.UUID, err error) bool {
-		reason, ok := addressIssue(err)
-		if !ok || addresses != reportUnresolvedAddresses {
-			return false
+	// unresolved returns nil when a read reports the server instead of failing.
+	unresolved := func(pb *pluginBuild, serverID uuid.UUID, serverName string, err error, unexpected string) error {
+		issue, ok := addressIssue(err)
+		if !ok {
+			return oops.E(oops.CodeUnexpected, err, "%s", unexpected).LogError(ctx, s.logger)
 		}
-		pb.info.UnresolvedServers = append(pb.info.UnresolvedServers, UnresolvedPluginServer{ID: serverID, Reason: reason})
+		if addresses == requireAddresses {
+			return oops.E(oops.CodeFailedPrecondition, err, "Plugin packages can't include server %q in plugin %q: it %s.", serverName, pb.info.Name, issue.describe()).LogWarn(ctx, s.logger)
+		}
+		pb.info.UnresolvedServers = append(pb.info.UnresolvedServers, UnresolvedPluginServer{ID: serverID, Issue: issue})
 		pb.info.AgentPluginsV1Issues = append(pb.info.AgentPluginsV1Issues, "server has no usable address")
 		unresolvedServerIDs = append(unresolvedServerIDs, serverID.String())
-		return true
+		return nil
 	}
 
 	for _, m := range mcpRows {
@@ -3803,10 +3807,10 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, address
 
 		mcpURL, isUnproxied, err := remoteServerURL(serverURL, m)
 		if err != nil {
-			if unresolved(pb, m.ServerID, err) {
-				continue
+			if err := unresolved(pb, m.ServerID, m.ServerDisplayName, err, "resolve MCP plugin address"); err != nil {
+				return nil, err
 			}
-			return nil, oops.E(oops.CodeUnexpected, err, "resolve MCP plugin address").LogError(ctx, s.logger)
+			continue
 		}
 
 		var serverEnv []ServerEnvConfig
@@ -3841,10 +3845,10 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, address
 		}
 		mcpURL, err := packageMCPURL(gateway.NetworkAccessMode, mcpBase, gateway.EndpointSlug, gateway.PrivateDnsName.String, gateway.PrivateEndpointSlug)
 		if err != nil {
-			if unresolved(pb, gateway.ServerID, err) {
-				continue
+			if err := unresolved(pb, gateway.ServerID, gateway.ServerDisplayName, err, "resolve gateway plugin address"); err != nil {
+				return nil, err
 			}
-			return nil, oops.E(oops.CodeUnexpected, err, "resolve gateway plugin address").LogError(ctx, s.logger)
+			continue
 		}
 		if gateway.EndpointIsDomainRoot && gateway.EndpointCustomDomain.Valid && gateway.NetworkAccessMode.String != "private_only" {
 			mcpURL = mcpBase
@@ -3913,17 +3917,17 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, address
 // resolveAgentPluginCompatibility reports each plugin's Agent Plugins 1.0
 // compatibility by slug, and why each plugin server with no usable address has
 // none, by plugin server id.
-func (s *Service) resolveAgentPluginCompatibility(ctx context.Context, projectID uuid.UUID, pluginIDs ...uuid.UUID) (map[string]bool, map[uuid.UUID]string, error) {
+func (s *Service) resolveAgentPluginCompatibility(ctx context.Context, projectID uuid.UUID, pluginIDs ...uuid.UUID) (map[string]bool, map[uuid.UUID]AddressIssue, error) {
 	plugins, _, err := s.resolvePluginInfos(ctx, reportUnresolvedAddresses, projectID, pluginIDs...)
 	if err != nil {
 		return nil, nil, err
 	}
 	result := make(map[string]bool, len(plugins))
-	addressIssues := make(map[uuid.UUID]string)
+	addressIssues := make(map[uuid.UUID]AddressIssue)
 	for _, plugin := range plugins {
 		result[plugin.Slug] = classifyAgentPlugin(plugin).Compatible
 		for _, server := range plugin.UnresolvedServers {
-			addressIssues[server.ID] = server.Reason
+			addressIssues[server.ID] = server.Issue
 		}
 	}
 	return result, addressIssues, nil
@@ -4059,7 +4063,7 @@ func (s *Service) authContext(ctx context.Context) (*contextvalues.AuthContext, 
 
 // --- Conversion helpers ---
 
-func pluginToGen(p repo.Plugin, servers []repo.PluginServer, wrappers map[uuid.UUID]bool, addressIssues map[uuid.UUID]string, assignments []repo.PluginAssignment, agentPluginsV1Compatible bool) *gen.Plugin {
+func pluginToGen(p repo.Plugin, servers []repo.PluginServer, wrappers map[uuid.UUID]bool, addressIssues map[uuid.UUID]AddressIssue, assignments []repo.PluginAssignment, agentPluginsV1Compatible bool) *gen.Plugin {
 	result := &gen.Plugin{
 		ID:                       p.ID.String(),
 		Name:                     p.Name,
@@ -4128,7 +4132,7 @@ func canonicalWrapperIDs(ctx context.Context, q *repo.Queries, projectID uuid.UU
 	return wrappers, nil
 }
 
-func pluginServerToGen(s repo.PluginServer, wrappers map[uuid.UUID]bool, addressIssues map[uuid.UUID]string) *gen.PluginServer {
+func pluginServerToGen(s repo.PluginServer, wrappers map[uuid.UUID]bool, addressIssues map[uuid.UUID]AddressIssue) *gen.PluginServer {
 	result := &gen.PluginServer{
 		ID:              s.ID.String(),
 		ToolsetID:       nil,
@@ -4140,8 +4144,8 @@ func pluginServerToGen(s repo.PluginServer, wrappers map[uuid.UUID]bool, address
 		CreatedAt:       formatTime(s.CreatedAt),
 		AddressIssue:    nil,
 	}
-	if reason, ok := addressIssues[s.ID]; ok {
-		result.AddressIssue = &reason
+	if issue, ok := addressIssues[s.ID]; ok {
+		result.AddressIssue = conv.PtrEmpty(string(issue))
 	}
 	if s.McpServerID.Valid {
 		id := s.McpServerID.UUID.String()

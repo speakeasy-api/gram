@@ -17,23 +17,23 @@ func TestRemoteServerURL(t *testing.T) {
 		row           repo.ListPluginsWithMcpServersForProjectRow
 		want          string
 		wantUnproxied bool
-		wantError     bool
+		wantIssue     AddressIssue
 	}{
 		{name: "endpoint on the server URL", row: repo.ListPluginsWithMcpServersForProjectRow{EndpointSlug: "remote"}, want: "https://public.example/mcp/remote"},
 		{name: "custom domain endpoint wins", row: repo.ListPluginsWithMcpServersForProjectRow{EndpointSlug: "remote", EndpointCustomDomain: pgtype.Text{String: "mcp.acme.example", Valid: true}}, want: "https://mcp.acme.example/mcp/remote"},
 		{name: "unproxied URL is the vendor's", row: repo.ListPluginsWithMcpServersForProjectRow{EndpointSlug: "remote", UnproxiedUrl: vendor}, want: "https://vendor.example/mcp", wantUnproxied: true},
-		{name: "unproxied server with unknown mode", row: repo.ListPluginsWithMcpServersForProjectRow{UnproxiedUrl: vendor, NetworkAccessMode: pgtype.Text{String: "future", Valid: true}}, wantUnproxied: true, wantError: true},
-		{name: "unproxied server cannot be private", row: repo.ListPluginsWithMcpServersForProjectRow{UnproxiedUrl: vendor, NetworkAccessMode: pgtype.Text{String: "private_only", Valid: true}}, wantUnproxied: true, wantError: true},
-		{name: "no endpoint fails closed", row: repo.ListPluginsWithMcpServersForProjectRow{}, wantError: true},
+		{name: "unproxied server with unknown mode", row: repo.ListPluginsWithMcpServersForProjectRow{UnproxiedUrl: vendor, NetworkAccessMode: pgtype.Text{String: "future", Valid: true}}, wantUnproxied: true, wantIssue: AddressIssueUnknownNetworkMode},
+		{name: "unproxied server cannot be private", row: repo.ListPluginsWithMcpServersForProjectRow{UnproxiedUrl: vendor, NetworkAccessMode: pgtype.Text{String: "private_only", Valid: true}}, wantUnproxied: true, wantIssue: AddressIssueUnproxiedNotPublic},
+		{name: "no endpoint fails closed", row: repo.ListPluginsWithMcpServersForProjectRow{}, wantIssue: AddressIssueNoPublicEndpoint},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, unproxied, err := remoteServerURL("https://public.example", tc.row)
 			require.Equal(t, tc.wantUnproxied, unproxied)
-			if tc.wantError {
-				reason, ok := addressIssue(err)
+			if tc.wantIssue != "" {
+				issue, ok := addressIssue(err)
 				require.True(t, ok)
-				require.NotEmpty(t, reason)
+				require.Equal(t, tc.wantIssue, issue)
 				return
 			}
 			require.NoError(t, err)
@@ -51,24 +51,24 @@ func TestPackageMCPURL(t *testing.T) {
 		privateDNS  string
 		privateSlug string
 		want        string
-		wantError   bool
+		wantIssue   AddressIssue
 	}{
 		{name: "legacy public", publicSlug: "tools", want: "https://public.example/mcp/tools"},
 		{name: "dual prefers public", mode: pgtype.Text{String: "dual", Valid: true}, publicSlug: "tools", privateDNS: "tail.example", privateSlug: "private", want: "https://public.example/mcp/tools"},
 		{name: "private selects pinned namespace", mode: pgtype.Text{String: "private_only", Valid: true}, publicSlug: "tools", privateDNS: "tail.example", privateSlug: "private", want: "https://tail.example/mcp/private"},
-		{name: "missing private endpoint fails closed", mode: pgtype.Text{String: "private_only", Valid: true}, publicSlug: "tools", privateDNS: "tail.example", wantError: true},
-		{name: "missing ingress DNS fails closed", mode: pgtype.Text{String: "private_only", Valid: true}, publicSlug: "tools", privateSlug: "private", wantError: true},
-		{name: "unknown mode fails closed", mode: pgtype.Text{String: "future", Valid: true}, publicSlug: "tools", wantError: true},
-		{name: "no public endpoint fails closed", wantError: true},
+		{name: "missing private endpoint fails closed", mode: pgtype.Text{String: "private_only", Valid: true}, publicSlug: "tools", privateDNS: "tail.example", wantIssue: AddressIssueNoPrivateEndpoint},
+		{name: "missing ingress DNS fails closed", mode: pgtype.Text{String: "private_only", Valid: true}, publicSlug: "tools", privateSlug: "private", wantIssue: AddressIssuePrivateNetworkNotSetUp},
+		{name: "unknown mode fails closed", mode: pgtype.Text{String: "future", Valid: true}, publicSlug: "tools", wantIssue: AddressIssueUnknownNetworkMode},
+		{name: "no public endpoint fails closed", wantIssue: AddressIssueNoPublicEndpoint},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := packageMCPURL(tc.mode, "https://public.example", tc.publicSlug, tc.privateDNS, tc.privateSlug)
-			if tc.wantError {
+			if tc.wantIssue != "" {
 				require.Empty(t, got)
-				reason, ok := addressIssue(err)
+				issue, ok := addressIssue(err)
 				require.True(t, ok)
-				require.NotEmpty(t, reason)
+				require.Equal(t, tc.wantIssue, issue)
 				return
 			}
 			require.NoError(t, err)

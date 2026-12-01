@@ -536,7 +536,9 @@ var PluginServerModel = Type("PluginServer", func() {
 		Enum("required", "optional")
 	})
 	Attribute("sort_order", Int32, "Ordering within the plugin.")
-	Attribute("address_issue", String, "Why this server has no usable address, so published packages cannot include it. Absent when its address resolves. Set only on plugin reads.")
+	Attribute("address_issue", String, "Why this server has no usable address, so plugin packages cannot include it. Absent when its address resolves. Set only on plugin reads.", func() {
+		Enum("private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_not_public", "unknown_network_mode")
+	})
 	Attribute("created_at", String, func() {
 		Format(FormatDateTime)
 	})

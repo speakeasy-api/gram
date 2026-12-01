@@ -286,8 +286,8 @@ type AddPluginServerResponseBody struct {
 	Policy *string `form:"policy,omitempty" json:"policy,omitempty" xml:"policy,omitempty"`
 	// Ordering within the plugin.
 	SortOrder *int32 `form:"sort_order,omitempty" json:"sort_order,omitempty" xml:"sort_order,omitempty"`
-	// Why this server has no usable address, so published packages cannot include
-	// it. Absent when its address resolves. Set only on plugin reads.
+	// Why this server has no usable address, so plugin packages cannot include it.
+	// Absent when its address resolves. Set only on plugin reads.
 	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
 	CreatedAt    *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }
@@ -313,8 +313,8 @@ type UpdatePluginServerResponseBody struct {
 	Policy *string `form:"policy,omitempty" json:"policy,omitempty" xml:"policy,omitempty"`
 	// Ordering within the plugin.
 	SortOrder *int32 `form:"sort_order,omitempty" json:"sort_order,omitempty" xml:"sort_order,omitempty"`
-	// Why this server has no usable address, so published packages cannot include
-	// it. Absent when its address resolves. Set only on plugin reads.
+	// Why this server has no usable address, so plugin packages cannot include it.
+	// Absent when its address resolves. Set only on plugin reads.
 	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
 	CreatedAt    *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }
@@ -4663,8 +4663,8 @@ type PluginServerResponseBody struct {
 	Policy *string `form:"policy,omitempty" json:"policy,omitempty" xml:"policy,omitempty"`
 	// Ordering within the plugin.
 	SortOrder *int32 `form:"sort_order,omitempty" json:"sort_order,omitempty" xml:"sort_order,omitempty"`
-	// Why this server has no usable address, so published packages cannot include
-	// it. Absent when its address resolves. Set only on plugin reads.
+	// Why this server has no usable address, so plugin packages cannot include it.
+	// Absent when its address resolves. Set only on plugin reads.
 	AddressIssue *string `form:"address_issue,omitempty" json:"address_issue,omitempty" xml:"address_issue,omitempty"`
 	CreatedAt    *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }
@@ -8831,6 +8831,11 @@ func ValidateAddPluginServerResponseBody(body *AddPluginServerResponseBody) (err
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.policy", *body.Policy, []any{"required", "optional"}))
 		}
 	}
+	if body.AddressIssue != nil {
+		if !(*body.AddressIssue == "private_network_not_set_up" || *body.AddressIssue == "no_private_endpoint" || *body.AddressIssue == "no_public_endpoint" || *body.AddressIssue == "unproxied_not_public" || *body.AddressIssue == "unknown_network_mode") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.address_issue", *body.AddressIssue, []any{"private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_not_public", "unknown_network_mode"}))
+		}
+	}
 	if body.CreatedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
 	}
@@ -8870,6 +8875,11 @@ func ValidateUpdatePluginServerResponseBody(body *UpdatePluginServerResponseBody
 	if body.Policy != nil {
 		if !(*body.Policy == "required" || *body.Policy == "optional") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.policy", *body.Policy, []any{"required", "optional"}))
+		}
+	}
+	if body.AddressIssue != nil {
+		if !(*body.AddressIssue == "private_network_not_set_up" || *body.AddressIssue == "no_private_endpoint" || *body.AddressIssue == "no_public_endpoint" || *body.AddressIssue == "unproxied_not_public" || *body.AddressIssue == "unknown_network_mode") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.address_issue", *body.AddressIssue, []any{"private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_not_public", "unknown_network_mode"}))
 		}
 	}
 	if body.CreatedAt != nil {
@@ -14468,6 +14478,11 @@ func ValidatePluginServerResponseBody(body *PluginServerResponseBody) (err error
 	if body.Policy != nil {
 		if !(*body.Policy == "required" || *body.Policy == "optional") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.policy", *body.Policy, []any{"required", "optional"}))
+		}
+	}
+	if body.AddressIssue != nil {
+		if !(*body.AddressIssue == "private_network_not_set_up" || *body.AddressIssue == "no_private_endpoint" || *body.AddressIssue == "no_public_endpoint" || *body.AddressIssue == "unproxied_not_public" || *body.AddressIssue == "unknown_network_mode") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.address_issue", *body.AddressIssue, []any{"private_network_not_set_up", "no_private_endpoint", "no_public_endpoint", "unproxied_not_public", "unknown_network_mode"}))
 		}
 	}
 	if body.CreatedAt != nil {
