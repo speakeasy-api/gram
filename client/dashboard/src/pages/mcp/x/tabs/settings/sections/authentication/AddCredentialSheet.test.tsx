@@ -800,7 +800,11 @@ describe("AddCredentialSheet", () => {
 
         fireEvent.click(drive);
         expect(picker().textContent).toContain("Drive accounts");
-        expect(picker().textContent).toContain("Used on Drive");
+        // The name and a short client ID; "Used on" moves to the hover title.
+        expect(picker().textContent).not.toContain("Used on Drive");
+        expect(
+          within(picker()).getByTitle("Drive accounts · Used on Drive"),
+        ).toBeTruthy();
         expect(
           within(picker()).getByTitle("shared-app.apps.example.com"),
         ).toBeTruthy();
@@ -827,6 +831,31 @@ describe("AddCredentialSheet", () => {
           screen.queryByRole("option", { name: /Calendar accounts/ }),
         ).toBeNull();
         expect(screen.getAllByRole("option")).toHaveLength(1);
+      });
+
+      it("keeps only the rows used on a searched server", async () => {
+        await search("Calendar");
+        const options = screen.getAllByRole("option");
+        expect(options).toHaveLength(1);
+        expect(options[0]!.textContent).toContain("Used on Calendar");
+      });
+
+      it("keeps every row whose client ID matches a fragment", async () => {
+        await search("shared-app");
+        expect(
+          screen
+            .getAllByRole("option")
+            .map((option) => option.textContent ?? ""),
+        ).toEqual([
+          expect.stringContaining("Calendar accounts"),
+          expect.stringContaining("Drive accounts"),
+        ]);
+      });
+
+      it("says when nothing matches", async () => {
+        await search("Drive nowhere");
+        expect(screen.queryAllByRole("option")).toHaveLength(0);
+        expect(screen.getByText("No sign-ins match.")).toBeTruthy();
       });
 
       it("finds a sign-in by its client ID", async () => {

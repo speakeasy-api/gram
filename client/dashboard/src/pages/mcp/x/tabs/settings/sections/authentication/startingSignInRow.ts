@@ -12,6 +12,8 @@ export type StartingSignInRow = {
   /** The client ID as shown: shortened so the part that differs stays, or a
    * hosted client's short id instead of its metadata URL. */
   shownClientId: string;
+  /** A short fixed form for the closed picker, where the name comes first. */
+  shortClientId: string;
   clientId: string;
   keywords: string[];
 };
@@ -114,15 +116,37 @@ export function startingSignInRows(
       shownClientId: hosted
         ? remoteSessionClientShortId(registration)
         : middleTruncate(registration.clientId, 48),
+      shortClientId: hosted
+        ? remoteSessionClientShortId(registration)
+        : middleTruncate(registration.clientId, 18),
       clientId: registration.clientId,
       keywords: [
         ...owners.map((owner) => owner.name),
         registration.displayName ?? "",
         label,
         registration.clientId,
-        ...(credentials && row ? [row.full] : []),
+        ...owners.flatMap((owner) =>
+          owner.servers
+            .filter((server) => server.projectId === projectId)
+            .map(serverLabel),
+        ),
       ].filter(Boolean),
     });
   }
   return rows;
+}
+
+/**
+ * A plain match for the "Start from" search: a row stays when every word of
+ * the query appears in its searchable text. Fuzzy scoring over client IDs and
+ * server lists kept unrelated rows.
+ */
+export function matchesEveryWord(
+  _value: string,
+  search: string,
+  keywords?: string[],
+): number {
+  const text = (keywords ?? []).join(" ").toLowerCase();
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  return words.every((word) => text.includes(word)) ? 1 : 0;
 }

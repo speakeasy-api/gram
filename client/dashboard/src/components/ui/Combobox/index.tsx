@@ -51,6 +51,7 @@ export function Combobox<T extends DropdownItem>({
   onSearchChange,
   emptyMessage = "No items found.",
   listFooter,
+  filter,
 }: {
   items: T[];
   selected: T | string | undefined;
@@ -73,6 +74,9 @@ export function Combobox<T extends DropdownItem>({
   emptyMessage?: ReactNode;
   /** Rendered below the items inside the scrolling list, e.g. a load-more row. */
   listFooter?: ReactNode;
+  /** Replaces cmdk's fuzzy scoring: return 0 to hide an item, more to keep it.
+   * `keywords` holds the label and the item's keywords. */
+  filter?: (value: string, search: string, keywords?: string[]) => number;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -134,7 +138,11 @@ export function Combobox<T extends DropdownItem>({
     <Popover open={open} onOpenChange={handleOpenChange}>
       {trigger}
       <PopoverContent className={cn("w-[200px] p-0", contentClassName)}>
-        <Command label={searchPlaceholder} shouldFilter={!remoteSearch}>
+        <Command
+          label={searchPlaceholder}
+          shouldFilter={!remoteSearch}
+          filter={filter}
+        >
           {(searchable || remoteSearch || items.length > 4) &&
             (remoteSearch ? (
               <CommandInput

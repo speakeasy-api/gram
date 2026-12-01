@@ -13,7 +13,7 @@ import { AuthorizationServerSelect } from "./AuthorizationServerSelect";
 import { ClientTypeFields, OverridesFields } from "./IssuerFormFields";
 import { TUNNELED_DCR_PERMISSION_MESSAGE } from "./issuerFormUtils";
 import { StartingClientFields } from "./StartingClientFields";
-import { startingSignInRows } from "./startingSignInRow";
+import { matchesEveryWord, startingSignInRows } from "./startingSignInRow";
 import type {
   DetectedSignIn,
   PersonalSignInDraft,
@@ -124,30 +124,34 @@ export function PersonalSignInFields({
         })}
         selected={f.templateId}
         onSelectionChange={(item) => f.selectTemplate(item.value)}
+        filter={matchesEveryWord}
         searchPlaceholder="Search sign-ins…"
         emptyMessage="No sign-ins match."
         className="w-full justify-between"
         contentClassName="w-[min(500px,calc(100vw-2rem))]"
       >
         {picked && pickedRow ? (
-          <span className="flex min-w-0 items-center gap-2">
+          // Only the name gives way; "Used on" is on hover.
+          <span
+            className="flex min-w-0 items-center gap-2"
+            title={
+              pickedRow.usedOn
+                ? `${pickedRow.title} · ${pickedRow.usedOn.label}`
+                : pickedRow.title
+            }
+          >
             <IssuerLogo
               logoAssetId={picked.issuer?.logoAssetId}
               name={picked.label}
               size="sm"
             />
-            <span className="truncate">{pickedRow.title}</span>
-            {pickedRow.usedOn ? (
-              <span className="text-muted-foreground truncate font-normal">
-                {pickedRow.usedOn.label}
-              </span>
-            ) : null}
+            <span className="min-w-0 truncate">{pickedRow.title}</span>
             <span
               aria-hidden="true"
-              className="text-muted-foreground min-w-0 truncate font-mono text-xs font-normal"
+              className="text-muted-foreground shrink-0 font-mono text-xs font-normal"
               title={pickedRow.clientId}
             >
-              {pickedRow.shownClientId}
+              {pickedRow.shortClientId}
             </span>
             <span className="sr-only">{pickedRow.clientId}</span>
           </span>
