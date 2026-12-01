@@ -52,7 +52,7 @@ func TestDimensionValues(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
 
-	base := time.Date(2026, 9, 2, 10, 0, 0, 0, time.UTC)
+	base := recentFixtureTime()
 	row := func(recordID, eventID, user string, at time.Time) chrepo.AgentEventRow {
 		r := agentEventFixture(ti.organizationID, recordID, "s1", "t1", eventID, "tool_call_result", at.UnixNano())
 		r.ProjectID = ti.projectID
