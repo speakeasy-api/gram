@@ -3,11 +3,14 @@ package hooks
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
+	chatRepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	projectsRepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 )
@@ -163,4 +166,48 @@ func claudeSessionLogsPayload(sessionID, userEmail string) *gen.LogsPayload {
 			},
 		},
 	)
+}
+
+// A retired unscoped buffer named hook:pending:{sid} collides with a scoped key
+// when sid is "v2:{project}:{session}"; its entries are never flushed into that project.
+func TestFlushPendingHooks_SkipsEntriesForAnotherSession(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+	projectID := testProjectID(t, ctx)
+
+	sessionID := uuid.NewString()
+	collidingSessionID := "v2:" + projectID + ":" + sessionID
+	key := hookPendingCacheKey(projectID, sessionID)
+	require.Equal(t, "hook:pending:"+collidingSessionID, key, "the retired unscoped key for the colliding id is this scoped key")
+
+	legit, smuggled := "legitimate prompt", "smuggled prompt"
+	for _, entry := range []gen.ClaudePayload{
+		{HookEventName: "UserPromptSubmit", SessionID: &sessionID, Prompt: &legit},
+		{HookEventName: "UserPromptSubmit", SessionID: &collidingSessionID, Prompt: &smuggled},
+	} {
+		require.NoError(t, ti.service.cache.ListAppend(ctx, key, entry, time.Minute))
+	}
+
+	metadata := testSessionMetadata(t, ctx, sessionID)
+	ti.service.flushPendingHooks(ctx, sessionID, &metadata)
+
+	project := uuid.MustParse(projectID)
+	chats := chatRepo.New(ti.conn)
+	var messages []chatRepo.ChatMessage
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var err error
+		messages, err = chats.ListChatMessages(ctx, chatRepo.ListChatMessagesParams{ChatID: sessionIDToUUID(sessionID), ProjectID: project})
+		assert.NoError(c, err)
+		assert.Len(c, messages, 1)
+	}, 10*time.Second, 25*time.Millisecond)
+	require.Equal(t, legit, messages[0].Content)
+
+	smuggledMessages, err := chats.ListChatMessages(ctx, chatRepo.ListChatMessagesParams{ChatID: sessionIDToUUID(collidingSessionID), ProjectID: project})
+	require.NoError(t, err)
+	require.Empty(t, smuggledMessages, "an entry for another session id is never persisted")
+
+	exists, err := ti.redisClient.Exists(ctx, key).Result()
+	require.NoError(t, err)
+	require.Zero(t, exists, "the list is still deleted after the flush")
 }

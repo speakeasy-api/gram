@@ -682,11 +682,21 @@ func (s *Service) flushPendingHooks(ctx context.Context, sessionID string, metad
 		return
 	}
 
+	flushed := 0
 	for i := range payloads {
+		// A retired unscoped entry can share this key through a crafted session id.
+		if conv.PtrValOr(payloads[i].SessionID, "") != sessionID {
+			s.logger.WarnContext(ctx, "skipping buffered hook for another session",
+				attr.SlogEvent("claude_hook_pending_session_mismatch"),
+				attr.SlogGenAIConversationID(sessionID),
+			)
+			continue
+		}
 		s.persistHook(ctx, &payloads[i], metadata)
+		flushed++
 	}
 
-	s.logger.InfoContext(ctx, fmt.Sprintf("Flushed %d pending hooks", len(payloads)))
+	s.logger.InfoContext(ctx, fmt.Sprintf("Flushed %d pending hooks", flushed))
 
 	// Delete the list after successful processing
 	if err := s.cache.Delete(ctx, key); err != nil {
