@@ -20,9 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/email"
-	modelkeysrepo "github.com/speakeasy-api/gram/server/internal/modelkeys/repo"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
@@ -121,14 +119,13 @@ func (c *captureAlertExpireCache) ttl(key string) (time.Duration, bool) {
 }
 
 // createAlertOrg provisions an org with billing metadata. A non-empty
-// alertEmail is stored as the billing alert contact; a non-empty byokSlot
-// additionally attaches an enabled customer model provider key in that slot.
-func createAlertOrg(t *testing.T, ctx context.Context, conn *pgxpool.Pool, alertEmail string, byokSlot string) (orgID, orgName string) {
+// alertEmail is stored as the billing alert contact.
+func createAlertOrg(t *testing.T, ctx context.Context, conn *pgxpool.Pool, alertEmail string) (orgID, orgName string) {
 	t.Helper()
-	return createAlertOrgWithAccountType(t, ctx, conn, alertEmail, byokSlot, billing.TierEnterprise)
+	return createAlertOrgWithAccountType(t, ctx, conn, alertEmail, billing.TierEnterprise)
 }
 
-func createAlertOrgWithAccountType(t *testing.T, ctx context.Context, conn *pgxpool.Pool, alertEmail string, byokSlot string, accountType billing.Tier) (orgID, orgName string) {
+func createAlertOrgWithAccountType(t *testing.T, ctx context.Context, conn *pgxpool.Pool, alertEmail string, accountType billing.Tier) (orgID, orgName string) {
 	t.Helper()
 
 	orgID = "org-" + uuid.NewString()[:8]
@@ -154,24 +151,6 @@ func createAlertOrgWithAccountType(t *testing.T, ctx context.Context, conn *pgxp
 		TunneledMcpServerLimit: pgtype.Int4{},
 	})
 	require.NoError(t, err)
-
-	if byokSlot != "" {
-		project, err := projectsrepo.New(conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
-			Name:           "Test Project",
-			Slug:           "proj-" + uuid.NewString()[:8],
-			OrganizationID: orgID,
-		})
-		require.NoError(t, err)
-
-		_, err = modelkeysrepo.New(conn).InsertKey(ctx, modelkeysrepo.InsertKeyParams{
-			OrganizationID: orgID,
-			ProjectID:      project.ID,
-			Slot:           byokSlot,
-			Provider:       "openrouter",
-			Enabled:        true,
-		})
-		require.NoError(t, err)
-	}
 
 	return orgID, orgName
 }
@@ -271,7 +250,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_SendsHighestCrossedThreshold(t *testin
 	ctx := t.Context()
 
 	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_threshold")
-	orgID, orgName := createAlertOrg(t, ctx, conn, "billing@example.com", "")
+	orgID, orgName := createAlertOrg(t, ctx, conn, "billing@example.com")
 
 	// 92/100 crosses 50, 75, and 90 at once; only the highest fires.
 	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{chatCreditsMetric(orgID, 92, 100)}))
@@ -297,7 +276,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_ExtendsGenerationWithReservation(t *te
 		capturedCache = &captureAlertExpireCache{Cache: base, expires: map[string]time.Duration{}}
 		return capturedCache
 	})
-	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.com", "", billing.TierPayg)
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.com", billing.TierPayg)
 	setAlertGeneration(t, ctx, cacheAdapter, orgID, "operation_placeholder", 100)
 
 	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{paygCreditsMetric(orgID, 60, 100)}))
@@ -325,7 +304,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_SkipsGenerationChangedAfterReservation
 		}
 		return rotatingCache
 	})
-	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.com", "", billing.TierPayg)
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.com", billing.TierPayg)
 	rotatingCache.orgID = orgID
 	setAlertGeneration(t, ctx, cacheAdapter, orgID, "operation_old_placeholder", 100)
 
@@ -345,7 +324,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_ExhaustedFlagsExhaustion(t *testing.T)
 	ctx := t.Context()
 
 	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_exhausted")
-	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com", "")
+	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com")
 
 	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{chatCreditsMetric(orgID, 100, 100)}))
 
@@ -360,7 +339,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_InternalKeyUsesInternalTemplate(t *tes
 	ctx := t.Context()
 
 	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_internal")
-	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com", "")
+	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com")
 
 	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{internalCreditsMetric(orgID, 100, 100)}))
 
@@ -376,7 +355,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_KeyTypesAlertIndependently(t *testing.
 	ctx := t.Context()
 
 	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_both_keys")
-	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com", "")
+	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com")
 
 	// Both keys cross a threshold in the same tick: one email per key, each
 	// from its own template, deduped independently.
@@ -423,7 +402,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_CapChangeRearmsAdjustedLadder(t *testi
 			ctx := t.Context()
 
 			act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_cap_rearm_"+string(keyType))
-			orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", "", billing.TierPayg)
+			orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", billing.TierPayg)
 			metric := func(used float64, limit int64) activities.OpenRouterCreditsMetric {
 				value := paygCreditsMetric(orgID, used, limit)
 				value.KeyType = string(keyType)
@@ -457,7 +436,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_SkipsMetricCollectedBeforeCapChange(t 
 	ctx := t.Context()
 
 	act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_stale_metric")
-	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", "", billing.TierPayg)
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", billing.TierPayg)
 	setAlertGeneration(t, ctx, cacheAdapter, orgID, "operation_raised_cap_placeholder", 200)
 	createAlertInferenceKey(t, ctx, conn, orgID, openrouter.KeyTypeChat, 200)
 
@@ -478,7 +457,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_RebasesGenerationAfterUpstreamReconcil
 	ctx := t.Context()
 
 	act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_reconciled_cap")
-	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", "", billing.TierPayg)
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", billing.TierPayg)
 	setAlertGeneration(t, ctx, cacheAdapter, orgID, "operation_original_placeholder", 100)
 	createAlertInferenceKey(t, ctx, conn, orgID, openrouter.KeyTypeChat, 200)
 
@@ -500,7 +479,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_RecoversGenerationFromAuditAfterCacheL
 			ctx := t.Context()
 
 			act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_generation_recovery_"+string(keyType))
-			orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", "", billing.TierPayg)
+			orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", billing.TierPayg)
 			operationID := "operation_durable_placeholder"
 			require.NoError(t, audit.NewLogger().LogOpenRouterAPIKeySetSpendCap(ctx, conn, audit.LogOpenRouterAPIKeySetSpendCapEvent{
 				OrganizationID:      orgID,
@@ -543,7 +522,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_ReconcileLimitFlapDoesNotRearm(t *test
 	ctx := t.Context()
 
 	act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_limit_flap")
-	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", "", billing.TierPayg)
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", billing.TierPayg)
 	setAlertGeneration(t, ctx, cacheAdapter, orgID, "operation_stable_cap_placeholder", 100)
 
 	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{paygCreditsMetric(orgID, 95, 100)}))
@@ -558,7 +537,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_SkipsWithoutAlertEmail(t *testing.T) {
 	ctx := t.Context()
 
 	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_no_email")
-	orgID, _ := createAlertOrg(t, ctx, conn, "", "")
+	orgID, _ := createAlertOrg(t, ctx, conn, "")
 
 	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{chatCreditsMetric(orgID, 95, 100)}))
 	require.Empty(t, captured.Sent(), "no billing alert contact means no email")
@@ -569,7 +548,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_PAYGWithoutExplicitEmailSendsAllEffect
 	ctx := t.Context()
 
 	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_payg_admins")
-	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "", "", billing.TierPayg)
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "", billing.TierPayg)
 	seedAlertAdminRecipient(t, conn, orgID, "admin-beta", "beta@example.test")
 	seedAlertAdminRecipient(t, conn, orgID, "admin-alpha", "alpha@example.test")
 
@@ -587,7 +566,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_PAYGExplicitEmailOverridesAdmins(t *te
 	ctx := t.Context()
 
 	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_payg_explicit")
-	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", "", billing.TierPayg)
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", billing.TierPayg)
 	seedAlertAdminRecipient(t, conn, orgID, "admin-unused", "admin@example.test")
 
 	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{paygCreditsMetric(orgID, 95, 100)}))
@@ -602,7 +581,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_PartialPAYGAudienceRetriesOnlyFailedRe
 	ctx := t.Context()
 
 	act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_payg_partial_retry")
-	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "", "", billing.TierPayg)
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "", billing.TierPayg)
 	seedAlertAdminRecipient(t, conn, orgID, "admin-alpha", "alpha@example.test")
 	seedAlertAdminRecipient(t, conn, orgID, "admin-beta", "beta@example.test")
 	captured.FailNext(1)
@@ -624,50 +603,12 @@ func TestMaybeSendOpenRouterCreditsAlerts_PartialPAYGAudienceRetriesOnlyFailedRe
 	require.Equal(t, "alpha@example.test", retry[1].Email)
 }
 
-func TestMaybeSendOpenRouterCreditsAlerts_ChatBYOKSuppressesOnlyChatAlerts(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-
-	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_byok")
-	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com", "default")
-
-	// A chat-serving customer key suppresses chat-key warnings, but internal
-	// platform-key usage is platform-billed regardless, so its alert still
-	// goes out.
-	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{
-		chatCreditsMetric(orgID, 95, 100),
-		internalCreditsMetric(orgID, 55, 100),
-	}))
-
-	sent := captured.Sent()
-	require.Len(t, sent, 1, "chat alert suppressed, internal alert delivered")
-	require.Equal(t, internalCreditsTemplateID, sent[0].TransactionalID)
-	require.Equal(t, "50", sent[0].DataVariables["threshold_percent"])
-}
-
-func TestMaybeSendOpenRouterCreditsAlerts_InternalOnlyBYOKSlotStillAlerts(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-
-	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_internal_slot")
-	// A customer key on an internal-only judge slot never pays for chat
-	// completions, so the org still depends on the platform chat key and must
-	// keep receiving warnings.
-	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com", "risk-policy")
-
-	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{chatCreditsMetric(orgID, 95, 100)}))
-
-	sent := captured.Sent()
-	require.Len(t, sent, 1, "internal-only BYOK slots must not suppress chat-key alerts")
-	require.Equal(t, "90", sent[0].DataVariables["threshold_percent"])
-}
-
 func TestMaybeSendOpenRouterCreditsAlerts_SkipsBelowLowestThreshold(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 
 	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_below")
-	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com", "")
+	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com")
 
 	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{chatCreditsMetric(orgID, 40, 100)}))
 	require.Empty(t, captured.Sent(), "usage below 50%% crosses no threshold")
@@ -678,7 +619,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_RetriesAfterSendFailureWithBackoff(t *
 	ctx := t.Context()
 
 	act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_retry")
-	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com", "")
+	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com")
 
 	// The first send fails. The short reservation is kept as a backoff, so an
 	// immediate re-run must NOT hammer the provider again.
@@ -702,7 +643,7 @@ func TestMaybeSendOpenRouterCreditsAlerts_IneligibleOrgRecheckedAfterReservation
 	ctx := t.Context()
 
 	act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "openrouter_credits_alert_late_email")
-	orgID, _ := createAlertOrg(t, ctx, conn, "", "")
+	orgID, _ := createAlertOrg(t, ctx, conn, "")
 
 	// No alert email configured: the tick reserves, finds no recipient, and
 	// keeps the reservation as a negative marker.

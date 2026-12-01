@@ -464,7 +464,6 @@ func (m *MemoryDigests) complete(ctx context.Context, c memoryDigestCandidate, s
 		Stream:                    false,
 		UsageSource:               billing.ModelUsageSourceGram,
 		KeyType:                   openrouter.KeyTypeInternal,
-		KeySlot:                   "",
 		UserID:                    "",
 		ExternalUserID:            "",
 		UserEmail:                 "",

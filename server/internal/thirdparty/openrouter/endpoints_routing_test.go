@@ -95,7 +95,7 @@ func TestChatClientRoutesInferenceRequests(t *testing.T) {
 	require.NoError(t, err)
 
 	provisioner := &mockProvisioner{apiKey: "test-api-key"}
-	client := NewUnifiedClient(testenv.NewLogger(t), policy, endpoints, provisioner, &PlatformKeyResolver{Provisioner: provisioner}, nil, nil, nil, nil)
+	client := NewUnifiedClient(testenv.NewLogger(t), policy, endpoints, provisioner, nil, nil, nil, nil)
 
 	ctx := t.Context()
 	resp, err := client.makeHTTPRequest(ctx, "test-api-key", OpenAIChatRequest{Model: DefaultChatModel})

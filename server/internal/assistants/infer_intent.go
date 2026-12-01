@@ -122,7 +122,6 @@ func (s *Service) InferIntent(ctx context.Context, payload *gen.InferIntentPaylo
 		},
 		MaxTokens:              new(inferIntentMaxTokens),
 		KeyType:                openrouter.KeyTypeInternal,
-		KeySlot:                "",
 		Reasoning:              nil,
 		DisableResponseHealing: false,
 	})

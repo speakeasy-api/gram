@@ -13,7 +13,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/memoryeval"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/memoryeval/bench"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -102,10 +101,6 @@ func (scriptedModel) GetObjectCompletion(context.Context, openrouter.ObjectCompl
 
 func (scriptedModel) CreateEmbeddings(context.Context, string, string, []string, ...openrouter.EmbeddingOption) ([][]float32, error) {
 	return nil, errors.New("not scripted")
-}
-
-func (scriptedModel) ResolveKey(context.Context, string, string, billing.ModelUsageSource, openrouter.KeyType) (openrouter.ResolvedKey, error) {
-	return openrouter.ResolvedKey{Key: "scripted", Customer: false}, nil
 }
 
 // TestJudgedEvalHarnessScoresScriptedAnswers checks the agent loop, tool

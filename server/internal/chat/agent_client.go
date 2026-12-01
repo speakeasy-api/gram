@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
 )
 
@@ -52,14 +51,6 @@ func (c *Client) GetObjectCompletion(ctx context.Context, request openrouter.Obj
 		return nil, fmt.Errorf("get object completion: %w", err)
 	}
 	return resp, nil
-}
-
-func (c *Client) ResolveKey(ctx context.Context, orgID string, projectID string, slot billing.ModelUsageSource, keyType openrouter.KeyType) (openrouter.ResolvedKey, error) {
-	resolved, err := c.completionClient.ResolveKey(ctx, orgID, projectID, slot, keyType)
-	if err != nil {
-		return openrouter.ResolvedKey{}, fmt.Errorf("agent client: %w", err)
-	}
-	return resolved, nil
 }
 
 func (c *Client) CreateEmbeddings(ctx context.Context, orgID string, model string, inputs []string, opts ...openrouter.EmbeddingOption) ([][]float32, error) {

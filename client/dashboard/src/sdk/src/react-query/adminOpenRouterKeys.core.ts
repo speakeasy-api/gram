@@ -11,13 +11,13 @@ import { GramCore } from "../core.js";
 import { adminOpenRouterKeysListKeys } from "../funcs/adminOpenRouterKeysListKeys.js";
 import { combineSignals } from "../lib/primitives.js";
 import { RequestOptions } from "../lib/sdks.js";
-import { ListKeysResponseBody2 } from "../models/components/listkeysresponsebody2.js";
+import { ListKeysResponseBody } from "../models/components/listkeysresponsebody.js";
 import {
   ListAdminOpenRouterKeysRequest,
   ListAdminOpenRouterKeysSecurity,
 } from "../models/operations/listadminopenrouterkeys.js";
 import { unwrapAsync } from "../types/fp.js";
-export type AdminOpenRouterKeysQueryData = ListKeysResponseBody2;
+export type AdminOpenRouterKeysQueryData = ListKeysResponseBody;
 
 export function prefetchAdminOpenRouterKeys(
   queryClient: QueryClient,

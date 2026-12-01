@@ -45,14 +45,13 @@ func TestWorkloadCompletionBoundary(t *testing.T) {
 			if tc.header != "" {
 				r.Header.Set(tc.header, tc.value)
 			}
-			ctx, authCtx, slot, err := s.authorizeCompletion(r)
+			ctx, authCtx, err := s.authorizeCompletion(r)
 			if tc.denied {
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, projectID, *authCtx.ProjectID)
-			require.Equal(t, workloadInferenceSource, slot)
 			require.True(t, isWorkloadInference(ctx))
 		})
 	}
@@ -65,6 +64,6 @@ func TestWorkloadCompletionRefusalNeverFallsBack(t *testing.T) {
 	r := httptest.NewRequest("POST", "/chat/completions", nil)
 	r.Header.Set("Authorization", "Bearer revoked-token")
 	r.Header.Set("Gram-Key", "other-identity")
-	_, _, _, err := s.authorizeCompletion(r)
+	_, _, err := s.authorizeCompletion(r)
 	require.ErrorIs(t, err, denied)
 }

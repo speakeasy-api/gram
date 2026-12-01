@@ -55,7 +55,6 @@ import (
 	_ "github.com/speakeasy-api/gram/server/design/mcpregistry"
 	_ "github.com/speakeasy-api/gram/server/design/mcpservers"
 	_ "github.com/speakeasy-api/gram/server/design/metamcp"
-	_ "github.com/speakeasy-api/gram/server/design/modelkeys"
 	_ "github.com/speakeasy-api/gram/server/design/networkingress"
 	_ "github.com/speakeasy-api/gram/server/design/oktaresourceconnections"
 	_ "github.com/speakeasy-api/gram/server/design/oktaserversuggestions"

@@ -9,7 +9,7 @@ import { adminOpenRouterKeysListKeys } from "../funcs/adminOpenRouterKeysListKey
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { AdminOpenRouterKey } from "../models/components/adminopenrouterkey.js";
 import { GetKeyUsageResponseBody } from "../models/components/getkeyusageresponsebody.js";
-import { ListKeysResponseBody2 } from "../models/components/listkeysresponsebody2.js";
+import { ListKeysResponseBody } from "../models/components/listkeysresponsebody.js";
 import {
   DisableAdminOpenRouterKeyRequest,
   DisableAdminOpenRouterKeySecurity,
@@ -96,7 +96,7 @@ export class AdminOpenRouterKeys extends ClientSDK {
     request?: ListAdminOpenRouterKeysRequest | undefined,
     security?: ListAdminOpenRouterKeysSecurity | undefined,
     options?: RequestOptions,
-  ): Promise<ListKeysResponseBody2> {
+  ): Promise<ListKeysResponseBody> {
     return unwrapAsync(adminOpenRouterKeysListKeys(
       this,
       request,

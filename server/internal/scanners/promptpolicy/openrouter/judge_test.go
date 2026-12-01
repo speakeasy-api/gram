@@ -337,7 +337,7 @@ func newTestJudge(t *testing.T, client openrouter.CompletionClient) *Judge {
 // throttled.
 func drainLimiter(t *testing.T, j *Judge) {
 	t.Helper()
-	key := openrouter.JudgeRateLimitKey(openrouter.PlatformKey(), judgeModel)
+	key := openrouter.JudgeRateLimitKey(judgeModel)
 	for {
 		res, err := j.limiter.Allow(t.Context(), key)
 		require.NoError(t, err)
@@ -583,10 +583,6 @@ func TestBuildJudgePromptTruncatesRuneSafe(t *testing.T) {
 	require.True(t, utf8.ValidString(p.Message.Body), "truncated output must remain valid UTF-8")
 }
 
-func (c *countingCompletionClient) ResolveKey(_ context.Context, _ string, _ string, _ billing.ModelUsageSource, _ openrouter.KeyType) (openrouter.ResolvedKey, error) {
-	return openrouter.PlatformKey(), nil
-}
-
 func evaluationCountByOutcome(t *testing.T, reader *sdkmetric.ManualReader, outcome o11y.Outcome) int64 {
 	t.Helper()
 
@@ -609,8 +605,4 @@ func evaluationCountByOutcome(t *testing.T, reader *sdkmetric.ManualReader, outc
 		}
 	}
 	return count
-}
-
-func (c *successfulCompletionClient) ResolveKey(_ context.Context, _ string, _ string, _ billing.ModelUsageSource, _ openrouter.KeyType) (openrouter.ResolvedKey, error) {
-	return openrouter.PlatformKey(), nil
 }

@@ -7,15 +7,15 @@ import { safeParse } from "../../lib/schemas.js";
 import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 import {
-  ModelProviderKey,
-  ModelProviderKey$inboundSchema,
-} from "./modelproviderkey.js";
+  AdminOpenRouterKey,
+  AdminOpenRouterKey$inboundSchema,
+} from "./adminopenrouterkey.js";
 
 export type ListKeysResponseBody = {
   /**
-   * The model provider keys configured for the project.
+   * Every live platform OpenRouter key, ordered by organization slug then key type.
    */
-  keys: Array<ModelProviderKey>;
+  keys: Array<AdminOpenRouterKey>;
 };
 
 /** @internal */
@@ -23,7 +23,7 @@ export const ListKeysResponseBody$inboundSchema: z.ZodMiniType<
   ListKeysResponseBody,
   unknown
 > = z.object({
-  keys: z.array(ModelProviderKey$inboundSchema),
+  keys: z.array(AdminOpenRouterKey$inboundSchema),
 });
 
 export function listKeysResponseBodyFromJSON(

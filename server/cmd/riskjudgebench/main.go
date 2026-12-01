@@ -153,7 +153,6 @@ func main() {
 		policy,
 		openrouter.EndpointsFor(partition.US),
 		prov,
-		&openrouter.PlatformKeyResolver{Provisioner: prov},
 		nil, // message capture  (nil-guarded)
 		nil, // usage tracking   (nil-guarded)
 		nil, // chat title gen   (nil-guarded)

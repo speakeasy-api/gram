@@ -41,7 +41,6 @@ var _ orgencryption.CopyStore = (*CopyStore)(nil)
 func CopyStores(db *pgxpool.Pool) []orgencryption.CopyStore {
 	return []orgencryption.CopyStore{
 		&CopyStore{db: db, columns: AIIntegrationConfigs, queries: aiIntegrationQueries},
-		&CopyStore{db: db, columns: ModelProviderKeys, queries: modelProviderQueries},
 		&CopyStore{db: db, columns: OpenRouterAPIKeys, queries: openRouterQueries},
 	}
 }
@@ -194,53 +193,6 @@ var aiIntegrationQueries = copyQueries{
 		row, err := q.ClearAIIntegrationConfigAPIKeyPlatformCopies(ctx, repo.ClearAIIntegrationConfigAPIKeyPlatformCopiesParams{OrganizationID: organizationID, LimitValue: limit, DecidedGeneration: generation})
 		if err != nil {
 			return orgencryption.ClearedCopies{}, fmt.Errorf("clear AI integration config API key platform copies: %w", err)
-		}
-		return orgencryption.ClearedCopies{PlatformOnly: row.PlatformOnly, BesideOrgCopy: row.BesideOrgCopy, Empty: 0}, nil
-	},
-}
-
-var modelProviderQueries = copyQueries{
-	listWaiting: func(ctx context.Context, q *repo.Queries, organizationID string, after string, limit int32) ([]orgencryption.WaitingValue, error) {
-		afterID, err := uuidAfter(after)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := q.ListModelProviderKeyWaiting(ctx, repo.ListModelProviderKeyWaitingParams{OrganizationID: organizationID, After: afterID, LimitValue: limit})
-		return waiting(rows, func(r repo.ListModelProviderKeyWaitingRow) (string, string) {
-			return r.ID.String(), r.PlatformCopy
-		}), err
-	},
-	sealWaiting: func(ctx context.Context, q *repo.Queries, organizationID string, generation int64, rowID, platform, org string) (int64, error) {
-		id, err := uuid.Parse(rowID)
-		if err != nil {
-			return 0, fmt.Errorf("parse row id %q: %w", rowID, err)
-		}
-		return q.SealModelProviderKeyWaiting(ctx, repo.SealModelProviderKeyWaitingParams{OrgCopy: conv.ToPGText(org), ID: id, OrganizationID: organizationID, PlatformCopy: conv.ToPGText(platform), DecidedGeneration: generation})
-	},
-	listSealed: func(ctx context.Context, q *repo.Queries, organizationID string, after string, limit int32) ([]orgencryption.SealedValue, error) {
-		afterID, err := uuidAfter(after)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := q.ListModelProviderKeySealed(ctx, repo.ListModelProviderKeySealedParams{OrganizationID: organizationID, After: afterID, LimitValue: limit})
-		return sealed(rows, func(r repo.ListModelProviderKeySealedRow) (string, string, string) {
-			return r.ID.String(), r.PlatformCopy, r.OrgCopy
-		}), err
-	},
-	count: func(ctx context.Context, q *repo.Queries, organizationID string) (orgencryption.CopyCounts, error) {
-		row, err := q.CountModelProviderKeyCopies(ctx, organizationID)
-		return counts(row.Waiting, row.Unreadable, row.PlatformCopies, row.ValueCount, row.LastWrittenAt), err
-	},
-	listValues: func(ctx context.Context, q *repo.Queries) ([]orgencryption.OrganizationValues, error) {
-		rows, err := q.ListOrganizationsWithModelProviderKeys(ctx)
-		return organizationValues(rows, func(r repo.ListOrganizationsWithModelProviderKeysRow) (string, int64, pgtype.Timestamptz) {
-			return r.OrganizationID, r.ValueCount, r.LastWrittenAt
-		}), err
-	},
-	clear: func(ctx context.Context, q *repo.Queries, organizationID string, generation int64, limit int32) (orgencryption.ClearedCopies, error) {
-		row, err := q.ClearModelProviderKeyPlatformCopies(ctx, repo.ClearModelProviderKeyPlatformCopiesParams{OrganizationID: organizationID, LimitValue: limit, DecidedGeneration: generation})
-		if err != nil {
-			return orgencryption.ClearedCopies{}, fmt.Errorf("clear model provider key platform copies: %w", err)
 		}
 		return orgencryption.ClearedCopies{PlatformOnly: row.PlatformOnly, BesideOrgCopy: row.BesideOrgCopy, Empty: 0}, nil
 	},

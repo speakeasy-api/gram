@@ -1,7 +1,6 @@
 // Package aiproviderkeys seals and opens the AI provider and model keys
 // Speakeasy holds: AI integration API keys and Anthropic inference webhook
-// signing secrets, customer model provider (BYOK) keys, and provisioned
-// OpenRouter keys.
+// signing secrets, and provisioned OpenRouter keys.
 //
 // Each row stores two copies of its key: one under the platform key and one
 // under the owning organization's key. Which copies are written and read
@@ -36,11 +35,6 @@ var (
 		UseCase:        orgencryption.UseCaseAIProviderKeys,
 		PlatformColumn: "ai_integration_configs.api_key_encrypted",
 		OrgColumn:      "ai_integration_configs.api_key_org_encrypted",
-	}
-	ModelProviderKeys = orgencryption.CopyColumns{
-		UseCase:        orgencryption.UseCaseAIProviderKeys,
-		PlatformColumn: "model_provider_keys.api_key_encrypted",
-		OrgColumn:      "model_provider_keys.api_key_org_encrypted",
 	}
 	OpenRouterAPIKeys = orgencryption.CopyColumns{
 		UseCase:        orgencryption.UseCaseAIProviderKeys,

@@ -15,7 +15,6 @@ import (
 	aiintegrationsrepo "github.com/speakeasy-api/gram/server/internal/aiintegrations/repo"
 	"github.com/speakeasy-api/gram/server/internal/aiproviderkeys"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	modelkeysrepo "github.com/speakeasy-api/gram/server/internal/modelkeys/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
@@ -33,7 +32,6 @@ func TestQueriesFenceEveryKeyWrite(t *testing.T) {
 	}{
 		{path: "queries.sql", columns: []string{"api_key_encrypted", "api_key_org_encrypted", "key_encrypted", "key_org_encrypted"}},
 		{path: "../aiintegrations/queries.sql", columns: []string{"api_key_encrypted", "api_key_org_encrypted"}},
-		{path: "../modelkeys/queries.sql", columns: []string{"api_key_encrypted", "api_key_org_encrypted"}},
 		{path: "../thirdparty/openrouter/queries.sql", columns: []string{"key_encrypted", "key_org_encrypted"}},
 	} {
 		queries, err := os.ReadFile(check.path)
@@ -238,30 +236,6 @@ func TestCopyStoresReportValues(t *testing.T) {
 			require.NoError(t, q.SoftDeleteConfig(ctx, aiintegrationsrepo.SoftDeleteConfigParams{OrganizationID: ti.orgID, Provider: "openai"}))
 			live := set(insert("openai"), none, conv.ToPGText("org-copy"))
 			insert("anthropic")
-
-			return latest(deleted, live)
-		},
-		aiproviderkeys.ModelProviderKeys.PlatformColumn: func(t *testing.T) time.Time {
-			t.Helper()
-
-			q := modelkeysrepo.New(ti.conn)
-			insert := func(slot string) uuid.UUID {
-				row, err := q.InsertKey(ctx, modelkeysrepo.InsertKeyParams{OrganizationID: ti.orgID, ProjectID: project.ID, Slot: slot, Provider: "openrouter", Enabled: true})
-				require.NoError(t, err)
-				return row.ID
-			}
-			set := func(id uuid.UUID, platform, org pgtype.Text) time.Time {
-				row, err := q.SetKeyAPIKey(ctx, modelkeysrepo.SetKeyAPIKeyParams{PlatformCopy: platform, OrgCopy: org, ID: id, OrganizationID: ti.orgID, DecidedGeneration: 0})
-				require.NoError(t, err)
-				return row.UpdatedAt.Time
-			}
-
-			deletedID := insert("playground")
-			deleted := set(deletedID, conv.ToPGText("platform-copy"), none)
-			_, err := q.SoftDeleteKeyByID(ctx, modelkeysrepo.SoftDeleteKeyByIDParams{ID: deletedID, ProjectID: project.ID})
-			require.NoError(t, err)
-			live := set(insert("assistants"), none, conv.ToPGText("org-copy"))
-			insert("default")
 
 			return latest(deleted, live)
 		},

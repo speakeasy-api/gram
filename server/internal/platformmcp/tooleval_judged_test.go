@@ -141,7 +141,6 @@ func TestToolEvalJudged(t *testing.T) { //nolint:paralleltest // one long run th
 		guardian.NewDefaultPolicy(testenv.NewTracerProvider(t)),
 		openrouter.EndpointsFor(partition.US),
 		provisioner,
-		&openrouter.PlatformKeyResolver{Provisioner: provisioner},
 		nil,
 		nil,
 		nil,

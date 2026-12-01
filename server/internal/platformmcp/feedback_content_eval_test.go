@@ -13,7 +13,6 @@ import (
 
 	genmcpfeedback "github.com/speakeasy-api/gram/server/gen/mcp_feedback"
 	"github.com/speakeasy-api/gram/server/gen/types"
-	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/tooleval"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
@@ -273,8 +272,4 @@ func (scriptedContentAgent) GetObjectCompletion(context.Context, openrouter.Obje
 
 func (scriptedContentAgent) CreateEmbeddings(context.Context, string, string, []string, ...openrouter.EmbeddingOption) ([][]float32, error) {
 	return nil, errors.New("not scripted")
-}
-
-func (scriptedContentAgent) ResolveKey(context.Context, string, string, billing.ModelUsageSource, openrouter.KeyType) (openrouter.ResolvedKey, error) {
-	return openrouter.ResolvedKey{Key: "scripted", Customer: false}, nil
 }

@@ -11,7 +11,7 @@ import (
 // HandleModels proxies supported upstream models, not a grant to invoke them.
 // Completion-time policy, billing, and provider availability still apply.
 func (s *Service) HandleModels(w http.ResponseWriter, r *http.Request) error {
-	ctx, _, _, err := s.authorizeCompletion(r)
+	ctx, _, err := s.authorizeCompletion(r)
 	if err != nil {
 		return err
 	}

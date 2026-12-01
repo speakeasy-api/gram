@@ -17,11 +17,6 @@ type CompletionClient interface {
 	GetCompletionStream(ctx context.Context, request CompletionRequest) (StreamReader, error)
 	GetObjectCompletion(ctx context.Context, request ObjectCompletionRequest) (*CompletionResponse, error)
 	CreateEmbeddings(ctx context.Context, orgID string, model string, inputs []string, opts ...EmbeddingOption) ([][]float32, error)
-	// KeyResolver reports which OpenRouter key a completion with the given
-	// billing coordinates spends; judges use it to scope their shared
-	// rate-limit bucket (JudgeRateLimitKey). Resolution may provision a
-	// platform key on an org's first use.
-	KeyResolver
 }
 
 // EmbeddingOption tunes a CreateEmbeddings call. Options are applied in order;
@@ -114,13 +109,6 @@ type CompletionRequest struct {
 	// from clients.
 	KeyType KeyType
 
-	// KeySlot selects the customer key slot the call resolves against; the
-	// zero value falls back to UsageSource. Callers whose UsageSource is
-	// client-claimed (the completions proxy) must set it from the
-	// authenticated surface instead, so a claimed source cannot bill another
-	// slot's customer key.
-	KeySlot billing.ModelUsageSource
-
 	JSONSchema *or.ChatJSONSchemaConfig // For structured output mode
 
 	// Reasoning, when set, is forwarded verbatim to OpenRouter on the
@@ -178,9 +166,6 @@ type ObjectCompletionRequest struct {
 	// KeyType selects which of the org's OpenRouter keys pays for the call;
 	// the zero value resolves to the chat key.
 	KeyType KeyType
-	// KeySlot selects the customer key slot the call resolves against; the
-	// zero value falls back to UsageSource.
-	KeySlot billing.ModelUsageSource
 	// Reasoning overrides the reasoning configuration for this call. Nil
 	// disables reasoning, which is what a structured-output judge wants: the
 	// answer is a schema-shaped verdict, not an argument, and reasoning tokens

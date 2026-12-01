@@ -39,8 +39,6 @@ type ProductFeaturesView struct {
 	// Whether hooks fail open when the Speakeasy control plane is unreachable or
 	// erroring — blocking policies are not enforced for the duration of the outage
 	HooksFailOpenEnabled *bool
-	// Whether the organization can supply its own model provider API keys (BYOK)
-	CustomModelKeysEnabled *bool
 	// Whether the Skills page is enabled for the organization
 	SkillsEnabled *bool
 	// Whether skill capture stores activation metadata without requesting manifest
@@ -105,7 +103,6 @@ var (
 			"scim_enabled",
 			"hooks_browser_login_enabled",
 			"hooks_fail_open_enabled",
-			"custom_model_keys_enabled",
 			"skills_enabled",
 			"skill_capture_metadata_only",
 			"ai_platform_push_integrations_enabled",
@@ -164,9 +161,6 @@ func ValidateProductFeaturesView(result *ProductFeaturesView) (err error) {
 	}
 	if result.HooksFailOpenEnabled == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("hooks_fail_open_enabled", "result"))
-	}
-	if result.CustomModelKeysEnabled == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("custom_model_keys_enabled", "result"))
 	}
 	if result.SkillsEnabled == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("skills_enabled", "result"))

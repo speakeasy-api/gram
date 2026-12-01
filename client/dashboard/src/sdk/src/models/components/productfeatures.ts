@@ -26,10 +26,6 @@ export type ProductFeatures = {
    */
   codeModeEnabled: boolean;
   /**
-   * Whether the organization can supply its own model provider API keys (BYOK)
-   */
-  customModelKeysEnabled: boolean;
-  /**
    * Whether the organization can manage the external credentials and cloud KMS keys backing customer-managed encryption
    */
   customerManagedEncryptionKeysEnabled: boolean;
@@ -121,7 +117,6 @@ export const ProductFeatures$inboundSchema: z.ZodMiniType<
     assistants_available: z.optional(z.boolean()),
     authz_challenge_logging_enabled: z.boolean(),
     code_mode_enabled: z.boolean(),
-    custom_model_keys_enabled: z.boolean(),
     customer_managed_encryption_keys_enabled: z.boolean(),
     device_agent: z.boolean(),
     functions_available: z.optional(z.boolean()),
@@ -150,7 +145,6 @@ export const ProductFeatures$inboundSchema: z.ZodMiniType<
       "assistants_available": "assistantsAvailable",
       "authz_challenge_logging_enabled": "authzChallengeLoggingEnabled",
       "code_mode_enabled": "codeModeEnabled",
-      "custom_model_keys_enabled": "customModelKeysEnabled",
       "customer_managed_encryption_keys_enabled":
         "customerManagedEncryptionKeysEnabled",
       "device_agent": "deviceAgent",

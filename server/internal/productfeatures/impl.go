@@ -276,7 +276,6 @@ func (s *Service) GetProductFeatures(ctx context.Context, payload *gen.GetProduc
 		ScimEnabled:                             snapshot.ScimEnabled,
 		HooksBrowserLoginEnabled:                snapshot.HooksBrowserLoginEnabled,
 		HooksFailOpenEnabled:                    snapshot.HooksFailOpenEnabled,
-		CustomModelKeysEnabled:                  snapshot.CustomModelKeysEnabled,
 		SkillsEnabled:                           snapshot.SkillsEnabled,
 		SkillCaptureMetadataOnly:                snapshot.SkillCaptureMetadataOnly,
 		AiPlatformPushIntegrationsEnabled:       snapshot.AiPlatformPushIntegrationsEnabled,

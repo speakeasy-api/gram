@@ -90,7 +90,6 @@ func TestWorkloadInference_CompletionEndToEnd(t *testing.T) {
 			require.Equal(t, f.fx.orgID, request.OrgID)
 			require.Equal(t, f.fx.target.ProjectID.String(), request.ProjectID)
 			require.Equal(t, billing.ModelUsageSourcePlayground, request.UsageSource)
-			require.Equal(t, billing.ModelUsageSourcePlayground, request.KeySlot)
 			require.Equal(t, openrouter.KeyTypeChat, request.KeyType)
 			require.Equal(t, uuid.Nil, request.ChatID)
 		})

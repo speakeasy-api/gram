@@ -55,7 +55,6 @@ const (
 	subjectTypeMcpServer                        subjectType = "mcp_server"
 	subjectTypeMemoryMemo                       subjectType = "memory_memo"
 	subjectTypeMetaMcpServer                    subjectType = "meta_mcp_server"
-	subjectTypeModelProviderKey                 subjectType = "model_provider_key"
 	subjectTypeNetworkIngress                   subjectType = "network_ingress"
 	subjectTypeOktaResourceConnection           subjectType = "okta_resource_connection"
 	subjectTypeOktaServerSuggestion             subjectType = "okta_server_suggestion"

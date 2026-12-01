@@ -170,7 +170,6 @@ github.com/speakeasy-api/gram/server/internal/metamcp 14873
 github.com/speakeasy-api/gram/server/internal/metering 12470
 github.com/speakeasy-api/gram/server/internal/metering/chrepo 20864
 github.com/speakeasy-api/gram/server/internal/middleware 1121
-github.com/speakeasy-api/gram/server/internal/modelkeys 12849
 github.com/speakeasy-api/gram/server/internal/mv 3015
 github.com/speakeasy-api/gram/server/internal/netingress 1139
 github.com/speakeasy-api/gram/server/internal/networkaccess 1010

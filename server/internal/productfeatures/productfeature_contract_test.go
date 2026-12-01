@@ -32,7 +32,7 @@ func TestProductFeatureNameContract(t *testing.T) {
 	require.Equal(t, []productfeatures.Feature{
 		productfeatures.FeatureLogs, productfeatures.FeatureToolIOLogs, productfeatures.FeatureSessionCapture,
 		productfeatures.FeatureAuthzChallengeLogging, productfeatures.FeatureSSO, productfeatures.FeatureSCIM,
-		productfeatures.FeatureHooksBrowserLogin, productfeatures.FeatureHooksFailOpen, productfeatures.FeatureCustomModelKeys,
+		productfeatures.FeatureHooksBrowserLogin, productfeatures.FeatureHooksFailOpen,
 		productfeatures.FeatureSkills, productfeatures.FeatureSkillCaptureMetadataOnly, productfeatures.FeatureAIPlatformPushIntegrations,
 		productfeatures.FeaturePlatformMCP, productfeatures.FeatureCustomerManagedEncryptionKeys,
 		productfeatures.FeatureRemoteSessionAutoRefresh, productfeatures.FeatureRemoteSessionAutoRefreshEnforced,
@@ -68,7 +68,6 @@ func TestClientSnapshot_ReturnsCompleteProductFeatureState(t *testing.T) {
 		ScimEnabled:                             false,
 		HooksBrowserLoginEnabled:                false,
 		HooksFailOpenEnabled:                    false,
-		CustomModelKeysEnabled:                  false,
 		SkillsEnabled:                           true,
 		SkillCaptureMetadataOnly:                false,
 		AiPlatformPushIntegrationsEnabled:       false,

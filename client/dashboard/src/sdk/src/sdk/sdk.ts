@@ -54,7 +54,6 @@ import { McpMetadata } from "./mcpmetadata.js";
 import { McpRegistries } from "./mcpregistries.js";
 import { McpServers } from "./mcpservers.js";
 import { MetaMcp } from "./metamcp.js";
-import { ModelKeys } from "./modelkeys.js";
 import { NetworkIngress } from "./networkingress.js";
 import { OktaResourceConnections } from "./oktaresourceconnections.js";
 import { OktaServerSuggestions } from "./oktaserversuggestions.js";
@@ -366,11 +365,6 @@ export class Gram extends ClientSDK {
   private _metaMcp?: MetaMcp;
   get metaMcp(): MetaMcp {
     return (this._metaMcp ??= new MetaMcp(this._options));
-  }
-
-  private _modelKeys?: ModelKeys;
-  get modelKeys(): ModelKeys {
-    return (this._modelKeys ??= new ModelKeys(this._options));
   }
 
   private _networkIngress?: NetworkIngress;

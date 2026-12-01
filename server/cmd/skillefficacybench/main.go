@@ -236,7 +236,6 @@ func main() {
 		guardian.NewDefaultPolicy(tracenoop.NewTracerProvider()),
 		openrouter.EndpointsFor(partition.US),
 		provisioner,
-		&openrouter.PlatformKeyResolver{Provisioner: provisioner},
 		nil,
 		nil,
 		nil,
@@ -400,7 +399,6 @@ func buildRequest(model string, tc testCase, reasoning *openrouter.Reasoning) (o
 		HTTPMetadata:   nil,
 		JSONSchema:     &schema,
 		KeyType:        openrouter.KeyTypeInternal,
-		KeySlot:        billing.ModelUsageSourceSkillEfficacy,
 		Reasoning:      reasoning,
 	}, nil
 }

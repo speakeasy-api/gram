@@ -69,8 +69,8 @@ func (s *Service) authorizeWorkloadCompletion(r *http.Request) (context.Context,
 	return ctx, authCtx, true, nil
 }
 
-// workloadInferenceSource is a billable customer source and key slot. A
-// caller-controlled source cannot select internal exemptions or assistant keys.
+// workloadInferenceSource is a billable customer source. A caller-controlled
+// source cannot select internal exemptions or the assistants source.
 var workloadInferenceSource = billing.ModelUsageSourcePlayground
 
 // Kit v0.3.1 uses agentkit-adapter-completions 0.11.0, whose request

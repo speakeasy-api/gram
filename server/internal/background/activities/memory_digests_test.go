@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
-	"github.com/speakeasy-api/gram/server/internal/billing"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	memorydigesttest "github.com/speakeasy-api/gram/server/internal/memorydigest/memorydigesttest/repo"
 	"github.com/speakeasy-api/gram/server/internal/memorydigest/repo"
@@ -55,10 +54,6 @@ func (s *digestCompletionStub) GetObjectCompletion(context.Context, openrouter.O
 
 func (s *digestCompletionStub) CreateEmbeddings(context.Context, string, string, []string, ...openrouter.EmbeddingOption) ([][]float32, error) {
 	return nil, fmt.Errorf("unexpected embeddings request")
-}
-
-func (s *digestCompletionStub) ResolveKey(context.Context, string, string, billing.ModelUsageSource, openrouter.KeyType) (openrouter.ResolvedKey, error) {
-	return openrouter.PlatformKey(), nil
 }
 
 func (s *digestCompletionStub) allPrompts() string {

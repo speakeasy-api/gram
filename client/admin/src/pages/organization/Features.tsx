@@ -69,13 +69,6 @@ const PRODUCT_FEATURES = {
     description:
       "Allows this organization's signed-in gateways to use Code Mode, which runs Python on Speakeasy-hosted runners. Disabling it serves existing Code Mode gateways with Progressive discovery.",
   },
-  custom_model_keys: {
-    kind: "toggle",
-    enabledKey: "customModelKeysEnabled",
-    label: "Custom Model Provider Keys",
-    description:
-      "Allows projects in this organization to store OpenRouter API keys for model completions.",
-  },
   platform_mcp: {
     kind: "toggle",
     enabledKey: "platformMcpEnabled",

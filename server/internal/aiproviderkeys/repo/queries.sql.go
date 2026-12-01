@@ -60,54 +60,6 @@ func (q *Queries) ClearAIIntegrationConfigAPIKeyPlatformCopies(ctx context.Conte
 	return i, err
 }
 
-const clearModelProviderKeyPlatformCopies = `-- name: ClearModelProviderKeyPlatformCopies :one
-WITH cleared AS (
-    UPDATE model_provider_keys AS c
-    SET api_key_encrypted = NULL
-    WHERE c.id IN (
-        SELECT target.id FROM model_provider_keys AS target
-        WHERE target.organization_id = $1::text
-          AND target.api_key_encrypted IS NOT NULL
-        ORDER BY target.id
-        LIMIT $2
-      )
-      AND c.organization_id = $1::text
-      AND c.api_key_encrypted IS NOT NULL
-      AND COALESCE((
-        SELECT t.generation FROM organization_encryption_transitions AS t
-        WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-provider-keys'
-        FOR KEY SHARE
-      ), 0) = $3
-    RETURNING (c.api_key_org_encrypted IS NULL) AS platform_only
-)
-SELECT
-    COUNT(*) FILTER (WHERE cleared.platform_only)::bigint AS platform_only,
-    COUNT(*) FILTER (WHERE NOT cleared.platform_only)::bigint AS beside_org_copy
-FROM cleared
-`
-
-type ClearModelProviderKeyPlatformCopiesParams struct {
-	OrganizationID    string
-	LimitValue        int32
-	DecidedGeneration int64
-}
-
-type ClearModelProviderKeyPlatformCopiesRow struct {
-	PlatformOnly  int64
-	BesideOrgCopy int64
-}
-
-// Returns how many cleared copies stood alone and how many stood beside an
-// organization-key copy. The outer statement rechecks that the platform-key
-// copy is still set, so a row a concurrent clear already emptied is neither
-// updated nor counted.
-func (q *Queries) ClearModelProviderKeyPlatformCopies(ctx context.Context, arg ClearModelProviderKeyPlatformCopiesParams) (ClearModelProviderKeyPlatformCopiesRow, error) {
-	row := q.db.QueryRow(ctx, clearModelProviderKeyPlatformCopies, arg.OrganizationID, arg.LimitValue, arg.DecidedGeneration)
-	var i ClearModelProviderKeyPlatformCopiesRow
-	err := row.Scan(&i.PlatformOnly, &i.BesideOrgCopy)
-	return i, err
-}
-
 const clearOpenRouterAPIKeyPlatformCopies = `-- name: ClearOpenRouterAPIKeyPlatformCopies :one
 WITH cleared AS (
     UPDATE openrouter_api_keys AS c
@@ -200,60 +152,6 @@ type CountAIIntegrationConfigAPIKeyCopiesRow struct {
 func (q *Queries) CountAIIntegrationConfigAPIKeyCopies(ctx context.Context, organizationID string) (CountAIIntegrationConfigAPIKeyCopiesRow, error) {
 	row := q.db.QueryRow(ctx, countAIIntegrationConfigAPIKeyCopies, organizationID)
 	var i CountAIIntegrationConfigAPIKeyCopiesRow
-	err := row.Scan(
-		&i.Waiting,
-		&i.Unreadable,
-		&i.PlatformCopies,
-		&i.ValueCount,
-		&i.LastWrittenAt,
-	)
-	return i, err
-}
-
-const countModelProviderKeyCopies = `-- name: CountModelProviderKeyCopies :one
-SELECT
-    COUNT(*) FILTER (
-        WHERE c.api_key_encrypted IS NOT NULL
-          AND c.api_key_org_encrypted IS NULL
-          AND u.id IS NULL
-    )::bigint AS waiting,
-    COUNT(*) FILTER (
-        WHERE c.api_key_encrypted IS NOT NULL
-          AND c.api_key_org_encrypted IS NULL
-          AND u.id IS NOT NULL
-    )::bigint AS unreadable,
-    COUNT(*) FILTER (WHERE c.api_key_encrypted IS NOT NULL)::bigint AS platform_copies,
-    COUNT(*) FILTER (
-        WHERE (c.api_key_encrypted <> '' OR c.api_key_org_encrypted IS NOT NULL)
-    )::bigint AS value_count,
-    MAX(c.updated_at) FILTER (
-        WHERE (c.api_key_encrypted <> '' OR c.api_key_org_encrypted IS NOT NULL)
-    )::timestamptz AS last_written_at
-FROM model_provider_keys AS c
-LEFT JOIN organization_encryption_unreadable_values AS u
-  ON u.organization_id = c.organization_id
-  AND u.use_case = 'ai-provider-keys'
-  AND u.source_column = 'model_provider_keys.api_key_encrypted'
-  AND u.row_id = c.id::text
-  AND u.platform_ciphertext_sha256 = sha256(convert_to(c.api_key_encrypted, 'UTF8'))
-WHERE c.organization_id = $1::text
-`
-
-type CountModelProviderKeyCopiesRow struct {
-	Waiting        int64
-	Unreadable     int64
-	PlatformCopies int64
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// Every row has an organization, so nothing is unattributed.
-// value_count and last_written_at cover every row of the organization storing
-// a value under either key, soft-deleted rows included, as
-// ListOrganizationsWith* reports them.
-func (q *Queries) CountModelProviderKeyCopies(ctx context.Context, organizationID string) (CountModelProviderKeyCopiesRow, error) {
-	row := q.db.QueryRow(ctx, countModelProviderKeyCopies, organizationID)
-	var i CountModelProviderKeyCopiesRow
 	err := row.Scan(
 		&i.Waiting,
 		&i.Unreadable,
@@ -414,91 +312,6 @@ func (q *Queries) ListAIIntegrationConfigAPIKeyWaiting(ctx context.Context, arg 
 	return items, nil
 }
 
-const listModelProviderKeySealed = `-- name: ListModelProviderKeySealed :many
-SELECT c.id, c.api_key_encrypted::text AS platform_copy, c.api_key_org_encrypted::text AS org_copy
-FROM model_provider_keys AS c
-WHERE c.organization_id = $1::text
-  AND c.api_key_encrypted IS NOT NULL
-  AND c.api_key_org_encrypted IS NOT NULL
-  AND ($2::uuid IS NULL OR c.id > $2::uuid)
-ORDER BY c.id
-LIMIT $3
-`
-
-type ListModelProviderKeySealedParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListModelProviderKeySealedRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-	OrgCopy      string
-}
-
-func (q *Queries) ListModelProviderKeySealed(ctx context.Context, arg ListModelProviderKeySealedParams) ([]ListModelProviderKeySealedRow, error) {
-	rows, err := q.db.Query(ctx, listModelProviderKeySealed, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListModelProviderKeySealedRow
-	for rows.Next() {
-		var i ListModelProviderKeySealedRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy, &i.OrgCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listModelProviderKeyWaiting = `-- name: ListModelProviderKeyWaiting :many
-SELECT c.id, c.api_key_encrypted::text AS platform_copy
-FROM model_provider_keys AS c
-WHERE c.organization_id = $1::text
-  AND c.api_key_encrypted IS NOT NULL
-  AND c.api_key_org_encrypted IS NULL
-  AND ($2::uuid IS NULL OR c.id > $2::uuid)
-ORDER BY c.id
-LIMIT $3
-`
-
-type ListModelProviderKeyWaitingParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListModelProviderKeyWaitingRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-}
-
-func (q *Queries) ListModelProviderKeyWaiting(ctx context.Context, arg ListModelProviderKeyWaitingParams) ([]ListModelProviderKeyWaitingRow, error) {
-	rows, err := q.db.Query(ctx, listModelProviderKeyWaiting, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListModelProviderKeyWaitingRow
-	for rows.Next() {
-		var i ListModelProviderKeyWaitingRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOpenRouterAPIKeySealed = `-- name: ListOpenRouterAPIKeySealed :many
 SELECT c.key_type, c.key_encrypted::text AS platform_copy, c.key_org_encrypted::text AS org_copy
 FROM openrouter_api_keys AS c
@@ -625,46 +438,6 @@ func (q *Queries) ListOrganizationsWithAIIntegrationConfigAPIKeys(ctx context.Co
 	return items, nil
 }
 
-const listOrganizationsWithModelProviderKeys = `-- name: ListOrganizationsWithModelProviderKeys :many
-SELECT
-    c.organization_id::text AS organization_id,
-    COUNT(*)::bigint AS value_count,
-    MAX(c.updated_at)::timestamptz AS last_written_at
-FROM model_provider_keys AS c
-WHERE c.organization_id IS NOT NULL
-  AND (c.api_key_encrypted <> '' OR c.api_key_org_encrypted IS NOT NULL)
-GROUP BY c.organization_id
-`
-
-type ListOrganizationsWithModelProviderKeysRow struct {
-	OrganizationID string
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// Every organization storing a model provider key under either key,
-// soft-deleted rows included, with how many and the latest updated_at of the
-// rows storing them. Rows without organization_id are left out.
-func (q *Queries) ListOrganizationsWithModelProviderKeys(ctx context.Context) ([]ListOrganizationsWithModelProviderKeysRow, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsWithModelProviderKeys)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrganizationsWithModelProviderKeysRow
-	for rows.Next() {
-		var i ListOrganizationsWithModelProviderKeysRow
-		if err := rows.Scan(&i.OrganizationID, &i.ValueCount, &i.LastWrittenAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOrganizationsWithOpenRouterAPIKeys = `-- name: ListOrganizationsWithOpenRouterAPIKeys :many
 SELECT
     c.organization_id::text AS organization_id,
@@ -731,44 +504,6 @@ type SealAIIntegrationConfigAPIKeyWaitingParams struct {
 // and no organization-key copy, so a concurrent replacement wins.
 func (q *Queries) SealAIIntegrationConfigAPIKeyWaiting(ctx context.Context, arg SealAIIntegrationConfigAPIKeyWaitingParams) (int64, error) {
 	result, err := q.db.Exec(ctx, sealAIIntegrationConfigAPIKeyWaiting,
-		arg.OrgCopy,
-		arg.ID,
-		arg.OrganizationID,
-		arg.PlatformCopy,
-		arg.DecidedGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const sealModelProviderKeyWaiting = `-- name: SealModelProviderKeyWaiting :execrows
-UPDATE model_provider_keys AS c
-SET api_key_org_encrypted = $1
-WHERE c.id = $2
-  AND c.organization_id = $3::text
-  AND c.api_key_encrypted = $4
-  AND c.api_key_org_encrypted IS NULL
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-provider-keys'
-    FOR KEY SHARE
-  ), 0) = $5
-`
-
-type SealModelProviderKeyWaitingParams struct {
-	OrgCopy           pgtype.Text
-	ID                uuid.UUID
-	OrganizationID    string
-	PlatformCopy      pgtype.Text
-	DecidedGeneration int64
-}
-
-// Lands only while the row still holds the platform-key copy that was read
-// and no organization-key copy, so a concurrent replacement wins.
-func (q *Queries) SealModelProviderKeyWaiting(ctx context.Context, arg SealModelProviderKeyWaitingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, sealModelProviderKeyWaiting,
 		arg.OrgCopy,
 		arg.ID,
 		arg.OrganizationID,

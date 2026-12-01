@@ -476,8 +476,8 @@ describe("InferenceCapsSection", () => {
       expect(mocks.mutation).not.toHaveBeenCalled();
     });
 
-    // An empty list is not evidence of a customer-supplied key, and not
-    // evidence that Speakeasy runs no inference for this organization.
+    // An empty list is not evidence that Speakeasy runs no inference for this
+    // organization.
     it("draws no conclusion about what the organization runs", () => {
       loadedCaps([]);
 

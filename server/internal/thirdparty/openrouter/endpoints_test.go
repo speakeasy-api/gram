@@ -53,7 +53,7 @@ func TestInferenceClientsUseInferenceEndpoint(t *testing.T) {
 
 	endpoints := EndpointsFor(partition.EU)
 
-	chatClient := NewUnifiedClient(testenv.NewLogger(t), policy, endpoints, nil, nil, nil, nil, nil, nil)
+	chatClient := NewUnifiedClient(testenv.NewLogger(t), policy, endpoints, nil, nil, nil, nil, nil)
 	require.Equal(t, EUBaseURL, chatClient.inferenceURL)
 
 	resolver := NewContextWindowResolver(testenv.NewLogger(t), policy, cache.NoopCache, endpoints)

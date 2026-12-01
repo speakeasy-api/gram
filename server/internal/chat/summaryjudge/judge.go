@@ -76,7 +76,7 @@ func NewJudge(logger *slog.Logger, db *pgxpool.Pool, client openrouter.Completio
 	return &Judge{
 		logger:    logger.With(attr.SlogComponent("chat-summary-judge")),
 		db:        db,
-		summaries: summaries.WithUsage(billing.ModelUsageSourceChatAnalysis, billing.ModelUsageSourceChatAnalysis),
+		summaries: summaries.WithUsage(billing.ModelUsageSourceChatAnalysis),
 		client:    client,
 		limiter:   limiter,
 	}
@@ -143,7 +143,7 @@ func (j *Judge) allow(ctx context.Context, in analysis.JudgeInput) error {
 	if j.limiter == nil {
 		return nil
 	}
-	bucket := openrouter.ResolveJudgeRateLimitKey(ctx, j.logger, j.client, in.OrgID, in.ProjectID, billing.ModelUsageSourceChatAnalysis, j.summaries.Model())
+	bucket := openrouter.JudgeRateLimitKey(j.summaries.Model())
 	res, err := j.limiter.Allow(ctx, bucket)
 	switch {
 	case err != nil:

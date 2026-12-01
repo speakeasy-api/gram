@@ -52,7 +52,6 @@ type ChatClient struct {
 	logger                 *slog.Logger
 	httpClient             *guardian.HTTPClient
 	provisioner            Provisioner
-	keyResolver            KeyResolver
 	messageCaptureStrategy MessageCaptureStrategy
 	usageTrackingStrategy  UsageTrackingStrategy
 	chatTitleGenerator     ChatTitleGenerator
@@ -74,7 +73,6 @@ func NewUnifiedClient(
 	guardianPolicy *guardian.Policy,
 	endpoints Endpoints,
 	provisioner Provisioner,
-	keyResolver KeyResolver,
 	captureStrategy MessageCaptureStrategy,
 	trackingStrategy UsageTrackingStrategy,
 	chatTitleGenerator ChatTitleGenerator,
@@ -84,7 +82,6 @@ func NewUnifiedClient(
 		logger:                 logger.With(attr.SlogComponent("openrouter_completions")),
 		httpClient:             guardianPolicy.PooledClient(),
 		provisioner:            provisioner,
-		keyResolver:            keyResolver,
 		messageCaptureStrategy: captureStrategy,
 		usageTrackingStrategy:  trackingStrategy,
 		chatTitleGenerator:     chatTitleGenerator,
@@ -107,19 +104,8 @@ func (c *ChatClient) WithProviderRouting(routing *ProviderRouting) *ChatClient {
 	return c
 }
 
-// ResolveKey exposes key resolution so callers can scope rate-limit buckets to
-// the key a completion would spend.
-func (c *ChatClient) ResolveKey(ctx context.Context, orgID string, projectID string, slot billing.ModelUsageSource, keyType KeyType) (ResolvedKey, error) {
-	resolved, err := c.keyResolver.ResolveKey(ctx, orgID, projectID, slot, keyType.OrDefault())
-	if err != nil {
-		return ResolvedKey{}, fmt.Errorf("resolve OpenRouter key: %w", err)
-	}
-	return resolved, nil
-}
-
 type initializeRequestResult struct {
 	apiKey         string
-	customerKey    bool
 	requestBody    OpenAIChatRequest
 	captureSession CaptureSession
 }
@@ -149,11 +135,7 @@ func (c *ChatClient) initializeRequest(ctx context.Context, req CompletionReques
 		return nil, fmt.Errorf("invalid project ID: %w", err)
 	}
 
-	keySlot := req.KeySlot
-	if keySlot == "" {
-		keySlot = req.UsageSource
-	}
-	resolvedKey, err := c.keyResolver.ResolveKey(ctx, req.OrgID, req.ProjectID, keySlot, req.KeyType.OrDefault())
+	apiKey, err := c.provisioner.ProvisionAPIKey(ctx, req.OrgID, req.KeyType.OrDefault())
 	if err != nil {
 		return nil, fmt.Errorf("resolve OpenRouter key: %w", err)
 	}
@@ -249,8 +231,7 @@ func (c *ChatClient) initializeRequest(ctx context.Context, req CompletionReques
 	}
 
 	return &initializeRequestResult{
-		apiKey:         resolvedKey.Key,
-		customerKey:    resolvedKey.Customer,
+		apiKey:         apiKey,
 		requestBody:    reqBody,
 		captureSession: captureSession,
 	}, nil
@@ -292,10 +273,7 @@ func (c *ChatClient) makeHTTPRequest(ctx context.Context, apiKey string, reqBody
 }
 
 // onMessageComplete applies message capture and usage tracking strategies.
-// customerKey marks completions billed to a customer-supplied (BYOK) key; a
-// generation is only visible under the key that made it, so the platform-key
-// fallback usage lookup must be skipped for those.
-func (c *ChatClient) onMessageComplete(ctx context.Context, session CaptureSession, req CompletionRequest, response CompletionResponse, customerKey bool) {
+func (c *ChatClient) onMessageComplete(ctx context.Context, session CaptureSession, req CompletionRequest, response CompletionResponse) {
 	// Apply message capture strategy
 	if c.messageCaptureStrategy != nil {
 		if err := c.messageCaptureStrategy.CaptureMessage(ctx, session, req, response); err != nil {
@@ -312,7 +290,7 @@ func (c *ChatClient) onMessageComplete(ctx context.Context, session CaptureSessi
 		inlineUsage := response.Usage.ToModelUsage(response.Model)
 		go func() {
 			modelUsage := inlineUsage
-			if response.MessageID != "" && (modelUsage == nil || modelUsage.TotalCost == nil) && !customerKey {
+			if response.MessageID != "" && (modelUsage == nil || modelUsage.TotalCost == nil) {
 				fallbackUsage, err := c.provisioner.GetModelUsage(context.WithoutCancel(ctx), response.MessageID, req.OrgID, req.KeyType.OrDefault())
 				if err != nil {
 					c.logger.WarnContext(ctx, "failed to fetch fallback openrouter usage", attr.SlogError(err))
@@ -499,7 +477,7 @@ func (c *ChatClient) GetCompletion(ctx context.Context, req CompletionRequest) (
 	}
 
 	// Apply message capture and usage tracking strategies
-	c.onMessageComplete(context.WithoutCancel(ctx), initResult.captureSession, req, *response, initResult.customerKey)
+	c.onMessageComplete(context.WithoutCancel(ctx), initResult.captureSession, req, *response)
 
 	return response, nil
 }
@@ -549,7 +527,6 @@ func (c *ChatClient) GetCompletionStream(ctx context.Context, req CompletionRequ
 		body:                 httpResp.Body,
 		request:              req,
 		captureSession:       initResult.captureSession,
-		customerKey:          initResult.customerKey,
 		logger:               c.logger,
 		client:               c,
 		telemetryService:     c.telemetryLogger,
@@ -619,7 +596,6 @@ func (c *ChatClient) GetObjectCompletion(ctx context.Context, req ObjectCompleti
 		ExternalUserID:            req.ExternalUserID,
 		UserEmail:                 req.UserEmail,
 		KeyType:                   req.KeyType,
-		KeySlot:                   req.KeySlot,
 		HTTPMetadata:              req.HTTPMetadata,
 		JSONSchema:                req.JSONSchema,
 		CacheControl:              nil,
@@ -641,7 +617,6 @@ type streamingResponseReader struct {
 	body             io.ReadCloser
 	request          CompletionRequest
 	captureSession   CaptureSession
-	customerKey      bool
 	logger           *slog.Logger
 	client           *ChatClient
 	telemetryService TelemetryLogger
@@ -722,7 +697,7 @@ func (r *streamingResponseReader) Close() error {
 		}
 
 		// Use WithoutCancel to ensure message capture completes even if the stream was killed
-		r.client.onMessageComplete(context.WithoutCancel(r.ctx), r.captureSession, r.request, response, r.customerKey)
+		r.client.onMessageComplete(context.WithoutCancel(r.ctx), r.captureSession, r.request, response)
 	}
 
 	return err
@@ -1113,11 +1088,10 @@ func (c *ChatClient) CreateEmbeddings(ctx context.Context, orgID string, model s
 }
 
 func (c *ChatClient) createEmbeddings(ctx context.Context, orgID string, model string, inputs []string, dimensions *int64, keyType KeyType) ([][]float32, error) {
-	resolvedKey, err := c.keyResolver.ResolveKey(ctx, orgID, "", "", keyType)
+	openrouterKey, err := c.provisioner.ProvisionAPIKey(ctx, orgID, keyType)
 	if err != nil {
 		return nil, fmt.Errorf("resolving OpenRouter key: %w", err)
 	}
-	openrouterKey := resolvedKey.Key
 
 	if model == "" {
 		return nil, fmt.Errorf("model is required")

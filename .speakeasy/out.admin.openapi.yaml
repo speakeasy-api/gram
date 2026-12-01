@@ -17581,9 +17581,6 @@ components:
         code_mode_enabled:
           type: boolean
           description: Whether the organization has the staff-managed gateway Code Mode entitlement
-        custom_model_keys_enabled:
-          type: boolean
-          description: Whether the organization can supply its own model provider API keys (BYOK)
         customer_managed_encryption_keys_enabled:
           type: boolean
           description: Whether the organization can manage the external credentials and cloud KMS keys backing customer-managed encryption
@@ -17653,7 +17650,6 @@ components:
         - scim_enabled
         - hooks_browser_login_enabled
         - hooks_fail_open_enabled
-        - custom_model_keys_enabled
         - skills_enabled
         - skill_capture_metadata_only
         - ai_platform_push_integrations_enabled
@@ -18381,7 +18377,6 @@ components:
             - scim
             - hooks_browser_login
             - hooks_fail_open
-            - custom_model_keys
             - skills
             - skill_capture_metadata_only
             - ai_platform_push_integrations

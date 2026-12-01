@@ -16,7 +16,6 @@ type ProductFeaturesSnapshot struct {
 	ScimEnabled                             bool
 	HooksBrowserLoginEnabled                bool
 	HooksFailOpenEnabled                    bool
-	CustomModelKeysEnabled                  bool
 	SkillsEnabled                           bool
 	SkillCaptureMetadataOnly                bool
 	AiPlatformPushIntegrationsEnabled       bool
@@ -96,7 +95,6 @@ func (c *Client) snapshot(ctx context.Context, organizationID string, strict boo
 		ScimEnabled:                             isEnabled(FeatureSCIM),
 		HooksBrowserLoginEnabled:                isEnabled(FeatureHooksBrowserLogin),
 		HooksFailOpenEnabled:                    isEnabled(FeatureHooksFailOpen),
-		CustomModelKeysEnabled:                  isEnabled(FeatureCustomModelKeys),
 		SkillsEnabled:                           true,
 		SkillCaptureMetadataOnly:                isEnabled(FeatureSkillCaptureMetadataOnly),
 		AiPlatformPushIntegrationsEnabled:       isEnabled(FeatureAIPlatformPushIntegrations),

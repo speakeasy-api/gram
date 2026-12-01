@@ -65,7 +65,6 @@ type SummaryGenerator struct {
 	redactor    *chatredact.Redactor
 	model       string
 	usageSource billing.ModelUsageSource
-	keySlot     billing.ModelUsageSource
 }
 
 // NewSummaryGenerator returns nil when no completion client is configured.
@@ -73,7 +72,7 @@ func NewSummaryGenerator(db *pgxpool.Pool, client openrouter.CompletionClient, r
 	if db == nil || client == nil || redactor == nil {
 		return nil
 	}
-	return &SummaryGenerator{repo: repo.New(db), client: client, redactor: redactor, model: SummaryModel, usageSource: billing.ModelUsageSourceGram, keySlot: ""}
+	return &SummaryGenerator{repo: repo.New(db), client: client, redactor: redactor, model: SummaryModel, usageSource: billing.ModelUsageSourceGram}
 }
 
 // SummaryDraft is a masked summary that has not been stored yet.
@@ -86,15 +85,14 @@ type SummaryDraft struct {
 }
 
 // WithUsage returns a copy of the generator that bills its model calls to the
-// given usage source and internal key slot. The chat analysis judge uses it so
-// background summaries count against chat analysis spend.
-func (g *SummaryGenerator) WithUsage(source, keySlot billing.ModelUsageSource) *SummaryGenerator {
+// given usage source. The chat analysis judge uses it so background summaries
+// count against chat analysis spend.
+func (g *SummaryGenerator) WithUsage(source billing.ModelUsageSource) *SummaryGenerator {
 	if g == nil {
 		return nil
 	}
 	copied := *g
 	copied.usageSource = source
-	copied.keySlot = keySlot
 	return &copied
 }
 
@@ -188,7 +186,6 @@ func (g *SummaryGenerator) Draft(ctx context.Context, orgID string, projectID, c
 		Stream:                    false,
 		UsageSource:               g.usageSource,
 		KeyType:                   openrouter.KeyTypeInternal,
-		KeySlot:                   g.keySlot,
 		UserID:                    "",
 		ExternalUserID:            "",
 		UserEmail:                 "",
