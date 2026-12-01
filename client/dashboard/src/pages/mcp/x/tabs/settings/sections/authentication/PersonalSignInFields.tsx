@@ -7,13 +7,13 @@ import { IssuerLogo, RadioRows } from "@/lib/remote-identity";
 import { useAllAuthClients } from "@/lib/useAllAuthClients";
 import { useRoutes } from "@/routes";
 import { Check, Loader2 } from "lucide-react";
+import { useMemo } from "react";
 import { Link } from "react-router";
 import { AuthorizationServerSelect } from "./AuthorizationServerSelect";
 import { ClientTypeFields, OverridesFields } from "./IssuerFormFields";
 import { TUNNELED_DCR_PERMISSION_MESSAGE } from "./issuerFormUtils";
-import { middleTruncate } from "./middleTruncate";
 import { StartingClientFields } from "./StartingClientFields";
-import { startingSignInRow, usedOnLabel } from "./startingSignInRow";
+import { startingSignInRows } from "./startingSignInRow";
 import type {
   DetectedSignIn,
   PersonalSignInDraft,
@@ -28,8 +28,11 @@ const NO_EXCLUDED_ISSUERS: ReadonlySet<string> = new Set();
  */
 export function PersonalSignInFields({
   draft,
+  projectId,
 }: {
   draft: PersonalSignInDraft;
+  /** The server's project: its servers are named in "Used on". */
+  projectId: string;
 }): JSX.Element {
   const routes = useRoutes();
   const f = draft.fields;
@@ -39,12 +42,27 @@ export function PersonalSignInFields({
     detected.inUse;
   const { signIns } = f;
   const credentials = useAllAuthClients();
-  const rowOf = (choice: (typeof f.templates)[number]) =>
-    startingSignInRow(choice, credentials.data ?? []);
+  const loadedCredentials = credentials.isSuccess
+    ? credentials.data
+    : undefined;
+  const templates = f.templates;
+  // The list is rebuilt each render; the rows only when what they show does.
+  const templatesKey = templates
+    .map(
+      ({ registration, label }) =>
+        `${registration.id}|${registration.clientId}|${registration.displayName ?? ""}|${label}`,
+    )
+    .join("\n");
+  const rows = useMemo(
+    () => startingSignInRows(templates, loadedCredentials, projectId),
+    // templatesKey stands for templates, which is a new array every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [templatesKey, loadedCredentials, projectId],
+  );
   const picked = f.templates.find(
     (choice) => choice.registration.id === f.templateId,
   );
-  const pickedRow = picked ? rowOf(picked) : undefined;
+  const pickedRow = picked ? rows.get(picked.registration.id) : undefined;
 
   let existingBody: JSX.Element;
   if (signIns.isLoading) {
@@ -71,31 +89,34 @@ export function PersonalSignInFields({
     existingBody = (
       <Combobox
         id="credential-starting-sign-in"
-        items={f.templates.map((choice) => {
-          const row = rowOf(choice);
+        items={f.templates.flatMap((choice) => {
+          const row = rows.get(choice.registration.id);
+          if (!row) return [];
           return {
             value: choice.registration.id,
             label: row.title,
             description: (
               <>
-                <span className="block truncate">
-                  {usedOnLabel(row.servers)}
+                {row.usedOn ? (
+                  <span className="block truncate" title={row.usedOn.full}>
+                    {row.usedOn.label}
+                  </span>
+                ) : null}
+                <span
+                  aria-hidden="true"
+                  className="block truncate font-mono"
+                  title={row.clientId}
+                >
+                  {row.shownClientId}
                 </span>
-                <span className="block font-mono" title={row.clientId}>
-                  {middleTruncate(row.clientId, 48)}
-                </span>
+                <span className="sr-only">{row.clientId}</span>
               </>
             ),
-            keywords: [
-              ...row.servers,
-              row.providerName,
-              row.clientId,
-              choice.description,
-            ],
+            keywords: [...row.keywords, choice.description],
             icon: (
               <IssuerLogo
                 logoAssetId={choice.issuer?.logoAssetId}
-                name={row.providerName}
+                name={choice.label}
                 size="sm"
               />
             ),
@@ -112,13 +133,15 @@ export function PersonalSignInFields({
           <span className="flex min-w-0 items-center gap-2">
             <IssuerLogo
               logoAssetId={picked.issuer?.logoAssetId}
-              name={pickedRow.providerName}
+              name={picked.label}
               size="sm"
             />
             <span className="truncate">{pickedRow.title}</span>
-            <span className="text-muted-foreground truncate font-normal">
-              {usedOnLabel(pickedRow.servers)}
-            </span>
+            {pickedRow.usedOn ? (
+              <span className="text-muted-foreground truncate font-normal">
+                {pickedRow.usedOn.label}
+              </span>
+            ) : null}
           </span>
         ) : (
           "Choose a sign-in"
@@ -151,7 +174,7 @@ export function PersonalSignInFields({
             value: "existing",
             title: "New from existing",
             description:
-              "Copy a working sign-in, including its authorization server. You can change its scopes.",
+              "Copy a stored sign-in and its authorization server. You can change its scopes.",
           },
         ]}
       />

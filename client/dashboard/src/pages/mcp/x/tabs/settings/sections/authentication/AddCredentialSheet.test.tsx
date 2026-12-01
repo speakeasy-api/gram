@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   issuersFailed: false,
   authorizationServers: undefined as string[] | undefined,
   extraRegistrations: [] as string[],
+  credentialsState: "ok" as "ok" | "pending" | "failed",
   discover: vi.fn(),
   getIssuer: vi.fn(),
   fetchMetadata: vi.fn(),
@@ -51,12 +52,16 @@ vi.mock("@/contexts/Sdk", () => ({
     },
     authClients: {
       list: () =>
-        Promise.resolve(
-          (async function* () {
-            for (const page of mocks.clientPages)
-              yield { result: { items: page } };
-          })(),
-        ),
+        mocks.credentialsState === "pending"
+          ? new Promise(() => undefined)
+          : mocks.credentialsState === "failed"
+            ? Promise.reject(new Error("forbidden"))
+            : Promise.resolve(
+                (async function* () {
+                  for (const page of mocks.clientPages)
+                    yield { result: { items: page } };
+                })(),
+              ),
     },
   }),
 }));
@@ -168,7 +173,9 @@ function client(overrides: Record<string, unknown>) {
 }
 
 function renderSheet(tunneled = false) {
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
@@ -197,6 +204,7 @@ afterEach(() => {
   mocks.issuersFailed = false;
   mocks.authorizationServers = undefined;
   mocks.extraRegistrations = [];
+  mocks.credentialsState = "ok";
   mocks.pickableIssuers = [];
 });
 
@@ -440,7 +448,7 @@ describe("AddCredentialSheet", () => {
       fireEvent.click(picker());
     };
 
-    it("offers the upstream's authorization server, by name", () => {
+    it("offers the upstream's authorization server, by name", async () => {
       signInMocks();
       mocks.authorizationServers = ["https://mcp.linear.app"];
       renderSheet();
@@ -449,8 +457,8 @@ describe("AddCredentialSheet", () => {
       expect(screen.getByRole("option", { name: /Linear/ })).toBeTruthy();
       expect(screen.queryByRole("option", { name: /Notion/ })).toBeNull();
       // The client ID is secondary text, never the name.
-      expect(screen.getByText("01a1a312")).toBeTruthy();
-      expect(screen.getByText("Not used on any server")).toBeTruthy();
+      expect(screen.getByTitle("01a1a312")).toBeTruthy();
+      expect(await screen.findByText("Not used on any server")).toBeTruthy();
     });
 
     it("keeps the other sign-ins one click away", () => {
@@ -712,8 +720,8 @@ describe("AddCredentialSheet", () => {
       renderSheet();
       openPicker();
 
-      expect(screen.getByText("01a1a312")).toBeTruthy();
-      expect(screen.getByText("second")).toBeTruthy();
+      expect(screen.getByTitle("01a1a312")).toBeTruthy();
+      expect(screen.getByTitle("second")).toBeTruthy();
     });
 
     describe("copies of one client on different servers", () => {
@@ -735,7 +743,7 @@ describe("AddCredentialSheet", () => {
           },
           ...mocks.extraRegistrations.map((id) => ({
             id,
-            clientId: id,
+            clientId: `${id}-client`,
             credentialOwner: "subject",
             remoteSessionIssuerId: "linear",
           })),
@@ -795,25 +803,72 @@ describe("AddCredentialSheet", () => {
       });
 
       // The list offers search once it holds more than four sign-ins.
-      it.each([
-        ["a server name", "Drive"],
-        ["a client ID", "shared-app"],
-        ["the provider name", "Linear"],
-      ])("finds a sign-in by %s", async (_name, search) => {
+      const search = async (text: string) => {
         mocks.extraRegistrations = ["extra-1", "extra-2"];
         copies();
         await screen.findByRole("option", { name: /Drive accounts/ });
         fireEvent.change(screen.getByPlaceholderText("Search sign-ins…"), {
-          target: { value: search },
+          target: { value: text },
         });
+      };
+
+      it("finds a sign-in by its credential's name", async () => {
+        await search("Drive");
         expect(
           screen.getByRole("option", { name: /Drive accounts/ }),
         ).toBeTruthy();
-        if (search === "Drive") {
-          expect(
-            screen.queryByRole("option", { name: /Calendar accounts/ }),
-          ).toBeNull();
-        }
+        expect(
+          screen.queryByRole("option", { name: /Calendar accounts/ }),
+        ).toBeNull();
+        expect(screen.getAllByRole("option")).toHaveLength(1);
+      });
+
+      it("finds a sign-in by its client ID", async () => {
+        await search("extra-2-client");
+        expect(screen.getAllByRole("option")).toHaveLength(1);
+        expect(screen.getAllByText("extra-2-client").length).toBeGreaterThan(0);
+      });
+
+      it.each(["pending", "failed"] as const)(
+        "claims nothing about servers while credentials are %s",
+        async (state) => {
+          mocks.credentialsState = state;
+          copies();
+          const options = await screen.findAllByRole("option");
+          expect(options.length).toBeGreaterThan(0);
+          expect(screen.queryByText(/Used on/)).toBeNull();
+          expect(screen.queryByText(/Not used on any server/)).toBeNull();
+          // Picking still works.
+          fireEvent.click(options[0]!);
+          expect(picker().textContent).toContain("Linear");
+        },
+      );
+
+      it("falls back to the sign-in's own name, then the authorization server", async () => {
+        mocks.extraRegistrations = [];
+        signInMocks();
+        mocks.registrations = [
+          {
+            id: "named",
+            clientId: "named-client",
+            displayName: "Support team sign-in",
+            credentialOwner: "subject",
+            remoteSessionIssuerId: "linear",
+          },
+          {
+            id: "unnamed",
+            clientId: "unnamed-client",
+            credentialOwner: "subject",
+            remoteSessionIssuerId: "linear",
+          },
+        ];
+        mocks.authorizationServers = ["https://mcp.linear.app"];
+        renderSheet();
+        openPicker();
+        expect(
+          await screen.findByRole("option", { name: /^Support team sign-in/ }),
+        ).toBeTruthy();
+        expect(screen.getByRole("option", { name: /^Linear/ })).toBeTruthy();
       });
     });
   });
@@ -896,7 +951,7 @@ describe("AddCredentialSheet", () => {
       );
       expect(
         screen.getByText(
-          "Copy a working sign-in, including its authorization server. You can change its scopes.",
+          "Copy a stored sign-in and its authorization server. You can change its scopes.",
         ),
       ).toBeTruthy();
       fireEvent.click(

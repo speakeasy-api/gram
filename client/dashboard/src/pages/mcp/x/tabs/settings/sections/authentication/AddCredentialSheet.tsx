@@ -423,7 +423,7 @@ export function AddCredentialSheet({
               </div>
 
               {choice === "remote_session" ? (
-                <PersonalSignInFields draft={personal} />
+                <PersonalSignInFields draft={personal} projectId={projectId} />
               ) : owner ? (
                 <div className="space-y-2">
                   <Label htmlFor="credential-registration">

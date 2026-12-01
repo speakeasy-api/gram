@@ -1,53 +1,122 @@
 import { serverLabel } from "@/lib/auth-clients";
+import { remoteSessionClientShortId } from "@/pages/remote-identity-providers/clientDisplay";
 import type { AuthClient } from "@gram/client/models/components/authclient.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
-import type { RemoteSessionIssuer } from "@gram/client/models/components/remotesessionissuer.js";
-import { readableProviderName } from "./providerName";
+import { middleTruncate } from "./middleTruncate";
 
 /** How a stored sign-in reads in "Start from": which one it is, and where. */
 export type StartingSignInRow = {
-  /** The credential's own name, else the provider's. */
   title: string;
-  providerName: string;
-  /** The servers whose credentials use this sign-in. */
-  servers: string[];
+  /** Unknown until the credentials load, so nothing is claimed before. */
+  usedOn: { label: string; full: string } | null;
+  /** The client ID as shown, shortened so the part that differs stays. */
+  shownClientId: string;
   clientId: string;
+  keywords: string[];
 };
 
-const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
+type Choice = { registration: RemoteSessionClient; label: string };
 
-export function startingSignInRow(
-  choice: {
-    registration: RemoteSessionClient;
-    issuer: RemoteSessionIssuer | undefined;
-    label: string;
-  },
-  credentials: AuthClient[],
-): StartingSignInRow {
-  const owners = credentials.filter(
-    (credential) => credential.remoteSessionClientId === choice.registration.id,
-  );
-  const servers = new Map<string, string>();
-  for (const credential of owners) {
-    for (const server of credential.servers) {
-      servers.set(server.id, serverLabel(server));
+const SHOWN_SERVERS = 2;
+/** "A", "A and B", "A, B and C". */
+function joinList(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/**
+ * Names this project's servers, at most two, and counts the rest. Servers in
+ * other projects are only counted: their names mean nothing here.
+ */
+function usedOn(
+  owners: AuthClient[],
+  projectId: string,
+): StartingSignInRow["usedOn"] {
+  const here = new Set<string>();
+  const elsewhere = new Set<string>();
+  for (const owner of owners) {
+    for (const server of owner.servers) {
+      if (server.projectId === projectId) here.add(serverLabel(server));
+      else elsewhere.add(server.id);
     }
   }
-  const providerName = choice.issuer
-    ? readableProviderName(choice.issuer)
-    : choice.label;
+  if (here.size === 0 && elsewhere.size === 0) {
+    return { label: "Not used on any server", full: "" };
+  }
+  const names = [...here].sort((a, b) => a.localeCompare(b));
+  const others =
+    elsewhere.size > 0
+      ? [
+          plural(
+            elsewhere.size,
+            "server in another project",
+            "servers in other projects",
+          ),
+        ]
+      : [];
+  const parts = [
+    ...names.slice(0, SHOWN_SERVERS),
+    ...(names.length > SHOWN_SERVERS
+      ? [`${names.length - SHOWN_SERVERS} more`]
+      : []),
+    ...others,
+  ];
   return {
-    title:
-      owners.find((owner) => owner.name.trim())?.name.trim() ?? providerName,
-    providerName,
-    servers: [...servers.values()],
-    clientId: choice.registration.clientId,
+    label: `Used on ${joinList(parts)}`,
+    full: joinList([...names, ...others]),
   };
 }
 
-/** "Used on Calendar and Drive", or that no server uses it. */
-export function usedOnLabel(servers: string[]): string {
-  return servers.length === 0
-    ? "Not used on any server"
-    : `Used on ${listFormat.format(servers)}`;
+/**
+ * One row per stored sign-in. Titled by the credential that holds it (one on
+ * a server in this project first, then by name), else the sign-in's own name,
+ * else the authorization server as the list always showed it.
+ * `credentials` is undefined until they load.
+ */
+export function startingSignInRows(
+  choices: Choice[],
+  credentials: AuthClient[] | undefined,
+  projectId: string,
+): Map<string, StartingSignInRow> {
+  const rows = new Map<string, StartingSignInRow>();
+  for (const { registration, label } of choices) {
+    const owners = (credentials ?? []).filter(
+      (credential) => credential.remoteSessionClientId === registration.id,
+    );
+    const inProject = (credential: AuthClient) =>
+      credential.servers.some((server) => server.projectId === projectId)
+        ? 0
+        : 1;
+    const named = owners
+      .filter((owner) => owner.name.trim())
+      .sort(
+        (a, b) => inProject(a) - inProject(b) || a.name.localeCompare(b.name),
+      );
+    const title =
+      named[0]?.name.trim() || registration.displayName?.trim() || label;
+    const row = usedOn(owners, projectId);
+    const hosted = !!registration.clientIdMetadataUri;
+    rows.set(registration.id, {
+      title,
+      usedOn: credentials ? row : null,
+      shownClientId: hosted
+        ? remoteSessionClientShortId(registration)
+        : middleTruncate(registration.clientId, 48),
+      clientId: hosted
+        ? remoteSessionClientShortId(registration)
+        : registration.clientId,
+      keywords: [
+        ...owners.map((owner) => owner.name),
+        registration.displayName ?? "",
+        label,
+        registration.clientId,
+        ...(credentials && row ? [row.full] : []),
+      ].filter(Boolean),
+    });
+  }
+  return rows;
 }
