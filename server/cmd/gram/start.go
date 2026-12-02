@@ -939,7 +939,7 @@ func newStartCommand() *cli.Command {
 			if c.String("environment") == "local" {
 				openRouter = openrouter.NewDevelopment(c.String("openrouter-dev-key"))
 			} else {
-				openRouterFederation, err := newOpenRouterFederation(c, guardianPolicy, orEndpoints)
+				openRouterFederation, err := newOpenRouterFederation(c, logger, guardianPolicy, orEndpoints)
 				if err != nil {
 					return err
 				}

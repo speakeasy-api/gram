@@ -944,9 +944,9 @@ func newAdminWorkOSOrganizationCreator(ctx context.Context, logger *slog.Logger,
 }
 
 // newAdminOpenRouter builds the OpenRouter client used for live key usage and
-// trial re-arm operations. It degrades rather than refusing to boot, because
-// other admin endpoints work without OpenRouter; the unavailable case is logged
-// at Error on startup.
+// trial re-arm operations. A missing credential degrades rather than refusing
+// to boot, because other admin endpoints work without OpenRouter; that case is
+// logged at Error on startup. A misconfigured federation is an error.
 //
 // The nil arguments are a billing tracker and a key refresher, neither reached.
 func newAdminOpenRouter(
@@ -959,28 +959,29 @@ func newAdminOpenRouter(
 	orgEncryption orgEncryptionDeps,
 	c *cli.Context,
 	staffOrg staff.Organization,
-) admin.AdminOpenRouter {
+) (admin.AdminOpenRouter, error) {
 	env := c.String("environment")
 	if env == "local" {
-		return openrouter.NewDevelopment(c.String("openrouter-dev-key"))
+		return openrouter.NewDevelopment(c.String("openrouter-dev-key")), nil
 	}
 
 	provisioningKey := c.String("openrouter-provisioning-key")
 	if provisioningKey == "" {
 		logger.ErrorContext(ctx, "admin OpenRouter operations are unavailable: no provisioning key configured")
-		return admin.TrialKeysUnavailable{}
+		return admin.TrialKeysUnavailable{}, nil
 	}
 
 	encryptionClient, err := encryption.New(c.String("encryption-key"))
 	if err != nil {
 		logger.ErrorContext(ctx, "admin OpenRouter operations are unavailable: no usable encryption key configured", attr.SlogError(err))
-		return admin.TrialKeysUnavailable{}
+		return admin.TrialKeysUnavailable{}, nil
 	}
 
-	openRouterFederation, err := newOpenRouterFederation(c, guardianPolicy, openrouter.EndpointsFor(PullPartition(ctx)))
+	openRouterFederation, err := newOpenRouterFederation(c, logger, guardianPolicy, openrouter.EndpointsFor(PullPartition(ctx)))
 	if err != nil {
-		logger.ErrorContext(ctx, "admin OpenRouter operations are unavailable: OpenRouter federation is misconfigured", attr.SlogError(err))
-		return admin.TrialKeysUnavailable{}
+		// A misconfigured federation is a deploy error, as it is for every
+		// other process: refuse to start rather than look healthy.
+		return nil, err
 	}
 
 	return openrouter.New(
@@ -997,7 +998,7 @@ func newAdminOpenRouter(
 		staffOrg,
 		openrouter.WithAIProviderKeys(orgEncryption.AIProviderKeys(logger, encryptionClient)),
 		openRouterFederation,
-	)
+	), nil
 }
 
 func newWorkOSClient(guardianPolicy *guardian.Policy, c *cli.Context) (client *workos.Client, workosAvailable bool, err error) {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -188,4 +189,38 @@ func TestGetCreditsUsed_ManagementReadIdentityReadsUsageByHash(t *testing.T) {
 	defer mu.Unlock()
 	require.Equal(t, []string{"/v1/keys/hash-1"}, paths)
 	require.Equal(t, []string{"Bearer access-policy-management"}, bearers)
+}
+
+func TestGetDailySpend_CredentialFailureSkipsTheFallback(t *testing.T) {
+	t.Parallel()
+
+	var spendRequests atomic.Int64
+	client := newSpendTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		spendRequests.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+
+	var exchanges atomic.Int64
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		exchanges.Add(1)
+		http.Error(w, `{"error":"temporarily_unavailable"}`, http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(tokenServer.Close)
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte("subject.jwt.test"), 0o600))
+	source, err := federation.New(tokenServer.Client(), federation.Config{
+		InferenceTokenURL:  tokenServer.URL,
+		ManagementTokenURL: tokenServer.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{ManagementRead: "policy-management"},
+		Logger:             nil,
+	}, time.Now)
+	require.NoError(t, err)
+	WithFederation(source)(client)
+
+	start := time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC)
+	_, err = client.GetDailySpend(t.Context(), testSpendKeyHash, start, start.AddDate(0, 0, 4))
+	require.Error(t, err)
+	require.EqualValues(t, 1, exchanges.Load(), "the credential is requested once")
+	require.Zero(t, spendRequests.Load(), "no spend request is sent without a credential")
 }

@@ -1,6 +1,7 @@
 package federation_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -343,16 +344,48 @@ func TestSource_MalformedResponsesAreRejected(t *testing.T) {
 	}
 }
 
-func TestSource_MissingSubjectTokenFileFailsTheExchange(t *testing.T) {
+func TestNew_MissingOrBlankSubjectTokenFileIsAnError(t *testing.T) {
 	t.Parallel()
 
-	source, err := federation.New(http.DefaultClient, federation.Config{
+	_, err := federation.New(http.DefaultClient, federation.Config{
 		InferenceTokenURL:  "",
 		ManagementTokenURL: "",
 		SubjectTokenFile:   filepath.Join(t.TempDir(), "absent"),
 		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
+		Logger:             nil,
+	}, time.Now)
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	blank := filepath.Join(t.TempDir(), "token")
+	writeSubjectToken(t, blank, "  \n")
+	_, err = federation.New(http.DefaultClient, federation.Config{
+		InferenceTokenURL:  "",
+		ManagementTokenURL: "",
+		SubjectTokenFile:   blank,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
+		Logger:             nil,
+	}, time.Now)
+	require.Error(t, err)
+}
+
+func TestSource_TokenFileRemovedAfterStartupFailsTheExchange(t *testing.T) {
+	t.Parallel()
+
+	endpoint := &tokenEndpoint{expiresIn: 900}
+	server := httptest.NewServer(endpoint)
+	t.Cleanup(server.Close)
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	writeSubjectToken(t, tokenFile, "subject.jwt.one")
+
+	source, err := federation.New(server.Client(), federation.Config{
+		InferenceTokenURL:  server.URL,
+		ManagementTokenURL: server.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
+		Logger:             nil,
 	}, time.Now)
 	require.NoError(t, err)
+	require.NoError(t, os.Remove(tokenFile))
 
 	_, err = source.Token(t.Context(), federation.IdentityInference)
 	require.ErrorIs(t, err, os.ErrNotExist)
@@ -419,13 +452,16 @@ func TestSource_IdentitiesExchangeOnTheirOwnHost(t *testing.T) {
 func TestNew_InvalidTokenURLIsAnError(t *testing.T) {
 	t.Parallel()
 
-	_, err := federation.New(http.DefaultClient, federation.Config{
-		InferenceTokenURL:  "not a url",
-		ManagementTokenURL: "",
-		SubjectTokenFile:   "",
-		PolicyIDs:          federation.PolicyIDs{},
-	}, time.Now)
-	require.Error(t, err)
+	for _, tokenURL := range []string{"not a url", "/api/v1/oauth/token", "ftp://openrouter.ai/api/v1/oauth/token", "https:///api/v1/oauth/token"} {
+		_, err := federation.New(http.DefaultClient, federation.Config{
+			InferenceTokenURL:  tokenURL,
+			ManagementTokenURL: "",
+			SubjectTokenFile:   "",
+			PolicyIDs:          federation.PolicyIDs{},
+			Logger:             nil,
+		}, time.Now)
+		require.Error(t, err, tokenURL)
+	}
 }
 
 func TestTokenURLFor(t *testing.T) {
@@ -433,4 +469,118 @@ func TestTokenURLFor(t *testing.T) {
 
 	require.Equal(t, federation.TokenURL, federation.TokenURLFor("https://openrouter.ai/api"))
 	require.Equal(t, "https://eu.openrouter.ai/api/v1/oauth/token", federation.TokenURLFor("https://eu.openrouter.ai/api/"))
+}
+
+// gatedEndpoint is a token endpoint whose responses wait on release and
+// whose status code can be switched to fail.
+type gatedEndpoint struct {
+	tokenEndpoint
+	started chan struct{}
+	release chan struct{}
+	failing atomic.Bool
+	calls   atomic.Int64
+}
+
+func (e *gatedEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	e.calls.Add(1)
+	select {
+	case e.started <- struct{}{}:
+	default:
+	}
+	<-e.release
+	if e.failing.Load() {
+		http.Error(w, `{"error":"temporarily_unavailable"}`, http.StatusServiceUnavailable)
+		return
+	}
+	e.tokenEndpoint.ServeHTTP(w, r)
+}
+
+func newGatedSource(t *testing.T, now func() time.Time) (*federation.Source, *gatedEndpoint) {
+	t.Helper()
+
+	endpoint := &gatedEndpoint{tokenEndpoint: tokenEndpoint{expiresIn: 900}, started: make(chan struct{}, 1), release: make(chan struct{})}
+	server := httptest.NewServer(endpoint)
+	t.Cleanup(server.Close)
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	writeSubjectToken(t, tokenFile, "subject.jwt.one")
+
+	source, err := federation.New(server.Client(), federation.Config{
+		InferenceTokenURL:  server.URL,
+		ManagementTokenURL: server.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
+		Logger:             nil,
+	}, now)
+	require.NoError(t, err)
+	return source, endpoint
+}
+
+func TestSource_WaiterHonorsItsDeadline(t *testing.T) {
+	t.Parallel()
+
+	source, endpoint := newGatedSource(t, time.Now)
+	defer close(endpoint.release)
+
+	go func() { _, _ = source.Token(context.Background(), federation.IdentityInference) }()
+	<-endpoint.started
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	_, err := source.Token(ctx, federation.IdentityInference)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.EqualValues(t, 1, endpoint.calls.Load(), "the waiter joined the exchange in flight")
+}
+
+func TestSource_FailedExchangeIsSharedAndBackedOff(t *testing.T) {
+	t.Parallel()
+
+	clk := &clock{mu: sync.Mutex{}, now: time.Now()}
+	source, endpoint := newGatedSource(t, clk.Now)
+	endpoint.failing.Store(true)
+	close(endpoint.release)
+
+	var wg sync.WaitGroup
+	errs := make([]error, 5)
+	for i := range errs {
+		wg.Go(func() { _, errs[i] = source.Token(t.Context(), federation.IdentityInference) })
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.Error(t, err)
+	}
+	afterBurst := endpoint.calls.Load()
+	require.LessOrEqual(t, afterBurst, int64(len(errs)))
+
+	_, err := source.Token(t.Context(), federation.IdentityInference)
+	require.Error(t, err)
+	require.Equal(t, afterBurst, endpoint.calls.Load(), "a recent failure is reused instead of exchanging again")
+
+	clk.Advance(6 * time.Second)
+	endpoint.failing.Store(false)
+	token, err := source.Token(t.Context(), federation.IdentityInference)
+	require.NoError(t, err)
+	require.NotEmpty(t, token)
+}
+
+func TestSource_ServesValidCachedTokenWhenRefreshFails(t *testing.T) {
+	t.Parallel()
+
+	clk := &clock{mu: sync.Mutex{}, now: time.Now()}
+	source, endpoint := newGatedSource(t, clk.Now)
+	close(endpoint.release)
+
+	first, err := source.Token(t.Context(), federation.IdentityInference)
+	require.NoError(t, err)
+
+	// Past the refresh margin but before expiry.
+	clk.Advance(14*time.Minute + 30*time.Second)
+	endpoint.failing.Store(true)
+	token, err := source.Token(t.Context(), federation.IdentityInference)
+	require.NoError(t, err)
+	require.Equal(t, first, token)
+
+	// Past expiry, the failure surfaces.
+	clk.Advance(time.Minute)
+	_, err = source.Token(t.Context(), federation.IdentityInference)
+	require.Error(t, err)
 }

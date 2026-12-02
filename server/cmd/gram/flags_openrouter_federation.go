@@ -2,6 +2,8 @@ package gram
 
 import (
 	"fmt"
+	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/urfave/cli/v2"
@@ -55,9 +57,14 @@ func openRouterFederationFlags() []cli.Flag {
 // identities on the partition's inference host, so a regional partition
 // obtains its tokens in-region, and the management identity on the
 // management host.
-func newOpenRouterFederation(c *cli.Context, guardianPolicy *guardian.Policy, endpoints openrouter.Endpoints) (openrouter.Option, error) {
+func newOpenRouterFederation(c *cli.Context, logger *slog.Logger, guardianPolicy *guardian.Policy, endpoints openrouter.Endpoints) (openrouter.Option, error) {
 	source, err := federation.New(
-		guardianPolicy.PooledClient(guardian.WithDefaultRetryConfig()),
+		// The request body carries the workload's identity token, so the
+		// exchange is never followed to another location; a redirect is
+		// returned as is and rejected as a non-200 response.
+		guardianPolicy.PooledClient(guardian.WithDefaultRetryConfig(), guardian.WithCheckRedirect(func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		})),
 		federation.Config{
 			InferenceTokenURL:  federation.TokenURLFor(endpoints.Inference),
 			ManagementTokenURL: federation.TokenURLFor(endpoints.Management),
@@ -67,6 +74,7 @@ func newOpenRouterFederation(c *cli.Context, guardianPolicy *guardian.Policy, en
 				InferenceInternal: c.String(openRouterFederationInternalPolicyFlag),
 				ManagementRead:    c.String(openRouterFederationManagementReadPolicyID),
 			},
+			Logger: logger,
 		},
 		time.Now,
 	)

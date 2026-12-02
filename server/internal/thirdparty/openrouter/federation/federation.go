@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
@@ -54,6 +56,12 @@ const (
 	// when it reaches OpenRouter, so the margin covers connection setup and
 	// retries. OpenRouter access tokens live for at most 15 minutes.
 	maxRefreshMargin = time.Minute
+
+	// failureBackoff is how long a failed exchange is reused for an identity
+	// before another is attempted. Callers that arrive while the token
+	// endpoint is failing get the failure, or a still-valid cached token,
+	// without each presenting the subject token again.
+	failureBackoff = 5 * time.Second
 
 	// maxResponseBytes bounds a token endpoint response. An access token is a
 	// JWT of a few kilobytes; 64 KiB is far above any valid response.
@@ -109,6 +117,10 @@ type Config struct {
 	// PolicyIDs names the federation policy for each identity this workload
 	// performs.
 	PolicyIDs PolicyIDs
+
+	// Logger receives a warning whenever a cached token is served because
+	// its refresh failed. Nil discards it.
+	Logger *slog.Logger
 }
 
 // PolicyIDs holds the id of the OpenRouter federation policy for each
@@ -130,6 +142,7 @@ type Source struct {
 	client           Doer
 	subjectTokenFile string
 	now              func() time.Time
+	logger           *slog.Logger
 
 	// identities holds one entry per configured identity. The map is
 	// immutable after New, so reads need no lock.
@@ -145,16 +158,36 @@ type identityState struct {
 	// tokenURL is the token exchange endpoint this identity exchanges at.
 	tokenURL string
 
-	// mu serializes exchanges, so concurrent callers that find the token
-	// stale share a single exchange instead of each presenting the subject
-	// token.
+	// mu guards the fields below. It is never held across an exchange.
 	mu sync.Mutex
 
 	// token is the cached access token, empty before the first exchange.
 	token string
 
-	// refreshAt is when token stops being handed out.
+	// refreshAt is when a fresh token is sought; until then token is handed
+	// out without one.
 	refreshAt time.Time
+
+	// expiresAt is when token stops being accepted. Between refreshAt and
+	// expiresAt it is still served if a refresh fails.
+	expiresAt time.Time
+
+	// inflight is the exchange in progress, shared by every caller that
+	// needs a fresh token while it runs. Nil when none is.
+	inflight *exchangeCall
+
+	// failure is the most recent failed exchange, reused until failedUntil
+	// instead of starting another.
+	failure     error
+	failedUntil time.Time
+}
+
+// exchangeCall is one exchange shared by every caller waiting on it. done is
+// closed once token or err is set.
+type exchangeCall struct {
+	done  chan struct{}
+	token string
+	err   error
 }
 
 // Disabled returns a Source with no configured identity. Every Token call
@@ -164,13 +197,17 @@ func Disabled() *Source {
 		client:           http.DefaultClient,
 		subjectTokenFile: "",
 		now:              time.Now,
+		logger:           discardLogger(),
 		identities:       make(map[Identity]*identityState),
 	}
 }
 
 // New returns a Source for the identities named in cfg. A Config without any
 // policy id yields a Source equivalent to Disabled. Configuring a policy
-// without a subject token file is an error: the exchange could never succeed.
+// without a readable, nonblank subject token file is an error: the exchange
+// could never succeed, and failing here stops a process with a missing token
+// mount from starting. The file is still read again on every exchange, so
+// rotation is picked up.
 func New(client Doer, cfg Config, now func() time.Time) (*Source, error) {
 	inferenceTokenURL, err := tokenURLOrDefault(cfg.InferenceTokenURL)
 	if err != nil {
@@ -188,35 +225,58 @@ func New(client Doer, cfg Config, now func() time.Time) (*Source, error) {
 			return
 		}
 
-		identities[identity] = &identityState{policyID: policyID, tokenURL: tokenURL, mu: sync.Mutex{}, token: "", refreshAt: time.Time{}}
+		identities[identity] = &identityState{policyID: policyID, tokenURL: tokenURL, mu: sync.Mutex{}, token: "", refreshAt: time.Time{}, expiresAt: time.Time{}, inflight: nil, failure: nil, failedUntil: time.Time{}}
 	}
 	configure(IdentityInference, cfg.PolicyIDs.Inference, inferenceTokenURL)
 	configure(IdentityInferenceInternal, cfg.PolicyIDs.InferenceInternal, inferenceTokenURL)
 	configure(IdentityManagementRead, cfg.PolicyIDs.ManagementRead, managementTokenURL)
 
-	if len(identities) > 0 && cfg.SubjectTokenFile == "" {
-		return nil, errors.New("openrouter federation: a federation policy is configured without a subject token file")
+	if len(identities) > 0 {
+		if cfg.SubjectTokenFile == "" {
+			return nil, errors.New("openrouter federation: a federation policy is configured without a subject token file")
+		}
+		subjectToken, err := os.ReadFile(cfg.SubjectTokenFile)
+		if err != nil {
+			return nil, fmt.Errorf("openrouter federation: read subject token file: %w", err)
+		}
+		if strings.TrimSpace(string(subjectToken)) == "" {
+			return nil, errors.New("openrouter federation: the subject token file is empty")
+		}
+	}
+
+	logger := cfg.Logger
+	if logger == nil {
+		logger = discardLogger()
 	}
 
 	return &Source{
 		client:           client,
 		subjectTokenFile: cfg.SubjectTokenFile,
 		now:              now,
+		logger:           logger,
 		identities:       identities,
 	}, nil
 }
 
 // tokenURLOrDefault returns tokenURL, or TokenURL when it is empty, after
-// checking that it parses as an absolute URL.
+// checking that it is an absolute HTTP(S) URL with a host.
 func tokenURLOrDefault(tokenURL string) (string, error) {
 	if tokenURL == "" {
 		tokenURL = TokenURL
 	}
-	if _, err := url.ParseRequestURI(tokenURL); err != nil {
+	parsed, err := url.ParseRequestURI(tokenURL)
+	if err != nil {
 		return "", fmt.Errorf("parse %q: %w", tokenURL, err)
+	}
+	if (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Hostname() == "" {
+		return "", fmt.Errorf("parse %q: an HTTP(S) URL with a host is required", tokenURL)
 	}
 
 	return tokenURL, nil
+}
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.DiscardHandler)
 }
 
 // Configured reports whether identity has a federation policy.
@@ -229,6 +289,11 @@ func (s *Source) Configured(identity Identity) bool {
 // a short margin, exchanging the subject token when the cached one is absent
 // or about to expire. It fails with ErrNotConfigured when identity has no
 // federation policy.
+//
+// Concurrent callers share one exchange, and each waits only as long as its
+// own ctx allows. A failed exchange is shared too, and reused for
+// failureBackoff. While a refresh fails, a cached token that has not yet
+// expired is served instead of the failure.
 func (s *Source) Token(ctx context.Context, identity Identity) (string, error) {
 	state, ok := s.identities[identity]
 	if !ok {
@@ -236,21 +301,76 @@ func (s *Source) Token(ctx context.Context, identity Identity) (string, error) {
 	}
 
 	state.mu.Lock()
-	defer state.mu.Unlock()
+	now := s.now()
+	if state.token != "" && now.Before(state.refreshAt) {
+		token := state.token
+		state.mu.Unlock()
+		return token, nil
+	}
+	if state.inflight == nil && state.failure != nil && now.Before(state.failedUntil) {
+		token, err := s.fallback(ctx, identity, state, now, state.failure)
+		state.mu.Unlock()
+		return token, err
+	}
+	call := state.inflight
+	if call == nil {
+		call = &exchangeCall{done: make(chan struct{}), token: "", err: nil}
+		state.inflight = call
+		// The exchange outlives any one caller, so it runs detached from
+		// ctx; exchangeTimeout bounds it.
+		go s.runExchange(context.WithoutCancel(ctx), identity, state, call)
+	}
+	state.mu.Unlock()
 
-	if state.token != "" && s.now().Before(state.refreshAt) {
+	select {
+	case <-ctx.Done():
+		return "", fmt.Errorf("wait for OpenRouter %s token: %w", identity, ctx.Err())
+	case <-call.done:
+	}
+
+	if call.err == nil {
+		return call.token, nil
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return s.fallback(ctx, identity, state, s.now(), call.err)
+}
+
+// fallback returns the cached token if it has not expired, logging that a
+// refresh failed, and err otherwise. state.mu must be held.
+func (s *Source) fallback(ctx context.Context, identity Identity, state *identityState, now time.Time, err error) (string, error) {
+	if state.token != "" && now.Before(state.expiresAt) {
+		s.logger.WarnContext(ctx, "serving a cached OpenRouter access token because its refresh failed",
+			attr.SlogOpenRouterFederationIdentity(string(identity)), attr.SlogError(err))
 		return state.token, nil
 	}
+	return "", err
+}
 
+// runExchange performs call's exchange and publishes its result to the state
+// and to every caller waiting on call.
+func (s *Source) runExchange(ctx context.Context, identity Identity, state *identityState, call *exchangeCall) {
 	token, lifetime, err := s.exchange(ctx, state.tokenURL, state.policyID)
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	defer close(call.done)
+
+	state.inflight = nil
+	now := s.now()
 	if err != nil {
-		return "", fmt.Errorf("exchange OpenRouter %s token: %w", identity, err)
+		call.err = fmt.Errorf("exchange OpenRouter %s token: %w", identity, err)
+		state.failure = call.err
+		state.failedUntil = now.Add(failureBackoff)
+		return
 	}
 
+	call.token = token
 	state.token = token
-	state.refreshAt = s.now().Add(lifetime - refreshMargin(lifetime))
-
-	return token, nil
+	state.expiresAt = now.Add(lifetime)
+	state.refreshAt = now.Add(lifetime - refreshMargin(lifetime))
+	state.failure = nil
+	state.failedUntil = time.Time{}
 }
 
 // refreshMargin is how long before expiry a token of the given lifetime is
