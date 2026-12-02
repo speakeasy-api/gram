@@ -16,6 +16,7 @@ import (
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	ragrepo "github.com/speakeasy-api/gram/server/internal/rag/repo"
+	templatesrepo "github.com/speakeasy-api/gram/server/internal/templates/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	openrouterrepo "github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/repo"
@@ -98,6 +99,14 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		Deleted:               false,
 	})
 	createMCPToolset(t, db, organizationID, project.ID, "package", []urn.Tool{packageToolURN})
+	// Prompt tools resolve from the project, so a toolset that pairs a
+	// retired package tool with a live prompt still needs an index.
+	promptToolURN := urn.NewTool(urn.ToolKindPrompt, "templates", "greet")
+	_, err = templatesrepo.New(db).CreateTemplate(ctx, templatesrepo.CreateTemplateParams{
+		ProjectID: project.ID, ToolUrn: promptToolURN, Name: "greet", Prompt: "Hello", Arguments: []byte("{}"), ToolsHint: []string{}, ToolUrnsHint: []string{},
+	})
+	require.NoError(t, err)
+	promptToolset := createMCPToolset(t, db, organizationID, project.ID, "prompt", []urn.Tool{packageToolURN, promptToolURN})
 	createMCPToolset(t, db, organizationID, project.ID, "dangling", []urn.Tool{
 		urn.NewTool(urn.ToolKindHTTP, "test-api", "deleted-tool"),
 	})
@@ -120,6 +129,12 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		ProjectID:      project.ID,
 		ToolsetID:      hostedToolset.ID,
 		ToolsetSlug:    "hosted",
+		ToolsetVersion: 1,
+		DeploymentID:   deploymentID,
+	}, {
+		ProjectID:      project.ID,
+		ToolsetID:      promptToolset.ID,
+		ToolsetSlug:    "prompt",
 		ToolsetVersion: 1,
 		DeploymentID:   deploymentID,
 	}}, targets)
@@ -153,6 +168,17 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		Tags:           []string{},
 	})
 	require.NoError(t, err)
+	_, err = ragrepo.New(db).InsertToolsetEmbedding(ctx, ragrepo.InsertToolsetEmbeddingParams{
+		ProjectID:      project.ID,
+		ToolsetID:      promptToolset.ID,
+		ToolsetVersion: 1,
+		EntryKey:       promptToolURN.String(),
+		EmbeddingModel: "test-model",
+		Embedding1536:  pgvector.NewVector(make([]float32, 1536)),
+		Payload:        []byte(fmt.Sprintf(`{"_gramIndexDeploymentId":%q}`, deploymentID)),
+		Tags:           []string{},
+	})
+	require.NoError(t, err)
 
 	targets, err = activity.Do(ctx, activities.ListToolsetsForIndexingInput{RotationSeed: 2, ScanLimit: 100, ProjectIDs: projectIDs})
 	require.NoError(t, err)
@@ -179,6 +205,12 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		ProjectID:      project.ID,
 		ToolsetID:      hostedToolset.ID,
 		ToolsetSlug:    "hosted",
+		ToolsetVersion: 1,
+		DeploymentID:   newDeploymentID,
+	}, {
+		ProjectID:      project.ID,
+		ToolsetID:      promptToolset.ID,
+		ToolsetSlug:    "prompt",
 		ToolsetVersion: 1,
 		DeploymentID:   newDeploymentID,
 	}}, targets)

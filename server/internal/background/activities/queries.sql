@@ -1266,6 +1266,16 @@ WHERE candidates.indexed IS NULL
             AND definitions.deployment_id = candidates.deployment_id
             AND definitions.deleted IS FALSE
       )
+      -- Prompt tools resolve from the project, not the deployment, so a
+      -- toolset whose only resolvable tools are prompts still needs an index
+      -- for each new deployment.
+      OR EXISTS (
+          SELECT 1
+          FROM prompt_templates templates
+          WHERE templates.project_id = candidates.project_id
+            AND templates.tool_urn = ANY(candidates.tool_urns)
+            AND templates.deleted IS FALSE
+      )
   )
 -- Rotate the bounded scan each tick so already-running permanent-failure
 -- workflows cannot remain at the front and starve the rest of the backlog.
