@@ -39,32 +39,30 @@ export function StartingClientFields({
   }
   const sameRegistration = clientId.trim() === starting.clientId;
   return (
-    <div className="space-y-2">
-      <ClientCredentialsFields
-        showHeading={false}
-        clientId={clientId}
-        clientSecret={clientSecret}
-        tokenEndpointAuthMethod={tokenEndpointAuthMethod}
-        clientSecretLabel="Client secret"
-        clientSecretPlaceholder={
-          sameRegistration
-            ? "Leave blank to copy the stored secret"
-            : "Secret for this client ID"
-        }
-        // The same registration lists the stored client's redirect URI; a
-        // different one registers the URI of a client created now.
-        callbackURL={
-          sameRegistration ? (starting.callbackUrl ?? null) : undefined
-        }
-        onClientIdChange={onClientIdChange}
-        onClientSecretChange={onClientSecretChange}
-        onTokenEndpointAuthMethodChange={onTokenEndpointAuthMethodChange}
-      />
-      <Text muted small className="block">
-        {sameRegistration
+    <ClientCredentialsFields
+      showHeading={false}
+      clientId={clientId}
+      clientSecret={clientSecret}
+      tokenEndpointAuthMethod={tokenEndpointAuthMethod}
+      clientSecretLabel="Client secret"
+      clientSecretPlaceholder={
+        sameRegistration
+          ? "Leave blank to copy the stored secret"
+          : "Secret for this client ID"
+      }
+      clientSecretHint={
+        sameRegistration
           ? "The stored secret is copied on the server when you save and is never shown here. Enter a secret only to use a different one."
-          : "A different client ID is a different registration, so no secret is copied. Enter the secret for this client ID."}
-      </Text>
-    </div>
+          : "A different client ID is a different registration, so no secret is copied. Enter the secret for this client ID."
+      }
+      // The same registration lists the stored client's redirect URI; a
+      // different one registers the URI of a client created now.
+      callbackURL={
+        sameRegistration ? (starting.callbackUrl ?? null) : undefined
+      }
+      onClientIdChange={onClientIdChange}
+      onClientSecretChange={onClientSecretChange}
+      onTokenEndpointAuthMethodChange={onTokenEndpointAuthMethodChange}
+    />
   );
 }

@@ -1,4 +1,6 @@
 import { StatusDot } from "@/components/ui/StatusDot";
+import { apiErrorMessage } from "@/lib/api-error";
+import { memberAddressIssue } from "@/pages/plugins/address-issue";
 import { usePluginWriteAccess } from "@/hooks/usePluginWriteAccess";
 import { usePluginQueryScope } from "@/pages/plugins/usePluginQueryScope";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -25,7 +27,7 @@ import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { HostedServerRef } from "./MCPOverviewTab";
 import { serverMatchesRef } from "./serverMatchesRef";
@@ -98,10 +100,18 @@ function WritablePluginStatusBanner({
     });
   const [selectedPluginIds, setSelectedPluginIds] = useState<string[]>([]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
+  // Held from the first write until the refresh lands, so a second click
+  // can't repeat writes that already committed.
+  const [isSaveInProgress, setIsSaveInProgress] = useState(false);
+  const saveInProgressRef = useRef(false);
 
-  const addServerMutation = useAddPluginServerMutation();
-  const removeServerMutation = useRemovePluginServerMutation();
-  const publishMutation = usePublishPluginsMutation();
+  // handleSave toasts each failure itself, so these opt out of the global
+  // "Request failed" toast.
+  const addServerMutation = useAddPluginServerMutation({ onError: () => {} });
+  const removeServerMutation = useRemovePluginServerMutation({
+    onError: () => {},
+  });
+  const publishMutation = usePublishPluginsMutation({ onError: () => {} });
 
   // Sort+join so the effect only re-fires when membership actually changes,
   // not on every unrelated `data` refetch.
@@ -150,6 +160,7 @@ function WritablePluginStatusBanner({
     selectedPluginIds.some((id) => !memberIdSet.has(id)) ||
     memberPlugins.some((plugin) => !selectedIdSet.has(plugin.id));
   const isSaving =
+    isSaveInProgress ||
     addServerMutation.isPending ||
     removeServerMutation.isPending ||
     publishMutation.isPending;
@@ -168,43 +179,54 @@ function WritablePluginStatusBanner({
       (plugin) => !selectedIdSet.has(plugin.id),
     );
     if (toAdd.length === 0 && toRemove.length === 0) return;
-    try {
-      await Promise.all([
-        ...toAdd.map((pluginId) =>
-          addServerMutation.mutateAsync({
-            security: { sessionHeaderGramSession: "" },
-            request: {
-              addPluginServerForm: {
-                pluginId,
-                ...(server.kind === "toolset"
-                  ? { toolsetId: server.id }
-                  : { mcpServerId: server.id }),
-                policy: "required",
-              },
+    if (saveInProgressRef.current) return;
+    saveInProgressRef.current = true;
+    setIsSaveInProgress(true);
+    // Every write settles before anything else, so the refresh below never
+    // reads a half-applied membership.
+    const writes = await Promise.allSettled([
+      ...toAdd.map((pluginId) =>
+        addServerMutation.mutateAsync({
+          security: { sessionHeaderGramSession: "" },
+          request: {
+            addPluginServerForm: {
+              pluginId,
+              ...(server.kind === "toolset"
+                ? { toolsetId: server.id }
+                : { mcpServerId: server.id }),
+              policy: "required",
             },
-          }),
-        ),
-        ...toRemove.map((plugin) => {
-          const serverId = plugin.servers?.find((s) =>
-            serverMatchesRef(s, server),
-          )?.id;
-          if (!serverId) return Promise.resolve();
-          return removeServerMutation.mutateAsync({
-            security: { sessionHeaderGramSession: "" },
-            request: { id: serverId, pluginId: plugin.id },
-          });
+          },
         }),
-      ]);
+      ),
+      ...toRemove.map((plugin) => {
+        const serverId = plugin.servers?.find((s) =>
+          serverMatchesRef(s, server),
+        )?.id;
+        if (!serverId) return Promise.resolve();
+        return removeServerMutation.mutateAsync({
+          security: { sessionHeaderGramSession: "" },
+          request: { id: serverId, pluginId: plugin.id },
+        });
+      }),
+    ]);
+    const failedWrite = writes.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    try {
+      if (failedWrite) {
+        toast.error(
+          apiErrorMessage(failedWrite.reason) ??
+            "Failed to update plugin membership",
+        );
+        return;
+      }
       const publishResult = await publishMutation.mutateAsync({
         security: { sessionHeaderGramSession: "" },
         request: {
           publishPluginsRequestBody: { githubUsernames: [] },
         },
       });
-      await Promise.all([
-        invalidateAllPlugins(queryClient),
-        invalidateAllPublishStatus(queryClient),
-      ]);
       toast.success(describeSaveResult(toAdd.length, toRemove.length), {
         description: (
           <a
@@ -219,10 +241,19 @@ function WritablePluginStatusBanner({
       });
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Failed to update plugin membership",
+        apiErrorMessage(error) ?? "Failed to update plugin membership",
       );
+    } finally {
+      try {
+        // Membership may have changed even when the publish was refused.
+        await Promise.all([
+          invalidateAllPlugins(queryClient),
+          invalidateAllPublishStatus(queryClient),
+        ]);
+      } finally {
+        saveInProgressRef.current = false;
+        setIsSaveInProgress(false);
+      }
     }
   };
 
@@ -298,8 +329,15 @@ function WritablePluginStatusBanner({
     </Button>
   );
 
-  const statusLabel =
-    isTrulyPublished || marketplaceUnknown
+  // Publishing fails while this server has no usable address.
+  const addressIssue = memberAddressIssue(
+    memberPlugins.flatMap((plugin) => plugin.servers ?? []),
+    (s) => serverMatchesRef(s, server),
+  );
+
+  const statusLabel = addressIssue
+    ? "Can't be published"
+    : isTrulyPublished || marketplaceUnknown
       ? `In ${memberPlugins.length} plugin${memberPlugins.length > 1 ? "s" : ""}`
       : isPublished
         ? "Marketplace needs setup"
@@ -307,19 +345,23 @@ function WritablePluginStatusBanner({
 
   // Plugins are optional, so a server in none is neutral; one in a plugin
   // nobody can install yet is the case worth a warning.
-  const statusTone = isTrulyPublished
-    ? "success"
-    : isPublished && !marketplaceUnknown
-      ? "warning"
-      : "neutral";
+  const statusTone = addressIssue
+    ? "warning"
+    : isTrulyPublished
+      ? "success"
+      : isPublished && !marketplaceUnknown
+        ? "warning"
+        : "neutral";
 
-  const statusHint = isTrulyPublished
-    ? memberPlugins.map((plugin) => plugin.name).join(", ")
-    : marketplaceUnknown
-      ? "Couldn't check whether the marketplace is set up."
-      : isPublished && !marketplaceReady
-        ? "Set up the marketplace on the Plugins page to make it installable."
-        : "Add it to a plugin so your team can install it.";
+  const statusHint = addressIssue
+    ? addressIssue
+    : isTrulyPublished
+      ? memberPlugins.map((plugin) => plugin.name).join(", ")
+      : marketplaceUnknown
+        ? "Couldn't check whether the marketplace is set up."
+        : isPublished && !marketplaceReady
+          ? "Set up the marketplace on the Plugins page to make it installable."
+          : "Add it to a plugin so your team can install it.";
 
   return (
     <SettingsSection>

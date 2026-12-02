@@ -42458,23 +42458,23 @@ paths:
             tags:
                 - hooks
             summary: claude hooks
-            description: Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure.
+            description: 'Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event and runs policy checks only when the request sends `Gram-Project` with either `Gram-Key` or `Authorization: Bearer <device-agent token>`. A request with no credentials, or with an API key that fails to authorize, gets a neutral result and is neither recorded nor checked. A device-agent token that is refused or sent without `Gram-Project`, and an agent key denied its grant, get an error.'
             operationId: hooks#claude
             parameters:
                 - name: Gram-Key
                   in: header
-                  description: Optional API key for plugin-driven attribution.
+                  description: API key with the hooks scope. With `Gram-Project` and no device-agent token, it lets Speakeasy record the event and run policy checks; if it fails to authorize, the request gets a neutral result and is not recorded.
                   allowEmptyValue: true
                   schema:
                     type: string
-                    description: Optional API key for plugin-driven attribution.
+                    description: API key with the hooks scope. With `Gram-Project` and no device-agent token, it lets Speakeasy record the event and run policy checks; if it fails to authorize, the request gets a neutral result and is not recorded.
                 - name: Gram-Project
                   in: header
-                  description: Optional project slug for plugin-driven attribution.
+                  description: Project slug the event belongs to. Speakeasy records the event only when it is sent with `Gram-Key` or a device-agent token; a device-agent token sent without it gets an error.
                   allowEmptyValue: true
                   schema:
                     type: string
-                    description: Optional project slug for plugin-driven attribution.
+                    description: Project slug the event belongs to. Speakeasy records the event only when it is sent with `Gram-Key` or a device-agent token; a device-agent token sent without it gets an error.
                 - name: X-Gram-Hook-Hostname
                   in: header
                   description: Optional endpoint hostname supplied by the Speakeasy hook plugin.
@@ -66097,6 +66097,12 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/Error'
                     description: 'conflict: resource already exists'
+                "412":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'failed_precondition: resource is not in a valid state for this operation'
                 "415":
                     content:
                         application/json:
@@ -66305,6 +66311,12 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/Error'
                     description: 'conflict: resource already exists'
+                "412":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'failed_precondition: resource is not in a valid state for this operation'
                 "415":
                     content:
                         application/json:
@@ -66507,6 +66519,12 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/Error'
                     description: 'conflict: resource already exists'
+                "412":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'failed_precondition: resource is not in a valid state for this operation'
                 "415":
                     content:
                         application/json:
@@ -130373,6 +130391,15 @@ components:
         PluginServer:
             type: object
             properties:
+                address_issue:
+                    type: string
+                    description: Why this server has no usable address, so plugin packages cannot include it. Absent when its address resolves. Set only on plugin reads.
+                    enum:
+                        - private_network_not_set_up
+                        - no_private_endpoint
+                        - no_public_endpoint
+                        - unproxied_requires_public_only
+                        - unknown_network_mode
                 created_at:
                     type: string
                     format: date-time

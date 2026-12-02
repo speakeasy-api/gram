@@ -27,7 +27,8 @@ export type DropdownItem = {
   keywords?: string[];
   onClick?: () => void;
   disabled?: boolean;
-  description?: string;
+  /** A second line under the label; searched only through `keywords`. */
+  description?: ReactNode;
   /** Draws a divider under this item, to set an action apart from choices. */
   separatorAfter?: boolean;
 };
@@ -50,6 +51,7 @@ export function Combobox<T extends DropdownItem>({
   onSearchChange,
   emptyMessage = "No items found.",
   listFooter,
+  filter,
 }: {
   items: T[];
   selected: T | string | undefined;
@@ -72,6 +74,9 @@ export function Combobox<T extends DropdownItem>({
   emptyMessage?: ReactNode;
   /** Rendered below the items inside the scrolling list, e.g. a load-more row. */
   listFooter?: ReactNode;
+  /** Replaces cmdk's fuzzy scoring: return 0 to hide an item, more to keep it.
+   * `keywords` holds the label and the item's keywords. */
+  filter?: (value: string, search: string, keywords?: string[]) => number;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -133,7 +138,11 @@ export function Combobox<T extends DropdownItem>({
     <Popover open={open} onOpenChange={handleOpenChange}>
       {trigger}
       <PopoverContent className={cn("w-[200px] p-0", contentClassName)}>
-        <Command label={searchPlaceholder} shouldFilter={!remoteSearch}>
+        <Command
+          label={searchPlaceholder}
+          shouldFilter={!remoteSearch}
+          filter={filter}
+        >
           {(searchable || remoteSearch || items.length > 4) &&
             (remoteSearch ? (
               <CommandInput
@@ -149,7 +158,13 @@ export function Combobox<T extends DropdownItem>({
             <CommandEmpty>{emptyMessage}</CommandEmpty>
             <CommandGroup>
               {items.map((item) => (
-                <Fragment key={item.value}>
+                // cmdk reads keywords only when an item's value changes, so a
+                // relabelled item is remounted to be searchable by its label.
+                <Fragment
+                  key={[item.value, item.label, ...(item.keywords ?? [])].join(
+                    "\u0000",
+                  )}
+                >
                   <CommandItem
                     value={item.value}
                     keywords={[item.label, ...(item.keywords ?? [])]}

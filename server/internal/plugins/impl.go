@@ -365,7 +365,7 @@ func (s *Service) ListPlugins(ctx context.Context, payload *gen.ListPluginsPaylo
 		listed = append(listed, srv)
 		serversByPlugin[srv.PluginID] = append(serversByPlugin[srv.PluginID], srv)
 	}
-	compatibility, err := s.resolveAgentPluginCompatibility(ctx, *ac.ProjectID, pluginIDs...)
+	compatibility, addressIssues, err := s.resolveAgentPluginCompatibility(ctx, *ac.ProjectID, pluginIDs...)
 	if err != nil {
 		return nil, err
 	}
@@ -379,7 +379,7 @@ func (s *Service) ListPlugins(ctx context.Context, payload *gen.ListPluginsPaylo
 		servers := serversByPlugin[r.ID]
 		genServers := make([]*gen.PluginServer, 0, len(servers))
 		for _, srv := range servers {
-			genServers = append(genServers, pluginServerToGen(srv, wrappers))
+			genServers = append(genServers, pluginServerToGen(srv, wrappers, addressIssues))
 		}
 
 		plugins = append(plugins, &gen.Plugin{
@@ -532,7 +532,7 @@ func (s *Service) GetPlugin(ctx context.Context, payload *gen.GetPluginPayload) 
 		return nil, oops.E(oops.CodeUnexpected, err, "list plugin assignments").LogError(ctx, s.logger)
 	}
 
-	compatibility, err := s.resolveAgentPluginCompatibility(ctx, *ac.ProjectID, pluginID)
+	compatibility, addressIssues, err := s.resolveAgentPluginCompatibility(ctx, *ac.ProjectID, pluginID)
 	if err != nil {
 		return nil, err
 	}
@@ -542,7 +542,7 @@ func (s *Service) GetPlugin(ctx context.Context, payload *gen.GetPluginPayload) 
 	}
 
 	plugin := pluginRow.Plugin
-	result := pluginToGen(plugin, servers, wrappers, assignments, compatibility[plugin.Slug])
+	result := pluginToGen(plugin, servers, wrappers, addressIssues, assignments, compatibility[plugin.Slug])
 	result.ServerCount = &pluginRow.ServerCount
 	result.SkillCount = &pluginRow.SkillCount
 	result.AssignmentCount = &pluginRow.AssignmentCount
@@ -585,8 +585,8 @@ func (s *Service) CreatePlugin(ctx context.Context, payload *gen.CreatePluginPay
 	s.signalPublish(ctx, *ac.ProjectID, ac.UserID)
 
 	plugin := created.Plugin
-	return pluginToGen(plugin, nil, nil, nil, classifyAgentPlugin(PluginInfo{
-		Name: plugin.Name, Slug: plugin.Slug, Description: conv.FromPGTextOrEmpty[string](plugin.Description), Servers: nil, Skills: nil, AgentPluginsV1Issues: nil,
+	return pluginToGen(plugin, nil, nil, nil, nil, classifyAgentPlugin(PluginInfo{
+		Name: plugin.Name, Slug: plugin.Slug, Description: conv.FromPGTextOrEmpty[string](plugin.Description), Servers: nil, Skills: nil, AgentPluginsV1Issues: nil, UnresolvedServers: nil,
 	}).Compatible), nil
 }
 
@@ -686,7 +686,7 @@ func (s *Service) UpdatePlugin(ctx context.Context, payload *gen.UpdatePluginPay
 		return nil, oops.E(oops.CodeUnexpected, err, "list plugin assignments").LogError(ctx, s.logger)
 	}
 
-	compatibility, err := s.resolveAgentPluginCompatibility(ctx, *ac.ProjectID, pluginID)
+	compatibility, addressIssues, err := s.resolveAgentPluginCompatibility(ctx, *ac.ProjectID, pluginID)
 	if err != nil {
 		return nil, err
 	}
@@ -694,7 +694,7 @@ func (s *Service) UpdatePlugin(ctx context.Context, payload *gen.UpdatePluginPay
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list plugin servers").LogError(ctx, s.logger)
 	}
-	return s.filterPluginAudience(ctx, ac, pluginToGen(plugin, servers, wrappers, assignments, compatibility[plugin.Slug]))
+	return s.filterPluginAudience(ctx, ac, pluginToGen(plugin, servers, wrappers, addressIssues, assignments, compatibility[plugin.Slug]))
 }
 
 // requireAutoSyncCanTurnOff refuses an update that turns a plugin's auto sync
@@ -1151,7 +1151,7 @@ func (s *Service) AddPluginServer(ctx context.Context, payload *gen.AddPluginSer
 
 	s.signalPublish(ctx, *ac.ProjectID, ac.UserID)
 
-	return pluginServerToGen(row, wrappers), nil
+	return pluginServerToGen(row, wrappers, nil), nil
 }
 
 // serverBackend identifies exactly one backend of a plugin member.
@@ -1303,7 +1303,7 @@ func (s *Service) UpdatePluginServer(ctx context.Context, payload *gen.UpdatePlu
 
 	s.signalPublish(ctx, *ac.ProjectID, ac.UserID)
 
-	return pluginServerToGen(updated, wrappers), nil
+	return pluginServerToGen(updated, wrappers, nil), nil
 }
 
 func (s *Service) RemovePluginServer(ctx context.Context, payload *gen.RemovePluginServerPayload) error {
@@ -1515,7 +1515,7 @@ func (s *Service) DownloadPluginPackage(ctx context.Context, payload *gen.Downlo
 	}
 
 	// Resolve all plugin infos and find the matching one.
-	allInfos, serverURL, err := s.resolvePluginInfos(ctx, *ac.ProjectID, pluginID)
+	allInfos, serverURL, err := s.resolvePluginInfos(ctx, requireAddresses, *ac.ProjectID, pluginID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2041,7 +2041,7 @@ func (s *Service) cachedLiveManifestVersion(ctx context.Context, ac *contextvalu
 // when the read failed transiently (GitHub error, malformed manifest), so the
 // caller skips negative caching; a clean "no live manifest" returns ("", true).
 func (s *Service) liveManifestVersion(ctx context.Context, ac *contextvalues.AuthContext, conn repo.PluginGithubConnection) (version string, ok bool) {
-	pluginInfos, _, err := s.resolvePluginInfos(ctx, *ac.ProjectID)
+	pluginInfos, _, err := s.resolvePluginInfos(ctx, reportUnresolvedAddresses, *ac.ProjectID)
 	if err != nil {
 		// resolvePluginInfos already logged the underlying error.
 		return "", false
@@ -2108,7 +2108,7 @@ func (s *Service) publishFreshness(ctx context.Context, ac *contextvalues.AuthCo
 		projectSlug = project.Slug
 	}
 
-	pluginInfos, serverURL, err := s.resolvePluginInfos(ctx, *ac.ProjectID)
+	pluginInfos, serverURL, err := s.resolvePluginInfos(ctx, requireAddresses, *ac.ProjectID)
 	if err != nil {
 		// resolvePluginInfos already logged the underlying error.
 		return nil
@@ -2493,7 +2493,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	}
 	input.Actor.CreatedByUserID = actorID
 
-	pluginInfos, serverURL, err := s.resolvePluginInfos(ctx, input.ProjectID)
+	pluginInfos, serverURL, err := s.resolvePluginInfos(ctx, requireAddresses, input.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -3662,9 +3662,22 @@ func (s *Service) persistPluginAPIKeys(
 
 // --- Internal helpers ---
 
+// addressResolution says what resolvePluginInfos does with a server whose
+// address cannot be resolved.
+type addressResolution int
+
+const (
+	// requireAddresses fails the resolution, so a package never omits or
+	// misaddresses a server.
+	requireAddresses addressResolution = iota
+	// reportUnresolvedAddresses leaves the server out of Servers and records
+	// why on UnresolvedServers. Only for reads that display plugins.
+	reportUnresolvedAddresses
+)
+
 // resolvePluginInfos also returns the base URL of the organization's server
 // routes, which generateConfig takes so server_url matches the MCP addresses.
-func (s *Service) resolvePluginInfos(ctx context.Context, projectID uuid.UUID, pluginIDs ...uuid.UUID) ([]PluginInfo, string, error) {
+func (s *Service) resolvePluginInfos(ctx context.Context, addresses addressResolution, projectID uuid.UUID, pluginIDs ...uuid.UUID) ([]PluginInfo, string, error) {
 
 	// Resolve external rollout state before taking the shared project lock.
 	// Even an empty initial gateway set must be read under the lock so a
@@ -3679,7 +3692,7 @@ func (s *Service) resolvePluginInfos(ctx context.Context, projectID uuid.UUID, p
 		return nil, "", oops.E(oops.CodeUnexpected, err, "begin gateway distribution check").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-	infos, err := s.resolvePluginInfosInTx(ctx, tx, project.ID, projectID, serverURL, pluginIDs...)
+	infos, err := s.resolvePluginInfosInTx(ctx, tx, addresses, project.ID, projectID, serverURL, pluginIDs...)
 	if err != nil {
 		return nil, "", err
 	}
@@ -3688,7 +3701,7 @@ func (s *Service) resolvePluginInfos(ctx context.Context, projectID uuid.UUID, p
 
 // resolvePluginInfosInTx is resolvePluginInfos inside the caller's transaction,
 // which it takes the project's admission lock in.
-func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, organizationID string, projectID uuid.UUID, serverURL string, pluginIDs ...uuid.UUID) ([]PluginInfo, error) {
+func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, addresses addressResolution, organizationID string, projectID uuid.UUID, serverURL string, pluginIDs ...uuid.UUID) ([]PluginInfo, error) {
 	if err := admission.LockProject(ctx, tx, projectID); err != nil {
 		return nil, oops.E(oops.CodeUnavailable, err, "lock gateway distribution check").LogError(ctx, s.logger)
 	}
@@ -3751,6 +3764,7 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, organiz
 					Servers:              nil,
 					Skills:               nil,
 					AgentPluginsV1Issues: nil,
+					UnresolvedServers:    nil,
 				},
 				servers: nil,
 			}
@@ -3772,12 +3786,31 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, organiz
 		envConfigs[env.ToolsetID] = append(envConfigs[env.ToolsetID], ServerEnvConfig{VariableName: env.VariableName, DisplayName: env.HeaderDisplayName.String})
 	}
 
+	var unresolvedServerIDs []string
+	// unresolved returns nil when a read reports the server instead of failing.
+	unresolved := func(pb *pluginBuild, serverID uuid.UUID, serverName string, err error, unexpected string) error {
+		issue, ok := addressIssue(err)
+		if !ok {
+			return oops.E(oops.CodeUnexpected, err, "%s", unexpected).LogError(ctx, s.logger)
+		}
+		if addresses == requireAddresses {
+			return oops.E(oops.CodeFailedPrecondition, err, "Plugin packages can't include server %q in plugin %q: it %s.", serverName, pb.info.Name, issue.describe()).LogWarn(ctx, s.logger)
+		}
+		pb.info.UnresolvedServers = append(pb.info.UnresolvedServers, UnresolvedPluginServer{ID: serverID, Issue: issue})
+		pb.info.AgentPluginsV1Issues = append(pb.info.AgentPluginsV1Issues, "server has no usable address")
+		unresolvedServerIDs = append(unresolvedServerIDs, serverID.String())
+		return nil
+	}
+
 	for _, m := range mcpRows {
 		pb := ensurePlugin(m.PluginID, m.PluginName, m.PluginSlug, m.PluginDescription)
 
 		mcpURL, isUnproxied, err := remoteServerURL(serverURL, m)
 		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "resolve MCP plugin address").LogError(ctx, s.logger)
+			if err := unresolved(pb, m.ServerID, m.ServerDisplayName, err, "resolve MCP plugin address"); err != nil {
+				return nil, err
+			}
+			continue
 		}
 
 		var serverEnv []ServerEnvConfig
@@ -3812,7 +3845,10 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, organiz
 		}
 		mcpURL, err := packageMCPURL(gateway.NetworkAccessMode, mcpBase, gateway.EndpointSlug, gateway.PrivateDnsName.String, gateway.PrivateEndpointSlug)
 		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "resolve gateway plugin address").LogError(ctx, s.logger)
+			if err := unresolved(pb, gateway.ServerID, gateway.ServerDisplayName, err, "resolve gateway plugin address"); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if gateway.EndpointIsDomainRoot && gateway.EndpointCustomDomain.Valid && gateway.NetworkAccessMode.String != "private_only" {
 			mcpURL = mcpBase
@@ -3829,6 +3865,13 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, organiz
 			},
 			sortOrder: gateway.ServerSortOrder,
 		})
+	}
+
+	if len(unresolvedServerIDs) > 0 {
+		s.logger.WarnContext(ctx, "plugin servers have no usable address",
+			attr.SlogProjectID(projectID.String()),
+			attr.SlogPluginServerIDs(unresolvedServerIDs),
+		)
 	}
 
 	// The query returns rows ordered by (plugin slug, skill name), so each
@@ -3871,16 +3914,23 @@ func (s *Service) resolvePluginInfosInTx(ctx context.Context, tx pgx.Tx, organiz
 	return pluginInfos, nil
 }
 
-func (s *Service) resolveAgentPluginCompatibility(ctx context.Context, projectID uuid.UUID, pluginIDs ...uuid.UUID) (map[string]bool, error) {
-	plugins, _, err := s.resolvePluginInfos(ctx, projectID, pluginIDs...)
+// resolveAgentPluginCompatibility reports each plugin's Agent Plugins 1.0
+// compatibility by slug, and why each plugin server with no usable address has
+// none, by plugin server id.
+func (s *Service) resolveAgentPluginCompatibility(ctx context.Context, projectID uuid.UUID, pluginIDs ...uuid.UUID) (map[string]bool, map[uuid.UUID]AddressIssue, error) {
+	plugins, _, err := s.resolvePluginInfos(ctx, reportUnresolvedAddresses, projectID, pluginIDs...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	result := make(map[string]bool, len(plugins))
+	addressIssues := make(map[uuid.UUID]AddressIssue)
 	for _, plugin := range plugins {
 		result[plugin.Slug] = classifyAgentPlugin(plugin).Compatible
+		for _, server := range plugin.UnresolvedServers {
+			addressIssues[server.ID] = server.Issue
+		}
 	}
-	return result, nil
+	return result, addressIssues, nil
 }
 
 // generateConfig builds the org- and project-level configuration for package
@@ -4013,7 +4063,7 @@ func (s *Service) authContext(ctx context.Context) (*contextvalues.AuthContext, 
 
 // --- Conversion helpers ---
 
-func pluginToGen(p repo.Plugin, servers []repo.PluginServer, wrappers map[uuid.UUID]bool, assignments []repo.PluginAssignment, agentPluginsV1Compatible bool) *gen.Plugin {
+func pluginToGen(p repo.Plugin, servers []repo.PluginServer, wrappers map[uuid.UUID]bool, addressIssues map[uuid.UUID]AddressIssue, assignments []repo.PluginAssignment, agentPluginsV1Compatible bool) *gen.Plugin {
 	result := &gen.Plugin{
 		ID:                       p.ID.String(),
 		Name:                     p.Name,
@@ -4036,7 +4086,7 @@ func pluginToGen(p repo.Plugin, servers []repo.PluginServer, wrappers map[uuid.U
 	if servers != nil {
 		genServers := make([]*gen.PluginServer, 0, len(servers))
 		for _, s := range servers {
-			genServers = append(genServers, pluginServerToGen(s, wrappers))
+			genServers = append(genServers, pluginServerToGen(s, wrappers, addressIssues))
 		}
 		result.Servers = genServers
 	}
@@ -4082,7 +4132,7 @@ func canonicalWrapperIDs(ctx context.Context, q *repo.Queries, projectID uuid.UU
 	return wrappers, nil
 }
 
-func pluginServerToGen(s repo.PluginServer, wrappers map[uuid.UUID]bool) *gen.PluginServer {
+func pluginServerToGen(s repo.PluginServer, wrappers map[uuid.UUID]bool, addressIssues map[uuid.UUID]AddressIssue) *gen.PluginServer {
 	result := &gen.PluginServer{
 		ID:              s.ID.String(),
 		ToolsetID:       nil,
@@ -4092,6 +4142,10 @@ func pluginServerToGen(s repo.PluginServer, wrappers map[uuid.UUID]bool) *gen.Pl
 		Policy:          s.Policy,
 		SortOrder:       s.SortOrder,
 		CreatedAt:       formatTime(s.CreatedAt),
+		AddressIssue:    nil,
+	}
+	if issue, ok := addressIssues[s.ID]; ok {
+		result.AddressIssue = conv.PtrEmpty(string(issue))
 	}
 	if s.McpServerID.Valid {
 		id := s.McpServerID.UUID.String()

@@ -54,6 +54,7 @@ const testState = vi.hoisted(() => ({
   invalidateListServers: vi.fn().mockResolvedValue(undefined),
   invalidateToolset: vi.fn().mockResolvedValue(undefined),
   invalidateListToolsets: vi.fn().mockResolvedValue(undefined),
+  invalidatePlugins: vi.fn().mockResolvedValue(undefined),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   mutationOptions: undefined as
@@ -218,6 +219,9 @@ vi.mock("@gram/client/react-query/updateMetaMcpServer.js", () => ({
   },
 }));
 
+vi.mock("@gram/client/react-query/plugins.js", () => ({
+  invalidateAllPlugins: testState.invalidatePlugins,
+}));
 vi.mock("@gram/client/react-query/mcpServers.js", () => ({
   invalidateAllMcpServers: testState.invalidateListServers,
 }));
@@ -361,6 +365,7 @@ beforeEach(() => {
   testState.invalidateListServers.mockClear();
   testState.invalidateToolset.mockClear();
   testState.invalidateListToolsets.mockClear();
+  testState.invalidatePlugins.mockClear();
   testState.toastSuccess.mockClear();
   testState.toastError.mockClear();
   testState.mutationOptions = undefined;
@@ -472,6 +477,7 @@ describe("NetworkAccessSection", () => {
       testState.invalidateListToolsets,
       testState.invalidateGetServer,
       testState.invalidateListServers,
+      testState.invalidatePlugins,
     ]) {
       expect(invalidate).toHaveBeenCalledWith(expect.anything(), {
         refetchType: "all",
@@ -1145,6 +1151,10 @@ describe("NetworkAccessSection", () => {
       { refetchType: "all" },
     );
     expect(testState.invalidateListGateway).toHaveBeenCalledWith(
+      expect.anything(),
+      { refetchType: "all" },
+    );
+    expect(testState.invalidatePlugins).toHaveBeenCalledWith(
       expect.anything(),
       { refetchType: "all" },
     );

@@ -368,6 +368,7 @@ func (c *Client) DownloadPluginPackage(ctx context.Context, p *DownloadPluginPac
 // RotateObservabilityCredential calls the "rotateObservabilityCredential"
 // endpoint of the "plugins" service.
 // RotateObservabilityCredential may return the following errors:
+//   - "failed_precondition" (type *goa.ServiceError): resource is not in a valid state for this operation
 //   - "unauthorized" (type *goa.ServiceError): unauthorized access
 //   - "forbidden" (type *goa.ServiceError): permission denied
 //   - "bad_request" (type *goa.ServiceError): request is invalid
@@ -465,6 +466,7 @@ func (c *Client) GetPublishStatus(ctx context.Context, p *GetPublishStatusPayloa
 
 // PublishPlugins calls the "publishPlugins" endpoint of the "plugins" service.
 // PublishPlugins may return the following errors:
+//   - "failed_precondition" (type *goa.ServiceError): resource is not in a valid state for this operation
 //   - "unauthorized" (type *goa.ServiceError): unauthorized access
 //   - "forbidden" (type *goa.ServiceError): permission denied
 //   - "bad_request" (type *goa.ServiceError): request is invalid
@@ -513,6 +515,7 @@ func (c *Client) GetMarketplaceSettings(ctx context.Context, p *GetMarketplaceSe
 // UpdateMarketplaceSettings calls the "updateMarketplaceSettings" endpoint of
 // the "plugins" service.
 // UpdateMarketplaceSettings may return the following errors:
+//   - "failed_precondition" (type *goa.ServiceError): resource is not in a valid state for this operation
 //   - "unauthorized" (type *goa.ServiceError): unauthorized access
 //   - "forbidden" (type *goa.ServiceError): permission denied
 //   - "bad_request" (type *goa.ServiceError): request is invalid

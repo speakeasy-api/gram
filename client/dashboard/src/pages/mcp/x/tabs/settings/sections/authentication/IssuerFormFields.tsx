@@ -1,4 +1,5 @@
 import { isKnownEnumValue } from "@/lib/enum";
+import { type ReactNode, useId, useMemo } from "react";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -10,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { Text } from "@/components/ui/Text";
+import { ScopeMultiSelect } from "@/lib/remote-identity";
 import { useNewRemoteSessionClientCallbackUrl } from "@gram/client/react-query/newRemoteSessionClientCallbackUrl.js";
 import { CreateRemoteSessionClientFormTokenEndpointAuthMethod } from "@gram/client/models/components/createremotesessionclientform.js";
 import {
@@ -23,6 +25,7 @@ import {
   CLIENT_TYPE_LABELS,
   clientTypeHelp,
   isPrivateKeyJwtAuthMethod,
+  parseScopes,
   type ClientType,
 } from "./issuerFormUtils";
 
@@ -287,6 +290,7 @@ export function TokenEndpointAuthMethodField({
   hideNone = false,
   disabled = false,
   unsupported = false,
+  fullWidth = false,
 }: {
   value: CreateRemoteSessionClientFormTokenEndpointAuthMethod | "";
   onChange: (
@@ -302,6 +306,7 @@ export function TokenEndpointAuthMethodField({
   hideNone?: boolean;
   disabled?: boolean;
   unsupported?: boolean;
+  fullWidth?: boolean;
 }): JSX.Element {
   if (unsupported) {
     return (
@@ -318,7 +323,7 @@ export function TokenEndpointAuthMethodField({
   return (
     <Stack gap={2}>
       <Label className="text-muted-foreground text-xs">
-        Token Endpoint Auth Method
+        Token endpoint auth method
       </Label>
       <Select
         value={value}
@@ -327,7 +332,13 @@ export function TokenEndpointAuthMethodField({
         }
         disabled={disabled}
       >
-        <SelectTrigger>
+        <SelectTrigger
+          className={
+            fullWidth
+              ? "bg-surface-primary-default hover:bg-surface-primary-default dark:bg-surface-primary-default dark:hover:bg-surface-primary-default w-full px-4"
+              : undefined
+          }
+        >
           <SelectValue placeholder="client_secret_basic (default)" />
         </SelectTrigger>
         <SelectContent>
@@ -455,6 +466,7 @@ export function ClientCredentialsFields({
   clientSecretPlaceholder = "••••••••",
   showHeading = true,
   callbackURL,
+  clientSecretHint,
   onClientIdChange,
   onClientSecretChange,
   onTokenEndpointAuthMethodChange,
@@ -473,12 +485,15 @@ export function ClientCredentialsFields({
   // callbackURL is the redirect URI of an existing client, or null when it
   // registered none. Omit it for a client not yet created.
   callbackURL?: string | null;
+  /** Shown under the client secret input and read with it. */
+  clientSecretHint?: ReactNode;
   onClientIdChange: (value: string) => void;
   onClientSecretChange: (value: string) => void;
   onTokenEndpointAuthMethodChange: (
     value: CreateRemoteSessionClientFormTokenEndpointAuthMethod | "",
   ) => void;
 }): JSX.Element {
+  const secretHintId = useId();
   return (
     <Stack gap={4} className={showHeading ? "border-t pt-6" : undefined}>
       {showHeading && (
@@ -500,6 +515,7 @@ export function ClientCredentialsFields({
         <Label className="text-muted-foreground text-xs">Client ID</Label>
         {clientIdEditable ? (
           <Input
+            className="font-mono"
             value={clientId}
             onChange={onClientIdChange}
             placeholder="client_abc123"
@@ -527,7 +543,13 @@ export function ClientCredentialsFields({
             value={clientSecret}
             onChange={onClientSecretChange}
             placeholder={clientSecretPlaceholder}
+            aria-describedby={clientSecretHint ? secretHintId : undefined}
           />
+          {clientSecretHint ? (
+            <Text muted small id={secretHintId}>
+              {clientSecretHint}
+            </Text>
+          ) : null}
         </Stack>
       )}
 
@@ -536,59 +558,117 @@ export function ClientCredentialsFields({
         onChange={onTokenEndpointAuthMethodChange}
         allowPrivateKeyJwt={allowPrivateKeyJwt}
         unsupported={unsupportedAuthMethod}
+        fullWidth
       />
     </Stack>
   );
 }
 
-// OverridesFields renders the per-client OAuth dance overrides. Both fields
-// are optional and apply in both DCR and manual modes — they control what
-// Speakeasy sends at authorize/token time, independent of how the client was
-// registered.
+/**
+ * The scopes every sign-in requests, picked from what the authorization server
+ * and MCP server advertise or typed. Empty leaves it to each sign-in.
+ */
+export function ScopesField({
+  value,
+  onValueChange,
+  options,
+  note,
+  showEverySelected = false,
+}: {
+  value: string[];
+  onValueChange: (value: string[]) => void;
+  options?: readonly (string | null | undefined)[] | null;
+  /** Shown between the label and the control, such as where they came from. */
+  note?: ReactNode;
+  /** Every selected scope as a chip, up to 24, for a list to be checked. */
+  showEverySelected?: boolean;
+}): JSX.Element {
+  const id = useId();
+  const offered = useMemo(
+    () => [
+      ...new Set(
+        (options ?? []).filter((scope): scope is string => !!scope?.trim()),
+      ),
+    ],
+    [options],
+  );
+  return (
+    <Stack gap={2}>
+      <Label id={`${id}-label`} htmlFor={id}>
+        Scopes
+      </Label>
+      {note}
+      <ScopeMultiSelect
+        id={id}
+        labelId={`${id}-label`}
+        options={offered}
+        value={value}
+        onValueChange={onValueChange}
+        placeholder="Discovered at sign-in"
+        disabled={false}
+        maxCount={showEverySelected && value.length <= 24 ? 24 : undefined}
+      />
+      <Text muted small>
+        Leave empty to request what the MCP server asks for at each sign-in.
+        Choose from the scopes this authorization server advertises, or type one
+        to add it.
+      </Text>
+    </Stack>
+  );
+}
+
+export function AudienceField({
+  value,
+  onValueChange,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+}): JSX.Element {
+  return (
+    <Stack gap={2}>
+      <Label className="text-muted-foreground text-xs">
+        Audience (optional)
+      </Label>
+      <Input
+        value={value}
+        onChange={onValueChange}
+        placeholder="https://api.example.com"
+      />
+      <Text muted small>
+        When provided, the platform includes this audience in authorize and
+        token requests (RFC 8707). Required by some providers (e.g. Auth0) to
+        return JWT access tokens.
+      </Text>
+    </Stack>
+  );
+}
+
+// OverridesFields renders the per-client OAuth dance overrides. The sheets
+// keep scopes as a comma-separated string, so the list converts here.
 export function OverridesFields({
   scopeOverride,
   audienceOverride,
   onScopeOverrideChange,
   onAudienceOverrideChange,
+  scopeOptions,
 }: {
   scopeOverride: string;
   audienceOverride: string;
   onScopeOverrideChange: (value: string) => void;
   onAudienceOverrideChange: (value: string) => void;
+  scopeOptions?: readonly (string | null | undefined)[] | null;
 }): JSX.Element {
   return (
     <Stack gap={4} className="border-t pt-6">
-      <Stack gap={2}>
-        <Label className="text-muted-foreground text-xs">
-          Scope (override)
-        </Label>
-        <Input
-          value={scopeOverride}
-          onChange={onScopeOverrideChange}
-          placeholder="read, write, openid"
-        />
-        <Text muted small>
-          Comma-separated. When provided, every sign-in requests these scopes.
-          Otherwise sign-ins request what the MCP server asks for, falling back
-          to the issuer's scopes_supported.
-        </Text>
-      </Stack>
-
-      <Stack gap={2}>
-        <Label className="text-muted-foreground text-xs">
-          Audience (optional)
-        </Label>
-        <Input
-          value={audienceOverride}
-          onChange={onAudienceOverrideChange}
-          placeholder="https://api.example.com"
-        />
-        <Text muted small>
-          When provided, the platform includes this audience in authorize and
-          token requests (RFC 8707). Required by some providers (e.g. Auth0) to
-          return JWT access tokens.
-        </Text>
-      </Stack>
+      <ScopesField
+        value={parseScopes(scopeOverride)}
+        onValueChange={(scopes) => onScopeOverrideChange(scopes.join(", "))}
+        options={scopeOptions}
+      />
+      <AudienceField
+        value={audienceOverride}
+        onValueChange={onAudienceOverrideChange}
+      />
     </Stack>
   );
 }

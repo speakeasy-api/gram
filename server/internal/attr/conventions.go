@@ -931,6 +931,7 @@ const (
 	PKCEMethodKey                     = attribute.Key("gram.pkce.method")
 	PKCESupportKey                    = attribute.Key("gram.pkce.support")
 	PluginSlugKey                     = attribute.Key("gram.plugin.slug")
+	PluginServerIDsKey                = attribute.Key("gram.plugin_server.ids")
 	ProductFeatureNameKey             = attribute.Key("gram.product.feature.name")
 	ProjectIDKey                      = attribute.Key("gram.project.id")
 	ProjectNameKey                    = attribute.Key("gram.project.name")
@@ -1054,6 +1055,7 @@ const (
 	HookSourceKey               = attribute.Key("gram.hook.source")
 	HookServerNameOverrideIDKey = attribute.Key("gram.hook.server_name_override_id")
 	HookHasPluginAuthKey        = attribute.Key("gram.hook.has_plugin_auth")
+	HookHasAPIKeyKey            = attribute.Key("gram.hook.has_api_key")
 	HookHostnameKey             = attribute.Key("gram.hook.hostname")
 	// The hooks ingest endpoint stamps these on the copy of a hook row it
 	// republishes into the OTel pipeline, so the row says where it came
@@ -1837,6 +1839,9 @@ func SlogTenantDimensionOrphanProjectCount(v int) slog.Attr {
 
 func HookHasPluginAuth(v bool) attribute.KeyValue { return HookHasPluginAuthKey.Bool(v) }
 func SlogHookHasPluginAuth(v bool) slog.Attr      { return slog.Bool(string(HookHasPluginAuthKey), v) }
+
+func HookHasAPIKey(v bool) attribute.KeyValue { return HookHasAPIKeyKey.Bool(v) }
+func SlogHookHasAPIKey(v bool) slog.Attr      { return slog.Bool(string(HookHasAPIKeyKey), v) }
 
 func HookHostname(v string) attribute.KeyValue { return HookHostnameKey.String(v) }
 func SlogHookHostname(v string) slog.Attr      { return slog.String(string(HookHostnameKey), v) }
@@ -4152,6 +4157,9 @@ func SlogToolsetID(v string) slog.Attr      { return slog.String(string(ToolsetI
 
 func PluginSlug(v string) attribute.KeyValue { return PluginSlugKey.String(v) }
 func SlogPluginSlug(v string) slog.Attr      { return slog.String(string(PluginSlugKey), v) }
+
+func PluginServerIDs(v []string) attribute.KeyValue { return PluginServerIDsKey.StringSlice(v) }
+func SlogPluginServerIDs(v []string) slog.Attr      { return slog.Any(string(PluginServerIDsKey), v) }
 
 func ToolsetSlug(v string) attribute.KeyValue { return ToolsetSlugKey.String(v) }
 func SlogToolsetSlug(v string) slog.Attr      { return slog.String(string(ToolsetSlugKey), v) }

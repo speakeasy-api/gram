@@ -1,4 +1,5 @@
 import { MCP_SERVER_KIND_LABEL } from "@/components/mcp/mcp-server-kind";
+import { memberAddressIssue } from "@/pages/plugins/address-issue";
 import { SimpleTooltip } from "@/components/ui/Tooltip";
 import {
   pluginServerRef,
@@ -265,7 +266,15 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
     publishStatus.repoName &&
     publishStatus.hasCollaborators !== false
   );
-  const isTrulyIncluded = isPluginMember && marketplaceReady;
+  // A member server with no usable address can't be published.
+  const pluginAddressIssue = pluginRef
+    ? memberAddressIssue(
+        memberPlugins.flatMap((plugin) => plugin.servers ?? []),
+        (s) => serverMatchesRef(s, pluginRef),
+      )
+    : undefined;
+  const isTrulyIncluded =
+    isPluginMember && marketplaceReady && !pluginAddressIssue;
   // Settings carries the warning the toolset page put on Authentication.
   const missingRequiredEnvVars = useMissingRequiredEnvVars(
     canonicalToolset,
@@ -427,13 +436,15 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
               {
                 key: "plugin",
                 label: "Included in a plugin",
-                description: isTrulyIncluded
-                  ? `Published to ${memberPlugins.length} plugin${memberPlugins.length > 1 ? "s" : ""}.`
-                  : isPluginMember && publishStatusFailed
-                    ? "Couldn't check whether the marketplace is published."
-                    : isPluginMember
-                      ? "Marketplace needs publishing before this plugin is installable."
-                      : "Add this server to a plugin so your team can install it.",
+                description: pluginAddressIssue
+                  ? pluginAddressIssue
+                  : isTrulyIncluded
+                    ? `Published to ${memberPlugins.length} plugin${memberPlugins.length > 1 ? "s" : ""}.`
+                    : isPluginMember && publishStatusFailed
+                      ? "Couldn't check whether the marketplace is published."
+                      : isPluginMember
+                        ? "Marketplace needs publishing before this plugin is installable."
+                        : "Add this server to a plugin so your team can install it.",
                 ready: isTrulyIncluded,
                 // Distribution is a later choice, not part of making the
                 // server work, so it never counts as a step left.

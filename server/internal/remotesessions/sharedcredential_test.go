@@ -413,6 +413,57 @@ func TestRetireDeletedUserSessionIssuer_PreservesSurvivingTypedGrant(t *testing.
 	require.NoError(t, err)
 }
 
+func TestRetireDeletedUserSessionIssuer_MatchesRotatedCredentialID(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		choiceByRow  bool
+		expectRetire bool
+	}{
+		{name: "choice names the credential id", choiceByRow: false, expectRetire: false},
+		{name: "choice names only the rotated row id", choiceByRow: true, expectRetire: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, ti := newTestService(t)
+			fx := seedRevocableSession(t, ctx, ti, "issuer-retire-rotated", "", "secret", true)
+			sibling := createUserSessionIssuer(t, ctx, ti.conn, "usi-rotated-choice")
+			server := seedRemoteMcpServerForLogin(t, ctx, ti.conn, fx.projectID, sibling, "rotated-choice", "https://shared-revoke.example.com/mcp")
+			typed := offerRegistration(t, ctx, ti.conn, fx.organizationID, fx.projectID, server, fx.clientID)
+			sessionID, credentialID := uuid.New(), uuid.New()
+			require.NoError(t, selectionbackfill.New(ti.conn).SeedUserSessionFixture(ctx, selectionbackfill.SeedUserSessionFixtureParams{
+				ID: sessionID, ProjectID: conv.ToNullUUID(fx.projectID), OrganizationID: conv.ToPGText(fx.organizationID),
+				UserSessionIssuerID: sibling, SubjectUrn: fx.subject, Jti: uuid.NewString(), RefreshExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+				CredentialID: conv.ToNullUUID(credentialID),
+			}))
+			choiceCredential := credentialID
+			if tc.choiceByRow {
+				choiceCredential = sessionID
+			}
+			require.NoError(t, authclientbackfill.New(ti.conn).SeedUpstreamSelectionFixture(ctx, authclientbackfill.SeedUpstreamSelectionFixtureParams{
+				ProjectID: fx.projectID, OrganizationID: fx.organizationID, CredentialID: choiceCredential, McpServerID: server, AuthClientID: conv.ToNullUUID(typed),
+			}))
+
+			tx := testenv.BeginTx(t, ctx, ti.conn)
+			_, err := usersessionsrepo.New(tx).DeleteUserSessionIssuer(ctx, usersessionsrepo.DeleteUserSessionIssuerParams{ID: fx.userIssuerID, ProjectID: fx.projectID})
+			require.NoError(t, err)
+			creds, err := (&remotesessions.UpstreamRevoker{}).RetireDeletedUserSessionIssuer(ctx, tx, fx.userIssuerID, fx.projectID, fx.organizationID)
+			require.NoError(t, err)
+			require.NoError(t, tx.Commit(ctx))
+			_, err = repo.New(ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: fx.subject, RemoteSessionClientID: fx.clientID})
+			if tc.expectRetire {
+				require.Len(t, creds, 1)
+				require.ErrorIs(t, err, pgx.ErrNoRows)
+			} else {
+				require.Empty(t, creds)
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 func TestSoftDeleteSubjectSessions_UnboundIssuerRevokesNothing(t *testing.T) {
 	t.Parallel()
 

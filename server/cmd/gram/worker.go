@@ -168,6 +168,7 @@ func newWorkerCommand() *cli.Command {
 			Usage:   "HTTP address to listen on",
 			EnvVars: []string{"GRAM_WORKER_CONTROL_ADDRESS"},
 		},
+		controlDebugEndpointsCLIFlag(),
 		&cli.StringFlag{
 			Name:     "assets-backend",
 			Usage:    "The backend to use for managing assets",
@@ -549,9 +550,9 @@ func newWorkerCommand() *cli.Command {
 
 			{
 				controlServer := control.Server{
-					Address:          c.String("control-address"),
-					Logger:           logger.With(attr.SlogComponent("control")),
-					DisableProfiling: false,
+					Address:              c.String("control-address"),
+					Logger:               logger.With(attr.SlogComponent("control")),
+					EnableDebugEndpoints: c.Bool(controlDebugEndpointsFlag),
 				}
 
 				shutdown, err := controlServer.Start(c.Context, o11y.NewHealthCheckHandler(

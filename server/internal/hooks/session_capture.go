@@ -293,7 +293,7 @@ func (s *Service) sessionAgentVariant(ctx context.Context, sessionID string) str
 	if sessionID == "" {
 		return ""
 	}
-	projectID := s.mcpListProjectID(ctx, sessionID)
+	projectID := s.mcpListProjectID(ctx)
 	if projectID == "" {
 		return ""
 	}

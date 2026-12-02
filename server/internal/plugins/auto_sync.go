@@ -495,7 +495,7 @@ func (s *Service) requirePluginSyncedForPause(ctx context.Context, tx pgx.Tx, pl
 	}
 	cfg := s.generateConfig(ctx, project.ID, project.Slug, project.ProjectSlug, plugin.ProjectID, serverURL, conn.PublishedHooksConfig)
 
-	infos, err := s.resolvePluginInfosInTx(ctx, tx, project.ID, plugin.ProjectID, serverURL, plugin.ID)
+	infos, err := s.resolvePluginInfosInTx(ctx, tx, requireAddresses, project.ID, plugin.ProjectID, serverURL, plugin.ID)
 	if err != nil {
 		return err
 	}

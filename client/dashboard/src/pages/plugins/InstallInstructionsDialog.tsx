@@ -1,4 +1,5 @@
 import { ClaudeCodeSettingsInstall } from "@/components/claude-code-settings-install";
+import { apiErrorMessage } from "@/lib/api-error";
 import { CodeBlock } from "@/components/code";
 import { InstallSteps } from "@/components/install-steps";
 import { Button } from "@/components/ui/Button";
@@ -693,8 +694,8 @@ function MarketplaceRepoAccess(): JSX.Element {
       void invalidateAllPublishStatus(queryClient);
       toast.success("Collaborators added");
     },
-    onError: () => {
-      toast.error("Failed to add collaborators");
+    onError: (error) => {
+      toast.error(apiErrorMessage(error) ?? "Failed to add collaborators");
     },
   });
 

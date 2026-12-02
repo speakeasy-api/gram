@@ -134,6 +134,31 @@ describe("downloadPluginPackage", () => {
     expect(result.current.isDownloading).toBe(false);
   });
 
+  it("reports a refused package with the server's message, once", async () => {
+    const refusal =
+      'Plugin packages can\'t include server "Bad API" in plugin "Tools": it has no public address.';
+    const client = {
+      plugins: {
+        downloadPluginPackage: vi.fn(() =>
+          Promise.reject(
+            Object.assign(new Error(refusal), { statusCode: 412 }),
+          ),
+        ),
+      },
+    } as never;
+    const { result } = renderHook(() =>
+      usePluginPackageDownload(
+        client,
+        "plugin-id",
+        vi.fn<(open: boolean) => void>(),
+        {},
+      ),
+    );
+    await act(async () => result.current.download("claude"));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(refusal);
+  });
+
   it("isolates in-flight state when the plugin changes", async () => {
     let rejectFirst!: (error: Error) => void;
     let rejectSecond!: (error: Error) => void;

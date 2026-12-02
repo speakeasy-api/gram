@@ -12,11 +12,11 @@ import {
 
 export type HooksNumberClaudeRequest = {
   /**
-   * Optional API key for plugin-driven attribution.
+   * API key with the hooks scope. With `Gram-Project` and no device-agent token, it lets Speakeasy record the event and run policy checks; if it fails to authorize, the request gets a neutral result and is not recorded.
    */
   gramKey?: string | undefined;
   /**
-   * Optional project slug for plugin-driven attribution.
+   * Project slug the event belongs to. Speakeasy records the event only when it is sent with `Gram-Key` or a device-agent token; a device-agent token sent without it gets an error.
    */
   gramProject?: string | undefined;
   /**

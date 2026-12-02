@@ -4,13 +4,31 @@ import { FieldError } from "@/components/ui/Field";
 import { Label } from "@/components/ui/Label";
 import { Text } from "@/components/ui/Text";
 import { IssuerLogo, RadioRows } from "@/lib/remote-identity";
+import { useAllAuthClients } from "@/lib/useAllAuthClients";
 import { useRoutes } from "@/routes";
-import { Check, Loader2 } from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/Collapsible";
+import { Check, ChevronRight, Info, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { AuthorizationServerSelect } from "./AuthorizationServerSelect";
-import { ClientTypeFields, OverridesFields } from "./IssuerFormFields";
+import { ClientIdHint } from "./ClientIdHint";
+import { ScopeCountHint } from "./ScopeCountHint";
+import {
+  AudienceField,
+  ClientTypeFields,
+  ScopesField,
+} from "./IssuerFormFields";
 import { TUNNELED_DCR_PERMISSION_MESSAGE } from "./issuerFormUtils";
 import { StartingClientFields } from "./StartingClientFields";
+import {
+  clientSettingsSummary,
+  matchesEveryWord,
+  startingSignInRows,
+} from "./startingSignInRow";
 import type {
   DetectedSignIn,
   PersonalSignInDraft,
@@ -19,14 +37,23 @@ import type {
 
 const NO_EXCLUDED_ISSUERS: ReadonlySet<string> = new Set();
 
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ? "auto"
+    : "smooth";
+}
+
 /**
  * The sign-in a personal credential gets: from scratch, or started from a
  * stored one whose settings fill the form for review.
  */
 export function PersonalSignInFields({
   draft,
+  projectId,
 }: {
   draft: PersonalSignInDraft;
+  /** The server's project: its servers are named in "Used on". */
+  projectId: string;
 }): JSX.Element {
   const routes = useRoutes();
   const f = draft.fields;
@@ -35,9 +62,28 @@ export function PersonalSignInFields({
     (detected.state === "existing" || detected.state === "new") &&
     detected.inUse;
   const { signIns } = f;
+  const credentials = useAllAuthClients();
+  const loadedCredentials = credentials.isSuccess
+    ? credentials.data
+    : undefined;
+  const templates = f.templates;
+  // The list is rebuilt each render; the rows only when what they show does.
+  const templatesKey = templates
+    .map(
+      ({ registration, label }) =>
+        `${registration.id}|${registration.clientId}|${registration.clientIdMetadataUri ?? ""}|${registration.displayName ?? ""}|${label}|${(registration.scope ?? []).join(" ")}`,
+    )
+    .join("\n");
+  const rows = useMemo(
+    () => startingSignInRows(templates, loadedCredentials, projectId),
+    // templatesKey stands for templates, which is a new array every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [templatesKey, loadedCredentials, projectId],
+  );
   const picked = f.templates.find(
     (choice) => choice.registration.id === f.templateId,
   );
+  const pickedRow = picked ? rows.get(picked.registration.id) : undefined;
 
   let existingBody: JSX.Element;
   if (signIns.isLoading) {
@@ -64,79 +110,178 @@ export function PersonalSignInFields({
     existingBody = (
       <Combobox
         id="credential-starting-sign-in"
-        items={f.templates.map((choice) => ({
-          value: choice.registration.id,
-          label: choice.label,
-          description: choice.description,
-          keywords: [choice.description],
-          icon: (
-            <IssuerLogo
-              logoAssetId={choice.issuer?.logoAssetId}
-              name={choice.label}
-              size="sm"
-            />
-          ),
-        }))}
+        items={f.templates.flatMap((choice) => {
+          const row = rows.get(choice.registration.id);
+          if (!row) return [];
+          return {
+            value: choice.registration.id,
+            label: row.title,
+            description: (
+              <>
+                {row.usedOn ? (
+                  <span className="block truncate" title={row.usedOn.full}>
+                    {row.usedOn.label}
+                  </span>
+                ) : null}
+                <span className="flex min-w-0 items-center gap-2">
+                  <ClientIdHint
+                    shown={row.shortClientId}
+                    full={row.clientId}
+                    className="min-w-0"
+                  />
+                  <span aria-hidden="true">·</span>
+                  <ScopeCountHint scopes={row.scopes} className="shrink-0" />
+                </span>
+              </>
+            ),
+            keywords: [...row.keywords, choice.description],
+            icon: (
+              <IssuerLogo
+                logoAssetId={choice.issuer?.logoAssetId}
+                name={choice.label}
+                size="sm"
+              />
+            ),
+          };
+        })}
         selected={f.templateId}
         onSelectionChange={(item) => f.selectTemplate(item.value)}
+        filter={matchesEveryWord}
         searchPlaceholder="Search sign-ins…"
         emptyMessage="No sign-ins match."
-        className="w-full justify-between"
-        contentClassName="w-[min(500px,calc(100vw-2rem))]"
+        className="w-full justify-between px-4 font-sans font-light tracking-normal"
+        // A row whose hint is showing its list stays marked, to follow it back.
+        contentClassName="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] [&_[data-slot=command-item]:has([data-slot=tooltip-trigger][data-state$=-open])]:bg-muted"
       >
-        {picked ? (
-          <span className="flex min-w-0 items-center gap-2">
+        {picked && pickedRow ? (
+          // The client ID gives way first, then the name; "Used on" is on hover.
+          <span
+            className="flex min-w-0 items-center gap-2"
+            title={
+              pickedRow.usedOn
+                ? `${pickedRow.title} · ${pickedRow.usedOn.label}`
+                : pickedRow.title
+            }
+          >
             <IssuerLogo
               logoAssetId={picked.issuer?.logoAssetId}
               name={picked.label}
               size="sm"
             />
-            <span className="truncate">{picked.label}</span>
-            <span className="text-muted-foreground truncate font-normal">
-              {picked.description}
+            <span className="min-w-0 truncate">{pickedRow.title}</span>
+            <ClientIdHint
+              shown={pickedRow.shortClientId}
+              full={pickedRow.clientId}
+              className="text-muted-foreground min-w-[7ch] shrink-[999] text-xs"
+            />
+            <span
+              aria-hidden="true"
+              className="text-muted-foreground shrink-0 text-xs"
+            >
+              ·
             </span>
+            <ScopeCountHint
+              scopes={pickedRow.scopes}
+              className="text-muted-foreground mr-2 shrink-0 text-xs"
+            />
           </span>
         ) : (
-          "Choose a sign-in"
+          "Choose a sign-in to copy"
         )}
       </Combobox>
     );
   }
 
-  const overrides = (
-    <OverridesFields
-      scopeOverride={f.scope}
-      audienceOverride={f.audience}
-      onScopeOverrideChange={f.setScope}
-      onAudienceOverrideChange={f.setAudience}
+  const copiedScopes = f.starting?.scope ?? [];
+  const pickedId = f.starting?.id;
+  // Picking a sign-in brings its copied scopes into view, to be checked, down
+  // to the "Client settings" header under them.
+  const clientSettingsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pickedId) return;
+    clientSettingsRef.current?.scrollIntoView?.({
+      block: "nearest",
+      behavior: scrollBehavior(),
+    });
+  }, [pickedId]);
+  // Closed for each newly picked sign-in; a problem inside keeps it open.
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const clientSettingsOpen =
+    (!!pickedId && openFor === pickedId) || f.problemInClientSettings;
+  const summary =
+    f.starting && pickedRow
+      ? clientSettingsSummary({
+          from: pickedRow.title,
+          hosted: !!f.starting.clientIdMetadataUri,
+          clientId: f.clientId,
+          secretEntered: !!f.clientSecret.trim(),
+          sameRegistration: f.sameRegistration,
+          authMethod: f.authMethod,
+          audience: f.audience,
+        })
+      : null;
+  const copiedNoteShown =
+    !!pickedRow &&
+    copiedScopes.length > 0 &&
+    copiedScopes.join("\n") === f.scope.join("\n");
+  const scopesField = (
+    <ScopesField
+      // Every scope stays shown while this sign-in's scopes are edited.
+      showEverySelected={!!f.starting && copiedScopes.length > 0}
+      value={f.scope}
+      onValueChange={f.setScope}
+      options={[...f.scopeOptions, ...copiedScopes]}
+      note={
+        copiedNoteShown && pickedRow ? (
+          <p role="alert" className="flex items-start gap-1.5 text-sm">
+            <Info
+              aria-hidden="true"
+              className="text-default-information mt-[3px] size-3.5 shrink-0"
+            />
+            {/* Diatype ships 300 and 400: the lead and name at 400 stand out. */}
+            <span className="text-muted-foreground min-w-0 font-light break-words">
+              <span className="text-foreground font-normal">
+                Check the scopes.
+              </span>{" "}
+              Copied from {pickedRow.title}. Remove any this server does not
+              need and add any it does.
+            </span>
+          </p>
+        ) : undefined
+      }
     />
   );
+  const audienceField = (
+    <AudienceField value={f.audience} onValueChange={f.setAudience} />
+  );
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <RadioRows
         label="Sign-in (required)"
+        wrapDescriptions
         value={f.source}
         onValueChange={(value) => f.setSource(value as PersonalSignInSource)}
         rows={[
           {
             value: "scratch",
             title: "New from scratch",
-            description: "Set up a new sign-in with an authorization server.",
+            description:
+              "Use a new OAuth app. You choose the authorization server, then enter a client ID and secret or let Speakeasy register one.",
           },
           {
             value: "existing",
             title: "New from existing",
             description:
-              "Copy a stored sign-in's settings into an independent one.",
+              "Reuse an OAuth app another MCP already uses. Copies its authorization server, client ID and secret. You can change the scopes.",
           },
         ]}
       />
 
       {f.source === "existing" ? (
-        <div className="space-y-4">
+        <div className="space-y-6">
           <div className="space-y-2">
             <Label htmlFor="credential-starting-sign-in">
-              Start from (required)
+              Copy from (required)
             </Label>
             {existingBody}
             {!signIns.isLoading &&
@@ -169,21 +314,75 @@ export function PersonalSignInFields({
           </div>
           {f.starting ? (
             <>
-              <StartingClientFields
-                starting={f.starting}
-                clientId={f.clientId}
-                clientSecret={f.clientSecret}
-                tokenEndpointAuthMethod={f.authMethod}
-                onClientIdChange={f.setClientId}
-                onClientSecretChange={f.setClientSecret}
-                onTokenEndpointAuthMethodChange={f.setAuthMethod}
-              />
-              {overrides}
+              {scopesField}
+              <Collapsible
+                open={clientSettingsOpen}
+                onOpenChange={(open) => {
+                  setOpenFor(open && pickedId ? pickedId : null);
+                  // Opened near the footer, the fields would stay out of view.
+                  if (open)
+                    requestAnimationFrame(() =>
+                      clientSettingsRef.current?.scrollIntoView?.({
+                        block: "start",
+                        behavior: scrollBehavior(),
+                      }),
+                    );
+                }}
+              >
+                <div ref={clientSettingsRef} className="scroll-mb-6">
+                  <CollapsibleTrigger className="focus-visible:ring-ring flex w-full items-start justify-between gap-3 pr-4 text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none [&[data-state=open]>svg]:rotate-90">
+                    <span className="min-w-0">
+                      <span className="block text-sm leading-none font-medium">
+                        Client settings
+                      </span>
+                      {summary && !clientSettingsOpen ? (
+                        <span className="text-muted-foreground mt-1 block text-xs leading-4 text-pretty break-words">
+                          {summary.lead}
+                          {summary.clientId !== null ? (
+                            <ClientIdHint
+                              shown={summary.clientId}
+                              full={f.clientId.trim()}
+                              className="align-bottom"
+                            />
+                          ) : null}
+                          {summary.details.map((detail, i) => (
+                            <span key={detail}>
+                              {summary.clientId !== null || i > 0 ? ", " : ""}
+                              <span className="whitespace-nowrap">
+                                {detail}
+                              </span>
+                            </span>
+                          ))}
+                          {summary.audience
+                            ? `, audience ${summary.audience}`
+                            : null}
+                        </span>
+                      ) : null}
+                    </span>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="text-muted-foreground mt-0.5 size-4 shrink-0 transition-transform motion-reduce:transition-none"
+                    />
+                  </CollapsibleTrigger>
+                </div>
+                <CollapsibleContent className="space-y-4 pt-6">
+                  <StartingClientFields
+                    starting={f.starting}
+                    clientId={f.clientId}
+                    clientSecret={f.clientSecret}
+                    tokenEndpointAuthMethod={f.authMethod}
+                    onClientIdChange={f.setClientId}
+                    onClientSecretChange={f.setClientSecret}
+                    onTokenEndpointAuthMethodChange={f.setAuthMethod}
+                  />
+                  {audienceField}
+                </CollapsibleContent>
+              </Collapsible>
             </>
           ) : null}
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-6">
           <AuthorizationServerSelect
             excludedIssuerIds={NO_EXCLUDED_ISSUERS}
             selectedIssuerId={f.issuerId}
@@ -231,7 +430,10 @@ export function PersonalSignInFields({
                   {TUNNELED_DCR_PERMISSION_MESSAGE}
                 </Text>
               ) : null}
-              {overrides}
+              <div className="space-y-6 border-t pt-6">
+                {scopesField}
+                {audienceField}
+              </div>
             </>
           ) : null}
         </div>

@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   issuersLoading: false,
   issuersFailed: false,
   authorizationServers: undefined as string[] | undefined,
+  extraRegistrations: [] as string[],
+  credentialsState: "ok" as "ok" | "pending" | "failed",
   discover: vi.fn(),
   getIssuer: vi.fn(),
   fetchMetadata: vi.fn(),
@@ -50,12 +53,16 @@ vi.mock("@/contexts/Sdk", () => ({
     },
     authClients: {
       list: () =>
-        Promise.resolve(
-          (async function* () {
-            for (const page of mocks.clientPages)
-              yield { result: { items: page } };
-          })(),
-        ),
+        mocks.credentialsState === "pending"
+          ? new Promise(() => undefined)
+          : mocks.credentialsState === "failed"
+            ? Promise.reject(new Error("forbidden"))
+            : Promise.resolve(
+                (async function* () {
+                  for (const page of mocks.clientPages)
+                    yield { result: { items: page } };
+                })(),
+              ),
     },
   }),
 }));
@@ -167,7 +174,9 @@ function client(overrides: Record<string, unknown>) {
 }
 
 function renderSheet(tunneled = false) {
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
@@ -195,6 +204,8 @@ afterEach(() => {
   mocks.issuersLoading = false;
   mocks.issuersFailed = false;
   mocks.authorizationServers = undefined;
+  mocks.extraRegistrations = [];
+  mocks.credentialsState = "ok";
   mocks.pickableIssuers = [];
 });
 
@@ -424,7 +435,7 @@ describe("AddCredentialSheet", () => {
         },
       ];
     };
-    const picker = () => screen.getByLabelText("Start from (required)");
+    const picker = () => screen.getByLabelText("Copy from (required)");
     const chooseOwnAccount = () => {
       fireEvent.click(
         screen.getByRole("radio", { name: /^Each person's own account/ }),
@@ -438,7 +449,7 @@ describe("AddCredentialSheet", () => {
       fireEvent.click(picker());
     };
 
-    it("offers the upstream's authorization server, by name", () => {
+    it("offers the upstream's authorization server, by name", async () => {
       signInMocks();
       mocks.authorizationServers = ["https://mcp.linear.app"];
       renderSheet();
@@ -446,7 +457,10 @@ describe("AddCredentialSheet", () => {
 
       expect(screen.getByRole("option", { name: /Linear/ })).toBeTruthy();
       expect(screen.queryByRole("option", { name: /Notion/ })).toBeNull();
-      expect(screen.queryByText("01a1a312")).toBeNull();
+      // The client ID is secondary text, never the name.
+      // Short enough to show in full: once visibly, once for screen readers.
+      expect(screen.getAllByText("01a1a312")).toHaveLength(2);
+      expect(await screen.findByText("Not used on any server")).toBeTruthy();
     });
 
     it("keeps the other sign-ins one click away", () => {
@@ -471,7 +485,7 @@ describe("AddCredentialSheet", () => {
           /with auth\.example\.com can be used as a starting point yet/,
         ),
       ).toBeTruthy();
-      expect(screen.queryByLabelText("Start from (required)")).toBeNull();
+      expect(screen.queryByLabelText("Copy from (required)")).toBeNull();
       expect(screen.queryByText(/Showing sign-ins for/)).toBeNull();
       expect(screen.getByRole("button", { name: "Show all" })).toBeTruthy();
     });
@@ -622,7 +636,8 @@ describe("AddCredentialSheet", () => {
       openPicker();
       fireEvent.click(screen.getByRole("option", { name: /Linear/ }));
 
-      expect(picker().textContent).toContain("mcp.linear.app");
+      expect(picker().textContent).toContain("Linear");
+      expect(picker().textContent).not.toContain("mcp.linear.app");
     });
 
     describe("Show only", () => {
@@ -647,10 +662,10 @@ describe("AddCredentialSheet", () => {
 
       it("clears a selection outside the narrowed list for good", () => {
         pickFromAll(/Notion/);
-        expect(picker().textContent).toContain("Choose a sign-in");
+        expect(picker().textContent).toContain("Choose a sign-in to copy");
 
         fireEvent.click(screen.getByRole("button", { name: "Show all" }));
-        expect(picker().textContent).toContain("Choose a sign-in");
+        expect(picker().textContent).toContain("Choose a sign-in to copy");
       });
     });
 
@@ -707,8 +722,269 @@ describe("AddCredentialSheet", () => {
       renderSheet();
       openPicker();
 
-      expect(screen.getByText("mcp.linear.app · 01a1a312")).toBeTruthy();
-      expect(screen.getByText("mcp.linear.app · second")).toBeTruthy();
+      // Short enough to show in full: once visibly, once for screen readers.
+      expect(screen.getAllByText("01a1a312")).toHaveLength(2);
+      expect(screen.getAllByText("second")).toHaveLength(2);
+    });
+
+    describe("copies of one client on different servers", () => {
+      const copies = () => {
+        signInMocks();
+        mocks.registrations = [
+          ...mocks.registrations,
+          {
+            id: "sign-in-a",
+            clientId: "shared-app.apps.example.com",
+            credentialOwner: "subject",
+            remoteSessionIssuerId: "linear",
+            scope: [
+              "openid",
+              "https://www.example-apis.com/auth/tasks.readonly",
+              "https://www.example-apis.com/auth/notes",
+              "https://www.example-apis.com/auth/files.readonly",
+            ],
+          },
+          {
+            id: "sign-in-b",
+            clientId: "shared-app.apps.example.com",
+            credentialOwner: "subject",
+            remoteSessionIssuerId: "linear",
+          },
+          ...mocks.extraRegistrations.map((id) => ({
+            id,
+            clientId: `${id}-client`,
+            credentialOwner: "subject",
+            remoteSessionIssuerId: "linear",
+          })),
+        ];
+        mocks.clientPages = [
+          [
+            client({
+              id: "calendar-credential",
+              name: "Calendar accounts",
+              clientType: "remote_session",
+              remoteSessionClientId: "sign-in-a",
+              servers: [
+                {
+                  id: "calendar",
+                  projectId: "project-1",
+                  public: false,
+                  name: "Calendar",
+                },
+              ],
+            }),
+            client({
+              id: "drive-credential",
+              name: "Drive accounts",
+              clientType: "remote_session",
+              remoteSessionClientId: "sign-in-b",
+              servers: [
+                {
+                  id: "drive",
+                  projectId: "project-1",
+                  public: false,
+                  name: "Drive",
+                },
+              ],
+            }),
+          ],
+        ];
+        mocks.authorizationServers = ["https://mcp.linear.app"];
+        renderSheet();
+        openPicker();
+      };
+
+      it("names each by its credential and the servers that use it", async () => {
+        copies();
+        const calendar = await screen.findByRole("option", {
+          name: /Calendar accounts/,
+        });
+        const drive = screen.getByRole("option", { name: /Drive accounts/ });
+        expect(calendar.textContent).toContain("Used on Calendar");
+        expect(drive.textContent).toContain("Used on Drive");
+        expect(screen.getAllByText("shared-app.apps.example.…")).toHaveLength(
+          2,
+        );
+        expect(screen.getAllByText("shared-app.apps.example.com")).toHaveLength(
+          2,
+        );
+
+        fireEvent.click(drive);
+        expect(picker().textContent).toContain("Drive accounts");
+        // The name and a short client ID; "Used on" moves to the hover title.
+        expect(picker().textContent).not.toContain("Used on Drive");
+        expect(
+          within(picker()).getByTitle("Drive accounts · Used on Drive"),
+        ).toBeTruthy();
+        expect(
+          within(picker()).getByText("shared-app.apps.example.…"),
+        ).toBeTruthy();
+        expect(
+          within(picker()).getByText("shared-app.apps.example.com"),
+        ).toBeTruthy();
+      });
+
+      it("shows the full client ID on hover without closing the list", async () => {
+        copies();
+        const drive = await screen.findByRole("option", {
+          name: /Drive accounts/,
+        });
+        const short = within(drive).getByText("shared-app.apps.example.…");
+        fireEvent.pointerMove(short, { pointerType: "mouse" });
+        const tooltip = await screen.findByRole("tooltip");
+        expect(tooltip.textContent).toContain("shared-app.apps.example.com");
+        // Dotted at rest, and marked open for its solid hover style.
+        expect(short.className).toContain("decoration-dotted");
+        expect(short.getAttribute("data-state")).toMatch(/open$/);
+        // Below the ID, from its start, on one line where it fits.
+        const content = document.querySelector('[data-slot="tooltip-content"]');
+        expect(content?.getAttribute("data-side")).toBe("bottom");
+        expect(content?.getAttribute("data-align")).toBe("start");
+        expect(content?.className).toContain("max-w-[calc(100vw-2rem)]");
+        expect(content?.className).not.toContain("max-w-sm");
+        expect(screen.getByRole("option", { name: /Drive accounts/ })).toBe(
+          drive,
+        );
+
+        // Clicking the ID still picks its row.
+        fireEvent.click(short);
+        expect(picker().textContent).toContain("Drive accounts");
+      });
+
+      it("counts each sign-in's scopes and lists them on hover", async () => {
+        copies();
+        const calendar = await screen.findByRole("option", {
+          name: /Calendar accounts/,
+        });
+        const drive = screen.getByRole("option", { name: /Drive accounts/ });
+        expect(within(drive).getByText("No scopes set")).toBeTruthy();
+        expect(drive.textContent).toContain(
+          "Requests what the MCP server asks for at each sign-in.",
+        );
+        // Every scope is read out, not only the count.
+        expect(calendar.textContent).toContain(
+          "4 scopes: openid, tasks.readonly, notes, files.readonly",
+        );
+
+        fireEvent.pointerMove(within(calendar).getByText("4 scopes"), {
+          pointerType: "mouse",
+        });
+        const tooltip = await screen.findByRole("tooltip");
+        expect(tooltip.textContent).toContain("tasks.readonly");
+        const content = document.querySelector('[data-slot="tooltip-content"]');
+        expect(content?.getAttribute("data-side")).toBe("bottom");
+        expect(
+          [...(content?.querySelectorAll("li") ?? [])].map(
+            (item) => item.textContent,
+          ),
+        ).toEqual(["openid", "tasks.readonly", "notes", "files.readonly"]);
+
+        fireEvent.click(calendar);
+        expect(within(picker()).getByText("4 scopes")).toBeTruthy();
+      });
+
+      // The list offers search once it holds more than four sign-ins.
+      const search = async (text: string) => {
+        mocks.extraRegistrations = ["extra-1", "extra-2"];
+        copies();
+        await screen.findByRole("option", { name: /Drive accounts/ });
+        fireEvent.change(screen.getByPlaceholderText("Search sign-ins…"), {
+          target: { value: text },
+        });
+      };
+
+      // The picker is open before the credentials load, and item values
+      // (sign-in ids) contain none of the searched words.
+      it("finds a sign-in by its credential's full name once credentials load", async () => {
+        await search("Drive accounts");
+        expect(
+          screen.getByRole("option", { name: /Drive accounts/ }),
+        ).toBeTruthy();
+        expect(
+          screen.queryByRole("option", { name: /Calendar accounts/ }),
+        ).toBeNull();
+        expect(screen.getAllByRole("option")).toHaveLength(1);
+      });
+
+      it("keeps only the rows used on a searched server", async () => {
+        await search("Calendar");
+        const options = screen.getAllByRole("option");
+        expect(options).toHaveLength(1);
+        expect(options[0]!.textContent).toContain("Used on Calendar");
+      });
+
+      it("keeps every row whose client ID matches a fragment", async () => {
+        await search("shared-app");
+        expect(
+          screen
+            .getAllByRole("option")
+            .map((option) => option.textContent ?? ""),
+        ).toEqual([
+          expect.stringContaining("Calendar accounts"),
+          expect.stringContaining("Drive accounts"),
+        ]);
+      });
+
+      it("keeps only the rows with a searched scope", async () => {
+        await search("tasks");
+        const options = screen.getAllByRole("option");
+        expect(options).toHaveLength(1);
+        expect(options[0]!.textContent).toContain("Calendar accounts");
+      });
+
+      it("says when nothing matches", async () => {
+        await search("Drive nowhere");
+        expect(screen.queryAllByRole("option")).toHaveLength(0);
+        expect(screen.getByText("No sign-ins match.")).toBeTruthy();
+      });
+
+      it("finds a sign-in by its client ID", async () => {
+        await search("extra-2-client");
+        expect(screen.getAllByRole("option")).toHaveLength(1);
+        expect(screen.getAllByText("extra-2-client").length).toBeGreaterThan(0);
+      });
+
+      it.each(["pending", "failed"] as const)(
+        "claims nothing about servers while credentials are %s",
+        async (state) => {
+          mocks.credentialsState = state;
+          copies();
+          const options = await screen.findAllByRole("option");
+          expect(options.length).toBeGreaterThan(0);
+          expect(screen.queryByText(/Used on/)).toBeNull();
+          expect(screen.queryByText(/Not used on any server/)).toBeNull();
+          // Picking still works.
+          fireEvent.click(options[0]!);
+          expect(picker().textContent).toContain("Linear");
+        },
+      );
+
+      it("falls back to the sign-in's own name, then the authorization server", async () => {
+        mocks.extraRegistrations = [];
+        signInMocks();
+        mocks.registrations = [
+          {
+            id: "named",
+            clientId: "named-client",
+            displayName: "Support team sign-in",
+            credentialOwner: "subject",
+            remoteSessionIssuerId: "linear",
+          },
+          {
+            id: "unnamed",
+            clientId: "unnamed-client",
+            credentialOwner: "subject",
+            remoteSessionIssuerId: "linear",
+          },
+        ];
+        mocks.authorizationServers = ["https://mcp.linear.app"];
+        renderSheet();
+        openPicker();
+        expect(
+          await screen.findByRole("option", { name: /^Support team sign-in/ }),
+        ).toBeTruthy();
+        expect(screen.getByRole("option", { name: /^Linear/ })).toBeTruthy();
+      });
     });
   });
 
@@ -745,7 +1021,7 @@ describe("AddCredentialSheet", () => {
       fireEvent.click(
         screen.getByRole("radio", { name: /^New from existing/ }),
       );
-      fireEvent.click(screen.getByLabelText("Start from (required)"));
+      fireEvent.click(screen.getByLabelText("Copy from (required)"));
       fireEvent.click(screen.getByRole("option", { name: /Linear/ }));
       fireEvent.change(screen.getByLabelText("Name (required)"), {
         target: { value: "Linear for engineering" },
@@ -753,6 +1029,15 @@ describe("AddCredentialSheet", () => {
     };
     const add = () =>
       fireEvent.click(screen.getByRole("button", { name: "Add credential" }));
+    const clientSettings = () =>
+      screen.getByRole("button", { name: /^Client settings/ });
+    const expandClientSettings = () => fireEvent.click(clientSettings());
+    // What the header shows, without the full client ID read to screen readers.
+    const clientSettingsText = () => {
+      const header = clientSettings().cloneNode(true) as HTMLElement;
+      header.querySelectorAll(".sr-only").forEach((node) => node.remove());
+      return header.textContent;
+    };
 
     it("leaves a personal sign-in out of the credentials to share, and keeps the rest", async () => {
       mocks.clientPages = [
@@ -790,9 +1075,9 @@ describe("AddCredentialSheet", () => {
       );
       expect(
         screen.getByText(
-          "Copy a stored sign-in's settings into an independent one.",
-        ),
-      ).toBeTruthy();
+          "Reuse an OAuth app another MCP already uses. Copies its authorization server, client ID and secret. You can change the scopes.",
+        ).className,
+      ).not.toContain("truncate");
       fireEvent.click(
         screen.getByRole("radio", { name: /^New from existing/ }),
       );
@@ -808,6 +1093,7 @@ describe("AddCredentialSheet", () => {
       setup();
       renderSheet();
       startFromExisting();
+      expandClientSettings();
 
       expect(
         (screen.getByPlaceholderText("client_abc123") as HTMLInputElement)
@@ -822,9 +1108,17 @@ describe("AddCredentialSheet", () => {
         ).value,
       ).toBe("");
       expect(
-        (screen.getByPlaceholderText("read, write, openid") as HTMLInputElement)
-          .value,
-      ).toBe("read, write");
+        screen.getByRole("button", { name: "Remove read from selection" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Remove write from selection" }),
+      ).toBeTruthy();
+      const check = screen
+        .getAllByRole("alert")
+        .find((alert) => alert.textContent?.includes("Check the scopes"));
+      expect(check?.textContent).toContain(
+        "Copied from Linear. Remove any this server does not need and add any it does.",
+      );
       expect(
         (
           screen.getByPlaceholderText(
@@ -865,6 +1159,7 @@ describe("AddCredentialSheet", () => {
       setup();
       renderSheet();
       startFromExisting();
+      expandClientSettings();
       fireEvent.change(screen.getByPlaceholderText("client_abc123"), {
         target: { value: "another-app" },
       });
@@ -874,9 +1169,10 @@ describe("AddCredentialSheet", () => {
           target: { value: "typed-secret" },
         },
       );
-      fireEvent.change(screen.getByPlaceholderText("read, write, openid"), {
-        target: { value: "read" },
-      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove write from selection" }),
+      );
+      expect(screen.queryByText(/Check the scopes/)).toBeNull();
       expect(screen.getByText(/no secret is copied/)).toBeTruthy();
 
       add();
@@ -887,6 +1183,176 @@ describe("AddCredentialSheet", () => {
           clientSecret: "typed-secret",
           templateClientId: undefined,
           scope: ["read"],
+        }),
+      });
+    });
+
+    it("shows the copied scopes right under the picker, once a sign-in is picked", () => {
+      setup();
+      renderSheet();
+      fireEvent.click(
+        screen.getByRole("radio", { name: /^Each person's own account/ }),
+      );
+      fireEvent.click(
+        screen.getByRole("radio", { name: /^New from existing/ }),
+      );
+      expect(screen.queryByRole("combobox", { name: "Scopes" })).toBeNull();
+      fireEvent.click(screen.getByLabelText("Copy from (required)"));
+      fireEvent.click(screen.getByRole("option", { name: /Linear/ }));
+
+      const scopes = screen.getByRole("combobox", { name: "Scopes" });
+      const copyNote = screen.getByText(/independent copy of its settings/);
+      const follows = (a: Element, b: Element) =>
+        !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(follows(copyNote, scopes)).toBe(true);
+      expect(follows(scopes, clientSettings())).toBe(true);
+    });
+
+    describe("client settings", () => {
+      it("are collapsed after a pick, summarized from the copied values", () => {
+        setup();
+        renderSheet();
+        startFromExisting();
+        const header = clientSettings();
+        expect(header.getAttribute("aria-expanded")).toBe("false");
+        expect(clientSettingsText()).toContain(
+          "Copied from Linear: client ID linear-app, stored secret, secret in request body, audience https://api.linear.app",
+        );
+        expect(screen.queryByPlaceholderText("client_abc123")).toBeNull();
+        expect(
+          screen.queryByPlaceholderText("https://api.example.com"),
+        ).toBeNull();
+      });
+
+      it("show every copied field when expanded", () => {
+        setup();
+        mocks.registrations = [
+          { ...existingSignIn, callbackUrl: "https://example.test/callback" },
+        ];
+        renderSheet();
+        startFromExisting();
+        expandClientSettings();
+        expect(clientSettings().getAttribute("aria-expanded")).toBe("true");
+        expect(screen.getByText("Redirect URI")).toBeTruthy();
+        expect(screen.getByText("https://example.test/callback")).toBeTruthy();
+        expect(screen.getByPlaceholderText("client_abc123")).toBeTruthy();
+        expect(screen.getByText("Client secret")).toBeTruthy();
+        expect(screen.getByText("Token endpoint auth method")).toBeTruthy();
+        expect(
+          (
+            screen.getByPlaceholderText(
+              "https://api.example.com",
+            ) as HTMLInputElement
+          ).value,
+        ).toBe("https://api.linear.app");
+      });
+
+      it("keep an edit after collapsing, and send it", async () => {
+        setup();
+        renderSheet();
+        startFromExisting();
+        expandClientSettings();
+        fireEvent.change(screen.getByPlaceholderText("client_abc123"), {
+          target: { value: "another-app" },
+        });
+        fireEvent.change(
+          screen.getByPlaceholderText("Secret for this client ID"),
+          { target: { value: "typed-secret" } },
+        );
+        expandClientSettings();
+        expect(clientSettings().getAttribute("aria-expanded")).toBe("false");
+        expect(clientSettingsText()).toContain(
+          "client ID another-app, new secret entered, secret in request body",
+        );
+
+        add();
+        await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+        expect(mocks.createSignIn).toHaveBeenCalledWith({
+          createRemoteSessionClientForm: expect.objectContaining({
+            clientId: "another-app",
+            clientSecret: "typed-secret",
+          }),
+        });
+      });
+
+      it("stay open while a field inside has a problem", () => {
+        setup();
+        renderSheet();
+        startFromExisting();
+        expandClientSettings();
+        fireEvent.change(screen.getByPlaceholderText("client_abc123"), {
+          target: { value: "" },
+        });
+        expandClientSettings();
+        expect(clientSettings().getAttribute("aria-expanded")).toBe("true");
+        expect(screen.getByPlaceholderText("client_abc123")).toBeTruthy();
+        expect(screen.getByText("Enter the client ID.")).toBeTruthy();
+      });
+
+      it("collapse again when another sign-in is picked", () => {
+        setup();
+        mocks.registrations = [
+          existingSignIn,
+          { ...existingSignIn, id: "second-sign-in", clientId: "second-app" },
+        ];
+        renderSheet();
+        fireEvent.click(
+          screen.getByRole("radio", { name: /^Each person's own account/ }),
+        );
+        fireEvent.click(
+          screen.getByRole("radio", { name: /^New from existing/ }),
+        );
+        fireEvent.click(screen.getByLabelText("Copy from (required)"));
+        fireEvent.click(screen.getAllByRole("option", { name: /Linear/ })[0]!);
+        expandClientSettings();
+        expect(clientSettings().getAttribute("aria-expanded")).toBe("true");
+        fireEvent.click(screen.getByLabelText("Copy from (required)"));
+        fireEvent.click(screen.getAllByRole("option", { name: /Linear/ })[1]!);
+        expect(clientSettings().getAttribute("aria-expanded")).toBe("false");
+        expect(clientSettingsText()).toContain("client ID second-app");
+      });
+    });
+
+    it("keeps every copied scope shown while they are edited", () => {
+      setup();
+      const many = Array.from({ length: 12 }, (_, i) => `scope-${i + 1}`);
+      mocks.registrations = [{ ...existingSignIn, scope: many }];
+      renderSheet();
+      startFromExisting();
+      const removers = () =>
+        screen.getAllByRole("button", {
+          name: /^Remove scope-\d+ from selection$/,
+        });
+      expect(removers()).toHaveLength(12);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove scope-3 from selection" }),
+      );
+      expect(screen.queryByText(/Check the scopes/)).toBeNull();
+      expect(removers()).toHaveLength(11);
+      expect(screen.queryByText(/more$/)).toBeNull();
+    });
+
+    it("adds a typed scope after the copied ones", async () => {
+      setup();
+      renderSheet();
+      startFromExisting();
+      // The badges open the list; their remove buttons do not.
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove read from selection" })
+          .parentElement!,
+      );
+      fireEvent.change(screen.getByPlaceholderText("Search options..."), {
+        target: { value: "Issues:Read" },
+      });
+      fireEvent.click(
+        screen.getByRole("option", { name: 'Create new option "Issues:Read"' }),
+      );
+
+      add();
+      await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+      expect(mocks.createSignIn).toHaveBeenCalledWith({
+        createRemoteSessionClientForm: expect.objectContaining({
+          scope: ["read", "write", "Issues:Read"],
         }),
       });
     });
@@ -955,7 +1421,7 @@ describe("AddCredentialSheet", () => {
         screen.getByRole("radio", { name: /^New from existing/ }),
       );
 
-      expect(screen.queryByLabelText("Start from (required)")).toBeNull();
+      expect(screen.queryByLabelText("Copy from (required)")).toBeNull();
       expect(
         screen.getByText(/can be used as a starting point yet/),
       ).toBeTruthy();
@@ -985,6 +1451,7 @@ describe("AddCredentialSheet", () => {
       setup();
       renderSheet();
       startFromExisting();
+      expandClientSettings();
       const submit = () =>
         screen.getByRole("button", { name: "Add credential" });
       expect(submit().hasAttribute("disabled")).toBe(false);
@@ -1028,6 +1495,7 @@ describe("AddCredentialSheet", () => {
           issuer: "https://github.com",
           projectId: "project-1",
           organizationId: "org-1",
+          scopesSupported: ["repo", "read:user"],
         },
       ];
       renderSheet();
@@ -1053,6 +1521,11 @@ describe("AddCredentialSheet", () => {
       fireEvent.change(screen.getByPlaceholderText("client_abc123"), {
         target: { value: "gh-app" },
       });
+      expect(
+        screen.queryByRole("button", { name: /^Client settings/ }),
+      ).toBeNull();
+      fireEvent.click(screen.getByText("Discovered at sign-in"));
+      fireEvent.click(screen.getByRole("option", { name: /read:user/ }));
       add();
 
       await waitFor(() => expect(mocks.create).toHaveBeenCalled());
@@ -1060,6 +1533,7 @@ describe("AddCredentialSheet", () => {
         createRemoteSessionClientForm: expect.objectContaining({
           remoteSessionIssuerId: "github",
           clientId: "gh-app",
+          scope: ["read:user"],
         }),
       });
       expect(

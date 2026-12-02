@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
+	chatRepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	projectsRepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 )
@@ -68,9 +70,8 @@ func TestGetSessionMetadata_OtherProjectIsMissForAuthenticatedReader(t *testing.
 	_, err := ti.service.getSessionMetadata(ctx, sessionID)
 	require.ErrorIs(t, err, errSessionMetadataOtherProject, "another project's identity is never lent out")
 
-	// Unauthenticated callers are not project-scoped.
 	_, err = ti.service.getSessionMetadata(t.Context(), sessionID)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, errSessionMetadataUnauthenticated, "a session id alone never reveals its owner")
 }
 
 func TestCacheSessionMetadata_RefusesOtherProjectOverwrite(t *testing.T) {
@@ -119,8 +120,7 @@ func TestCacheSessionMetadata_ConcurrentFirstClaimsHaveOneWinner(t *testing.T) {
 	}
 }
 
-// Another project's OTEL export neither re-points an attributed session nor
-// flushes its unauthenticated hooks.
+// Another project's OTEL export does not re-point an attributed session.
 func TestClaudeOTELLogs_DoesNotAdoptOtherProjectSession(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
@@ -128,20 +128,12 @@ func TestClaudeOTELLogs_DoesNotAdoptOtherProjectSession(t *testing.T) {
 
 	sessionID := uuid.NewString()
 	require.NoError(t, ti.service.cacheSessionMetadata(ctx, testSessionMetadata(t, ctx, sessionID)))
-	prompt := "owner prompt"
-	require.NoError(t, ti.service.cache.ListAppend(ctx, hookPendingCacheKey("", sessionID), gen.ClaudePayload{
-		HookEventName: "UserPromptSubmit", SessionID: &sessionID, Prompt: &prompt,
-	}, time.Minute))
 
 	require.NoError(t, ti.service.Logs(siblingCtx, claudeSessionLogsPayload(sessionID, "intruder@example.com")))
 
 	owned, err := ti.service.getSessionMetadata(ctx, sessionID)
 	require.NoError(t, err, "the owning project's session metadata survives")
 	require.Equal(t, "owner@example.com", owned.UserEmail)
-
-	var buffered []gen.ClaudePayload
-	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey("", sessionID), 0, -1, &buffered))
-	require.Len(t, buffered, 1, "the session's unauthenticated hooks are not flushed into another project")
 }
 
 // An authenticated hook is only flushed by its own project's OTEL export.
@@ -174,4 +166,48 @@ func claudeSessionLogsPayload(sessionID, userEmail string) *gen.LogsPayload {
 			},
 		},
 	)
+}
+
+// A retired unscoped buffer named hook:pending:{sid} collides with a scoped key
+// when sid is "v2:{project}:{session}"; its entries are never flushed into that project.
+func TestFlushPendingHooks_SkipsEntriesForAnotherSession(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+	projectID := testProjectID(t, ctx)
+
+	sessionID := uuid.NewString()
+	collidingSessionID := "v2:" + projectID + ":" + sessionID
+	key := hookPendingCacheKey(projectID, sessionID)
+	require.Equal(t, "hook:pending:"+collidingSessionID, key, "the retired unscoped key for the colliding id is this scoped key")
+
+	legit, smuggled := "legitimate prompt", "smuggled prompt"
+	for _, entry := range []gen.ClaudePayload{
+		{HookEventName: "UserPromptSubmit", SessionID: &sessionID, Prompt: &legit},
+		{HookEventName: "UserPromptSubmit", SessionID: &collidingSessionID, Prompt: &smuggled},
+	} {
+		require.NoError(t, ti.service.cache.ListAppend(ctx, key, entry, time.Minute))
+	}
+
+	metadata := testSessionMetadata(t, ctx, sessionID)
+	ti.service.flushPendingHooks(ctx, sessionID, &metadata)
+
+	project := uuid.MustParse(projectID)
+	chats := chatRepo.New(ti.conn)
+	var messages []chatRepo.ChatMessage
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var err error
+		messages, err = chats.ListChatMessages(ctx, chatRepo.ListChatMessagesParams{ChatID: sessionIDToUUID(sessionID), ProjectID: project})
+		assert.NoError(c, err)
+		assert.Len(c, messages, 1)
+	}, 10*time.Second, 25*time.Millisecond)
+	require.Equal(t, legit, messages[0].Content)
+
+	smuggledMessages, err := chats.ListChatMessages(ctx, chatRepo.ListChatMessagesParams{ChatID: sessionIDToUUID(collidingSessionID), ProjectID: project})
+	require.NoError(t, err)
+	require.Empty(t, smuggledMessages, "an entry for another session id is never persisted")
+
+	exists, err := ti.redisClient.Exists(ctx, key).Result()
+	require.NoError(t, err)
+	require.Zero(t, exists, "the list is still deleted after the flush")
 }

@@ -50,7 +50,7 @@ export type HooksHooksNumberClaudeMutationError =
  * claude hooks
  *
  * @remarks
- * Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure.
+ * Unified endpoint for all Claude Code hook events. Handles SessionStart, PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event and runs policy checks only when the request sends `Gram-Project` with either `Gram-Key` or `Authorization: Bearer <device-agent token>`. A request with no credentials, or with an API key that fails to authorize, gets a neutral result and is neither recorded nor checked. A device-agent token that is refused or sent without `Gram-Project`, and an agent key denied its grant, get an error.
  */
 export function useHooksHooksNumberClaudeMutation(
   options?: MutationHookOptions<

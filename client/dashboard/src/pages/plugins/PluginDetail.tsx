@@ -1,4 +1,5 @@
 import { SourceMcpIcon } from "@/components/sources/SourceCard";
+import { apiErrorMessage } from "@/lib/api-error";
 import { McpEntityCard } from "@/components/mcp/McpEntityCard";
 import { invalidateAllResourceAudience } from "@gram/client/react-query/resourceAudience.js";
 import { usePluginQueryScope } from "@/pages/plugins/usePluginQueryScope";
@@ -25,6 +26,7 @@ import {
 } from "@/components/mcp/ServerPickerSheet";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Text } from "@/components/ui/Text";
+import { addressIssueMessage } from "./address-issue";
 import { openSafeExternalUrl } from "@/lib/safe-external-url";
 import { cn } from "@/lib/utils";
 import { mcpServerRouteParam } from "@/lib/sources";
@@ -349,11 +351,12 @@ function PluginDetailContent({
         },
       );
     },
-    onError: () => {
+    onError: (error) => {
       toast.error(
-        publishModeRef.current === "manage"
-          ? "Failed to add collaborators"
-          : "Failed to publish plugins to GitHub",
+        apiErrorMessage(error) ??
+          (publishModeRef.current === "manage"
+            ? "Failed to add collaborators"
+            : "Failed to publish plugins to GitHub"),
       );
     },
   });
@@ -1575,7 +1578,7 @@ function PublishFreshnessIndicator({
   );
 }
 
-function PluginServerCard({
+export function PluginServerCard({
   server,
   toolset,
   mcpServer,
@@ -1592,7 +1595,7 @@ function PluginServerCard({
   onRemove?: () => void;
   /** Undefined when the marketplace has never been published. */
   lastPublishedAt: Date | undefined;
-}) {
+}): JSX.Element {
   const routes = useRoutes();
 
   // Hosted rows resolve to their toolset; other MCP server rows are remote.
@@ -1645,7 +1648,15 @@ function PluginServerCard({
           {server.displayName}
         </Text>
         <div className="flex items-center gap-2">
-          {notYetPublished ? (
+          {server.addressIssue ? (
+            <Badge
+              variant="warning"
+              className="text-xs"
+              title={addressIssueMessage(server.addressIssue)}
+            >
+              No address
+            </Badge>
+          ) : notYetPublished ? (
             <Badge
               variant="warning"
               className="text-xs"
@@ -1681,6 +1692,12 @@ function PluginServerCard({
           ) : null}
         </div>
       </div>
+
+      {server.addressIssue && (
+        <Text muted small className="block">
+          {addressIssueMessage(server.addressIssue)}
+        </Text>
+      )}
 
       <div className="mt-auto flex items-center justify-between gap-2 pt-2">
         {isRemote ? (

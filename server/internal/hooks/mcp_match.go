@@ -180,7 +180,7 @@ func resolvedMCPMatch(matched *MCPServerEntry, serverPrefix string) string {
 // "buffer", or in the shadow-MCP guard's case, "deny with retry message".
 // Only the caller's own project's snapshot is visible.
 func (s *Service) getCachedMCPList(ctx context.Context, sessionID string) ([]MCPServerEntry, error) {
-	projectID := s.mcpListProjectID(ctx, sessionID)
+	projectID := s.mcpListProjectID(ctx)
 	if projectID == "" {
 		return nil, fmt.Errorf("get cached mcp list: no project scope: %w", redisCache.ErrCacheMiss)
 	}
