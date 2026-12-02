@@ -687,6 +687,7 @@ func mcpRuntimeFlags() []cli.Flag {
 	flags = append(flags, callbackOriginFlags()...)
 	flags = append(flags, orgDefaultHostFlags()...)
 	flags = append(flags, staffFlags()...)
+	flags = append(flags, openRouterFederationFlags()...)
 	return flags
 }
 
@@ -938,6 +939,11 @@ func newStartCommand() *cli.Command {
 			if c.String("environment") == "local" {
 				openRouter = openrouter.NewDevelopment(c.String("openrouter-dev-key"))
 			} else {
+				openRouterFederation, err := newOpenRouterFederation(c, logger, guardianPolicy, orEndpoints)
+				if err != nil {
+					return err
+				}
+
 				openRouter = openrouter.New(
 					logger,
 					tracerProvider,
@@ -951,6 +957,7 @@ func newStartCommand() *cli.Command {
 					encryptionClient,
 					staffOrg,
 					openrouter.WithAIProviderKeys(aiProviderKeys),
+					openRouterFederation,
 				)
 			}
 

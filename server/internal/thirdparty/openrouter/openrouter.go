@@ -34,6 +34,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/partition"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/staff"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/federation"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/repo"
 	trialsRepo "github.com/speakeasy-api/gram/server/internal/trials/repo"
 )
@@ -423,6 +424,12 @@ type OpenRouter struct {
 	// bypass the tier credit limits.
 	staffOrg staff.Organization
 
+	// federation issues short-lived access tokens for the identities this
+	// process is admitted for. An identity it has no policy for keeps using
+	// stored keys: the organization's own key for inference and the
+	// provisioning key for management reads.
+	federation *federation.Source
+
 	// inferenceURL is the partition's Endpoints.Inference outside of tests.
 	inferenceURL string
 
@@ -442,6 +449,24 @@ type Option func(*OpenRouter)
 func WithAIProviderKeys(keys *aiproviderkeys.Keys) Option {
 	return func(openRouter *OpenRouter) {
 		openRouter.keys = keys
+	}
+}
+
+// WithFederation authenticates with short-lived access tokens obtained through
+// workload identity federation, for each identity source is configured for.
+//
+// An inference identity replaces the organization's own key of the matching
+// type: no key is minted or decrypted, and usage is attributed to the
+// organization through the user field every inference request carries. The
+// shared key the tokens act as has no per-organization monthly limit, so
+// OpenRouter no longer enforces one; only the disable causes recorded on an
+// organization's existing key row still stop its inference.
+//
+// The management-read identity replaces the provisioning key on requests that
+// only read: key usage by hash and spend analytics.
+func WithFederation(source *federation.Source) Option {
+	return func(openRouter *OpenRouter) {
+		openRouter.federation = source
 	}
 }
 
@@ -488,6 +513,7 @@ func New(logger *slog.Logger, tracerProvider trace.TracerProvider, guardianPolic
 		featureClient:   featureClient,
 		keys:            nil,
 		staffOrg:        staffOrg,
+		federation:      federation.Disabled(),
 		inferenceURL:    endpoints.Inference,
 		managementURL:   endpoints.Management,
 	}
@@ -519,12 +545,66 @@ func (o *OpenRouter) keyMaterial(ctx context.Context, db DBTX, key repo.Openrout
 	return string(plaintext), nil
 }
 
+// inferenceIdentity maps a key type to the federated identity that pays for
+// the same inference.
+func inferenceIdentity(keyType KeyType) federation.Identity {
+	if keyType.OrDefault() == KeyTypeInternal {
+		return federation.IdentityInferenceInternal
+	}
+	return federation.IdentityInference
+}
+
+// federatedInferenceToken returns a short-lived access token for the
+// identity matching keyType. It never mints or decrypts an organization key.
+// The lockdown still binds: an organization whose existing key row carries a
+// disable cause is refused with ErrPlatformKeyDisabled, exactly as its own key
+// would be.
+func (o *OpenRouter) federatedInferenceToken(ctx context.Context, orgID string, keyType KeyType) (string, error) {
+	key, err := o.repo.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
+		OrganizationID: orgID,
+		KeyType:        string(keyType),
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return "", oops.E(oops.CodeUnexpected, err, "error reading open router key data").LogError(ctx, o.logger)
+	case EffectiveDisabled(key.Disabled, key.DisableCauses):
+		return "", fmt.Errorf("resolve %s key: %w", keyType, ErrPlatformKeyDisabled)
+	}
+
+	token, err := o.federation.Token(ctx, inferenceIdentity(keyType))
+	if err != nil {
+		return "", oops.E(oops.CodeUnexpected, err, "error obtaining openrouter access token").LogError(ctx, o.logger)
+	}
+
+	return token, nil
+}
+
+// managementReadBearer returns the credential for a management request that
+// only reads: a federated read-only access token when this process is
+// admitted for one, and the provisioning key otherwise.
+func (o *OpenRouter) managementReadBearer(ctx context.Context) (string, error) {
+	if !o.federation.Configured(federation.IdentityManagementRead) {
+		return o.provisioningKey, nil
+	}
+
+	token, err := o.federation.Token(ctx, federation.IdentityManagementRead)
+	if err != nil {
+		return "", fmt.Errorf("obtain management access token: %w", err)
+	}
+
+	return token, nil
+}
+
 func (o *OpenRouter) ProvisionAPIKey(ctx context.Context, orgID string, keyType KeyType) (string, error) {
 	var openrouterKey string
 
 	keyType = keyType.OrDefault()
 	if err := keyType.Validate(); err != nil {
 		return "", fmt.Errorf("provision openrouter key: %w", err)
+	}
+	if o.federation.Configured(inferenceIdentity(keyType)) {
+		return o.federatedInferenceToken(ctx, orgID, keyType)
 	}
 	key, err := o.repo.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
 		OrganizationID: orgID,
@@ -569,6 +649,15 @@ func (o *OpenRouter) LookupAPIKey(ctx context.Context, orgID string, keyType Key
 	keyType = keyType.OrDefault()
 	if err := keyType.Validate(); err != nil {
 		return "", false, fmt.Errorf("lookup openrouter key: %w", err)
+	}
+	// A federated token needs no provisioned key, so there is nothing a
+	// lookup could mint by reporting one.
+	if o.federation.Configured(inferenceIdentity(keyType)) {
+		token, err := o.federatedInferenceToken(ctx, orgID, keyType)
+		if err != nil {
+			return "", false, err
+		}
+		return token, true, nil
 	}
 	key, err := o.repo.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
 		OrganizationID: orgID,
@@ -1235,11 +1324,17 @@ func (o *OpenRouter) GetCreditsUsed(ctx context.Context, orgID string, keyType K
 	}
 
 	// OpenRouter rejects a disabled key's own credentials with 401, so its
-	// usage is read through the provisioning key instead.
-	if EffectiveDisabled(key.Disabled, key.DisableCauses) {
-		used, _, err := o.fetchKeyUsage(ctx, o.managementURL+"/v1/keys/"+url.PathEscape(key.KeyHash), o.provisioningKey)
+	// usage is read by hash through the management API instead. A process
+	// admitted for management reads uses that path for every key, which
+	// spares decrypting the key only to read its usage.
+	if EffectiveDisabled(key.Disabled, key.DisableCauses) || o.federation.Configured(federation.IdentityManagementRead) {
+		bearer, err := o.managementReadBearer(ctx)
 		if err != nil {
-			return 0, limit, fmt.Errorf("read disabled key usage: %w", err)
+			return 0, limit, fmt.Errorf("read key usage by hash: %w", err)
+		}
+		used, _, err := o.fetchKeyUsage(ctx, o.managementURL+"/v1/keys/"+url.PathEscape(key.KeyHash), bearer)
+		if err != nil {
+			return 0, limit, fmt.Errorf("read key usage by hash: %w", err)
 		}
 		return used, limit, nil
 	}
@@ -1560,20 +1655,9 @@ type generationResponse struct {
 }
 
 func (o *OpenRouter) getGenerationDetails(ctx context.Context, generationID string, orgID string, keyType KeyType) (*generationResponse, int, error) {
-	// A generation is only visible under the key that produced it — querying
-	// with the wrong key type 404s (e.g. a streamed internal completion's
-	// usage fallback).
-	key, err := o.repo.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(keyType.OrDefault()),
-	})
+	apiKey, err := o.generationLookupBearer(ctx, orgID, keyType.OrDefault())
 	if err != nil {
-		return nil, 0, oops.E(oops.CodeUnexpected, err, "failed to get openrouter API key").LogError(ctx, o.logger)
-	}
-
-	apiKey, err := o.keyMaterial(ctx, nil, key)
-	if err != nil {
-		return nil, 0, aiproviderkeys.Error(err, "failed to resolve openrouter API key material").LogError(ctx, o.logger)
+		return nil, 0, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "GET", o.inferenceURL+"/v1/generation", nil)
@@ -1607,6 +1691,37 @@ func (o *OpenRouter) getGenerationDetails(ctx context.Context, generationID stri
 	}
 
 	return &genResp, resp.StatusCode, nil
+}
+
+// generationLookupBearer returns the credential a generation lookup must use.
+// A generation is only visible under the key that produced it — querying with
+// the wrong key type 404s (e.g. a streamed internal completion's usage
+// fallback) — so this resolves the same credential the completion used: the
+// federated identity for keyType when one is configured, and the
+// organization's own key otherwise.
+func (o *OpenRouter) generationLookupBearer(ctx context.Context, orgID string, keyType KeyType) (string, error) {
+	if identity := inferenceIdentity(keyType); o.federation.Configured(identity) {
+		token, err := o.federation.Token(ctx, identity)
+		if err != nil {
+			return "", oops.E(oops.CodeUnexpected, err, "error obtaining openrouter access token").LogError(ctx, o.logger)
+		}
+		return token, nil
+	}
+
+	key, err := o.repo.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
+		OrganizationID: orgID,
+		KeyType:        string(keyType),
+	})
+	if err != nil {
+		return "", oops.E(oops.CodeUnexpected, err, "failed to get openrouter API key").LogError(ctx, o.logger)
+	}
+
+	apiKey, err := o.keyMaterial(ctx, nil, key)
+	if err != nil {
+		return "", aiproviderkeys.Error(err, "failed to resolve openrouter API key material").LogError(ctx, o.logger)
+	}
+
+	return apiKey, nil
 }
 
 // GetModelUsage fetches generation details from OpenRouter when inline usage is

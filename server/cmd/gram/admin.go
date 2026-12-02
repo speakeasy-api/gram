@@ -350,6 +350,7 @@ func newAdminCommand() *cli.Command {
 	flags = append(flags, orgEncryptionFlags()...)
 	flags = append(flags, staffFlags()...)
 	flags = append(flags, pluginsFlags()...)
+	flags = append(flags, openRouterFederationFlags()...)
 
 	return &cli.Command{
 		Name:  "admin",
@@ -525,7 +526,10 @@ func newAdminCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			adminOpenRouter := newAdminOpenRouter(ctx, logger, tracerProvider, guardianPolicy, db, redisClient, orgEncryption, c, staffOrg)
+			adminOpenRouter, err := newAdminOpenRouter(ctx, logger, tracerProvider, guardianPolicy, db, redisClient, orgEncryption, c, staffOrg)
+			if err != nil {
+				return fmt.Errorf("configure admin OpenRouter client: %w", err)
+			}
 			productFeatures := productfeatures.NewClient(logger, tracerProvider, db, redisClient)
 			posthogClient := posthog.New(ctx, logger, c.String("posthog-api-key"), c.String("posthog-endpoint"), c.String("posthog-personal-api-key"))
 			authz.SetUpstreamSelectorWriteGate(newAdminUpstreamSelectorWriteGate(ctx, c, logger, posthogClient))

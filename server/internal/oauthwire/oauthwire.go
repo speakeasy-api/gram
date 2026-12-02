@@ -73,6 +73,14 @@ const (
 	// subject or issued token (RFC 8693 §3).
 	TokenTypeIDToken = "urn:ietf:params:oauth:token-type:id_token" //nolint:gosec // standardized public token type identifier, not a credential
 
+	// TokenTypeJWT identifies a JSON Web Token as an RFC 8693 subject or
+	// issued token (RFC 8693 §3).
+	TokenTypeJWT = "urn:ietf:params:oauth:token-type:jwt" //nolint:gosec // standardized public token type identifier, not a credential
+
+	// TokenTypeAccessToken identifies an OAuth 2.0 access token as an RFC 8693
+	// subject or issued token (RFC 8693 §3).
+	TokenTypeAccessToken = "urn:ietf:params:oauth:token-type:access_token" //nolint:gosec // standardized public token type identifier, not a credential
+
 	// TokenTypeIDJAG identifies an identity assertion JWT authorization grant
 	// (draft-ietf-oauth-identity-assertion-authz-grant §3).
 	TokenTypeIDJAG = "urn:ietf:params:oauth:token-type:id-jag" //nolint:gosec // standardized public token type identifier, not a credential

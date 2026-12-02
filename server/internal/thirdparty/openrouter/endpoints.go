@@ -22,8 +22,9 @@ type Endpoints struct {
 	Inference string
 
 	// Management is the base URL for requests authenticated with the
-	// provisioning key: creating and updating organization keys, reading a
-	// key's usage by hash, and spend analytics. OpenRouter keeps account and
+	// provisioning key or a federated management-read access token: creating
+	// and updating organization keys, reading a key's usage by hash, and
+	// spend analytics. OpenRouter keeps account and
 	// billing records on its global host, so every partition uses it.
 	Management string
 
