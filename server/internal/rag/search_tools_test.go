@@ -359,7 +359,7 @@ func TestSearchToolsetTools_SkipsEntriesForToolsThatNoLongerResolve(t *testing.T
 	queries := repo.New(conn)
 	toolsetID := uuid.New()
 
-	insert := func(entryKey string, vector []float32) {
+	insert := func(entryKey string, vector []float32, tags []string) {
 		t.Helper()
 		_, err := queries.InsertToolsetEmbedding(ctx, repo.InsertToolsetEmbeddingParams{
 			ProjectID:      projectID,
@@ -369,7 +369,7 @@ func TestSearchToolsetTools_SkipsEntriesForToolsThatNoLongerResolve(t *testing.T
 			EmbeddingModel: defaultEmbeddingModel,
 			Embedding1536:  pgvector_go.NewVector(vector),
 			Payload:        []byte(fmt.Sprintf(`{"name":%q}`, strings.TrimPrefix(entryKey, "tools:"))),
-			Tags:           []string{"source:http"},
+			Tags:           tags,
 		})
 		require.NoError(t, err)
 	}
@@ -380,7 +380,7 @@ func TestSearchToolsetTools_SkipsEntriesForToolsThatNoLongerResolve(t *testing.T
 	// Entries for tools from a package that no longer resolves. They match the
 	// query exactly, so an unfiltered search ranks them first.
 	for i := range 10 {
-		insert(fmt.Sprintf("tools:http:vendor:stale_%d", i), queryVector)
+		insert(fmt.Sprintf("tools:http:vendor:stale_%d", i), queryVector, []string{"source:http", "vendor"})
 	}
 
 	ownTools := make([]*types.Tool, 0, 8)
@@ -389,7 +389,7 @@ func TestSearchToolsetTools_SkipsEntriesForToolsThatNoLongerResolve(t *testing.T
 		ownVector[0] = 0.7
 		ownVector[1] = 0.3
 		urn := fmt.Sprintf("tools:http:own:op_%d", i)
-		insert(urn, ownVector)
+		insert(urn, ownVector, []string{"source:http"})
 		ownTools = append(ownTools, searchTestHTTPTool(urn))
 	}
 
@@ -426,4 +426,9 @@ func TestSearchToolsetTools_SkipsEntriesForToolsThatNoLongerResolve(t *testing.T
 			require.True(t, strings.HasPrefix(match.ToolURN, "tools:http:own:"), "match mode %s returned %s", mode, match.ToolURN)
 		}
 	}
+
+	// The categories advertised to the client come only from tools that resolve.
+	tags, err := store.GetToolsetAvailableTags(ctx, toolset)
+	require.NoError(t, err)
+	require.Equal(t, []string{"source:http"}, tags)
 }

@@ -498,6 +498,7 @@ WHERE project_id = $1
   AND toolset_id = $2
   AND toolset_version = $3
   AND entry_key LIKE 'tools:%'
+  AND entry_key = ANY($4::text[])
   AND deleted IS FALSE
 ORDER BY tag
 `
@@ -506,10 +507,18 @@ type ToolsetAvailableTagsParams struct {
 	ProjectID      uuid.UUID
 	ToolsetID      uuid.UUID
 	ToolsetVersion int64
+	ToolUrns       []string
 }
 
+// tool_urns holds the tools that resolve in the toolset now, so categories of
+// index entries for tools that no longer resolve are not advertised.
 func (q *Queries) ToolsetAvailableTags(ctx context.Context, arg ToolsetAvailableTagsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, toolsetAvailableTags, arg.ProjectID, arg.ToolsetID, arg.ToolsetVersion)
+	rows, err := q.db.Query(ctx, toolsetAvailableTags,
+		arg.ProjectID,
+		arg.ToolsetID,
+		arg.ToolsetVersion,
+		arg.ToolUrns,
+	)
 	if err != nil {
 		return nil, err
 	}

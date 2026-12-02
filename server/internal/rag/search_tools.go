@@ -234,6 +234,7 @@ func (s *ToolsetVectorStore) GetToolsetAvailableTags(ctx context.Context, toolse
 		ProjectID:      uuid.MustParse(toolset.ProjectID),
 		ToolsetID:      uuid.MustParse(toolset.ID),
 		ToolsetVersion: toolset.ToolsetVersion,
+		ToolUrns:       resolvedToolURNs(toolset.Tools),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get toolset available tags: %w", err)

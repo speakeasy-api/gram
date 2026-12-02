@@ -213,11 +213,14 @@ ORDER BY embedding_1536 <=> @query_embedding_1536
 LIMIT @result_limit;
 
 -- name: ToolsetAvailableTags :many
+-- tool_urns holds the tools that resolve in the toolset now, so categories of
+-- index entries for tools that no longer resolve are not advertised.
 SELECT DISTINCT unnest(tags)::text as tag
 FROM toolset_embeddings
 WHERE project_id = @project_id
   AND toolset_id = @toolset_id
   AND toolset_version = @toolset_version
   AND entry_key LIKE 'tools:%'
+  AND entry_key = ANY(@tool_urns::text[])
   AND deleted IS FALSE
 ORDER BY tag;
