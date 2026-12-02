@@ -3576,6 +3576,39 @@ func (q *Queries) InsertDeploymentFunctionFixture(ctx context.Context, arg Inser
 	return err
 }
 
+const insertDeploymentWithStatusFixture = `-- name: InsertDeploymentWithStatusFixture :exec
+WITH created AS (
+  INSERT INTO deployments (id, user_id, project_id, organization_id, idempotency_key)
+  VALUES ($2, $3, $4, $5, $6)
+  RETURNING id
+)
+INSERT INTO deployment_statuses (deployment_id, status)
+SELECT id, $1 FROM created
+`
+
+type InsertDeploymentWithStatusFixtureParams struct {
+	Status         string
+	ID             uuid.UUID
+	UserID         string
+	ProjectID      uuid.UUID
+	OrganizationID string
+	IdempotencyKey string
+}
+
+// Test-only fixture: creates a deployment whose only status row is @status,
+// such as a failed deployment that never completed.
+func (q *Queries) InsertDeploymentWithStatusFixture(ctx context.Context, arg InsertDeploymentWithStatusFixtureParams) error {
+	_, err := q.db.Exec(ctx, insertDeploymentWithStatusFixture,
+		arg.Status,
+		arg.ID,
+		arg.UserID,
+		arg.ProjectID,
+		arg.OrganizationID,
+		arg.IdempotencyKey,
+	)
+	return err
+}
+
 const insertDeviceAgentDeviceSyncFixture = `-- name: InsertDeviceAgentDeviceSyncFixture :exec
 INSERT INTO device_agent_device_syncs (organization_id, serial_number, email, hostname, first_seen_at, last_seen_at)
 VALUES ($1, $2, $3, NULLIF($4::text, ''), $5, $5)
@@ -7426,6 +7459,37 @@ func (q *Queries) SetDirectoryUserWorkOSDeletedFixture(ctx context.Context, work
 	return err
 }
 
+const setFunctionToolDefinitionHintsFixture = `-- name: SetFunctionToolDefinitionHintsFixture :exec
+UPDATE function_tool_definitions
+SET read_only_hint = $1,
+    destructive_hint = $2,
+    idempotent_hint = $3,
+    open_world_hint = $4
+WHERE deployment_id = $5
+  AND tool_urn = $6
+`
+
+type SetFunctionToolDefinitionHintsFixtureParams struct {
+	ReadOnlyHint    pgtype.Bool
+	DestructiveHint pgtype.Bool
+	IdempotentHint  pgtype.Bool
+	OpenWorldHint   pgtype.Bool
+	DeploymentID    uuid.UUID
+	ToolUrn         urn.Tool
+}
+
+func (q *Queries) SetFunctionToolDefinitionHintsFixture(ctx context.Context, arg SetFunctionToolDefinitionHintsFixtureParams) error {
+	_, err := q.db.Exec(ctx, setFunctionToolDefinitionHintsFixture,
+		arg.ReadOnlyHint,
+		arg.DestructiveHint,
+		arg.IdempotentHint,
+		arg.OpenWorldHint,
+		arg.DeploymentID,
+		arg.ToolUrn,
+	)
+	return err
+}
+
 const setFunctionToolVariables = `-- name: SetFunctionToolVariables :exec
 UPDATE function_tool_definitions
 SET variables = $1
@@ -7495,6 +7559,37 @@ type SetGcpIamCredentialServiceAccountFixtureParams struct {
 // tombstones included: a NULL organization_id names the platform tier.
 func (q *Queries) SetGcpIamCredentialServiceAccountFixture(ctx context.Context, arg SetGcpIamCredentialServiceAccountFixtureParams) error {
 	_, err := q.db.Exec(ctx, setGcpIamCredentialServiceAccountFixture, arg.ImpersonateServiceAccount, arg.ExternalCredentialID, arg.OrganizationID)
+	return err
+}
+
+const setHTTPToolDefinitionHintsFixture = `-- name: SetHTTPToolDefinitionHintsFixture :exec
+UPDATE http_tool_definitions
+SET read_only_hint = $1,
+    destructive_hint = $2,
+    idempotent_hint = $3,
+    open_world_hint = $4
+WHERE deployment_id = $5
+  AND tool_urn = $6
+`
+
+type SetHTTPToolDefinitionHintsFixtureParams struct {
+	ReadOnlyHint    pgtype.Bool
+	DestructiveHint pgtype.Bool
+	IdempotentHint  pgtype.Bool
+	OpenWorldHint   pgtype.Bool
+	DeploymentID    uuid.UUID
+	ToolUrn         urn.Tool
+}
+
+func (q *Queries) SetHTTPToolDefinitionHintsFixture(ctx context.Context, arg SetHTTPToolDefinitionHintsFixtureParams) error {
+	_, err := q.db.Exec(ctx, setHTTPToolDefinitionHintsFixture,
+		arg.ReadOnlyHint,
+		arg.DestructiveHint,
+		arg.IdempotentHint,
+		arg.OpenWorldHint,
+		arg.DeploymentID,
+		arg.ToolUrn,
+	)
 	return err
 }
 
@@ -8708,6 +8803,25 @@ type SoftDeleteExternalCredentialFixtureParams struct {
 // organization_id names the platform tier.
 func (q *Queries) SoftDeleteExternalCredentialFixture(ctx context.Context, arg SoftDeleteExternalCredentialFixtureParams) error {
 	_, err := q.db.Exec(ctx, softDeleteExternalCredentialFixture, arg.ID, arg.OrganizationID)
+	return err
+}
+
+const softDeleteFunctionToolDefinitionFixture = `-- name: SoftDeleteFunctionToolDefinitionFixture :exec
+UPDATE function_tool_definitions
+SET deleted_at = clock_timestamp()
+WHERE project_id = $1
+  AND deployment_id = $2
+  AND tool_urn = $3
+`
+
+type SoftDeleteFunctionToolDefinitionFixtureParams struct {
+	ProjectID    uuid.UUID
+	DeploymentID uuid.UUID
+	ToolUrn      urn.Tool
+}
+
+func (q *Queries) SoftDeleteFunctionToolDefinitionFixture(ctx context.Context, arg SoftDeleteFunctionToolDefinitionFixtureParams) error {
+	_, err := q.db.Exec(ctx, softDeleteFunctionToolDefinitionFixture, arg.ProjectID, arg.DeploymentID, arg.ToolUrn)
 	return err
 }
 

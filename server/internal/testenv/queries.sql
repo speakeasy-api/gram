@@ -2892,3 +2892,39 @@ INSERT INTO http_tool_definitions (
   @tool_urn, @project_id, @deployment_id, @name, @name, @name,
   'FIXTURE_SERVER_URL', 'GET', '/' || @name, '3.0.0', '{"type":"object"}'::jsonb
 );
+
+-- name: InsertDeploymentWithStatusFixture :exec
+-- Test-only fixture: creates a deployment whose only status row is @status,
+-- such as a failed deployment that never completed.
+WITH created AS (
+  INSERT INTO deployments (id, user_id, project_id, organization_id, idempotency_key)
+  VALUES (@id, @user_id, @project_id, @organization_id, @idempotency_key)
+  RETURNING id
+)
+INSERT INTO deployment_statuses (deployment_id, status)
+SELECT id, @status FROM created;
+
+-- name: SoftDeleteFunctionToolDefinitionFixture :exec
+UPDATE function_tool_definitions
+SET deleted_at = clock_timestamp()
+WHERE project_id = @project_id
+  AND deployment_id = @deployment_id
+  AND tool_urn = @tool_urn;
+
+-- name: SetHTTPToolDefinitionHintsFixture :exec
+UPDATE http_tool_definitions
+SET read_only_hint = sqlc.narg(read_only_hint),
+    destructive_hint = sqlc.narg(destructive_hint),
+    idempotent_hint = sqlc.narg(idempotent_hint),
+    open_world_hint = sqlc.narg(open_world_hint)
+WHERE deployment_id = @deployment_id
+  AND tool_urn = @tool_urn;
+
+-- name: SetFunctionToolDefinitionHintsFixture :exec
+UPDATE function_tool_definitions
+SET read_only_hint = sqlc.narg(read_only_hint),
+    destructive_hint = sqlc.narg(destructive_hint),
+    idempotent_hint = sqlc.narg(idempotent_hint),
+    open_world_hint = sqlc.narg(open_world_hint)
+WHERE deployment_id = @deployment_id
+  AND tool_urn = @tool_urn;
