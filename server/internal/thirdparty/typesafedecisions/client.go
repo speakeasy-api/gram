@@ -150,7 +150,7 @@ func (c *Client) Evaluate(ctx context.Context, orgID string, state json.RawMessa
 		sdk.WithRetryConfig(retry.Config{Strategy: "none", Backoff: nil, RetryConnectionErrors: false}))
 	response, err := client.Alpha.Decisions.Create(ctx, components.DecisionsRequest{
 		Model: Model, State: sdkState, Questions: sdkQuestions,
-		Provider: nil, SessionID: nil, Trace: nil, User: nil,
+		Provider: nil, SessionID: nil, Trace: nil, User: &orgID,
 	})
 	if err != nil {
 		if transport.err != nil {

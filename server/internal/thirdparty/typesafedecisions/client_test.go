@@ -40,6 +40,7 @@ func TestEvaluateSuccess(t *testing.T) {
 			Model     string              `json:"model"`
 			State     json.RawMessage     `json:"state"`
 			Questions map[string]Question `json:"questions"`
+			User      string              `json:"user"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
@@ -47,6 +48,9 @@ func TestEvaluateSuccess(t *testing.T) {
 		}
 		if req.Model != Model {
 			t.Errorf("unexpected model: %s", req.Model)
+		}
+		if req.User != "org-1" {
+			t.Errorf("request is not attributed to the organization: user = %q", req.User)
 		}
 		if _, ok := req.Questions["match"]; !ok {
 			t.Error("missing question")
