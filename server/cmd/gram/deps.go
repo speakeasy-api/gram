@@ -956,6 +956,7 @@ func newAdminOpenRouter(
 	guardianPolicy *guardian.Policy,
 	db *pgxpool.Pool,
 	redisClient *redis.Client,
+	orgEncryption orgEncryptionDeps,
 	c *cli.Context,
 	staffOrg staff.Organization,
 ) admin.AdminOpenRouter {
@@ -988,6 +989,7 @@ func newAdminOpenRouter(
 		nil,
 		encryptionClient,
 		staffOrg,
+		openrouter.WithAIProviderKeys(orgEncryption.AIProviderKeys(logger, encryptionClient)),
 	)
 }
 
