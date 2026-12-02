@@ -507,6 +507,87 @@ COMMENT ON COLUMN openrouter_spend_daily.updated_at IS '@access: confidential';
 CREATE UNIQUE INDEX IF NOT EXISTS openrouter_spend_daily_organization_id_key_type_day_key
 ON openrouter_spend_daily (organization_id, key_type, day);
 
+-- One row per OpenRouter generation billed to the platform: a completion,
+-- embedding or Decisions request made with an organization's own key or with
+-- a federated access token. Customer-supplied keys are never recorded. Under
+-- a shared federated key OpenRouter cannot report spend per organization, so
+-- this ledger is the metered record of it. Allowed values of key_type,
+-- credential and api are validated in application code.
+CREATE TABLE IF NOT EXISTS openrouter_usage_ledger (
+  -- OpenRouter generation id, or a locally generated id when the response
+  -- carries none. Recording the same generation twice is a no-op.
+  id TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
+  -- Which OpenRouter key type pays: 'chat' or 'internal'.
+  key_type TEXT NOT NULL,
+  -- How the request authenticated: 'organization_key' or 'federated'.
+  credential TEXT NOT NULL,
+  -- Which OpenRouter API served it: 'completion', 'embedding' or 'decision'.
+  api TEXT NOT NULL,
+  -- The product surface that made the request, when known. Caller-supplied
+  -- through the chat proxy's X-Gram-Source header, so it is not limited to
+  -- known surfaces.
+  usage_source TEXT,
+  -- UTC day the generation completed.
+  day DATE NOT NULL,
+  -- Fractional USD as reported inline by OpenRouter.
+  cost_usd NUMERIC(20, 10) NOT NULL,
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT openrouter_usage_ledger_pkey PRIMARY KEY (id),
+  CONSTRAINT openrouter_usage_ledger_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE
+);
+
+COMMENT ON COLUMN openrouter_usage_ledger.id IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.organization_id IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.key_type IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.credential IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.api IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.usage_source IS 'The product surface that made the request. The chat proxy passes the caller''s X-Gram-Source header through, so this can hold arbitrary caller text.
+@access: opaque-restricted';
+COMMENT ON COLUMN openrouter_usage_ledger.day IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.cost_usd IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_ledger.created_at IS '@access: confidential';
+
+-- Daily comparison against OpenRouter's own spend reads one day's rows by
+-- credential and key type; retention prunes by day.
+CREATE INDEX IF NOT EXISTS openrouter_usage_ledger_day_credential_key_type_idx
+ON openrouter_usage_ledger (day, credential, key_type);
+
+-- Deleting an organization cascades to its ledger rows; without this index the
+-- cascade scans the whole shared ledger.
+CREATE INDEX IF NOT EXISTS openrouter_usage_ledger_organization_id_idx
+ON openrouter_usage_ledger (organization_id);
+
+-- Running daily total of openrouter_usage_ledger per organization and key
+-- type, maintained in the same transaction as each new ledger row. Limit
+-- enforcement and usage reads sum at most one month of these rows instead of
+-- the ledger itself.
+CREATE TABLE IF NOT EXISTS openrouter_usage_daily (
+  organization_id TEXT NOT NULL,
+  -- 'chat' or 'internal', validated in application code.
+  key_type TEXT NOT NULL,
+  -- UTC day.
+  day DATE NOT NULL,
+  cost_usd NUMERIC(20, 10) NOT NULL DEFAULT 0,
+  generation_count BIGINT NOT NULL DEFAULT 0,
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT openrouter_usage_daily_pkey PRIMARY KEY (organization_id, key_type, day),
+  CONSTRAINT openrouter_usage_daily_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE
+);
+
+COMMENT ON COLUMN openrouter_usage_daily.organization_id IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.key_type IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.day IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.cost_usd IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.generation_count IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.created_at IS '@access: confidential';
+COMMENT ON COLUMN openrouter_usage_daily.updated_at IS '@access: confidential';
+
 -- Stripe invoice identity and its UTC service period. Status values are
 -- validated by the application so Stripe can add states without a migration.
 -- Rows survive organization deletion because invoices remain an external
@@ -6842,7 +6923,10 @@ CREATE TABLE IF NOT EXISTS openrouter_api_keys (
   -- is enrolled. key_encrypted is cleared once the organization finishes
   -- moving, so a row can hold either copy or both.
   key_org_encrypted TEXT,
-  key_hash TEXT NOT NULL,
+  -- SHA-256 of the upstream OpenRouter key. NULL for a policy-only row: an
+  -- organization that authenticates with federated access tokens has no key
+  -- of its own, but its limit and disable causes still live in this row.
+  key_hash TEXT,
   monthly_credits BIGINT NOT NULL DEFAULT 0,
   disabled BOOLEAN NOT NULL DEFAULT FALSE,
   -- NULL is reserved for legacy rows awaiting provenance classification. New
