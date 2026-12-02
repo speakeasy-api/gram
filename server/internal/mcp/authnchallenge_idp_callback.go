@@ -708,7 +708,7 @@ func (s *Service) restartSignIn(w http.ResponseWriter, r *http.Request, logger *
 		State:           challengeState.ID,
 		ScopesSupported: nil,
 		LoginHint:       restart.LoginHint,
-		ScreenHint:      "",
+		ScreenHint:      identity.ScreenHintSignIn,
 		Prompt:          "login",
 		OrganizationID:  restart.WorkOSOrganizationID,
 	})

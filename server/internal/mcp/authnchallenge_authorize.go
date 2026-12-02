@@ -379,7 +379,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 			State:           challengeID,
 			ScopesSupported: nil,
 			LoginHint:       "",
-			ScreenHint:      "",
+			ScreenHint:      identity.ScreenHintSignIn,
 			Prompt:          "",
 			OrganizationID:  "",
 		})

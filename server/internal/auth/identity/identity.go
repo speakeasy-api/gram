@@ -46,6 +46,9 @@ type IDPClient interface {
 	SetEmailVerified(ctx context.Context, userID string) error
 }
 
+// ScreenHintSignIn is the AuthKit screen_hint value for the sign-in screen.
+const ScreenHintSignIn = "sign-in"
+
 type AuthorizationURLParams struct {
 	CallbackURL     string
 	Scope           string
@@ -56,8 +59,10 @@ type AuthorizationURLParams struct {
 	// Optional; omitted from the URL when empty.
 	LoginHint string
 
-	// ScreenHint selects which AuthKit screen to land on. Only "sign-up" is
-	// used, and only while provider is "authkit". Omitted when empty.
+	// ScreenHint selects which AuthKit screen to land on, and only applies
+	// while provider is "authkit". Omitted when empty, which leaves the choice
+	// to AuthKit: it opens on the waitlist form while the waitlist is on. MCP
+	// connect flows set ScreenHintSignIn so they always open on sign-in.
 	ScreenHint string
 
 	// Prompt "login" forces the user to authenticate again rather than
