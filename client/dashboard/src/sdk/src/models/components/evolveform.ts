@@ -14,11 +14,6 @@ import {
   AddOpenAPIv3DeploymentAssetForm$Outbound,
   AddOpenAPIv3DeploymentAssetForm$outboundSchema,
 } from "./addopenapiv3deploymentassetform.js";
-import {
-  AddPackageForm,
-  AddPackageForm$Outbound,
-  AddPackageForm$outboundSchema,
-} from "./addpackageform.js";
 
 export type EvolveForm = {
   /**
@@ -34,10 +29,6 @@ export type EvolveForm = {
    */
   excludeOpenapiv3Assets?: Array<string> | undefined;
   /**
-   * The packages to exclude from the new deployment when cloning a previous deployment.
-   */
-  excludePackages?: Array<string> | undefined;
-  /**
    * If true, the deployment will be created in non-blocking mode where the request will return immediately and the deployment will proceed asynchronously.
    */
   nonBlocking?: boolean | undefined;
@@ -49,10 +40,6 @@ export type EvolveForm = {
    * The OpenAPI 3.x documents to upsert in the new deployment.
    */
   upsertOpenapiv3Assets?: Array<AddOpenAPIv3DeploymentAssetForm> | undefined;
-  /**
-   * The packages to upsert in the new deployment.
-   */
-  upsertPackages?: Array<AddPackageForm> | undefined;
 };
 
 /** @internal */
@@ -60,13 +47,11 @@ export type EvolveForm$Outbound = {
   deployment_id?: string | undefined;
   exclude_functions?: Array<string> | undefined;
   exclude_openapiv3_assets?: Array<string> | undefined;
-  exclude_packages?: Array<string> | undefined;
   non_blocking?: boolean | undefined;
   upsert_functions?: Array<AddFunctionsForm$Outbound> | undefined;
   upsert_openapiv3_assets?:
     | Array<AddOpenAPIv3DeploymentAssetForm$Outbound>
     | undefined;
-  upsert_packages?: Array<AddPackageForm$Outbound> | undefined;
 };
 
 /** @internal */
@@ -78,24 +63,20 @@ export const EvolveForm$outboundSchema: z.ZodMiniType<
     deploymentId: z.optional(z.string()),
     excludeFunctions: z.optional(z.array(z.string())),
     excludeOpenapiv3Assets: z.optional(z.array(z.string())),
-    excludePackages: z.optional(z.array(z.string())),
     nonBlocking: z.optional(z.boolean()),
     upsertFunctions: z.optional(z.array(AddFunctionsForm$outboundSchema)),
     upsertOpenapiv3Assets: z.optional(
       z.array(AddOpenAPIv3DeploymentAssetForm$outboundSchema),
     ),
-    upsertPackages: z.optional(z.array(AddPackageForm$outboundSchema)),
   }),
   z.transform((v) => {
     return remap$(v, {
       deploymentId: "deployment_id",
       excludeFunctions: "exclude_functions",
       excludeOpenapiv3Assets: "exclude_openapiv3_assets",
-      excludePackages: "exclude_packages",
       nonBlocking: "non_blocking",
       upsertFunctions: "upsert_functions",
       upsertOpenapiv3Assets: "upsert_openapiv3_assets",
-      upsertPackages: "upsert_packages",
     });
   }),
 );

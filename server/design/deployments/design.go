@@ -344,7 +344,6 @@ var CreateDeploymentForm = Type("CreateDeploymentForm", func() {
 
 	Attribute("openapiv3_assets", ArrayOf(AddOpenAPIv3DeploymentAssetForm))
 	Attribute("functions", ArrayOf(AddFunctionsForm))
-	Attribute("packages", ArrayOf(AddDeploymentPackageForm))
 })
 
 var AddOpenAPIv3DeploymentAssetForm = Type("AddOpenAPIv3DeploymentAssetForm", func() {
@@ -385,28 +384,6 @@ var AddFunctionsForm = Type("AddFunctionsForm", func() {
 		Description("The number of instances to scale the function to.")
 		Minimum(0)
 		Maximum(constants.MaxFunctionScale)
-	})
-})
-
-var AddPackageForm = Type("AddPackageForm", func() {
-	Required("name")
-
-	Attribute("name", String, func() {
-		Description("The name of the package to add.")
-	})
-	Attribute("version", String, func() {
-		Description("The version of the package to add. If omitted, the latest version will be used.")
-	})
-})
-
-var AddDeploymentPackageForm = Type("AddDeploymentPackageForm", func() {
-	Required("name")
-
-	Attribute("name", String, func() {
-		Description("The name of the package.")
-	})
-	Attribute("version", String, func() {
-		Description("The version of the package.")
 	})
 })
 
@@ -471,10 +448,8 @@ var EvolveForm = Type("EvolveForm", func() {
 		Example(false)
 	})
 	Attribute("upsert_openapiv3_assets", ArrayOf(AddOpenAPIv3DeploymentAssetForm), "The OpenAPI 3.x documents to upsert in the new deployment.")
-	Attribute("upsert_packages", ArrayOf(AddPackageForm), "The packages to upsert in the new deployment.")
 	Attribute("upsert_functions", ArrayOf(AddFunctionsForm), "The tool functions to upsert in the new deployment.")
 	Attribute("exclude_openapiv3_assets", ArrayOf(String), "The OpenAPI 3.x documents, identified by slug, to exclude from the new deployment when cloning a previous deployment.")
-	Attribute("exclude_packages", ArrayOf(String), "The packages to exclude from the new deployment when cloning a previous deployment.")
 	Attribute("exclude_functions", ArrayOf(String), "The functions, identified by slug, to exclude from the new deployment when cloning a previous deployment.")
 })
 

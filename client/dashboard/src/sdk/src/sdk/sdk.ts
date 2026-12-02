@@ -39,7 +39,6 @@ import { Hooks } from "./hooks.js";
 import { HooksServerNames } from "./hooksservernames.js";
 import { Identity } from "./identity.js";
 import { IdentityProviderConnections } from "./identityproviderconnections.js";
-import { Integrations } from "./integrations.js";
 import { IntentPolicies } from "./intentpolicies.js";
 import { InternalSessionIssuers } from "./internalsessionissuers.js";
 import { JsonWebKeySets } from "./jsonwebkeysets.js";
@@ -66,7 +65,6 @@ import { Organizations } from "./organizations.js";
 import { OrganizationUserSessionIssuers } from "./organizationusersessionissuers.js";
 import { OrgEncryption } from "./orgencryption.js";
 import { Otel } from "./otel.js";
-import { Packages } from "./packages.js";
 import { PlatformKillswitches } from "./platformkillswitches.js";
 import { PlatformMcp } from "./platformmcp.js";
 import { Plugins } from "./plugins.js";
@@ -289,11 +287,6 @@ export class Gram extends ClientSDK {
       new IdentityProviderConnections(this._options));
   }
 
-  private _integrations?: Integrations;
-  get integrations(): Integrations {
-    return (this._integrations ??= new Integrations(this._options));
-  }
-
   private _intentPolicies?: IntentPolicies;
   get intentPolicies(): IntentPolicies {
     return (this._intentPolicies ??= new IntentPolicies(this._options));
@@ -430,11 +423,6 @@ export class Gram extends ClientSDK {
   private _organizations?: Organizations;
   get organizations(): Organizations {
     return (this._organizations ??= new Organizations(this._options));
-  }
-
-  private _packages?: Packages;
-  get packages(): Packages {
-    return (this._packages ??= new Packages(this._options));
   }
 
   private _platformKillswitches?: PlatformKillswitches;

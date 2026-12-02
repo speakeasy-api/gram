@@ -2460,36 +2460,6 @@ func unmarshalAddFunctionsFormRequestBodyToDeploymentsAddFunctionsForm(v *AddFun
 	return res
 }
 
-// unmarshalAddDeploymentPackageFormRequestBodyToDeploymentsAddDeploymentPackageForm
-// builds a value of type *deployments.AddDeploymentPackageForm from a value of
-// type *AddDeploymentPackageFormRequestBody.
-func unmarshalAddDeploymentPackageFormRequestBodyToDeploymentsAddDeploymentPackageForm(v *AddDeploymentPackageFormRequestBody) *deployments.AddDeploymentPackageForm {
-	if v == nil {
-		return nil
-	}
-	res := &deployments.AddDeploymentPackageForm{
-		Name:    *v.Name,
-		Version: v.Version,
-	}
-
-	return res
-}
-
-// unmarshalAddPackageFormRequestBodyToDeploymentsAddPackageForm builds a value
-// of type *deployments.AddPackageForm from a value of type
-// *AddPackageFormRequestBody.
-func unmarshalAddPackageFormRequestBodyToDeploymentsAddPackageForm(v *AddPackageFormRequestBody) *deployments.AddPackageForm {
-	if v == nil {
-		return nil
-	}
-	res := &deployments.AddPackageForm{
-		Name:    *v.Name,
-		Version: v.Version,
-	}
-
-	return res
-}
-
 // marshalDeploymentsDeploymentSummaryToDeploymentSummaryResponseBody builds a
 // value of type *DeploymentSummaryResponseBody from a value of type
 // *deployments.DeploymentSummary.

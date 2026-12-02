@@ -157,7 +157,7 @@ describe("Projects redeploy", () => {
     expect(dialog.textContent).toContain(
       "3 function sources redeploy their runners",
     );
-    expect(dialog.textContent).toContain("4 packages carry over");
+    expect(dialog.textContent).not.toContain("package");
     expect(dialog.textContent).toContain(
       "The customer sees this in their deployments and audit log",
     );
@@ -181,7 +181,6 @@ describe("Projects redeploy", () => {
       ...REDEPLOY_PREVIEW,
       openapi_assets: 1,
       function_assets: 1,
-      packages: 1,
     });
 
     const { dialog } = await openRedeployDialog();
@@ -190,7 +189,6 @@ describe("Projects redeploy", () => {
     expect(dialog.textContent).toContain(
       "1 function source redeploys its runner",
     );
-    expect(dialog.textContent).toContain("1 package carries over");
   });
 
   it("does nothing when the operator cancels", async () => {

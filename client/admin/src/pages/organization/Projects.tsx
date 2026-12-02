@@ -69,13 +69,6 @@ function RedeployDetails({
           "function sources redeploy their runners",
         )}
       </li>
-      <li>
-        {countedLine(
-          preview.packages,
-          "package carries over",
-          "packages carry over",
-        )}
-      </li>
       <li>The customer sees this in their deployments and audit log</li>
     </ul>
   );

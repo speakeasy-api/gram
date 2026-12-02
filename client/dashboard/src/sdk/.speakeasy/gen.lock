@@ -364,8 +364,6 @@ trackedFiles:
   src/funcs/identityProviderConnectionsSyncApplications.ts: {}
   src/funcs/identityProviderConnectionsVerify.ts: {}
   src/funcs/identityResolve.ts: {}
-  src/funcs/integrationsIntegrationsNumberGet.ts: {}
-  src/funcs/integrationsList.ts: {}
   src/funcs/intentPoliciesAnalyzeSession.ts: {}
   src/funcs/intentPoliciesGetGuardrail.ts: {}
   src/funcs/intentPoliciesUploadTranscript.ts: {}
@@ -562,11 +560,6 @@ trackedFiles:
   src/funcs/otelUploadLogs.ts: {}
   src/funcs/otelUploadMetrics.ts: {}
   src/funcs/otelUploadTraces.ts: {}
-  src/funcs/packagesCreate.ts: {}
-  src/funcs/packagesList.ts: {}
-  src/funcs/packagesListVersions.ts: {}
-  src/funcs/packagesPublish.ts: {}
-  src/funcs/packagesUpdate.ts: {}
   src/funcs/platformKillswitchesPlatformKillswitchesNumberActivatePrescription.ts: {}
   src/funcs/platformKillswitchesPlatformKillswitchesNumberChangePrescription.ts: {}
   src/funcs/platformKillswitchesPlatformKillswitchesNumberDeactivatePrescription.ts: {}
@@ -959,12 +952,10 @@ trackedFiles:
   src/models/components/activateprescriptionrequestbody.ts: {}
   src/models/components/actorattribute.ts: {}
   src/models/components/adddashboardwidgetrequestbody.ts: {}
-  src/models/components/adddeploymentpackageform.ts: {}
   src/models/components/addexternaloauthserverrequestbody.ts: {}
   src/models/components/addfunctionsform.ts: {}
   src/models/components/addmetamcpmemberform.ts: {}
   src/models/components/addopenapiv3deploymentassetform.ts: {}
-  src/models/components/addpackageform.ts: {}
   src/models/components/addpluginserverform.ts: {}
   src/models/components/addskillversionrequestbody.ts: {}
   src/models/components/addtoolmetadatabatchresult.ts: {}
@@ -1200,8 +1191,6 @@ trackedFiles:
   src/models/components/createorgencryptiongcpkeyform.ts: {}
   src/models/components/createoteldestinationheaderinput.ts: {}
   src/models/components/createoteldestinationinput.ts: {}
-  src/models/components/createpackageform.ts: {}
-  src/models/components/createpackageresult.ts: {}
   src/models/components/createpluginform.ts: {}
   src/models/components/createportalsessionresult.ts: {}
   src/models/components/createprojectrequestbody.ts: {}
@@ -1388,7 +1377,6 @@ trackedFiles:
   src/models/components/gethookssummarypayload.ts: {}
   src/models/components/gethookssummaryresult.ts: {}
   src/models/components/getidentityproviderconnectionresult.ts: {}
-  src/models/components/getintegrationresult.ts: {}
   src/models/components/getkeyusageresponsebody.ts: {}
   src/models/components/getlatestdeploymentresult.ts: {}
   src/models/components/getmcpmetadataresponsebody.ts: {}
@@ -1484,9 +1472,6 @@ trackedFiles:
   src/models/components/ingesthookresult.ts: {}
   src/models/components/ingestrequestbody.ts: {}
   src/models/components/ingestrequestbody2.ts: {}
-  src/models/components/integration.ts: {}
-  src/models/components/integrationentry.ts: {}
-  src/models/components/integrationversion.ts: {}
   src/models/components/intentanalysistotals.ts: {}
   src/models/components/intentcallassessment.ts: {}
   src/models/components/intentcallusage.ts: {}
@@ -1609,7 +1594,6 @@ trackedFiles:
   src/models/components/listidentityaccessresult.ts: {}
   src/models/components/listidentityproviderconnectionapplicationsresult.ts: {}
   src/models/components/listinstancesresponsebody.ts: {}
-  src/models/components/listintegrationsresult.ts: {}
   src/models/components/listinvitesresult.ts: {}
   src/models/components/listissuanceprofilesresponsebody.ts: {}
   src/models/components/listissuerconvergencecandidatesresult.ts: {}
@@ -1636,7 +1620,6 @@ trackedFiles:
   src/models/components/listorganizationremotesessionsresult.ts: {}
   src/models/components/listorganizationusersessionissuersresult.ts: {}
   src/models/components/listorgencryptionkeysresult.ts: {}
-  src/models/components/listpackagesresult.ts: {}
   src/models/components/listpendingaccessrequestsresult.ts: {}
   src/models/components/listpersonaccountsresponsebody.ts: {}
   src/models/components/listpluginsresult.ts: {}
@@ -1715,7 +1698,6 @@ trackedFiles:
   src/models/components/listusersessionsresult.ts: {}
   src/models/components/listusersresult.ts: {}
   src/models/components/listvariationsresult.ts: {}
-  src/models/components/listversionsresult.ts: {}
   src/models/components/listwidgetsresult.ts: {}
   src/models/components/litellmingestresult.ts: {}
   src/models/components/litellminstance.ts: {}
@@ -1778,7 +1760,6 @@ trackedFiles:
   src/models/components/networkingressdeleteimpact.ts: {}
   src/models/components/networkingressresult.ts: {}
   src/models/components/newclientcallbackurlresult.ts: {}
-  src/models/components/notmodified.ts: {}
   src/models/components/oauthenablementmetadata.ts: {}
   src/models/components/observabilitysummary.ts: {}
   src/models/components/oktaidentityproviderconnection.ts: {}
@@ -1833,8 +1814,6 @@ trackedFiles:
   src/models/components/otelscopelog.ts: {}
   src/models/components/otelscopemetrics.ts: {}
   src/models/components/otelsum.ts: {}
-  src/models/components/package.ts: {}
-  src/models/components/packageversion.ts: {}
   src/models/components/paygbillingsummary.ts: {}
   src/models/components/periodusage.ts: {}
   src/models/components/placementinput.ts: {}
@@ -1876,8 +1855,6 @@ trackedFiles:
   src/models/components/protectedresourcemetadata.ts: {}
   src/models/components/protectedresourcemetadatadiscovery.ts: {}
   src/models/components/protectedresourcemetadataunavailable.ts: {}
-  src/models/components/publishpackageform.ts: {}
-  src/models/components/publishpackageresult.ts: {}
   src/models/components/publishpluginsrequestbody.ts: {}
   src/models/components/publishpluginsresult.ts: {}
   src/models/components/publishstatusresult.ts: {}
@@ -2306,8 +2283,6 @@ trackedFiles:
   src/models/components/updateorganizationusersessionissuerform.ts: {}
   src/models/components/updateoteldestinationheaderinput.ts: {}
   src/models/components/updateoteldestinationinput.ts: {}
-  src/models/components/updatepackageform.ts: {}
-  src/models/components/updatepackageresult.ts: {}
   src/models/components/updatepluginform.ts: {}
   src/models/components/updatepluginserverform.ts: {}
   src/models/components/updateprojectform.ts: {}
@@ -2506,7 +2481,6 @@ trackedFiles:
   src/models/operations/createorganizationusersessionissuer.ts: {}
   src/models/operations/createorganizationusersessionissuercimdclient.ts: {}
   src/models/operations/createorgencryptiongcpkey.ts: {}
-  src/models/operations/createpackage.ts: {}
   src/models/operations/createplugin.ts: {}
   src/models/operations/createportalsession.ts: {}
   src/models/operations/createproject.ts: {}
@@ -2822,7 +2796,6 @@ trackedFiles:
   src/models/operations/inferassistantintent.ts: {}
   src/models/operations/ingesthookevent.ts: {}
   src/models/operations/ingestlitellmguardrail.ts: {}
-  src/models/operations/integrationsnumberget.ts: {}
   src/models/operations/interruptassistantturn.ts: {}
   src/models/operations/killswitchesbatchuserbadges.ts: {}
   src/models/operations/killswitchescreate.ts: {}
@@ -2908,7 +2881,6 @@ trackedFiles:
   src/models/operations/listhookstraces.ts: {}
   src/models/operations/listidentityaccess.ts: {}
   src/models/operations/listidentityproviderconnectionapplications.ts: {}
-  src/models/operations/listintegrations.ts: {}
   src/models/operations/listinvites.ts: {}
   src/models/operations/listissuanceprofiles.ts: {}
   src/models/operations/listjsonwebkeys.ts: {}
@@ -2945,7 +2917,6 @@ trackedFiles:
   src/models/operations/listorganizationusersessionissuermcpservers.ts: {}
   src/models/operations/listorganizationusersessionissuers.ts: {}
   src/models/operations/listorgencryptionkeys.ts: {}
-  src/models/operations/listpackages.ts: {}
   src/models/operations/listplugins.ts: {}
   src/models/operations/listprojects.ts: {}
   src/models/operations/listremotemcpserverheaders.ts: {}
@@ -3016,7 +2987,6 @@ trackedFiles:
   src/models/operations/listusersessionissuercimdclients.ts: {}
   src/models/operations/listusersessionissuers.ts: {}
   src/models/operations/listusersessions.ts: {}
-  src/models/operations/listversions.ts: {}
   src/models/operations/listwidgets.ts: {}
   src/models/operations/listworkloadidentities.ts: {}
   src/models/operations/listworkloadplatforms.ts: {}
@@ -3044,7 +3014,6 @@ trackedFiles:
   src/models/operations/previewspendrule.ts: {}
   src/models/operations/proberemotemcpurl.ts: {}
   src/models/operations/promotemcpapprovalrequest.ts: {}
-  src/models/operations/publish.ts: {}
   src/models/operations/publishjsonwebkey.ts: {}
   src/models/operations/publishplugins.ts: {}
   src/models/operations/query.ts: {}
@@ -3254,7 +3223,6 @@ trackedFiles:
   src/models/operations/updateorganizationremotesessionclient.ts: {}
   src/models/operations/updateorganizationremotesessionissuer.ts: {}
   src/models/operations/updateorganizationusersessionissuer.ts: {}
-  src/models/operations/updatepackage.ts: {}
   src/models/operations/updateplugin.ts: {}
   src/models/operations/updatepluginserver.ts: {}
   src/models/operations/updateproject.ts: {}
@@ -3489,7 +3457,6 @@ trackedFiles:
   src/react-query/createOrganizationRemoteSessionIssuer.ts: {}
   src/react-query/createOrganizationUserSessionIssuer.ts: {}
   src/react-query/createOrganizationUserSessionIssuerCimdClient.ts: {}
-  src/react-query/createPackage.ts: {}
   src/react-query/createPlugin.ts: {}
   src/react-query/createPortalSession.ts: {}
   src/react-query/createProject.ts: {}
@@ -3830,8 +3797,6 @@ trackedFiles:
     pristine_git_object: ee9cacb2ccb4e0631e0e1fcf4e467454534d2b35
   src/react-query/inferAssistantIntent.ts: {}
   src/react-query/ingestHookEvent.ts: {}
-  src/react-query/integrationsIntegrationsNumberGet.core.ts: {}
-  src/react-query/integrationsIntegrationsNumberGet.ts: {}
   src/react-query/intentGuardrail.core.ts: {}
   src/react-query/intentGuardrail.ts: {}
   src/react-query/internalSessionIssuer.core.ts: {}
@@ -3904,8 +3869,6 @@ trackedFiles:
   src/react-query/listGcpKmsKeys.ts: {}
   src/react-query/listHooksTraces.core.ts: {}
   src/react-query/listHooksTraces.ts: {}
-  src/react-query/listIntegrations.core.ts: {}
-  src/react-query/listIntegrations.ts: {}
   src/react-query/listInvites.core.ts: {}
   src/react-query/listInvites.ts: {}
   src/react-query/listJsonWebKeySets.core.ts: {}
@@ -3926,8 +3889,6 @@ trackedFiles:
   src/react-query/listMcpServersForOrg.ts: {}
   src/react-query/listOrganizationUsers.core.ts: {}
   src/react-query/listOrganizationUsers.ts: {}
-  src/react-query/listPackages.core.ts: {}
-  src/react-query/listPackages.ts: {}
   src/react-query/listProjects.core.ts: {}
   src/react-query/listProjects.ts: {}
   src/react-query/listResources.core.ts: {}
@@ -3952,8 +3913,6 @@ trackedFiles:
   src/react-query/listToolsetsForOrg.ts: {}
   src/react-query/listTunneledMcpServerConnections.core.ts: {}
   src/react-query/listTunneledMcpServerConnections.ts: {}
-  src/react-query/listVersions.core.ts: {}
-  src/react-query/listVersions.ts: {}
   src/react-query/liteLLMInstances.core.ts: {}
   src/react-query/liteLLMInstances.ts: {}
   src/react-query/loadChat.core.ts: {}
@@ -4101,7 +4060,6 @@ trackedFiles:
   src/react-query/projectsSetOrganizationWhitelist.ts: {}
   src/react-query/promoteMcpApprovalRequest.ts: {}
   src/react-query/publishJsonWebKey.ts: {}
-  src/react-query/publishPackage.ts: {}
   src/react-query/publishPlugins.ts: {}
   src/react-query/publishStatus.core.ts: {}
   src/react-query/publishStatus.ts: {}
@@ -4508,7 +4466,6 @@ trackedFiles:
   src/react-query/updateOrganizationRemoteSessionClient.ts: {}
   src/react-query/updateOrganizationRemoteSessionIssuer.ts: {}
   src/react-query/updateOrganizationUserSessionIssuer.ts: {}
-  src/react-query/updatePackage.ts: {}
   src/react-query/updatePlugin.ts: {}
   src/react-query/updatePluginServer.ts: {}
   src/react-query/updateProject.ts: {}
@@ -4646,7 +4603,6 @@ trackedFiles:
   src/sdk/hooksservernames.ts: {}
   src/sdk/identity.ts: {}
   src/sdk/identityproviderconnections.ts: {}
-  src/sdk/integrations.ts: {}
   src/sdk/intentpolicies.ts: {}
   src/sdk/internalsessionissuers.ts: {}
   src/sdk/jsonwebkeysets.ts: {}
@@ -4674,7 +4630,6 @@ trackedFiles:
   src/sdk/orgencryption.ts: {}
   src/sdk/otel.ts: {}
   src/sdk/overview.ts: {}
-  src/sdk/packages.ts: {}
   src/sdk/platformkillswitches.ts: {}
   src/sdk/platformmcp.ts: {}
   src/sdk/plugins.ts: {}

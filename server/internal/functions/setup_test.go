@@ -160,7 +160,6 @@ func createFunctionsDeploymentWithKey(t *testing.T, ctx context.Context, ti *tes
 				Runtime: "nodejs:24",
 			},
 		},
-		Packages:         []*dgen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,

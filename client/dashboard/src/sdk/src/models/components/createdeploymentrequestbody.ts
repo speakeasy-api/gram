@@ -5,11 +5,6 @@
 import * as z from "zod/v4-mini";
 import { remap as remap$ } from "../../lib/primitives.js";
 import {
-  AddDeploymentPackageForm,
-  AddDeploymentPackageForm$Outbound,
-  AddDeploymentPackageForm$outboundSchema,
-} from "./adddeploymentpackageform.js";
-import {
   AddFunctionsForm,
   AddFunctionsForm$Outbound,
   AddFunctionsForm$outboundSchema,
@@ -47,7 +42,6 @@ export type CreateDeploymentRequestBody = {
    */
   nonBlocking?: boolean | undefined;
   openapiv3Assets?: Array<AddOpenAPIv3DeploymentAssetForm> | undefined;
-  packages?: Array<AddDeploymentPackageForm> | undefined;
 };
 
 /** @internal */
@@ -62,7 +56,6 @@ export type CreateDeploymentRequestBody$Outbound = {
   openapiv3_assets?:
     | Array<AddOpenAPIv3DeploymentAssetForm$Outbound>
     | undefined;
-  packages?: Array<AddDeploymentPackageForm$Outbound> | undefined;
 };
 
 /** @internal */
@@ -81,7 +74,6 @@ export const CreateDeploymentRequestBody$outboundSchema: z.ZodMiniType<
     openapiv3Assets: z.optional(
       z.array(AddOpenAPIv3DeploymentAssetForm$outboundSchema),
     ),
-    packages: z.optional(z.array(AddDeploymentPackageForm$outboundSchema)),
   }),
   z.transform((v) => {
     return remap$(v, {

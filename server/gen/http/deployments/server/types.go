@@ -35,7 +35,6 @@ type CreateDeploymentRequestBody struct {
 	ExternalURL     *string                                       `form:"external_url,omitempty" json:"external_url,omitempty" xml:"external_url,omitempty"`
 	Openapiv3Assets []*AddOpenAPIv3DeploymentAssetFormRequestBody `form:"openapiv3_assets,omitempty" json:"openapiv3_assets,omitempty" xml:"openapiv3_assets,omitempty"`
 	Functions       []*AddFunctionsFormRequestBody                `form:"functions,omitempty" json:"functions,omitempty" xml:"functions,omitempty"`
-	Packages        []*AddDeploymentPackageFormRequestBody        `form:"packages,omitempty" json:"packages,omitempty" xml:"packages,omitempty"`
 }
 
 // EvolveRequestBody is the type of the "deployments" service "evolve" endpoint
@@ -50,16 +49,11 @@ type EvolveRequestBody struct {
 	NonBlocking *bool `form:"non_blocking,omitempty" json:"non_blocking,omitempty" xml:"non_blocking,omitempty"`
 	// The OpenAPI 3.x documents to upsert in the new deployment.
 	UpsertOpenapiv3Assets []*AddOpenAPIv3DeploymentAssetFormRequestBody `form:"upsert_openapiv3_assets,omitempty" json:"upsert_openapiv3_assets,omitempty" xml:"upsert_openapiv3_assets,omitempty"`
-	// The packages to upsert in the new deployment.
-	UpsertPackages []*AddPackageFormRequestBody `form:"upsert_packages,omitempty" json:"upsert_packages,omitempty" xml:"upsert_packages,omitempty"`
 	// The tool functions to upsert in the new deployment.
 	UpsertFunctions []*AddFunctionsFormRequestBody `form:"upsert_functions,omitempty" json:"upsert_functions,omitempty" xml:"upsert_functions,omitempty"`
 	// The OpenAPI 3.x documents, identified by slug, to exclude from the new
 	// deployment when cloning a previous deployment.
 	ExcludeOpenapiv3Assets []string `form:"exclude_openapiv3_assets,omitempty" json:"exclude_openapiv3_assets,omitempty" xml:"exclude_openapiv3_assets,omitempty"`
-	// The packages to exclude from the new deployment when cloning a previous
-	// deployment.
-	ExcludePackages []string `form:"exclude_packages,omitempty" json:"exclude_packages,omitempty" xml:"exclude_packages,omitempty"`
 	// The functions, identified by slug, to exclude from the new deployment when
 	// cloning a previous deployment.
 	ExcludeFunctions []string `form:"exclude_functions,omitempty" json:"exclude_functions,omitempty" xml:"exclude_functions,omitempty"`
@@ -128,7 +122,8 @@ type GetDeploymentResponseBody struct {
 	// The IDs, as returned from the assets upload service, to uploaded OpenAPI 3.x
 	// documents whose operations will become tool definitions.
 	FunctionsAssets []*DeploymentFunctionsResponseBody `form:"functions_assets,omitempty" json:"functions_assets,omitempty" xml:"functions_assets,omitempty"`
-	// The packages that were deployed.
+	// Always empty: deployments no longer include packages. Kept so older clients
+	// that required it keep working.
 	Packages []*DeploymentPackageResponseBody `form:"packages" json:"packages" xml:"packages"`
 }
 
@@ -2187,7 +2182,8 @@ type DeploymentResponseBody struct {
 	// The IDs, as returned from the assets upload service, to uploaded OpenAPI 3.x
 	// documents whose operations will become tool definitions.
 	FunctionsAssets []*DeploymentFunctionsResponseBody `form:"functions_assets,omitempty" json:"functions_assets,omitempty" xml:"functions_assets,omitempty"`
-	// The packages that were deployed.
+	// Always empty: deployments no longer include packages. Kept so older clients
+	// that required it keep working.
 	Packages []*DeploymentPackageResponseBody `form:"packages" json:"packages" xml:"packages"`
 }
 
@@ -2359,24 +2355,6 @@ type AddFunctionsFormRequestBody struct {
 	MemoryMib *uint `form:"memory_mib,omitempty" json:"memory_mib,omitempty" xml:"memory_mib,omitempty"`
 	// The number of instances to scale the function to.
 	Scale *uint `form:"scale,omitempty" json:"scale,omitempty" xml:"scale,omitempty"`
-}
-
-// AddDeploymentPackageFormRequestBody is used to define fields on request body
-// types.
-type AddDeploymentPackageFormRequestBody struct {
-	// The name of the package.
-	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The version of the package.
-	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
-}
-
-// AddPackageFormRequestBody is used to define fields on request body types.
-type AddPackageFormRequestBody struct {
-	// The name of the package to add.
-	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The version of the package to add. If omitted, the latest version will be
-	// used.
-	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
 }
 
 // NewGetDeploymentResponseBody builds the HTTP response body from the result
@@ -4114,16 +4092,6 @@ func NewCreateDeploymentPayload(body *CreateDeploymentRequestBody, apikeyToken *
 			v.Functions[i] = unmarshalAddFunctionsFormRequestBodyToDeploymentsAddFunctionsForm(val)
 		}
 	}
-	if body.Packages != nil {
-		v.Packages = make([]*deployments.AddDeploymentPackageForm, len(body.Packages))
-		for i, val := range body.Packages {
-			if val == nil {
-				v.Packages[i] = nil
-				continue
-			}
-			v.Packages[i] = unmarshalAddDeploymentPackageFormRequestBodyToDeploymentsAddDeploymentPackageForm(val)
-		}
-	}
 	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
@@ -4148,16 +4116,6 @@ func NewEvolvePayload(body *EvolveRequestBody, apikeyToken *string, sessionToken
 			v.UpsertOpenapiv3Assets[i] = unmarshalAddOpenAPIv3DeploymentAssetFormRequestBodyToDeploymentsAddOpenAPIv3DeploymentAssetForm(val)
 		}
 	}
-	if body.UpsertPackages != nil {
-		v.UpsertPackages = make([]*deployments.AddPackageForm, len(body.UpsertPackages))
-		for i, val := range body.UpsertPackages {
-			if val == nil {
-				v.UpsertPackages[i] = nil
-				continue
-			}
-			v.UpsertPackages[i] = unmarshalAddPackageFormRequestBodyToDeploymentsAddPackageForm(val)
-		}
-	}
 	if body.UpsertFunctions != nil {
 		v.UpsertFunctions = make([]*deployments.AddFunctionsForm, len(body.UpsertFunctions))
 		for i, val := range body.UpsertFunctions {
@@ -4172,12 +4130,6 @@ func NewEvolvePayload(body *EvolveRequestBody, apikeyToken *string, sessionToken
 		v.ExcludeOpenapiv3Assets = make([]string, len(body.ExcludeOpenapiv3Assets))
 		for i, val := range body.ExcludeOpenapiv3Assets {
 			v.ExcludeOpenapiv3Assets[i] = val
-		}
-	}
-	if body.ExcludePackages != nil {
-		v.ExcludePackages = make([]string, len(body.ExcludePackages))
-		for i, val := range body.ExcludePackages {
-			v.ExcludePackages[i] = val
 		}
 	}
 	if body.ExcludeFunctions != nil {
@@ -4274,13 +4226,6 @@ func ValidateCreateDeploymentRequestBody(body *CreateDeploymentRequestBody) (err
 			}
 		}
 	}
-	for _, e := range body.Packages {
-		if e != nil {
-			if err2 := ValidateAddDeploymentPackageFormRequestBody(e); err2 != nil {
-				err = goa.MergeErrors(err, err2)
-			}
-		}
-	}
 	return
 }
 
@@ -4289,13 +4234,6 @@ func ValidateEvolveRequestBody(body *EvolveRequestBody) (err error) {
 	for _, e := range body.UpsertOpenapiv3Assets {
 		if e != nil {
 			if err2 := ValidateAddOpenAPIv3DeploymentAssetFormRequestBody(e); err2 != nil {
-				err = goa.MergeErrors(err, err2)
-			}
-		}
-	}
-	for _, e := range body.UpsertPackages {
-		if e != nil {
-			if err2 := ValidateAddPackageFormRequestBody(e); err2 != nil {
 				err = goa.MergeErrors(err, err2)
 			}
 		}
@@ -4396,24 +4334,6 @@ func ValidateAddFunctionsFormRequestBody(body *AddFunctionsFormRequestBody) (err
 		if *body.Scale > 5 {
 			err = goa.MergeErrors(err, goa.InvalidRangeError("body.scale", *body.Scale, 5, false))
 		}
-	}
-	return
-}
-
-// ValidateAddDeploymentPackageFormRequestBody runs the validations defined on
-// AddDeploymentPackageFormRequestBody
-func ValidateAddDeploymentPackageFormRequestBody(body *AddDeploymentPackageFormRequestBody) (err error) {
-	if body.Name == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
-	}
-	return
-}
-
-// ValidateAddPackageFormRequestBody runs the validations defined on
-// AddPackageFormRequestBody
-func ValidateAddPackageFormRequestBody(body *AddPackageFormRequestBody) (err error) {
-	if body.Name == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
 	return
 }

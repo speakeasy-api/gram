@@ -234,6 +234,7 @@ func (s *ToolsetVectorStore) GetToolsetAvailableTags(ctx context.Context, toolse
 		ProjectID:      uuid.MustParse(toolset.ProjectID),
 		ToolsetID:      uuid.MustParse(toolset.ID),
 		ToolsetVersion: toolset.ToolsetVersion,
+		ToolUrns:       resolvedToolURNs(toolset.Tools),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get toolset available tags: %w", err)
@@ -327,6 +328,7 @@ func (s *ToolsetVectorStore) SearchToolsetTools(ctx context.Context, toolset typ
 	queryEmbedding := pgvector_go.NewVector(queryVectors[0])
 	projectUUID := uuid.MustParse(toolset.ProjectID)
 	resultLimit := int32(limit)
+	toolURNs := resolvedToolURNs(toolset.Tools)
 
 	var rows []repo.SearchToolsetToolEmbeddingsAnyTagsMatchRow
 	switch opts.MatchMode {
@@ -337,6 +339,7 @@ func (s *ToolsetVectorStore) SearchToolsetTools(ctx context.Context, toolset typ
 			ToolsetID:          toolsetUUID,
 			ToolsetVersion:     toolset.ToolsetVersion,
 			Tags:               tags,
+			ToolUrns:           toolURNs,
 			ResultLimit:        resultLimit,
 		})
 		if err != nil {
@@ -350,6 +353,7 @@ func (s *ToolsetVectorStore) SearchToolsetTools(ctx context.Context, toolset typ
 				ToolsetID:          toolsetUUID,
 				ToolsetVersion:     toolset.ToolsetVersion,
 				Tags:               tags,
+				ToolUrns:           toolURNs,
 			})
 			if exactErr != nil {
 				return nil, fmt.Errorf("search exact toolset embeddings: %w", exactErr)
@@ -366,6 +370,7 @@ func (s *ToolsetVectorStore) SearchToolsetTools(ctx context.Context, toolset typ
 			ToolsetID:          toolsetUUID,
 			ToolsetVersion:     toolset.ToolsetVersion,
 			Tags:               tags,
+			ToolUrns:           toolURNs,
 			ResultLimit:        resultLimit,
 		})
 		if searchErr != nil {
@@ -379,6 +384,7 @@ func (s *ToolsetVectorStore) SearchToolsetTools(ctx context.Context, toolset typ
 				ToolsetID:          toolsetUUID,
 				ToolsetVersion:     toolset.ToolsetVersion,
 				Tags:               tags,
+				ToolUrns:           toolURNs,
 			})
 			if exactErr != nil {
 				return nil, fmt.Errorf("search exact toolset embeddings: %w", exactErr)
@@ -420,6 +426,22 @@ func (s *ToolsetVectorStore) SearchToolsetTools(ctx context.Context, toolset typ
 	}
 
 	return matches, nil
+}
+
+// resolvedToolURNs lists the URNs of the tools a toolset resolves to now. The
+// search only considers index entries for these tools, so entries left over
+// from an older deployment never take result slots.
+func resolvedToolURNs(tools []*types.Tool) []string {
+	urns := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		baseTool, err := conv.ToBaseTool(tool)
+		if err != nil {
+			continue
+		}
+		urns = append(urns, baseTool.ToolUrn)
+	}
+
+	return urns
 }
 
 type embeddingCandidate struct {

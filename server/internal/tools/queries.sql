@@ -14,14 +14,6 @@ WITH deployment AS (
       )
     ORDER BY d.seq DESC
     LIMIT 1
-),
-all_deployment_ids AS (
-    SELECT id FROM deployment
-    UNION
-    SELECT DISTINCT pv.deployment_id
-    FROM deployment d
-    JOIN deployments_packages dp ON dp.deployment_id = d.id
-    JOIN package_versions pv ON dp.version_id = pv.id
 )
 SELECT
   (SELECT id FROM deployment) as deployment_id,
@@ -49,17 +41,11 @@ SELECT
   htd.read_only_hint,
   htd.destructive_hint,
   htd.idempotent_hint,
-  htd.open_world_hint,
-  (CASE
-    WHEN htd.project_id = @project_id THEN ''
-    WHEN packages.id IS NOT NULL THEN packages.name
-    ELSE ''
-  END) as package_name
+  htd.open_world_hint
 FROM http_tool_definitions htd
-LEFT JOIN packages ON htd.project_id = packages.project_id
 LEFT JOIN deployments_openapiv3_assets doa ON htd.openapiv3_document_id = doa.id
 WHERE
-  htd.deployment_id IN (SELECT id FROM all_deployment_ids)
+  htd.deployment_id = (SELECT id FROM deployment)
   AND htd.deleted IS FALSE
   AND (sqlc.narg(cursor)::uuid IS NULL OR htd.id < sqlc.narg(cursor))
   AND (sqlc.narg(urn_prefix)::text IS NULL OR htd.tool_urn LIKE sqlc.narg(urn_prefix) || '%' ESCAPE '\')
@@ -75,27 +61,15 @@ WITH deployment AS (
     AND ds.status = 'completed'
     ORDER BY d.seq DESC
     LIMIT 1
-),
-external_deployments AS (
-  SELECT package_versions.deployment_id as id
-  FROM deployments_packages
-  INNER JOIN package_versions ON deployments_packages.version_id = package_versions.id
-  WHERE deployments_packages.deployment_id = (SELECT id FROM deployment)
 )
-SELECT 
+SELECT
   sqlc.embed(http_tool_definitions),
   (select id from deployment) as owning_deployment_id,
-  doa.asset_id,
-  (CASE
-    WHEN http_tool_definitions.project_id = @project_id THEN ''
-    WHEN packages.id IS NOT NULL THEN packages.name
-    ELSE ''
-  END) as package_name
+  doa.asset_id
 FROM http_tool_definitions
-LEFT JOIN packages ON http_tool_definitions.project_id = packages.project_id
 LEFT JOIN deployments_openapiv3_assets doa ON http_tool_definitions.openapiv3_document_id = doa.id
 WHERE
-  http_tool_definitions.deployment_id = ANY (SELECT id FROM deployment UNION ALL SELECT id FROM external_deployments)
+  http_tool_definitions.deployment_id = (SELECT id FROM deployment)
   AND http_tool_definitions.deleted IS FALSE
   AND http_tool_definitions.tool_urn = ANY (@urns::text[])
 ORDER BY http_tool_definitions.id DESC;
@@ -109,12 +83,6 @@ WITH deployment AS (
     AND ds.status = 'completed'
     ORDER BY d.seq DESC
     LIMIT 1
-),
-external_deployments AS (
-  SELECT package_versions.deployment_id as id
-  FROM deployments_packages
-  INNER JOIN package_versions ON deployments_packages.version_id = package_versions.id
-  WHERE deployments_packages.deployment_id = (SELECT id FROM deployment)
 )
 SELECT
   htd.id, htd.tool_urn, htd.deployment_id, htd.openapiv3_document_id, htd.name, htd.security, htd.server_env_var,
@@ -122,7 +90,7 @@ SELECT
   htd.http_method
 FROM http_tool_definitions htd
 WHERE
-  htd.deployment_id = ANY (SELECT id FROM deployment UNION ALL SELECT id FROM external_deployments)
+  htd.deployment_id = (SELECT id FROM deployment)
   AND htd.deleted IS FALSE
   AND htd.tool_urn = ANY (@urns::text[])
 ORDER BY htd.id DESC;
@@ -273,7 +241,7 @@ LIMIT 1;
 
 -- name: FindHttpToolEntriesForProjects :many
 -- Batch-resolves HTTP tool entries across multiple projects in a single query.
--- Resolves each project's latest completed deployment once, including package deployments.
+-- Resolves each project's latest completed deployment once.
 -- No URN filter — caller filters in Go against toolset version URN sets.
 WITH project_deployments AS (
     SELECT DISTINCT ON (d.project_id) d.project_id, d.id as deployment_id
@@ -282,17 +250,9 @@ WITH project_deployments AS (
     WHERE d.project_id = ANY(@project_ids::uuid[])
       AND ds.status = 'completed'
     ORDER BY d.project_id, d.seq DESC
-),
-all_deployment_ids AS (
-    SELECT project_id, deployment_id as id FROM project_deployments
-    UNION
-    SELECT pd.project_id, pv.deployment_id as id
-    FROM project_deployments pd
-    JOIN deployments_packages dp ON dp.deployment_id = pd.deployment_id
-    JOIN package_versions pv ON dp.version_id = pv.id
 )
 SELECT
-  adi.project_id,
+  pd.project_id,
   htd.id,
   htd.tool_urn,
   htd.name,
@@ -302,7 +262,7 @@ SELECT
   htd.open_world_hint,
   htd.http_method
 FROM http_tool_definitions htd
-INNER JOIN all_deployment_ids adi ON htd.deployment_id = adi.id
+INNER JOIN project_deployments pd ON htd.deployment_id = pd.deployment_id
 WHERE htd.deleted IS FALSE;
 
 -- name: FindFunctionToolEntriesForProjects :many
@@ -337,18 +297,6 @@ WITH first_party AS (
     AND http_tool_definitions.deleted IS FALSE
   LIMIT 1
 ),
--- This CTE is for integrating third party tools by checking for tool definitions from external deployments/packages.
-third_party AS (
-  SELECT htd.id
-  FROM deployments d
-  INNER JOIN deployments_packages dp ON d.id =  dp.deployment_id
-  INNER JOIN package_versions pv ON dp.version_id = pv.id
-  INNER JOIN http_tool_definitions htd ON htd.deployment_id = pv.deployment_id
-  WHERE d.project_id = @project_id
-    AND htd.tool_urn = @urn
-    AND NOT EXISTS(SELECT 1 FROM first_party)
-  LIMIT 1
-),
 function_tools AS (
   SELECT id
   FROM function_tool_definitions
@@ -356,13 +304,11 @@ function_tools AS (
     AND function_tool_definitions.project_id = @project_id
     AND function_tool_definitions.deleted IS FALSE
     AND NOT EXISTS(SELECT 1 FROM first_party)
-    AND NOT EXISTS(SELECT 1 FROM third_party)
   LIMIT 1
 )
 SELECT
   COALESCE(
     (SELECT id FROM first_party),
-    (SELECT id FROM third_party),
     (SELECT id FROM function_tools)
   ) AS id;
 

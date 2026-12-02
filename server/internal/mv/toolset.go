@@ -1131,7 +1131,6 @@ func readToolsetTools(
 				Schema:              string(def.HttpToolDefinition.Schema),
 				CreatedAt:           def.HttpToolDefinition.CreatedAt.Time.Format(time.RFC3339),
 				UpdatedAt:           def.HttpToolDefinition.UpdatedAt.Time.Format(time.RFC3339),
-				PackageName:         &def.PackageName,
 				ResponseFilter:      responseFilter,
 				Variation:           nil, // Applied later
 				Canonical:           nil,

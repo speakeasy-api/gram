@@ -73,7 +73,7 @@ var Deployment = Type("Deployment", func() {
 	})
 
 	Attribute("packages", ArrayOf(DeploymentPackage), func() {
-		Description("The packages that were deployed.")
+		Description("Always empty: deployments no longer include packages. Kept so older clients that required it keep working.")
 	})
 
 	Meta("struct:pkg:path", "types")

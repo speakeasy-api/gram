@@ -2,6 +2,7 @@ package deployments_test
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"testing"
 
@@ -10,7 +11,6 @@ import (
 
 	agen "github.com/speakeasy-api/gram/server/gen/assets"
 	gen "github.com/speakeasy-api/gram/server/gen/deployments"
-	pkggen "github.com/speakeasy-api/gram/server/gen/packages"
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -44,7 +44,6 @@ func TestDeploymentsService_GetDeployment_Success(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -83,38 +82,31 @@ func TestDeploymentsService_GetDeployment_Success(t *testing.T) {
 	require.Empty(t, result.Packages, "expected 0 packages")
 }
 
-func TestDeploymentsService_GetDeployment_WithPackages(t *testing.T) {
-	t.Parallel()
+// createTodoDeployment creates a completed deployment from the todo fixture in
+// the project of ctx.
+func createTodoDeployment(t *testing.T, ctx context.Context, ti *testInstance, idempotencyKey string) *gen.CreateDeploymentResult {
+	t.Helper()
 
-	assetStorage := assetstest.NewTestBlobStore(t)
-	ctx, ti := newTestDeploymentService(t, assetStorage)
-
-	// Create a package in another project to avoid circular dependency
-	otherCtx := authztest.InitAuthContext(t, t.Context(), ti.conn, ti.sessionManager)
-
-	// Upload asset for package creation
 	bs := bytes.NewBuffer(testenv.ReadFixture(t, "fixtures/todo-valid.yaml"))
-	packageAsset, err := ti.assets.UploadOpenAPIv3(otherCtx, &agen.UploadOpenAPIv3Form{
+	ares, err := ti.assets.UploadOpenAPIv3(ctx, &agen.UploadOpenAPIv3Form{
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
 		ContentType:      "application/x-yaml",
 		ContentLength:    int64(bs.Len()),
 	}, io.NopCloser(bs))
-	require.NoError(t, err, "upload package asset")
+	require.NoError(t, err, "upload openapi v3 asset")
 
-	// Create deployment for package
-	packageDep, err := ti.service.CreateDeployment(otherCtx, &gen.CreateDeploymentPayload{
-		IdempotencyKey: "test-package-deployment",
+	created, err := ti.service.CreateDeployment(ctx, &gen.CreateDeploymentPayload{
+		IdempotencyKey: idempotencyKey,
 		Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{
 			{
-				AssetID: packageAsset.Asset.ID,
-				Name:    "package-doc",
-				Slug:    "package-doc",
+				AssetID: ares.Asset.ID,
+				Name:    "test-doc",
+				Slug:    "test-doc",
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -124,71 +116,51 @@ func TestDeploymentsService_GetDeployment_WithPackages(t *testing.T) {
 		ExternalID:       nil,
 		ExternalURL:      nil,
 	})
-	require.NoError(t, err, "create package deployment")
+	require.NoError(t, err, "create deployment")
+	require.Equal(t, "completed", created.Deployment.Status, "deployment status is not completed")
 
-	// Create and publish package
-	_, err = ti.packages.CreatePackage(otherCtx, &pkggen.CreatePackagePayload{
-		Name:             "test-package",
-		Title:            "Test Package",
-		Summary:          "Test Package Summary",
-		Description:      nil,
-		URL:              nil,
-		Keywords:         nil,
-		ImageAssetID:     nil,
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
+	return created
+}
+
+func TestDeploymentsService_GetDeployment_IgnoresLegacyPackageInstall(t *testing.T) {
+	t.Parallel()
+
+	assetStorage := assetstest.NewTestBlobStore(t)
+	ctx, ti := newTestDeploymentService(t, assetStorage)
+
+	publisherCtx := authztest.InitAuthContext(t, t.Context(), ti.conn, ti.sessionManager)
+	publisher := createTodoDeployment(t, publisherCtx, ti, "legacy-package-publisher")
+	consumer := createTodoDeployment(t, ctx, ti, "legacy-package-consumer")
+
+	testenv.InstallLegacyPackage(t, ctx, ti.conn, testenv.LegacyPackage{
+		Name:                  "legacy-package",
+		OrganizationID:        publisher.Deployment.OrganizationID,
+		PublisherProjectID:    uuid.MustParse(publisher.Deployment.ProjectID),
+		PublisherDeploymentID: uuid.MustParse(publisher.Deployment.ID),
+		ConsumerDeploymentID:  uuid.MustParse(consumer.Deployment.ID),
+		Deleted:               false,
 	})
-	require.NoError(t, err, "create package")
 
-	_, err = ti.packages.Publish(otherCtx, &pkggen.PublishPayload{
-		ProjectSlugInput: nil,
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		Name:             "test-package",
-		Version:          "1.0.0",
-		DeploymentID:     packageDep.Deployment.ID,
-		Visibility:       "public",
-	})
-	require.NoError(t, err, "publish package")
-
-	// Create deployment with package in main project
-	created, err := ti.service.CreateDeployment(ctx, &gen.CreateDeploymentPayload{
-		IdempotencyKey:  "test-get-deployment-with-package",
-		Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{},
-		Functions:       []*gen.AddFunctionsForm{},
-		Packages: []*gen.AddDeploymentPackageForm{
-			{
-				Name:    "test-package",
-				Version: &[]string{"1.0.0"}[0],
-			},
-		},
-		ApikeyToken:      nil,
-		SessionToken:     nil,
-		ProjectSlugInput: nil,
-		GithubRepo:       nil,
-		GithubPr:         nil,
-		GithubSha:        nil,
-		ExternalID:       nil,
-		ExternalURL:      nil,
-	})
-	require.NoError(t, err, "create deployment with package")
-
-	// Test GetDeployment
 	result, err := ti.service.GetDeployment(ctx, &gen.GetDeploymentPayload{
-		ID:               created.Deployment.ID,
+		ID:               consumer.Deployment.ID,
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
 	})
-	require.NoError(t, err, "get deployment")
+	require.NoError(t, err, "get deployment with a legacy package install")
+	require.NotNil(t, result.Packages, "packages stays in the response for older clients")
+	require.Empty(t, result.Packages, "legacy package installs are not reported")
+	require.Len(t, result.Openapiv3Assets, 1, "expected 1 openapi asset")
 
-	// Verify response includes package
-	require.Equal(t, created.Deployment.ID, result.ID, "deployment ID mismatch")
-	require.Empty(t, result.Openapiv3Assets, "expected 0 openapi assets")
-	require.Len(t, result.Packages, 1, "expected 1 package")
-	require.Equal(t, "test-package", result.Packages[0].Name, "unexpected package name")
-	require.Equal(t, "1.0.0", result.Packages[0].Version, "unexpected package version")
+	redeployed, err := ti.service.Redeploy(ctx, &gen.RedeployPayload{
+		ApikeyToken:      nil,
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+		DeploymentID:     consumer.Deployment.ID,
+	})
+	require.NoError(t, err, "redeploy deployment with a legacy package install")
+	require.Equal(t, "completed", redeployed.Deployment.Status, "redeployed deployment status is not completed")
+	require.Empty(t, redeployed.Deployment.Packages, "legacy package installs are not reported")
 }
 
 func TestDeploymentsService_GetDeployment_InvalidID(t *testing.T) {
@@ -280,7 +252,6 @@ func TestDeploymentsService_GetDeployment_WithExternalFields(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -337,7 +308,6 @@ func TestDeploymentsService_GetDeployment_WithClonedFrom(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -373,11 +343,9 @@ func TestDeploymentsService_GetDeployment_WithClonedFrom(t *testing.T) {
 				Slug:    "evolved-doc",
 			},
 		},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
 		ExcludeOpenapiv3Assets: []string{},
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment")
 

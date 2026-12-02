@@ -29,7 +29,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/functionstest"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
-	packages "github.com/speakeasy-api/gram/server/internal/packages"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/templates"
@@ -68,7 +67,6 @@ type testInstance struct {
 	feature        *feature.InMemory
 	deployments    *deployments.Service
 	assets         *assets.Service
-	packages       *packages.Service
 	templates      *templates.Service
 	conn           *pgxpool.Pool
 	sessionManager *sessions.Manager
@@ -116,7 +114,6 @@ func newTestToolsService(t *testing.T, assetStorage assets.BlobStore) (context.C
 	toolsSvc := tools.NewService(logger, tracerProvider, conn, sessionManager, authzEngine, nil, nil)
 	deploymentsSvc := deployments.NewService(logger, tracerProvider, conn, temporalEnv, sessionManager, assetStorage, posthog, testenv.DefaultSiteURL(t), authzEngine, auditLogger, true)
 	assetsSvc := assets.NewService(logger, tracerProvider, guardianPolicy, conn, sessionManager, chatSessionsManager, assetStorage, "test-jwt-secret", authzEngine, auditLogger, true)
-	packagesSvc := packages.NewService(logger, tracerProvider, conn, sessionManager, authzEngine)
 	revoker := remotesessions.NewUpstreamRevoker(logger, tracerProvider, testenv.NewMeterProvider(t), conn, testenv.NewEncryptionClient(t), clientsecretstest.New(t, conn, testenv.NewEncryptionClient(t)), nil, guardianPolicy, nil)
 	toolsetsSvc := toolsets.NewService(logger, tracerProvider, guardianPolicy, conn, sessionManager, cache.NewRedisCacheAdapter(redisClient), authzEngine, auditLogger, nil, false, revoker)
 	templatesSvc := templates.NewService(logger, tracerProvider, conn, sessionManager, toolsetsSvc, authzEngine, auditLogger)
@@ -126,7 +123,6 @@ func newTestToolsService(t *testing.T, assetStorage assets.BlobStore) (context.C
 		feature:        f,
 		deployments:    deploymentsSvc,
 		assets:         assetsSvc,
-		packages:       packagesSvc,
 		templates:      templatesSvc,
 		conn:           conn,
 		sessionManager: sessionManager,

@@ -9,6 +9,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/background/activities/repo"
+	"github.com/speakeasy-api/gram/server/internal/platformtools"
 )
 
 type ListToolsetsForIndexingInput struct {
@@ -61,6 +62,9 @@ func (a *ListToolsetsForIndexing) Do(
 		RotationSeed: input.RotationSeed,
 		ScanLimit:    input.ScanLimit,
 		ProjectIds:   input.ProjectIDs,
+		// The indexer describes toolsets without caller-specific extras, so
+		// only the static registry's built-ins resolve for it.
+		PlatformToolUrns: registeredPlatformToolURNs(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list toolsets for indexing: %w", err)
@@ -78,4 +82,13 @@ func (a *ListToolsetsForIndexing) Do(
 	}
 
 	return targets, nil
+}
+
+func registeredPlatformToolURNs() []string {
+	descriptors := platformtools.ListPlatformTools()
+	urns := make([]string, 0, len(descriptors))
+	for _, descriptor := range descriptors {
+		urns = append(urns, descriptor.ToolURN().String())
+	}
+	return urns
 }

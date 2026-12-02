@@ -309,7 +309,6 @@ func unmarshalHTTPToolDefinitionResponseBodyToTypesHTTPToolDefinition(v *HTTPToo
 		DefaultServerURL:    v.DefaultServerURL,
 		HTTPMethod:          *v.HTTPMethod,
 		Path:                *v.Path,
-		PackageName:         v.PackageName,
 		ID:                  *v.ID,
 		ToolUrn:             *v.ToolUrn,
 		ProjectID:           *v.ProjectID,

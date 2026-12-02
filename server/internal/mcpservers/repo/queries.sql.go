@@ -744,25 +744,6 @@ active_deployment AS (
   ORDER BY d.seq DESC
   LIMIT 1
 ),
-http_source_deployments AS (
-  SELECT ad.id
-  FROM active_deployment ad
-  UNION ALL
-  SELECT pv.deployment_id
-  FROM active_deployment ad
-  JOIN deployments_packages dp ON dp.deployment_id = ad.id
-  JOIN package_versions pv
-    ON pv.id = dp.version_id
-   AND pv.package_id = dp.package_id
-   AND pv.deleted IS FALSE
-  JOIN packages p
-    ON p.id = pv.package_id
-   AND p.project_id = $2
-   AND p.deleted IS FALSE
-  JOIN deployments package_deployment
-    ON package_deployment.id = pv.deployment_id
-   AND package_deployment.project_id = $2
-),
 source_annotations AS (
   SELECT
     h.tool_urn,
@@ -773,7 +754,7 @@ source_annotations AS (
     h.open_world_hint
   FROM latest_toolset_version tv
   JOIN http_tool_definitions h ON h.tool_urn = ANY(tv.tool_urns)
-  JOIN http_source_deployments sd ON sd.id = h.deployment_id
+  JOIN active_deployment sd ON sd.id = h.deployment_id
   WHERE h.project_id = $2
     AND h.deleted IS FALSE
   UNION ALL
@@ -1976,14 +1957,7 @@ SELECT
       (
         SELECT COUNT(DISTINCT h.name)
         FROM http_tool_definitions h
-        WHERE h.deployment_id = ANY(ARRAY(
-            SELECT ad.id
-            UNION ALL
-            SELECT pv.deployment_id
-            FROM deployments_packages dp
-            JOIN package_versions pv ON pv.id = dp.version_id
-            WHERE dp.deployment_id = ad.id
-          ))
+        WHERE h.deployment_id = ad.id
           AND h.tool_urn = ANY(lv.tool_urns)
           AND h.deleted IS FALSE
       )
