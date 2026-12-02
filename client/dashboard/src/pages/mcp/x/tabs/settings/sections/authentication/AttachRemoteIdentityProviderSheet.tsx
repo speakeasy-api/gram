@@ -245,6 +245,12 @@ export function AttachRemoteIdentityProviderSheet({
     mode === "select" && pickedIssuer?.id === selectedIssuerId
       ? pickedIssuer
       : undefined;
+  const scopeOptions = [
+    ...((mode === "select"
+      ? selectedIssuer?.scopesSupported
+      : discoveredSnapshot?.scopesSupported) ?? []),
+    ...(initialScopes ?? []),
+  ];
 
   // DCR and CIMD availability drive the Client Type selector. In Add-new the
   // values come from the form (filled by discovery or typed); in
@@ -805,6 +811,7 @@ export function AttachRemoteIdentityProviderSheet({
               audienceOverride={audienceOverride}
               onScopeOverrideChange={setScopeOverride}
               onAudienceOverrideChange={setAudienceOverride}
+              scopeOptions={scopeOptions}
             />
           </>
         ) : null}
@@ -835,6 +842,7 @@ export function AttachRemoteIdentityProviderSheet({
           audienceOverride={audienceOverride}
           onScopeOverrideChange={setScopeOverride}
           onAudienceOverrideChange={setAudienceOverride}
+          scopeOptions={scopeOptions}
         />
       </Stack>
     );

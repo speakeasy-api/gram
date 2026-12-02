@@ -7,12 +7,16 @@ import { IssuerLogo, RadioRows } from "@/lib/remote-identity";
 import { useAllAuthClients } from "@/lib/useAllAuthClients";
 import { useRoutes } from "@/routes";
 import { Check, Loader2 } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router";
 import { AuthorizationServerSelect } from "./AuthorizationServerSelect";
 import { ClientIdHint } from "./ClientIdHint";
 import { ScopeCountHint } from "./ScopeCountHint";
-import { ClientTypeFields, OverridesFields } from "./IssuerFormFields";
+import {
+  AudienceField,
+  ClientTypeFields,
+  ScopesField,
+} from "./IssuerFormFields";
 import { TUNNELED_DCR_PERMISSION_MESSAGE } from "./issuerFormUtils";
 import { StartingClientFields } from "./StartingClientFields";
 import { matchesEveryWord, startingSignInRows } from "./startingSignInRow";
@@ -166,13 +170,39 @@ export function PersonalSignInFields({
     );
   }
 
-  const overrides = (
-    <OverridesFields
-      scopeOverride={f.scope}
-      audienceOverride={f.audience}
-      onScopeOverrideChange={f.setScope}
-      onAudienceOverrideChange={f.setAudience}
+  const copiedScopes = f.starting?.scope ?? [];
+  // Picking a sign-in brings its copied scopes into view, to be checked.
+  const copiedScopesRef = useRef<HTMLDivElement>(null);
+  const pickedId = f.starting?.id;
+  useEffect(() => {
+    if (!pickedId) return;
+    const reduce = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    copiedScopesRef.current?.scrollIntoView?.({
+      block: "nearest",
+      behavior: reduce ? "auto" : "smooth",
+    });
+  }, [pickedId]);
+  const scopesField = (
+    <ScopesField
+      value={f.scope}
+      onValueChange={f.setScope}
+      options={[...f.scopeOptions, ...copiedScopes]}
+      note={
+        pickedRow &&
+        copiedScopes.length > 0 &&
+        copiedScopes.join("\n") === f.scope.join("\n") ? (
+          <Alert variant="info" title="Check the scopes">
+            Copied from {pickedRow.title}. Remove any this server does not need
+            and add any it does.
+          </Alert>
+        ) : undefined
+      }
     />
+  );
+  const audienceField = (
+    <AudienceField value={f.audience} onValueChange={f.setAudience} />
   );
   return (
     <div className="space-y-4">
@@ -234,6 +264,7 @@ export function PersonalSignInFields({
           </div>
           {f.starting ? (
             <>
+              <div ref={copiedScopesRef}>{scopesField}</div>
               <StartingClientFields
                 starting={f.starting}
                 clientId={f.clientId}
@@ -243,7 +274,7 @@ export function PersonalSignInFields({
                 onClientSecretChange={f.setClientSecret}
                 onTokenEndpointAuthMethodChange={f.setAuthMethod}
               />
-              {overrides}
+              <div className="border-t pt-6">{audienceField}</div>
             </>
           ) : null}
         </div>
@@ -296,7 +327,10 @@ export function PersonalSignInFields({
                   {TUNNELED_DCR_PERMISSION_MESSAGE}
                 </Text>
               ) : null}
-              {overrides}
+              <div className="space-y-4 border-t pt-6">
+                {scopesField}
+                {audienceField}
+              </div>
             </>
           ) : null}
         </div>

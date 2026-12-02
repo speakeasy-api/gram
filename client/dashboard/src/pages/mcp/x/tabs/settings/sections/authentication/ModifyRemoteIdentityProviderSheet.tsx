@@ -664,6 +664,7 @@ function ModifyRemoteIdentityProviderSheetBody({
           audienceOverride={audienceOverride}
           onScopeOverrideChange={setScopeOverride}
           onAudienceOverrideChange={setAudienceOverride}
+          scopeOptions={issuer.scopesSupported}
         />
 
         {!supportsClientEditing && (

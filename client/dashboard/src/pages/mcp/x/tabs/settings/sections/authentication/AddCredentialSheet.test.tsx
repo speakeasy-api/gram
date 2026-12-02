@@ -1095,9 +1095,17 @@ describe("AddCredentialSheet", () => {
         ).value,
       ).toBe("");
       expect(
-        (screen.getByPlaceholderText("read, write, openid") as HTMLInputElement)
-          .value,
-      ).toBe("read, write");
+        screen.getByRole("button", { name: "Remove read from selection" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Remove write from selection" }),
+      ).toBeTruthy();
+      const check = screen
+        .getAllByRole("alert")
+        .find((alert) => alert.textContent?.includes("Check the scopes"));
+      expect(check?.textContent).toContain(
+        "Copied from Linear. Remove any this server does not need and add any it does.",
+      );
       expect(
         (
           screen.getByPlaceholderText(
@@ -1147,9 +1155,10 @@ describe("AddCredentialSheet", () => {
           target: { value: "typed-secret" },
         },
       );
-      fireEvent.change(screen.getByPlaceholderText("read, write, openid"), {
-        target: { value: "read" },
-      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove write from selection" }),
+      );
+      expect(screen.queryByText(/Copied from/)).toBeNull();
       expect(screen.getByText(/no secret is copied/)).toBeTruthy();
 
       add();
@@ -1160,6 +1169,55 @@ describe("AddCredentialSheet", () => {
           clientSecret: "typed-secret",
           templateClientId: undefined,
           scope: ["read"],
+        }),
+      });
+    });
+
+    it("shows the copied scopes right under the picker, once a sign-in is picked", () => {
+      setup();
+      renderSheet();
+      fireEvent.click(
+        screen.getByRole("radio", { name: /^Each person's own account/ }),
+      );
+      fireEvent.click(
+        screen.getByRole("radio", { name: /^New from existing/ }),
+      );
+      expect(screen.queryByRole("combobox", { name: "Scopes" })).toBeNull();
+      fireEvent.click(screen.getByLabelText("Copy from (required)"));
+      fireEvent.click(screen.getByRole("option", { name: /Linear/ }));
+
+      const scopes = screen.getByRole("combobox", { name: "Scopes" });
+      const copyNote = screen.getByText(/independent copy of its settings/);
+      const clientId = screen.getByPlaceholderText("client_abc123");
+      const audience = screen.getByPlaceholderText("https://api.example.com");
+      const follows = (a: Element, b: Element) =>
+        !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(follows(copyNote, scopes)).toBe(true);
+      expect(follows(scopes, clientId)).toBe(true);
+      expect(follows(clientId, audience)).toBe(true);
+    });
+
+    it("adds a typed scope after the copied ones", async () => {
+      setup();
+      renderSheet();
+      startFromExisting();
+      // The badges open the list; their remove buttons do not.
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove read from selection" })
+          .parentElement!,
+      );
+      fireEvent.change(screen.getByPlaceholderText("Search options..."), {
+        target: { value: "Issues:Read" },
+      });
+      fireEvent.click(
+        screen.getByRole("option", { name: 'Create new option "Issues:Read"' }),
+      );
+
+      add();
+      await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+      expect(mocks.createSignIn).toHaveBeenCalledWith({
+        createRemoteSessionClientForm: expect.objectContaining({
+          scope: ["read", "write", "Issues:Read"],
         }),
       });
     });
@@ -1301,6 +1359,7 @@ describe("AddCredentialSheet", () => {
           issuer: "https://github.com",
           projectId: "project-1",
           organizationId: "org-1",
+          scopesSupported: ["repo", "read:user"],
         },
       ];
       renderSheet();
@@ -1326,6 +1385,8 @@ describe("AddCredentialSheet", () => {
       fireEvent.change(screen.getByPlaceholderText("client_abc123"), {
         target: { value: "gh-app" },
       });
+      fireEvent.click(screen.getByText("Discovered at sign-in"));
+      fireEvent.click(screen.getByRole("option", { name: /read:user/ }));
       add();
 
       await waitFor(() => expect(mocks.create).toHaveBeenCalled());
@@ -1333,6 +1394,7 @@ describe("AddCredentialSheet", () => {
         createRemoteSessionClientForm: expect.objectContaining({
           remoteSessionIssuerId: "github",
           clientId: "gh-app",
+          scope: ["read:user"],
         }),
       });
       expect(
