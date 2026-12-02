@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   GENERATIVE_UI_PROP_SCHEMAS,
+  MAX_GRID_COLUMNS,
   MAX_TREE_DEPTH,
   MAX_TREE_NODES,
   isForbiddenPropName,
@@ -134,6 +135,50 @@ describe("sanitizeJsonRenderTree props", () => {
     ).toMatchObject({ props: { options: [] } });
   });
 
+  it("keeps the valid entries of an array prop and drops the rest", () => {
+    expect(
+      sanitizeJsonRenderTree({
+        type: "Tabs",
+        props: {
+          tabs: [
+            { value: "overview", label: "Overview" },
+            { value: "details" },
+            "not a tab",
+          ],
+        },
+      }),
+    ).toMatchObject({
+      props: { tabs: [{ value: "overview", label: "Overview" }] },
+    });
+    expect(
+      sanitizeJsonRenderTree({
+        type: "Table",
+        props: { headers: ["A"], rows: [["x"], [{ html: "<b>" }], [1]] },
+      }),
+    ).toMatchObject({ props: { rows: [["x"], [1]] } });
+    expect(
+      sanitizeJsonRenderTree({
+        type: "List",
+        props: { items: ["a", { b: 1 }, 2] },
+      }),
+    ).toMatchObject({ props: { items: ["a", 2] } });
+  });
+
+  it("caps Grid columns instead of dropping a larger count", () => {
+    const columnsOf = (columns: unknown) => {
+      const tree = sanitizeJsonRenderTree({ type: "Grid", props: { columns } });
+      if (tree?.kind !== "component") return undefined;
+      return tree.props["columns"];
+    };
+
+    expect(columnsOf(3)).toBe(3);
+    expect(columnsOf(MAX_GRID_COLUMNS)).toBe(MAX_GRID_COLUMNS);
+    expect(columnsOf(MAX_GRID_COLUMNS + 1)).toBe(MAX_GRID_COLUMNS);
+    expect(columnsOf(Number.MAX_SAFE_INTEGER)).toBe(MAX_GRID_COLUMNS);
+    expect(columnsOf(0)).toBeUndefined();
+    expect(columnsOf(1.5)).toBeUndefined();
+  });
+
   it("accepts only absolute http and https URLs for an Avatar src", () => {
     const srcOf = (src: string) => {
       const tree = sanitizeJsonRenderTree({ type: "Avatar", props: { src } });
@@ -209,6 +254,32 @@ describe("sanitizeJsonRenderTree structure", () => {
       sanitizeJsonRenderTree(withChildren(MAX_TREE_NODES - 1)),
     ).not.toBeNull();
     expect(sanitizeJsonRenderTree(withChildren(MAX_TREE_NODES))).toBeNull();
+  });
+
+  it("charges dropped children to the node limit", () => {
+    const withDropped = (count: number) => ({
+      type: "Stack",
+      children: Array.from({ length: count }, () => null),
+    });
+
+    expect(sanitizeJsonRenderTree(withDropped(MAX_TREE_NODES - 1))).toEqual({
+      kind: "component",
+      type: "Stack",
+      props: {},
+      children: [],
+    });
+    expect(sanitizeJsonRenderTree(withDropped(MAX_TREE_NODES))).toBeNull();
+    expect(
+      sanitizeJsonRenderTree({
+        type: "Stack",
+        children: [
+          ...Array.from({ length: MAX_TREE_NODES / 2 }, () => "dropped"),
+          ...Array.from({ length: MAX_TREE_NODES / 2 }, () => ({
+            type: "Text",
+          })),
+        ],
+      }),
+    ).toBeNull();
   });
 });
 

@@ -28,8 +28,13 @@ export function isJsonRenderTree(content: unknown): content is JsonRenderNode {
 
 /** Deepest nesting a `ui` tree may have. The root node is depth 1. */
 export const MAX_TREE_DEPTH = 20;
-/** Most nodes a `ui` tree may hold. */
+/**
+ * Most entries a `ui` tree may visit: every node, and every child entry that
+ * is dropped because it is not a node.
+ */
 export const MAX_TREE_NODES = 2000;
+/** Most columns a `Grid` renders. A larger count renders this many. */
+export const MAX_GRID_COLUMNS = 12;
 
 const UNKNOWN_TYPE_DISPLAY_LENGTH = 64;
 
@@ -85,14 +90,38 @@ const jsonObject = z.custom<Record<string, unknown>>(isPlainObject);
 const separatorProps = { orientation: z.enum(["horizontal", "vertical"]) };
 
 /**
+ * An array prop that keeps each entry that passes `entry` and drops the rest,
+ * so one bad entry does not remove its valid siblings. A missing value or a
+ * value that is not an array becomes an empty array.
+ */
+function validEntries<T extends z.ZodType>(entry: T) {
+  return z
+    .array(z.unknown())
+    .catch([])
+    .transform((items) =>
+      items.flatMap((item) => {
+        const parsed = entry.safeParse(item);
+        return parsed.success ? [parsed.data] : [];
+      }),
+    );
+}
+
+/**
  * The props each `ui` component accepts from JSON. A prop that is not listed
  * here, or that fails its check, is dropped. Array props that a component
- * reads without a guard fall back to an empty array.
+ * reads without a guard keep their valid entries and fall back to an empty
+ * array.
  */
 export const GENERATIVE_UI_PROP_SCHEMAS = {
   // Layout
   Card: { title: text },
-  Grid: { columns: z.int().min(1).max(12), gap },
+  Grid: {
+    columns: z
+      .int()
+      .min(1)
+      .transform((count) => Math.min(count, MAX_GRID_COLUMNS)),
+    gap,
+  },
   Stack: {
     direction: z.enum(["horizontal", "vertical"]),
     gap,
@@ -124,10 +153,10 @@ export const GENERATIVE_UI_PROP_SCHEMAS = {
   },
   Table: {
     headers: z.array(z.union([z.string(), z.number()])),
-    rows: z.array(z.array(cell)).catch([]),
+    rows: validEntries(z.array(cell)),
   },
   List: {
-    items: z.array(z.union([z.string(), z.number()])).catch([]),
+    items: validEntries(z.union([z.string(), z.number()])),
     ordered: flag,
   },
   Progress: {
@@ -149,7 +178,7 @@ export const GENERATIVE_UI_PROP_SCHEMAS = {
   // Interactive
   Accordion: { type: z.enum(["single", "multiple"]) },
   AccordionItem: { value: text, title: text },
-  Tabs: { defaultValue: text, tabs: z.array(valueAndLabel).catch([]) },
+  Tabs: { defaultValue: text, tabs: validEntries(valueAndLabel) },
   TabContent: { value: text },
   // Actions
   Button: {
@@ -190,7 +219,7 @@ export const GENERATIVE_UI_PROP_SCHEMAS = {
   Select: {
     placeholder: text,
     valuePath: text,
-    options: z.array(valueAndLabel).catch([]),
+    options: validEntries(valueAndLabel),
   },
 } as const satisfies Record<string, Record<string, z.ZodType>>;
 
@@ -251,13 +280,21 @@ function sanitizeNode(
   budget: TreeBudget,
 ): SanitizedJsonRenderNode | null {
   if (budget.exceeded) return null;
+
+  // Charge every visit, including entries dropped below, so a long run of
+  // non-node children cannot make the walk scan past the limit.
+  budget.nodes += 1;
+  if (budget.nodes > MAX_TREE_NODES) {
+    budget.exceeded = true;
+    return null;
+  }
+
   if (!isPlainObject(raw)) return null;
 
   const type = Object.hasOwn(raw, "type") ? raw["type"] : undefined;
   if (typeof type !== "string") return null;
 
-  budget.nodes += 1;
-  if (depth > MAX_TREE_DEPTH || budget.nodes > MAX_TREE_NODES) {
+  if (depth > MAX_TREE_DEPTH) {
     budget.exceeded = true;
     return null;
   }
@@ -293,7 +330,7 @@ function sanitizeNode(
  * Turn untrusted `ui` block JSON into a tree that is safe to render.
  *
  * Returns null when the root is not a node, or when the tree is deeper than
- * MAX_TREE_DEPTH or holds more than MAX_TREE_NODES nodes. Inside a valid
+ * MAX_TREE_DEPTH or visits more than MAX_TREE_NODES entries. Inside a valid
  * tree, a child that is not a node is dropped, `props` that is not a plain
  * object counts as empty, and `children` that is not an array is ignored.
  */

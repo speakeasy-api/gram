@@ -1,5 +1,5 @@
 import { MessageContent } from "@/elements/components/MessageContent";
-import { MAX_TREE_DEPTH } from "@/elements/lib/generative-ui";
+import { MAX_GRID_COLUMNS, MAX_TREE_DEPTH } from "@/elements/lib/generative-ui";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -129,6 +129,40 @@ describe("generative UI rendering of untrusted props", () => {
     const grid = container.querySelector<HTMLElement>('[data-slot="grid"]');
     expect(grid?.style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
     expect(grid?.childElementCount).toBe(2);
+  });
+});
+
+describe("generative UI rendering of imperfect props", () => {
+  it("keeps valid tabs when one tab entry is malformed", () => {
+    renderUi({
+      type: "Tabs",
+      props: {
+        tabs: [{ value: "overview", label: "Overview" }, { value: "details" }],
+      },
+      children: [
+        {
+          type: "TabContent",
+          props: { value: "overview" },
+          children: [{ type: "Text", props: { content: "Overview panel" } }],
+        },
+      ],
+    });
+
+    expect(screen.getByRole("tab", { name: "Overview" })).toBeTruthy();
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.getByText("Overview panel")).toBeTruthy();
+  });
+
+  it("renders a Grid wider than the cap at the cap", () => {
+    const container = renderUi({
+      type: "Grid",
+      props: { columns: MAX_GRID_COLUMNS + 1 },
+    });
+
+    const grid = container.querySelector<HTMLElement>('[data-slot="grid"]');
+    expect(grid?.style.gridTemplateColumns).toBe(
+      `repeat(${MAX_GRID_COLUMNS}, minmax(0, 1fr))`,
+    );
   });
 });
 
