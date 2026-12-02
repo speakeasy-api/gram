@@ -61,18 +61,19 @@ INSERT INTO ai_integration_configs (
 RETURNING *;
 
 -- name: SetConfigAPIKey :one
--- Stores both copies of the API key sealed under the decided transition
--- generation. No rows means the config is gone or the transition moved;
--- aiproviderkeys tells the two apart.
+-- Stores the API key's organization-key copy, sealed under the decided
+-- ai-integration-keys generation. AI integration keys are only stored under
+-- organization keys: a copy stored under the platform key before stays in
+-- api_key_encrypted as it was. No rows means the config is gone or the
+-- generation moved; aiproviderkeys tells the two apart.
 UPDATE ai_integration_configs AS c
-SET api_key_encrypted = sqlc.narg('platform_copy'),
-    api_key_org_encrypted = sqlc.narg('org_copy')
+SET api_key_org_encrypted = sqlc.narg('org_copy')
 WHERE c.id = @id
   AND c.organization_id = @organization_id
   AND c.deleted IS FALSE
   AND COALESCE((
     SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-provider-keys'
+    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-integration-keys'
     FOR KEY SHARE
   ), 0) = @decided_generation
 RETURNING *;
@@ -136,15 +137,49 @@ FROM ai_integration_configs c
 WHERE c.provider = @provider
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL
 ON CONFLICT (ai_integration_config_id, schedule) DO NOTHING;
 
--- name: SoftDeleteConfig :exec
+-- SoftDeleteConfig returns the id of the config it deleted. There is at most
+-- one, and none when the provider has no active config.
+-- name: SoftDeleteConfig :many
 UPDATE ai_integration_configs
 SET deleted_at = clock_timestamp()
 WHERE organization_id = @organization_id
   AND provider = @provider
-  AND deleted IS FALSE;
+  AND deleted IS FALSE
+RETURNING id;
+
+-- CopySyncPositions resumes a replaced config's schedules on the config that
+-- replaced it. It copies only each schedule's position, and only when both
+-- configs have the same scope, the schedule made progress, and its watermark
+-- is not before oldest_watermark_at.
+-- Due times, failures and pauses stay as the save left them.
+-- name: CopySyncPositions :execrows
+UPDATE ai_integration_syncs AS dst
+SET poll_watermark_at = src.poll_watermark_at,
+    poll_checkpoint = src.poll_checkpoint,
+    last_cursor_id = src.last_cursor_id,
+    updated_at = clock_timestamp()
+FROM ai_integration_syncs AS src, ai_integration_configs AS prev, ai_integration_configs AS cur
+WHERE prev.id = @from_config_id
+  AND cur.id = @to_config_id
+  AND src.ai_integration_config_id = prev.id
+  AND dst.ai_integration_config_id = cur.id
+  AND src.schedule = dst.schedule
+  AND src.kind = dst.kind
+  AND prev.deleted IS TRUE
+  AND cur.deleted IS FALSE
+  AND prev.organization_id = cur.organization_id
+  AND prev.provider = cur.provider
+  -- Only within one scope: the same external organization and org unit.
+  AND COALESCE(prev.external_organization_id, '') = COALESCE(cur.external_organization_id, '')
+  AND COALESCE(prev.settings->>'org_unit_id', '') = COALESCE(cur.settings->>'org_unit_id', '')
+  -- A schedule that never got anywhere has nothing to resume.
+  AND (src.last_poll_success_at IS NOT NULL OR src.poll_checkpoint IS NOT NULL OR src.last_cursor_id IS NOT NULL)
+  AND src.poll_watermark_at >= @oldest_watermark_at;
 
 -- name: ListEnabledConfigsByProvider :many
 SELECT
@@ -167,7 +202,9 @@ JOIN ai_integration_syncs s
 WHERE c.provider = @provider
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL
 ORDER BY c.organization_id, c.provider;
 
 -- name: ResetUsagePollState :exec
@@ -198,7 +235,9 @@ JOIN ai_integration_configs c ON c.id = s.ai_integration_config_id
 JOIN organization_metadata om ON om.id = c.organization_id
 WHERE c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL
   AND s.auto_paused_at IS NULL
   AND s.disabled_at IS NULL
   -- A disabled organization's syncs stay due without being selected, so they
@@ -231,7 +270,9 @@ JOIN organization_metadata om ON om.id = c.organization_id
 WHERE s.id = @sync_id
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL);
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL;
 
 -- name: GetProviderUsagePollConfigByID :one
 SELECT
@@ -258,7 +299,9 @@ JOIN organization_metadata om ON om.id = c.organization_id
 WHERE c.id = @ai_integration_config_id
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL
 LIMIT 1;
 
 -- name: GetUsagePollConfigByID :one
@@ -284,7 +327,9 @@ JOIN organization_metadata om ON om.id = c.organization_id
 WHERE c.id = @ai_integration_config_id
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL);
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL;
 
 -- name: RecordUsagePollSuccess :exec
 UPDATE ai_integration_syncs
@@ -474,12 +519,12 @@ WHERE c.id = @id AND c.provider = 'anthropic_inference'
 SELECT pg_advisory_xact_lock(hashtextextended('anthropic_inference:' || @organization_id::text, 0));
 
 -- name: UpdateAnthropicInferenceConfig :one
--- Stores both copies of the signing secrets sealed under the decided
--- transition generation. No rows means the config is gone or the transition
--- moved; aiproviderkeys tells the two apart.
+-- Stores the signing secrets' organization-key copy, sealed under the decided
+-- ai-integration-keys generation. A copy stored under the platform key before
+-- stays in api_key_encrypted as it was. No rows means the config is gone or
+-- the generation moved; aiproviderkeys tells the two apart.
 UPDATE ai_integration_configs AS c
-SET api_key_encrypted = sqlc.narg('platform_copy'),
-    api_key_org_encrypted = sqlc.narg('org_copy'),
+SET api_key_org_encrypted = sqlc.narg('org_copy'),
     enabled = @enabled,
     updated_at = clock_timestamp()
 WHERE c.id = @id AND c.organization_id = @organization_id
@@ -487,7 +532,7 @@ WHERE c.id = @id AND c.organization_id = @organization_id
   AND c.deleted IS FALSE
   AND COALESCE((
     SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-provider-keys'
+    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-integration-keys'
     FOR KEY SHARE
   ), 0) = @decided_generation
 RETURNING *;

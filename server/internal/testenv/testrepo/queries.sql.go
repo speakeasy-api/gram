@@ -2277,6 +2277,24 @@ func (q *Queries) ForceSoftDeleteUserSessionIssuer(ctx context.Context, arg Forc
 	return err
 }
 
+const getAIIntegrationKeyCopiesFixture = `-- name: GetAIIntegrationKeyCopiesFixture :one
+SELECT api_key_encrypted, api_key_org_encrypted
+FROM ai_integration_configs
+WHERE id = $1
+`
+
+type GetAIIntegrationKeyCopiesFixtureRow struct {
+	ApiKeyEncrypted    pgtype.Text
+	ApiKeyOrgEncrypted pgtype.Text
+}
+
+func (q *Queries) GetAIIntegrationKeyCopiesFixture(ctx context.Context, id uuid.UUID) (GetAIIntegrationKeyCopiesFixtureRow, error) {
+	row := q.db.QueryRow(ctx, getAIIntegrationKeyCopiesFixture, id)
+	var i GetAIIntegrationKeyCopiesFixtureRow
+	err := row.Scan(&i.ApiKeyEncrypted, &i.ApiKeyOrgEncrypted)
+	return i, err
+}
+
 const getAdvisoryLockHolderFixture = `-- name: GetAdvisoryLockHolderFixture :one
 SELECT locks.pid::integer FROM pg_catalog.pg_locks AS locks
 WHERE locks.locktype = 'advisory' AND locks.granted
@@ -4348,6 +4366,51 @@ func (q *Queries) LatchAttachmentOwnerFixture(ctx context.Context, arg LatchAtta
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listAIIntegrationSyncsFixture = `-- name: ListAIIntegrationSyncsFixture :many
+SELECT created_at, updated_at, ai_integration_config_id, schedule, kind, poll_watermark_at, poll_checkpoint, last_cursor_id, next_poll_after, last_poll_error, last_poll_failed_at, last_poll_success_at, consecutive_failures, auto_paused_at, disabled_at, id
+FROM ai_integration_syncs
+WHERE ai_integration_config_id = $1
+ORDER BY schedule
+`
+
+// Reads every sync row of a config, deleted or not.
+func (q *Queries) ListAIIntegrationSyncsFixture(ctx context.Context, aiIntegrationConfigID uuid.UUID) ([]AiIntegrationSync, error) {
+	rows, err := q.db.Query(ctx, listAIIntegrationSyncsFixture, aiIntegrationConfigID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AiIntegrationSync
+	for rows.Next() {
+		var i AiIntegrationSync
+		if err := rows.Scan(
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AiIntegrationConfigID,
+			&i.Schedule,
+			&i.Kind,
+			&i.PollWatermarkAt,
+			&i.PollCheckpoint,
+			&i.LastCursorID,
+			&i.NextPollAfter,
+			&i.LastPollError,
+			&i.LastPollFailedAt,
+			&i.LastPollSuccessAt,
+			&i.ConsecutiveFailures,
+			&i.AutoPausedAt,
+			&i.DisabledAt,
+			&i.ID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAgentColumnNamesFixture = `-- name: ListAgentColumnNamesFixture :many
@@ -6933,6 +6996,26 @@ func (q *Queries) SeedUserAccountFixture(ctx context.Context, arg SeedUserAccoun
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const setAIIntegrationPlatformKeyFixture = `-- name: SetAIIntegrationPlatformKeyFixture :exec
+UPDATE ai_integration_configs
+SET api_key_encrypted = $1,
+    api_key_org_encrypted = NULL
+WHERE id = $2
+`
+
+type SetAIIntegrationPlatformKeyFixtureParams struct {
+	ApiKeyEncrypted pgtype.Text
+	ID              uuid.UUID
+}
+
+// Leaves a config row as a key saved under the platform key alone sits:
+// a platform-key copy and no organization-key copy.
+// orgencryption:unfenced test fixture.
+func (q *Queries) SetAIIntegrationPlatformKeyFixture(ctx context.Context, arg SetAIIntegrationPlatformKeyFixtureParams) error {
+	_, err := q.db.Exec(ctx, setAIIntegrationPlatformKeyFixture, arg.ApiKeyEncrypted, arg.ID)
+	return err
 }
 
 const setAPIKeyActivityFixture = `-- name: SetAPIKeyActivityFixture :exec

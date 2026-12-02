@@ -1400,6 +1400,8 @@ const (
 	AIIntegrationUsagePollNextAfterKey      = attribute.Key("gram.ai_integration.usage_poll.next_after")
 	AIIntegrationPollProviderRejectedKey    = attribute.Key("gram.ai_integration.poll.provider_rejected")
 	AIIntegrationPollProviderUnavailableKey = attribute.Key("gram.ai_integration.poll.provider_unavailable")
+	AIIntegrationReplacedConfigIDKey        = attribute.Key("gram.ai_integration.replaced_config_id")
+	AIIntegrationResumedSchedulesKey        = attribute.Key("gram.ai_integration.resumed_schedules")
 
 	ResilienceBreakerStateKey           = attribute.Key("gram.circuit_breaker.state")
 	ResilienceBreakerPreviousStateKey   = attribute.Key("gram.circuit_breaker.previous_state")
@@ -4680,6 +4682,20 @@ func AIIntegrationPollProviderUnavailable(v bool) attribute.KeyValue {
 }
 func SlogAIIntegrationPollProviderUnavailable(v bool) slog.Attr {
 	return slog.Bool(string(AIIntegrationPollProviderUnavailableKey), v)
+}
+
+func AIIntegrationReplacedConfigID(v string) attribute.KeyValue {
+	return AIIntegrationReplacedConfigIDKey.String(v)
+}
+func SlogAIIntegrationReplacedConfigID(v string) slog.Attr {
+	return slog.String(string(AIIntegrationReplacedConfigIDKey), v)
+}
+
+func AIIntegrationResumedSchedules(v int64) attribute.KeyValue {
+	return AIIntegrationResumedSchedulesKey.Int64(v)
+}
+func SlogAIIntegrationResumedSchedules(v int64) slog.Attr {
+	return slog.Int64(string(AIIntegrationResumedSchedulesKey), v)
 }
 
 func AIIntegrationUsagePollNextAfter(v time.Time) attribute.KeyValue {
