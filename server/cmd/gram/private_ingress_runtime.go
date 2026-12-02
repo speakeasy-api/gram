@@ -192,7 +192,6 @@ func newPrivateIngressRuntime(ctx context.Context, c *cli.Context, logger *slog.
 	if err != nil {
 		return nil, err
 	}
-	aiProviderKeys := orgEncryption.AIProviderKeys(logger, enc)
 	orEndpoints := openrouter.EndpointsFor(PullPartition(ctx))
 	var openRouter openrouter.Provisioner
 	if c.String("environment") == "local" {
@@ -203,7 +202,7 @@ func newPrivateIngressRuntime(ctx context.Context, c *cli.Context, logger *slog.
 			return nil, err
 		}
 
-		openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, c.String("environment"), PullPartition(ctx), c.String("openrouter-provisioning-key"), productFeatures, billingTracker, enc, staffOrg, openrouter.WithAIProviderKeys(aiProviderKeys), openRouterFederation)
+		openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, c.String("environment"), PullPartition(ctx), productFeatures, billingTracker, staffOrg, openRouterFederation)
 	}
 	tigrisStore, stop, err := newTigrisStore(ctx, c, logger)
 	if err != nil {

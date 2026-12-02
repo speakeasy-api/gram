@@ -217,11 +217,9 @@ func setAlertGenerationForKey(t *testing.T, ctx context.Context, cacheAdapter ca
 
 func createAlertInferenceKey(t *testing.T, ctx context.Context, db *pgxpool.Pool, orgID string, keyType openrouter.KeyType, monthlyCredits int64) {
 	t.Helper()
-	_, err := openrouterrepo.New(db).CreateOpenRouterAPIKey(ctx, openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err := openrouterrepo.New(db).CreateOpenRouterPolicyRow(ctx, openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: orgID,
 		KeyType:        string(keyType),
-		KeyEncrypted:   pgtype.Text{},
-		KeyHash:        "hash_placeholder",
 		MonthlyCredits: monthlyCredits,
 	})
 	require.NoError(t, err)

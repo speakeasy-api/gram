@@ -26,9 +26,9 @@ const (
 )
 
 // openRouterFederationFlags configures OpenRouter workload identity
-// federation. Each policy id admits this workload for one function; a
-// workload sets only the ids of the functions it performs. A function without
-// a policy id keeps using stored keys.
+// federation, the only way the server authenticates to OpenRouter outside
+// local development. Each policy id admits this workload for one function; a
+// workload sets only the ids of the functions it performs.
 func openRouterFederationFlags() []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{
@@ -38,17 +38,17 @@ func openRouterFederationFlags() []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:    openRouterFederationInferencePolicyFlag,
-			Usage:   "OpenRouter federation policy id for customer-facing inference. When set, organizations no longer use their own OpenRouter chat key; their monthly limit is enforced locally against metered usage instead of by OpenRouter.",
+			Usage:   "OpenRouter federation policy id for customer-facing inference. Required for any process that sends customer-facing inference: organizations have no OpenRouter key of their own. Monthly limits are enforced locally against metered usage.",
 			EnvVars: []string{"OPENROUTER_FEDERATION_INFERENCE_POLICY_ID"},
 		},
 		&cli.StringFlag{
 			Name:    openRouterFederationInternalPolicyFlag,
-			Usage:   "OpenRouter federation policy id for platform-initiated inference. When set, organizations no longer use their own OpenRouter internal key; their monthly limit is enforced locally against metered usage instead of by OpenRouter.",
+			Usage:   "OpenRouter federation policy id for platform-initiated inference. Required for any process that sends platform-initiated inference: organizations have no OpenRouter key of their own. Monthly limits are enforced locally against metered usage.",
 			EnvVars: []string{"OPENROUTER_FEDERATION_INTERNAL_INFERENCE_POLICY_ID"},
 		},
 		&cli.StringFlag{
 			Name:    openRouterFederationManagementReadPolicyID,
-			Usage:   "OpenRouter federation policy id for read-only management requests (key usage and spend). The policy must target a read-only management key.",
+			Usage:   "OpenRouter federation policy id for read-only management requests (spend analytics). The policy must target a read-only management key.",
 			EnvVars: []string{"OPENROUTER_FEDERATION_MANAGEMENT_READ_POLICY_ID"},
 		},
 		&cli.StringFlag{

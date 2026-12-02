@@ -2775,7 +2775,7 @@ func (q *Queries) GetMCPServerSoleUpstreamIssuerFixture(ctx context.Context, id 
 }
 
 const getOpenRouterAPIKeyStateFixture = `-- name: GetOpenRouterAPIKeyStateFixture :one
-SELECT key_hash, monthly_credits, disabled, disable_causes, deleted
+SELECT monthly_credits, disabled, disable_causes, deleted
 FROM openrouter_api_keys
 WHERE organization_id = $1
   AND key_type = $2
@@ -2787,7 +2787,6 @@ type GetOpenRouterAPIKeyStateFixtureParams struct {
 }
 
 type GetOpenRouterAPIKeyStateFixtureRow struct {
-	KeyHash        pgtype.Text
 	MonthlyCredits int64
 	Disabled       bool
 	DisableCauses  []string
@@ -2799,7 +2798,6 @@ func (q *Queries) GetOpenRouterAPIKeyStateFixture(ctx context.Context, arg GetOp
 	row := q.db.QueryRow(ctx, getOpenRouterAPIKeyStateFixture, arg.OrganizationID, arg.KeyType)
 	var i GetOpenRouterAPIKeyStateFixtureRow
 	err := row.Scan(
-		&i.KeyHash,
 		&i.MonthlyCredits,
 		&i.Disabled,
 		&i.DisableCauses,
@@ -7954,25 +7952,6 @@ type SetOpenRouterAPIKeyCreatedAtFixtureParams struct {
 // range so completeness checks expect every day in that range.
 func (q *Queries) SetOpenRouterAPIKeyCreatedAtFixture(ctx context.Context, arg SetOpenRouterAPIKeyCreatedAtFixtureParams) error {
 	_, err := q.db.Exec(ctx, setOpenRouterAPIKeyCreatedAtFixture, arg.CreatedAt, arg.OrganizationID)
-	return err
-}
-
-const setOpenRouterAPIKeyHashFixture = `-- name: SetOpenRouterAPIKeyHashFixture :exec
-UPDATE openrouter_api_keys
-SET key_hash = $1
-WHERE organization_id = $2
-  AND key_type = $3
-`
-
-type SetOpenRouterAPIKeyHashFixtureParams struct {
-	KeyHash        pgtype.Text
-	OrganizationID string
-	KeyType        string
-}
-
-// Test-only fixture: simulates key rotation between an upstream response and CAS.
-func (q *Queries) SetOpenRouterAPIKeyHashFixture(ctx context.Context, arg SetOpenRouterAPIKeyHashFixtureParams) error {
-	_, err := q.db.Exec(ctx, setOpenRouterAPIKeyHashFixture, arg.KeyHash, arg.OrganizationID, arg.KeyType)
 	return err
 }
 

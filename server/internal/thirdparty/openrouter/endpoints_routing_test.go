@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/partition"
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/federation"
 )
 
 // requestLog records the method and path of every request a test server
@@ -60,28 +61,19 @@ func TestProvisionerRoutesRequestsByHost(t *testing.T) {
 	policy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
 	require.NoError(t, err)
 
-	provisioner := New(testenv.NewLogger(t), tracerProvider, policy, nil, "test", partition.EU, "provisioning-key", nil, nil, nil, staff.Organization{})
+	provisioner := New(testenv.NewLogger(t), tracerProvider, policy, nil, "test", partition.EU, nil, nil, staff.Organization{},
+		WithFederation(newTestFederation(t, federation.PolicyIDs{Inference: "", InferenceInternal: "", ManagementRead: "policy-management"})))
 	provisioner.inferenceURL = endpoints.Inference
 	provisioner.managementURL = endpoints.Management
 
 	ctx := t.Context()
-	_, err = provisioner.createOpenRouterAPIKey(ctx, "org-1", "acme", KeyTypeChat, 10)
-	require.Error(t, err)
-	_, err = provisioner.patchOpenRouterAPIKey(ctx, testSpendKeyHash, updateKeyRequest{Limit: nil, LimitReset: "", Disabled: nil})
-	require.Error(t, err)
-	_, _, err = provisioner.fetchKeyUsage(ctx, provisioner.managementURL+"/v1/keys/"+testSpendKeyHash, provisioner.provisioningKey)
-	require.Error(t, err)
 	_, err = provisioner.GetDailySpend(ctx, testSpendKeyHash, time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC), time.Date(2026, 8, 12, 0, 0, 0, 0, time.UTC))
 	require.Error(t, err)
 	_, _, err = provisioner.GetKeyUsage(ctx, "org-key")
 	require.Error(t, err)
 
-	require.True(t, management.has("POST /v1/keys"), "key creation uses the management host")
-	require.True(t, management.has("PATCH /v1/keys/"+testSpendKeyHash), "key updates use the management host")
-	require.True(t, management.has("GET /v1/keys/"+testSpendKeyHash), "usage by hash uses the management host")
 	require.True(t, management.has("POST /v1/analytics/query"), "spend analytics uses the management host")
-	require.True(t, inference.has("GET /v1/key"), "usage authorized by the org key uses the inference host")
-	require.False(t, inference.has("POST /v1/keys"))
+	require.True(t, inference.has("GET /v1/key"), "usage authorized by the key itself uses the inference host")
 	require.False(t, inference.has("POST /v1/analytics/query"))
 	require.False(t, management.has("GET /v1/key"))
 }

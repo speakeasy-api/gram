@@ -478,8 +478,8 @@ func (q *Queries) SeedBillingFixture(ctx context.Context, arg SeedBillingFixture
 }
 
 const seedOpenRouterKeyFixture = `-- name: SeedOpenRouterKeyFixture :exec
-INSERT INTO openrouter_api_keys (organization_id, key_type, key_hash, disabled, disable_causes)
-VALUES ($1, $2, 'test-hash', $3, NULL)
+INSERT INTO openrouter_api_keys (organization_id, key_type, disabled, disable_causes)
+VALUES ($1, $2, $3, NULL)
 `
 
 type SeedOpenRouterKeyFixtureParams struct {

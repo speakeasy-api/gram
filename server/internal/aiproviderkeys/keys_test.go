@@ -10,16 +10,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/aiproviderkeys"
-	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
-	openrouterrepo "github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/repo"
 )
 
 func TestQueriesFenceEveryKeyWrite(t *testing.T) {
@@ -29,9 +26,7 @@ func TestQueriesFenceEveryKeyWrite(t *testing.T) {
 		path    string
 		columns []string
 	}{
-		{path: "queries.sql", columns: []string{"api_key_encrypted", "api_key_org_encrypted", "key_encrypted", "key_org_encrypted"}},
 		{path: "../aiintegrations/queries.sql", columns: []string{"api_key_encrypted", "api_key_org_encrypted"}},
-		{path: "../thirdparty/openrouter/queries.sql", columns: []string{"key_encrypted", "key_org_encrypted"}},
 	} {
 		queries, err := os.ReadFile(check.path)
 		require.NoError(t, err)
@@ -53,205 +48,6 @@ func TestErrorMapsKeyProblemsToAPICodes(t *testing.T) {
 		{err: errors.New("connection reset"), want: oops.CodeUnexpected},
 	} {
 		require.Equal(t, tc.want, aiproviderkeys.Error(tc.err, "store key").Code, "%v", tc.err)
-	}
-}
-
-func TestStoreInPlatformKeyWritesOnlyThePlatformCopy(t *testing.T) {
-	t.Parallel()
-
-	ti := newTestInstance(t)
-
-	require.NoError(t, ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), ti.createKey("chat")))
-	require.NoError(t, ti.keys.RequireUsable(t.Context(), nil, ti.orgID))
-
-	stored := ti.stored(t, "chat")
-	require.True(t, stored.Platform.Valid)
-	require.False(t, stored.Org.Valid)
-	require.False(t, ti.hasDataKey(t, orgencryption.UseCaseAIProviderKeys), "model provider and OpenRouter keys never create an organization key")
-	require.False(t, ti.hasDataKey(t, orgencryption.UseCaseAIIntegrationKeys))
-
-	opened, err := ti.keys.Open(t.Context(), nil, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, stored)
-	require.NoError(t, err)
-	require.Equal(t, "sk-or-key", string(opened))
-}
-
-func TestStoreInDualWriteWritesBothCopies(t *testing.T) {
-	t.Parallel()
-
-	ti := newTestInstance(t)
-	ti.enroll(t)
-
-	require.NoError(t, ti.keys.Store(t.Context(), nil, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), ti.createKey("chat")))
-
-	stored := ti.stored(t, "chat")
-	require.True(t, stored.Platform.Valid)
-	require.True(t, stored.Org.Valid)
-
-	ti.finalize(t)
-	opened, err := ti.keys.Open(t.Context(), nil, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, orgencryption.Copies{Org: stored.Org})
-	require.NoError(t, err)
-	require.Equal(t, "sk-or-key", string(opened))
-}
-
-func TestStoreAfterFinalizeWritesOnlyTheOrganizationCopy(t *testing.T) {
-	t.Parallel()
-
-	ti := newTestInstance(t)
-	ti.enroll(t)
-	ti.finalize(t)
-
-	require.NoError(t, ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), ti.createKey("chat")))
-
-	stored := ti.stored(t, "chat")
-	require.False(t, stored.Platform.Valid)
-	require.True(t, stored.Org.Valid)
-
-	opened, err := ti.keys.Open(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, stored)
-	require.NoError(t, err)
-	require.Equal(t, "sk-or-key", string(opened))
-}
-
-func TestStoreSealsAgainWhenTheTransitionMoves(t *testing.T) {
-	t.Parallel()
-
-	ti := newTestInstance(t)
-	write := ti.createKey("chat")
-	attempts := 0
-
-	err := ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), func(ctx context.Context, copies orgencryption.Copies, generation int64) (bool, error) {
-		attempts++
-		if attempts == 1 {
-			ti.enroll(t)
-		}
-		return write(ctx, copies, generation)
-	})
-	require.NoError(t, err)
-	require.Equal(t, 2, attempts)
-
-	stored := ti.stored(t, "chat")
-	require.True(t, stored.Org.Valid, "the second attempt seals for dual_write")
-}
-
-func TestStoreReportsAWriteThatMatchesNoRow(t *testing.T) {
-	t.Parallel()
-
-	ti := newTestInstance(t)
-
-	err := ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), func(context.Context, orgencryption.Copies, int64) (bool, error) {
-		return false, nil
-	})
-	require.ErrorIs(t, err, aiproviderkeys.ErrNotStored)
-}
-
-func TestSuspendedKeyIsACustomerKeyProblemNotUnreadable(t *testing.T) {
-	t.Parallel()
-
-	ti := newTestInstance(t)
-	ti.enroll(t)
-	require.NoError(t, ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), ti.createKey("chat")))
-	ti.finalize(t)
-	require.NoError(t, ti.fixture.Provisioner.Suspend(t.Context(), ti.orgID, "customer disabled the key", orgencryption.SystemActor()))
-
-	_, err := ti.keys.Open(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, ti.stored(t, "chat"))
-	require.Error(t, err)
-	require.False(t, aiproviderkeys.IsUnreadable(err), "a suspended key never asks for a new key: %v", err)
-	require.True(t, aiproviderkeys.IsCustomerKeyProblem(err), "%v", err)
-
-	require.Error(t, ti.keys.RequireUsable(t.Context(), ti.conn, ti.orgID))
-
-	err = ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), ti.createKey("internal"))
-	require.Error(t, err, "nothing falls back to the platform key")
-}
-
-func TestBackfillAndFinalizeMoveKeysToTheOrganizationKey(t *testing.T) {
-	t.Parallel()
-
-	ti := newTestInstance(t)
-	require.NoError(t, ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-chat"), ti.createKey("chat")))
-	require.NoError(t, ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-internal"), ti.createKey("internal")))
-
-	stores := aiproviderkeys.CopyStores(ti.conn)
-	var waiting int64
-	for _, store := range stores {
-		counts, err := store.Count(t.Context(), ti.orgID)
-		require.NoError(t, err)
-		waiting += counts.Waiting
-	}
-	require.Equal(t, int64(2), waiting)
-
-	ti.enroll(t)
-	result, err := orgencryption.NewRunner(testenv.NewLogger(t), ti.conn, ti.cipher, testenv.NewMeterProvider(t)).Run(t.Context(), ti.orgID, orgencryption.UseCaseAIProviderKeys, stores)
-	require.NoError(t, err)
-	require.Equal(t, int64(2), result.Converted)
-
-	ti.finalize(t)
-
-	for keyType, want := range map[string]string{"chat": "sk-or-chat", "internal": "sk-or-internal"} {
-		stored := ti.stored(t, keyType)
-		require.False(t, stored.Platform.Valid, "the platform-key copy is cleared")
-		require.True(t, stored.Org.Valid)
-
-		opened, err := ti.keys.Open(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, stored)
-		require.NoError(t, err)
-		require.Equal(t, want, string(opened))
-	}
-}
-
-func TestCopyStoresReportValues(t *testing.T) {
-	t.Parallel()
-
-	ti := newTestInstance(t)
-	ctx := t.Context()
-
-	none := pgtype.Text{String: "", Valid: false}
-
-	// Each seed stores a platform-only value and an organization-only value
-	// for the test organization and returns the latest updated_at of the rows
-	// storing a value.
-	seeds := map[string]func(t *testing.T) time.Time{
-		aiproviderkeys.OpenRouterAPIKeys.PlatformColumn: func(t *testing.T) time.Time {
-			t.Helper()
-
-			create := func(keyType string, platform, org pgtype.Text) time.Time {
-				row, err := openrouterrepo.New(ti.conn).CreateOpenRouterAPIKey(ctx, openrouterrepo.CreateOpenRouterAPIKeyParams{
-					OrganizationID: ti.orgID, KeyType: keyType, KeyEncrypted: platform, KeyOrgEncrypted: org,
-					KeyHash: "hash-" + keyType, MonthlyCredits: 10, DecidedGeneration: 0,
-				})
-				require.NoError(t, err)
-				return row.UpdatedAt.Time
-			}
-
-			return latest(create("chat", conv.ToPGText("platform-copy"), none), create("internal", none, conv.ToPGText("org-copy")))
-		},
-	}
-
-	emptyOrgID := "org_" + uuid.NewString()
-	stores := aiproviderkeys.CopyStores(ti.conn)
-	require.Len(t, stores, len(seeds), "AI integration keys have no copy store")
-	for _, store := range stores {
-		column := store.Columns().PlatformColumn
-		seed, ok := seeds[column]
-		require.True(t, ok, "no seed for %s", column)
-		lastWrittenAt := seed(t)
-
-		listed, err := store.ListOrganizationsWithValues(ctx)
-		require.NoError(t, err)
-		organization, ok := findOrganization(listed, ti.orgID)
-		require.True(t, ok, "%s lists the organization", column)
-		require.Equal(t, int64(2), organization.Values, column)
-		require.True(t, lastWrittenAt.Equal(organization.LastWrittenAt), "%s: listed %v, stored %v", column, organization.LastWrittenAt, lastWrittenAt)
-		_, ok = findOrganization(listed, emptyOrgID)
-		require.False(t, ok, column)
-
-		counted, err := store.Count(ctx, ti.orgID)
-		require.NoError(t, err)
-		require.Equal(t, organization.Values, counted.Values, column)
-		require.True(t, organization.LastWrittenAt.Equal(counted.LastWrittenAt), column)
-
-		empty, err := store.Count(ctx, emptyOrgID)
-		require.NoError(t, err)
-		require.Zero(t, empty.Values, column)
-		require.True(t, empty.LastWrittenAt.IsZero(), column)
 	}
 }
 
@@ -363,9 +159,6 @@ func TestWithoutOrganizationEncryptionFailsClosedForAIIntegrationKeys(t *testing
 	require.ErrorIs(t, err, orgencryption.ErrOrganizationEncryptionUnavailable)
 	require.Empty(t, generations, "nothing is written")
 	require.Equal(t, planted, ti.configCopies(t, id))
-
-	require.NoError(t, keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), ti.createKey("chat")), "OpenRouter keys still work in platform_key")
-	require.True(t, ti.stored(t, "chat").Platform.Valid)
 }
 
 func TestAIIntegrationStoreWithoutAProvisionerNeedsAnExistingKey(t *testing.T) {
@@ -429,26 +222,5 @@ func TestConcurrentFirstAIIntegrationWritesCreateTheKeyOnce(t *testing.T) {
 
 	var generations []int64
 	require.NoError(t, keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, []byte("sk-new"), ti.setConfigKey(ti.createConfig(t), &generations)))
-	require.NoError(t, keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), ti.createKey("chat")))
-	require.NoError(t, keys.RequireUsable(t.Context(), nil, ti.orgID))
-	require.Equal(t, int32(1), provisioner.calls.Load(), "later writes do not check again, and other keys never provision")
-}
-
-func findOrganization(organizations []orgencryption.OrganizationValues, organizationID string) (orgencryption.OrganizationValues, bool) {
-	for _, h := range organizations {
-		if h.OrganizationID == organizationID {
-			return h, true
-		}
-	}
-	return orgencryption.OrganizationValues{}, false
-}
-
-func latest(times ...time.Time) time.Time {
-	var last time.Time
-	for _, at := range times {
-		if at.After(last) {
-			last = at
-		}
-	}
-	return last
+	require.Equal(t, int32(1), provisioner.calls.Load(), "later writes do not check again")
 }

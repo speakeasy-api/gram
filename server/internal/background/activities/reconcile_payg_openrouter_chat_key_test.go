@@ -103,19 +103,6 @@ func (m *mockPaygChatKeyProvisioner) GetKeyUsage(ctx context.Context, apiKey str
 	return used, limit, args.Error(2)
 }
 
-func (m *mockPaygChatKeyProvisioner) ReconcileMonthlyCredits(ctx context.Context, organizationID string, keyType openrouter.KeyType, currentLimit int64, currentGeneration int64, upstreamLimit *int64) (int64, error) {
-	args := m.Called(ctx, organizationID, keyType, currentLimit, currentGeneration, upstreamLimit)
-	credits, ok := args.Get(0).(int64)
-	if !ok {
-		panic("mock monthly credits value is not an int64")
-	}
-	return credits, args.Error(1)
-}
-
-func (m *mockPaygChatKeyProvisioner) ReconcileMonthlyCreditsWithDB(ctx context.Context, _ openrouter.DBTX, organizationID string, keyType openrouter.KeyType, currentLimit int64, currentGeneration int64, upstreamLimit *int64) (int64, error) {
-	return m.ReconcileMonthlyCredits(ctx, organizationID, keyType, currentLimit, currentGeneration, upstreamLimit)
-}
-
 func (m *mockPaygChatKeyProvisioner) GetModelUsage(ctx context.Context, generationID string, organizationID string, keyType openrouter.KeyType) (*openrouter.ModelUsage, error) {
 	args := m.Called(ctx, generationID, organizationID, keyType)
 	usage, _ := args.Get(0).(*openrouter.ModelUsage)
@@ -203,12 +190,12 @@ func setupProductionPaygChatKeyReconciler(t *testing.T, causes []string) (*activ
 	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
 	require.NoError(t, err)
 	production := openrouter.New(
-		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, "provisioning_key_placeholder", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{}, option,
+		testenv.NewLogger(t), tracerProvider, guardianPolicy, db, "test", partition.US, nil, nil, staff.Organization{}, option,
 	)
 	return activities.NewReconcilePaygOpenRouterChatKey(testenv.NewLogger(t), db, production), db, organizationID, recorder
 }
 
-func TestReconcilePaygOpenRouterChatKeyProductionReconcilesCommittedCurrentCapExactlyOnce(t *testing.T) {
+func TestReconcilePaygOpenRouterChatKeyProductionAppliesCommittedCurrentCapLocally(t *testing.T) {
 	t.Parallel()
 
 	for _, test := range []struct {
@@ -240,10 +227,7 @@ func TestReconcilePaygOpenRouterChatKeyProductionReconcilesCommittedCurrentCapEx
 				DesiredState:   openrouter.KeyDesiredStateEnabled,
 			}))
 
-			patches := recorder.snapshot()
-			require.Len(t, patches, 1)
-			require.Equal(t, "hash_placeholder_chat", patches[0].hash)
-			require.JSONEq(t, `{"limit":100,"limit_reset":"monthly","disabled":false}`, patches[0].body)
+			require.Empty(t, recorder.snapshot(), "no upstream key mirrors the row")
 			key, err := openrouterrepo.New(db).GetOpenRouterAPIKey(t.Context(), openrouterrepo.GetOpenRouterAPIKeyParams{
 				OrganizationID: organizationID, KeyType: string(openrouter.KeyTypeChat),
 			})
@@ -286,11 +270,9 @@ func TestReconcilePaygOpenRouterChatKeyRemovesOnlyBillingCauseAndRefreshesCurren
 
 func createPaygReconcilerKey(t *testing.T, db openrouterrepo.DBTX, organizationID string, keyType openrouter.KeyType, monthlyCredits int64) {
 	t.Helper()
-	_, err := openrouterrepo.New(db).CreateOpenRouterAPIKey(t.Context(), openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err := openrouterrepo.New(db).CreateOpenRouterPolicyRow(t.Context(), openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: organizationID,
 		KeyType:        string(keyType),
-		KeyEncrypted:   pgtype.Text{},
-		KeyHash:        "hash_placeholder_" + string(keyType),
 		MonthlyCredits: monthlyCredits,
 	})
 	require.NoError(t, err)
@@ -315,11 +297,9 @@ func TestReconcilePaygOpenRouterChatKeyCurrentPaidStateLeavesEnabledSecurityUnto
 
 	reconciler, provisioner, db, organizationID := setupPaygChatKeyReconciler(t, "payg", pgtype.Text{String: "subscription_placeholder", Valid: true})
 	createPaygReconcilerKey(t, db, organizationID, openrouter.KeyTypeChat, 50)
-	_, err := openrouterrepo.New(db).CreateOpenRouterAPIKey(t.Context(), openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err := openrouterrepo.New(db).CreateOpenRouterPolicyRow(t.Context(), openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: organizationID,
 		KeyType:        string(openrouter.KeyTypeInternal),
-		KeyEncrypted:   pgtype.Text{},
-		KeyHash:        "hash_placeholder_internal",
 		MonthlyCredits: 37,
 	})
 	require.NoError(t, err)
@@ -371,11 +351,9 @@ func TestReconcilePaygOpenRouterChatKeyReenablesDisabledSecurityAtRecordedCap(t 
 
 	reconciler, provisioner, db, organizationID := setupPaygChatKeyReconciler(t, "payg", pgtype.Text{String: "subscription_placeholder", Valid: true})
 	createPaygReconcilerKey(t, db, organizationID, openrouter.KeyTypeChat, 50)
-	_, err := openrouterrepo.New(db).CreateOpenRouterAPIKey(t.Context(), openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err := openrouterrepo.New(db).CreateOpenRouterPolicyRow(t.Context(), openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: organizationID,
 		KeyType:        string(openrouter.KeyTypeInternal),
-		KeyEncrypted:   pgtype.Text{},
-		KeyHash:        "hash_placeholder_internal",
 		MonthlyCredits: 37,
 	})
 	require.NoError(t, err)
@@ -412,11 +390,9 @@ func TestReconcilePaygOpenRouterChatKeyReenablesDisabledTrialSecurityAtPaygDefau
 
 	reconciler, provisioner, db, organizationID := setupPaygChatKeyReconciler(t, "payg", pgtype.Text{String: "subscription_placeholder", Valid: true})
 	createPaygReconcilerKey(t, db, organizationID, openrouter.KeyTypeChat, 50)
-	_, err := openrouterrepo.New(db).CreateOpenRouterAPIKey(t.Context(), openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err := openrouterrepo.New(db).CreateOpenRouterPolicyRow(t.Context(), openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: organizationID,
 		KeyType:        string(openrouter.KeyTypeInternal),
-		KeyEncrypted:   pgtype.Text{},
-		KeyHash:        "hash_placeholder_internal",
 		MonthlyCredits: 50,
 	})
 	require.NoError(t, err)
@@ -530,11 +506,9 @@ func TestRefreshOpenRouterChatKeyDoesNotReinstateCommittedSubscriptionLoss(t *te
 
 	_, provisioner, db, organizationID := setupPaygChatKeyReconciler(t, "free", pgtype.Text{})
 	queries := openrouterrepo.New(db)
-	_, err := queries.CreateOpenRouterAPIKey(t.Context(), openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err := queries.CreateOpenRouterPolicyRow(t.Context(), openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: organizationID,
 		KeyType:        string(openrouter.KeyTypeChat),
-		KeyEncrypted:   pgtype.Text{},
-		KeyHash:        "hash_placeholder",
 		MonthlyCredits: 100,
 	})
 	require.NoError(t, err)

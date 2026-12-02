@@ -550,11 +550,6 @@ func mcpRuntimeFlags() []cli.Flag {
 			EnvVars: []string{"GRAM_REMOTE_SESSION_RECHECK_INTERVAL"},
 			Value:   mcp.DefaultRemoteSessionRecheckInterval,
 		},
-		&cli.StringFlag{
-			Name:    "openrouter-provisioning-key",
-			Usage:   "Provisioning key for OpenRouter to create new API keys for orgs - https://openrouter.ai/settings/provisioning-keys",
-			EnvVars: []string{"OPENROUTER_PROVISIONING_KEY"},
-		},
 
 		&cli.StringFlag{
 			Name:    "temporal-address",
@@ -951,12 +946,9 @@ func newStartCommand() *cli.Command {
 					db,
 					c.String("environment"),
 					PullPartition(ctx),
-					c.String("openrouter-provisioning-key"),
 					productFeatures,
 					billingTracker,
-					encryptionClient,
 					staffOrg,
-					openrouter.WithAIProviderKeys(aiProviderKeys),
 					openRouterFederation,
 				)
 			}

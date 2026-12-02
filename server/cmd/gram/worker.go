@@ -201,11 +201,6 @@ func newWorkerCommand() *cli.Command {
 			EnvVars: []string{"OPENROUTER_DEV_KEY"},
 		},
 		&cli.StringFlag{
-			Name:    "openrouter-provisioning-key",
-			Usage:   "Provisioning key for OpenRouter to create new API keys for orgs - https://openrouter.ai/settings/provisioning-keys",
-			EnvVars: []string{"OPENROUTER_PROVISIONING_KEY"},
-		},
-		&cli.StringFlag{
 			Name:    "github-evidence-token",
 			Usage:   "GitHub API token for MCP evidence repository lookups; unset falls back to the small unauthenticated per-IP budget, after which lookups land in evidence gaps",
 			EnvVars: []string{"GRAM_GITHUB_EVIDENCE_TOKEN"},
@@ -592,7 +587,7 @@ func newWorkerCommand() *cli.Command {
 					return err
 				}
 
-				openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, c.String("environment"), PullPartition(ctx), c.String("openrouter-provisioning-key"), productFeatures, billingTracker, encryptionClient, staffOrg, openrouter.WithAIProviderKeys(aiProviderKeys), openRouterFederation)
+				openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, c.String("environment"), PullPartition(ctx), productFeatures, billingTracker, staffOrg, openRouterFederation)
 			}
 
 			tigrisStore, shutdown, err := newTigrisStore(ctx, c, logger)

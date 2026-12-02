@@ -196,31 +196,16 @@ func (s *Service) GetKeyUsage(ctx context.Context, payload *gen.GetKeyUsagePaylo
 		return nil, oops.E(oops.CodeInvalid, nil, "key is disabled; usage is not polled")
 	}
 
-	// Usage is the ledger's, which meters every platform credential, so it
-	// matches what the customer's meter and alerts read.
+	// The usage ledger is the organization's complete usage. No upstream key
+	// carries a limit of its own.
 	used, _, err := s.provisioner.GetCreditsUsed(ctx, payload.OrganizationID, openrouter.KeyType(payload.KeyType))
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "read metered openrouter usage").LogError(ctx, logger)
 	}
-
-	// An organization key still carries an upstream limit of its own, read
-	// for diagnosis; a policy-only row has none.
-	var upstreamLimit *int64
-	if row.KeyHash.Valid {
-		apiKey, err := s.keyMaterial(ctx, row)
-		if err != nil {
-			return nil, aiproviderkeys.Error(err, "resolve openrouter key material").LogError(ctx, logger)
-		}
-		_, upstreamLimit, err = s.provisioner.GetKeyUsage(ctx, apiKey)
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "fetch openrouter key usage").LogError(ctx, logger)
-		}
-	}
-
 	return &gen.GetKeyUsageResult{
 		CreditsUsed:    math.Round(used*100) / 100,
 		MonthlyCredits: row.MonthlyCredits,
-		UpstreamLimit:  upstreamLimit,
+		UpstreamLimit:  nil,
 	}, nil
 }
 
@@ -369,23 +354,6 @@ func (s *Service) mutateAdminLock(ctx context.Context, logger *slog.Logger, auth
 		return oops.E(oops.CodeUnavailable, err, "another billing operation is in progress; retry shortly").LogWarn(ctx, logger)
 	}
 	return oops.E(oops.CodeUnexpected, err, "admin %s openrouter key", operation).LogError(ctx, logger)
-}
-
-// keyMaterial resolves the usable API key from a row by opening the copy the
-// organization's transition state reads. A row without a ciphertext is a
-// hard error.
-func (s *Service) keyMaterial(ctx context.Context, row orrepo.OpenrouterApiKey) (string, error) {
-	stored := aiproviderkeys.Stored(row.KeyEncrypted, row.KeyOrgEncrypted)
-	if !aiproviderkeys.Has(stored) {
-		return "", errors.New("key row holds no encrypted key material")
-	}
-
-	plaintext, err := s.keys.Open(ctx, nil, row.OrganizationID, aiproviderkeys.OpenRouterAPIKeys, stored)
-	if err != nil {
-		return "", fmt.Errorf("open openrouter key: %w", err)
-	}
-
-	return string(plaintext), nil
 }
 
 // logKeyAction writes snapshot-free audit and outbox records on the caller's

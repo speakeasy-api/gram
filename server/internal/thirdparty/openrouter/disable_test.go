@@ -2,8 +2,6 @@ package openrouter
 
 import (
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -21,49 +19,38 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/federation"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/repo"
 )
 
+// disableTestUpstream stands in for OpenRouter's management API. No upstream
+// key mirrors an organization's row, so every request it receives is a bug:
+// it records each one and fails it.
 type disableTestUpstream struct {
-	server    *httptest.Server
-	mu        sync.Mutex
-	requests  int
-	patches   []string
-	onPatch   func()
-	patchHash string
+	server   *httptest.Server
+	mu       sync.Mutex
+	requests []string
 }
 
-// recorded returns the raw patch bodies. They stay raw because the field a
-// limit-only patch must NOT carry cannot be told apart from a null one after
-// decoding.
+// recorded returns every request the upstream received, as "METHOD path".
 func (u *disableTestUpstream) recorded() []string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
-	return append([]string(nil), u.patches...)
+	return append([]string(nil), u.requests...)
 }
 
 func (u *disableTestUpstream) requestCount() int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
-	return u.requests
+	return len(u.requests)
 }
 
-// interceptPatch runs fn while a patch is in flight.
-func (u *disableTestUpstream) interceptPatch(fn func()) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-
-	u.onPatch = fn
-}
-
-func (u *disableTestUpstream) respondWithPatchHash(hash string) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.patchHash = hash
-}
-
+// newDisableTestProvisioner returns a provisioner federated for both key
+// types, so inference resolves to "access-policy-chat" and
+// "access-policy-internal" tokens, whose management and inference hosts point
+// at a recording upstream.
 func newDisableTestProvisioner(t *testing.T, orgID string) (*OpenRouter, *disableTestUpstream, *repo.Queries) {
 	t.Helper()
 
@@ -81,53 +68,38 @@ func newDisableTestProvisioner(t *testing.T, orgID string) (*OpenRouter, *disabl
 	})
 	require.NoError(t, err)
 
-	upstream := &disableTestUpstream{server: nil, mu: sync.Mutex{}, patches: nil, onPatch: nil, patchHash: "hash-1"}
+	upstream := &disableTestUpstream{server: nil, mu: sync.Mutex{}, requests: nil}
 	upstream.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upstream.mu.Lock()
-		upstream.requests++
+		upstream.requests = append(upstream.requests, r.Method+" "+r.URL.Path)
 		upstream.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-
-		switch r.Method {
-		case http.MethodPost:
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"data": map[string]any{"limit": 100.0, "hash": "hash-1"},
-				"key":  "sk-or-disable-1",
-			})
-		case http.MethodPatch:
-			raw, err := io.ReadAll(r.Body)
-			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-
-			upstream.mu.Lock()
-			upstream.patches = append(upstream.patches, string(raw))
-			onPatch := upstream.onPatch
-			patchHash := upstream.patchHash
-			upstream.mu.Unlock()
-
-			if onPatch != nil {
-				onPatch()
-			}
-
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"data": map[string]any{"limit": 100.0, "hash": patchHash},
-			})
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
+		http.Error(w, "unexpected upstream request", http.StatusInternalServerError)
 	}))
 	t.Cleanup(upstream.server.Close)
 
 	guardianPolicy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 
-	provisioner := New(testenv.NewLogger(t), testenv.NewTracerProvider(t), guardianPolicy, conn, "test", partition.US, "provisioning-key", nil, nil, testenv.NewEncryptionClient(t), staff.Organization{})
+	provisioner := New(testenv.NewLogger(t), testenv.NewTracerProvider(t), guardianPolicy, conn, "test", partition.US, nil, nil, staff.Organization{},
+		WithFederation(newTestFederation(t, federation.PolicyIDs{Inference: "policy-chat", InferenceInternal: "policy-internal", ManagementRead: ""})))
 	provisioner.inferenceURL = upstream.server.URL
 	provisioner.managementURL = upstream.server.URL
 
 	return provisioner, upstream, repo.New(conn)
+}
+
+// holdBillingLock takes the per-key billing lock in a transaction the test
+// owns, so callers that need it queue behind the test. Releasing the returned
+// function commits that transaction.
+func holdBillingLock(t *testing.T, provisioner *OpenRouter, orgID string, keyType KeyType) (uint32, func()) {
+	t.Helper()
+
+	ctx := t.Context()
+	holder := testenv.BeginTx(t, ctx, provisioner.db)
+	require.NoError(t, repo.New(holder).AcquireOpenRouterBillingLock(ctx, repo.AcquireOpenRouterBillingLockParams{
+		OrganizationID: orgID, KeyType: string(keyType),
+	}))
+	return testenv.BackendPID(holder), sync.OnceFunc(func() { require.NoError(t, holder.Commit(ctx)) })
 }
 
 func TestEffectiveDisabledCompatibility(t *testing.T) {
@@ -204,50 +176,6 @@ func TestProvisionAPIKeyUsesClassifiedEffectiveState(t *testing.T) {
 	})
 }
 
-func TestAddAPIKeyDisableCauseRejectsMismatchedUpstreamIdentityWithoutLocalWrite(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	upstream.respondWithPatchHash("different-hash")
-
-	_, err = provisioner.AddAPIKeyDisableCause(ctx, orgID, KeyTypeChat, DisableCauseAdminLock)
-	require.ErrorContains(t, err, "identity mismatch")
-
-	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(KeyTypeChat)})
-	require.NoError(t, err)
-	require.False(t, row.Disabled)
-	require.Empty(t, row.DisableCauses)
-}
-
-func TestAddAPIKeyDisableCauseRejectsRotationAfterValidUpstreamResponse(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	upstream.interceptPatch(func() {
-		_, updateErr := queries.UpdateOpenRouterKey(ctx, repo.UpdateOpenRouterKeyParams{
-			MonthlyCredits: 100, KeyHash: pgtype.Text{String: "rotated-hash", Valid: true},
-			OrganizationID: orgID, KeyType: string(KeyTypeChat),
-		})
-		require.NoError(t, updateErr)
-	})
-
-	_, err = provisioner.AddAPIKeyDisableCause(ctx, orgID, KeyTypeChat, DisableCauseAdminLock)
-	require.ErrorContains(t, err, "changed concurrently")
-
-	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(KeyTypeChat)})
-	require.NoError(t, err)
-	require.Equal(t, "rotated-hash", row.KeyHash.String)
-	require.Empty(t, row.DisableCauses)
-}
-
 func TestAddAPIKeyDisableCauseSerializesConcurrentSameCause(t *testing.T) {
 	t.Parallel()
 
@@ -257,35 +185,18 @@ func TestAddAPIKeyDisableCauseSerializesConcurrentSameCause(t *testing.T) {
 	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
 	require.NoError(t, err)
 
-	firstPatch := make(chan struct{})
-	releasePatch := make(chan struct{})
-	var once sync.Once
-	upstream.interceptPatch(func() {
-		once.Do(func() {
-			close(firstPatch)
-			<-releasePatch
-		})
-	})
-
+	holderPID, release := holdBillingLock(t, provisioner, orgID, KeyTypeChat)
+	t.Cleanup(release)
 	results := make(chan DisableCauseChange, 2)
 	errs := make(chan error, 2)
-	go func() {
-		result, addErr := provisioner.AddAPIKeyDisableCause(ctx, orgID, KeyTypeChat, DisableCauseAdminLock)
-		results <- result
-		errs <- addErr
-	}()
-	<-firstPatch
-	go func() {
-		result, addErr := provisioner.AddAPIKeyDisableCause(ctx, orgID, KeyTypeChat, DisableCauseAdminLock)
-		results <- result
-		errs <- addErr
-	}()
-	var releaseOnce sync.Once
-	release := func() { releaseOnce.Do(func() { close(releasePatch) }) }
-	t.Cleanup(release)
-	holderPID, err := testrepo.New(provisioner.db).GetAdvisoryLockHolderFixture(ctx, "openrouter-chat-billing:"+orgID)
-	require.NoError(t, err)
-	testenv.WaitForBackendsBlockedBy(t, ctx, provisioner.db, uint32(holderPID), 1)
+	for range 2 {
+		go func() {
+			result, addErr := provisioner.AddAPIKeyDisableCause(ctx, orgID, KeyTypeChat, DisableCauseAdminLock)
+			results <- result
+			errs <- addErr
+		}()
+	}
+	testenv.WaitForBackendsBlockedBy(t, ctx, provisioner.db, holderPID, 2)
 	release()
 
 	require.NoError(t, <-errs)
@@ -293,7 +204,7 @@ func TestAddAPIKeyDisableCauseSerializesConcurrentSameCause(t *testing.T) {
 	first, second := <-results, <-results
 	require.NotEqual(t, first.CauseChanged, second.CauseChanged)
 	require.NotEqual(t, first.KeyAccessChanged, second.KeyAccessChanged)
-	require.Len(t, upstream.recorded(), 1)
+	require.Empty(t, upstream.recorded())
 	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(KeyTypeChat)})
 	require.NoError(t, err)
 	require.Equal(t, []string{string(DisableCauseAdminLock)}, row.DisableCauses)
@@ -308,35 +219,20 @@ func TestAddAPIKeyDisableCauseCanonicalizesConcurrentDifferentCauses(t *testing.
 	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
 	require.NoError(t, err)
 
-	firstPatch := make(chan struct{})
-	releasePatch := make(chan struct{})
-	var once sync.Once
-	upstream.interceptPatch(func() {
-		once.Do(func() {
-			close(firstPatch)
-			<-releasePatch
-		})
-	})
 	type addition struct {
 		change DisableCauseChange
 		err    error
 	}
-	results := make(chan addition, 2)
-	go func() {
-		change, addErr := provisioner.AddAPIKeyDisableCause(ctx, orgID, KeyTypeChat, DisableCauseTrialDemotion)
-		results <- addition{change: change, err: addErr}
-	}()
-	<-firstPatch
-	go func() {
-		change, addErr := provisioner.AddAPIKeyDisableCause(ctx, orgID, KeyTypeChat, DisableCauseAdminLock)
-		results <- addition{change: change, err: addErr}
-	}()
-	var releaseOnce sync.Once
-	release := func() { releaseOnce.Do(func() { close(releasePatch) }) }
+	holderPID, release := holdBillingLock(t, provisioner, orgID, KeyTypeChat)
 	t.Cleanup(release)
-	holderPID, err := testrepo.New(provisioner.db).GetAdvisoryLockHolderFixture(ctx, "openrouter-chat-billing:"+orgID)
-	require.NoError(t, err)
-	testenv.WaitForBackendsBlockedBy(t, ctx, provisioner.db, uint32(holderPID), 1)
+	results := make(chan addition, 2)
+	for _, cause := range []DisableCause{DisableCauseTrialDemotion, DisableCauseAdminLock} {
+		go func() {
+			change, addErr := provisioner.AddAPIKeyDisableCause(ctx, orgID, KeyTypeChat, cause)
+			results <- addition{change: change, err: addErr}
+		}()
+	}
+	testenv.WaitForBackendsBlockedBy(t, ctx, provisioner.db, holderPID, 2)
 	release()
 
 	first, second := <-results, <-results
@@ -345,13 +241,13 @@ func TestAddAPIKeyDisableCauseCanonicalizesConcurrentDifferentCauses(t *testing.
 	require.True(t, first.change.CauseChanged)
 	require.True(t, second.change.CauseChanged)
 	require.NotEqual(t, first.change.KeyAccessChanged, second.change.KeyAccessChanged)
-	require.Len(t, upstream.recorded(), 2)
+	require.Empty(t, upstream.recorded())
 	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(KeyTypeChat)})
 	require.NoError(t, err)
 	require.Equal(t, []string{string(DisableCauseAdminLock), string(DisableCauseTrialDemotion)}, row.DisableCauses)
 }
 
-func TestDisableAPIKey_DisablesKeyUpstream(t *testing.T) {
+func TestDisableAPIKey_RecordsAdminLockLocally(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -369,9 +265,8 @@ func TestDisableAPIKey_DisablesKeyUpstream(t *testing.T) {
 
 	require.NoError(t, provisioner.DisableAPIKey(ctx, orgID, KeyTypeInternal))
 
-	// The patch carries the off switch and nothing else. Touching the ceiling
-	// would lose the value a reinstatement restores.
-	require.Equal(t, []string{`{"disabled":true}`}, upstream.recorded())
+	// Recording the cause is the lockdown: nothing upstream mirrors the row.
+	require.Empty(t, upstream.recorded())
 
 	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
 		OrganizationID: orgID,
@@ -381,29 +276,6 @@ func TestDisableAPIKey_DisablesKeyUpstream(t *testing.T) {
 	require.True(t, row.Disabled)
 	require.Equal(t, []string{string(DisableCauseAdminLock)}, row.DisableCauses)
 	require.Equal(t, before.MonthlyCredits, row.MonthlyCredits)
-}
-
-// The lockdown binds at key resolution, so a disabled key must never reach a
-// completion. This is what turns a demotion into an error Speakeasy can explain.
-func TestDisableAPIKey_PersistsAdminLockBeforeFailedReconciliation(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeInternal)
-	require.NoError(t, err)
-	upstream.respondWithPatchHash("different-hash")
-
-	err = provisioner.DisableAPIKey(ctx, orgID, KeyTypeInternal)
-	require.ErrorContains(t, err, "upstream key identity changed")
-
-	row, getErr := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID, KeyType: string(KeyTypeInternal),
-	})
-	require.NoError(t, getErr)
-	require.True(t, row.Disabled)
-	require.Equal(t, []string{string(DisableCauseAdminLock)}, row.DisableCauses)
 }
 
 func TestProvisionAPIKey_RefusesDisabledKey(t *testing.T) {
@@ -421,15 +293,14 @@ func TestProvisionAPIKey_RefusesDisabledKey(t *testing.T) {
 	require.ErrorIs(t, err, ErrPlatformKeyDisabled)
 	require.Empty(t, key, "a refused resolution must not leak the key it refused")
 
-	// Removing the classified admin lock makes resolution work again without
-	// minting a new key.
+	// Removing the classified admin lock makes resolution work again.
 	limit := 42
 	_, _, err = provisioner.RemoveAPIKeyDisableCause(ctx, orgID, KeyTypeInternal, DisableCauseAdminLock, &limit)
 	require.NoError(t, err)
 
 	key, err = provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeInternal)
 	require.NoError(t, err)
-	require.Equal(t, "sk-or-disable-1", key)
+	require.Equal(t, "access-policy-internal", key)
 }
 
 // A retried demotion must not fail on a key it already turned off, so
@@ -447,7 +318,7 @@ func TestDisableAPIKey_IsIdempotent(t *testing.T) {
 	require.NoError(t, provisioner.DisableAPIKey(ctx, orgID, KeyTypeInternal))
 	require.NoError(t, provisioner.DisableAPIKey(ctx, orgID, KeyTypeInternal))
 
-	require.Len(t, upstream.recorded(), 2)
+	require.Empty(t, upstream.recorded())
 
 	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
 		OrganizationID: orgID,
@@ -455,6 +326,7 @@ func TestDisableAPIKey_IsIdempotent(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, row.Disabled)
+	require.Equal(t, []string{string(DisableCauseAdminLock)}, row.DisableCauses)
 }
 
 func TestDisableOpenRouterAPIKeyLegacyQueryPreservesClassification(t *testing.T) {
@@ -583,9 +455,7 @@ func TestRefreshAPIKeyLimit_PreservesClassifiedDisableCauses(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 42, refreshed)
 
-			patches := upstream.recorded()
-			require.Len(t, patches, 1)
-			require.JSONEq(t, `{"limit":42,"limit_reset":"monthly"}`, patches[0])
+			require.Empty(t, upstream.recorded())
 
 			row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
 				OrganizationID: orgID,
@@ -604,7 +474,7 @@ func TestReinstateAPIKeyLimit_DoesNotEnableAfterLegacyClassificationWins(t *test
 
 	ctx := t.Context()
 	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, upstream, _ := newDisableTestProvisioner(t, orgID)
+	provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
 	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeInternal)
 	require.NoError(t, err)
 	require.NoError(t, testrepo.New(provisioner.db).SetOpenRouterAPIKeyClassificationFixture(ctx, testrepo.SetOpenRouterAPIKeyClassificationFixtureParams{
@@ -615,16 +485,6 @@ func TestReinstateAPIKeyLimit_DoesNotEnableAfterLegacyClassificationWins(t *test
 	require.NoError(t, repo.New(classifier).AcquireOpenRouterBillingLock(ctx, repo.AcquireOpenRouterBillingLockParams{
 		OrganizationID: orgID, KeyType: string(KeyTypeInternal),
 	}))
-
-	patchStarted := make(chan struct{})
-	releasePatch := make(chan struct{})
-	release := sync.OnceFunc(func() { close(releasePatch) })
-	t.Cleanup(release)
-	var patchOnce sync.Once
-	upstream.interceptPatch(func() {
-		patchOnce.Do(func() { close(patchStarted) })
-		<-releasePatch
-	})
 
 	refreshDone := make(chan error, 1)
 	go func() {
@@ -638,18 +498,16 @@ func TestReinstateAPIKeyLimit_DoesNotEnableAfterLegacyClassificationWins(t *test
 	}))
 	require.NoError(t, classifier.Commit(ctx))
 
-	select {
-	case <-patchStarted:
-	case <-time.After(time.Second):
-		require.FailNow(t, "reinstate did not reach upstream after classification committed")
-	}
-	release()
 	require.NoError(t, <-refreshDone)
 
-	patches := upstream.recorded()
-	require.Len(t, patches, 1)
-	require.JSONEq(t, `{"limit":5,"limit_reset":"monthly"}`, patches[0],
-		"a classified cause must prevent the stale legacy read from enabling upstream")
+	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
+		OrganizationID: orgID, KeyType: string(KeyTypeInternal),
+	})
+	require.NoError(t, err)
+	require.True(t, row.Disabled, "a classified cause must keep the stale legacy read from enabling the row")
+	require.Equal(t, []string{string(DisableCauseAdminLock)}, row.DisableCauses)
+	require.EqualValues(t, 5, row.MonthlyCredits)
+	require.Empty(t, upstream.recorded())
 }
 
 func TestReinstateAPIKeyLimitWithDB_ReentersTransactionBillingLock(t *testing.T) {
@@ -704,77 +562,6 @@ func TestRefreshAPIKeyLimit_LegacyUnclassifiedDisabledKeyFailsClosed(t *testing.
 	require.Equal(t, int64(5), row.MonthlyCredits)
 }
 
-// A refresh reads the key row, patches upstream, then writes the row back. A
-// lockdown that commits inside that window has to survive the write: the
-// refresh never sent disabled=false, so clearing the local flag would hand out
-// a key that OpenRouter refuses.
-func TestRefreshAPIKeyLimit_KeepsLockdownThatLandsMidRefresh(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
-
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeInternal)
-	require.NoError(t, err)
-
-	locked := make(chan error, 1)
-	upstream.interceptPatch(func() {
-		_, err := queries.AddOpenRouterAPIKeyDisableCause(ctx, repo.AddOpenRouterAPIKeyDisableCauseParams{
-			OrganizationID: orgID,
-			KeyType:        string(KeyTypeInternal),
-			KeyHash:        pgtype.Text{String: "hash-1", Valid: true},
-			DisableCause:   string(DisableCauseAdminLock),
-		})
-		locked <- err
-	})
-
-	limit := 42
-	_, err = provisioner.RefreshAPIKeyLimit(ctx, orgID, KeyTypeInternal, &limit)
-	require.NoError(t, err)
-	require.NoError(t, <-locked)
-
-	require.Equal(t, []string{`{"limit":42,"limit_reset":"monthly"}`}, upstream.recorded())
-
-	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeInternal),
-	})
-	require.NoError(t, err)
-	require.True(t, row.Disabled, "a refresh must not clear a lockdown it never saw")
-	require.Equal(t, int64(42), row.MonthlyCredits)
-}
-
-func TestRefreshAPIKeyLimit_RejectsChangedUpstreamIdentity(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, _, queries := newDisableTestProvisioner(t, orgID)
-
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	_, err = queries.UpdateOpenRouterKey(ctx, repo.UpdateOpenRouterKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeChat),
-		MonthlyCredits: 100,
-		KeyHash:        pgtype.Text{String: "hash-stored", Valid: true},
-	})
-	require.NoError(t, err)
-
-	limit := 42
-	_, err = provisioner.RefreshAPIKeyLimit(ctx, orgID, KeyTypeChat, &limit)
-	require.ErrorContains(t, err, "upstream key identity changed")
-
-	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeChat),
-	})
-	require.NoError(t, err)
-	require.Equal(t, "hash-stored", row.KeyHash.String)
-	require.Equal(t, int64(100), row.MonthlyCredits)
-}
-
 func TestRefreshAPIKeyLimit_NilPreservesEachPaygInferenceCap(t *testing.T) {
 	t.Parallel()
 
@@ -799,9 +586,7 @@ func TestRefreshAPIKeyLimit_NilPreservesEachPaygInferenceCap(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, raisedCap, refreshed)
 
-			patches := upstream.recorded()
-			require.Len(t, patches, 1, "a nil PAYG refresh must not PATCH upstream")
-			require.JSONEq(t, `{"limit":321,"limit_reset":"monthly"}`, patches[0])
+			require.Empty(t, upstream.recorded())
 
 			row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
 				OrganizationID: orgID,
@@ -811,102 +596,6 @@ func TestRefreshAPIKeyLimit_NilPreservesEachPaygInferenceCap(t *testing.T) {
 			require.Equal(t, int64(raisedCap), row.MonthlyCredits)
 		})
 	}
-}
-
-func TestReconcileMonthlyCredits_UncappedUpstreamClearsMirror(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, _, queries := newDisableTestProvisioner(t, orgID)
-
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	before, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeChat),
-	})
-	require.NoError(t, err)
-
-	effective, err := provisioner.ReconcileMonthlyCredits(ctx, orgID, KeyTypeChat, before.MonthlyCredits, before.UpdatedAt.Time.UnixMicro(), nil)
-	require.NoError(t, err)
-	require.Zero(t, effective, "an uncapped provider key has no enforceable alert denominator")
-
-	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeChat),
-	})
-	require.NoError(t, err)
-	require.Zero(t, row.MonthlyCredits, "the local display mirror must follow provider authority")
-}
-
-func TestReconcileMonthlyCredits_DoesNotOverwriteConcurrentCapChange(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, _, queries := newDisableTestProvisioner(t, orgID)
-
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	before, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeChat),
-	})
-	require.NoError(t, err)
-
-	const newerCap = int64(250)
-	require.NoError(t, queries.UpdateOpenRouterKeyMonthlyCredits(ctx, repo.UpdateOpenRouterKeyMonthlyCreditsParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeChat),
-		MonthlyCredits: newerCap,
-	}))
-
-	effective, err := provisioner.ReconcileMonthlyCredits(ctx, orgID, KeyTypeChat, before.MonthlyCredits, before.UpdatedAt.Time.UnixMicro(), nil)
-	require.NoError(t, err)
-	require.Equal(t, newerCap, effective)
-
-	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeChat),
-	})
-	require.NoError(t, err)
-	require.Equal(t, newerCap, row.MonthlyCredits)
-}
-
-func TestReconcileMonthlyCredits_DetectsSameValueCapOperation(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, _, queries := newDisableTestProvisioner(t, orgID)
-
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	before, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeChat),
-	})
-	require.NoError(t, err)
-
-	// A user can deliberately save the same numeric cap. The write generation,
-	// not just the number, makes that operation newer than this poll.
-	require.NoError(t, queries.UpdateOpenRouterKeyMonthlyCredits(ctx, repo.UpdateOpenRouterKeyMonthlyCreditsParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeChat),
-		MonthlyCredits: before.MonthlyCredits,
-	}))
-
-	effective, err := provisioner.ReconcileMonthlyCredits(ctx, orgID, KeyTypeChat, before.MonthlyCredits, before.UpdatedAt.Time.UnixMicro(), nil)
-	require.NoError(t, err)
-	require.Equal(t, before.MonthlyCredits, effective)
-
-	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(KeyTypeChat),
-	})
-	require.NoError(t, err)
-	require.Equal(t, before.MonthlyCredits, row.MonthlyCredits)
 }
 
 func TestRefreshAPIKeyLimit_NilPreservesDisabledKeyAfterTierTransition(t *testing.T) {
@@ -973,7 +662,7 @@ func TestRefreshAPIKeyLimit_NilRepairsLegacyEnabledZeroKey(t *testing.T) {
 	refreshed, err := provisioner.RefreshAPIKeyLimit(ctx, orgID, KeyTypeInternal, nil)
 	require.NoError(t, err)
 	require.Equal(t, expected, refreshed)
-	require.Len(t, upstream.recorded(), 1, "generic reconciliation must repair a legacy zero key")
+	require.Empty(t, upstream.recorded())
 
 	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
 		OrganizationID: orgID,
@@ -1073,7 +762,7 @@ func TestRefreshAPIKeyLimit_ExplicitLimitRepairsLegacyEnabledZeroKey(t *testing.
 	refreshed, err := provisioner.RefreshAPIKeyLimit(ctx, orgID, KeyTypeInternal, &limit)
 	require.NoError(t, err)
 	require.Equal(t, limit, refreshed)
-	require.Len(t, upstream.recorded(), 1, "explicit lifecycle repair must PATCH the legacy key")
+	require.Empty(t, upstream.recorded())
 
 	row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
 		OrganizationID: orgID,
@@ -1101,7 +790,7 @@ func TestRefreshAPIKeyLimit_RejectsExplicitZeroLimit(t *testing.T) {
 	zero := 0
 	_, err = provisioner.RefreshAPIKeyLimit(ctx, orgID, KeyTypeInternal, &zero)
 	require.ErrorContains(t, err, "monthly credits must be positive")
-	require.Empty(t, upstream.recorded(), "an invalid ceiling must fail before PATCH")
+	require.Empty(t, upstream.recorded())
 
 	after, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
 		OrganizationID: orgID,

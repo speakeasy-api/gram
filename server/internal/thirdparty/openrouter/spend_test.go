@@ -17,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/partition"
 	"github.com/speakeasy-api/gram/server/internal/staff"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/federation"
 )
 
 const testSpendKeyHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -44,11 +45,10 @@ func newSpendTestClient(t *testing.T, handler http.Handler) *OpenRouter {
 		nil,
 		"test",
 		partition.US,
-		"management-key",
-		nil,
 		nil,
 		nil,
 		staff.Organization{},
+		WithFederation(newTestFederation(t, federation.PolicyIDs{Inference: "", InferenceInternal: "", ManagementRead: "management-key"})),
 	)
 	client.inferenceURL = server.URL
 	client.managementURL = server.URL
@@ -61,7 +61,7 @@ func TestGetDailySpendUsesAnalyticsQuery(t *testing.T) {
 	client := newSpendTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
 		assert.Equal(t, "/v1/analytics/query", r.URL.Path)
-		assert.Equal(t, "Bearer management-key", r.Header.Get("Authorization"))
+		assert.Equal(t, "Bearer access-management-key", r.Header.Get("Authorization"))
 
 		var request analyticsSpendRequest
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&request))
@@ -103,7 +103,7 @@ func TestGetDailySpendFallsBackToActivityAndSumsExactly(t *testing.T) {
 
 	var activityRequests atomic.Int32
 	client := newSpendTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "Bearer management-key", r.Header.Get("Authorization"))
+		assert.Equal(t, "Bearer access-management-key", r.Header.Get("Authorization"))
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/v1/analytics/query" {
 			_, _ = w.Write([]byte(`{"data":{"data":[],"metadata":{"truncated":false},"warnings":["filter could not be resolved"]}}`))
@@ -201,7 +201,7 @@ func TestGetDailySpendReportsPrimaryAndFallbackFailuresWithoutSecrets(t *testing
 	require.ErrorContains(t, err, "query OpenRouter analytics")
 	require.ErrorContains(t, err, "query OpenRouter activity fallback")
 	assert.NotContains(t, err.Error(), testSpendKeyHash)
-	assert.NotContains(t, err.Error(), "management-key")
+	assert.NotContains(t, err.Error(), "access-management-key")
 }
 
 func TestGetDailySpendRedactsTransportErrors(t *testing.T) {
@@ -222,7 +222,7 @@ func TestGetDailySpendRedactsTransportErrors(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, transportCause)
 	assert.NotContains(t, err.Error(), testSpendKeyHash)
-	assert.NotContains(t, err.Error(), "management-key")
+	assert.NotContains(t, err.Error(), "access-management-key")
 	assert.NotContains(t, err.Error(), "request failed for")
 }
 

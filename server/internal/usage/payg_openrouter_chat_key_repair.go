@@ -126,7 +126,7 @@ func repairPaidOpenRouterChatKey(ctx context.Context, conn *pgxpool.Conn, querie
 	if _, _, err := repairer.RemoveAPIKeyDisableCauseWithDB(ctx, conn, organizationID, openrouter.KeyTypeChat, openrouter.DisableCauseBillingInactive, &limit); err != nil {
 		return fmt.Errorf("remove inactive PAYG billing cause: %w", err)
 	}
-	rows, err := queries.RecoverPaygOpenRouterChatKey(ctx, repo.RecoverPaygOpenRouterChatKeyParams{MonthlyCredits: int64(limit), OrganizationID: organizationID, KeyHash: key.KeyHash})
+	rows, err := queries.RecoverPaygOpenRouterChatKey(ctx, repo.RecoverPaygOpenRouterChatKeyParams{MonthlyCredits: int64(limit), OrganizationID: organizationID})
 	if err != nil {
 		return fmt.Errorf("refresh committed PAYG OpenRouter chat key cap: %w", err)
 	}

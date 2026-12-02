@@ -82,7 +82,7 @@ func TestRecordUsage_AddsToDailyTotal(t *testing.T) {
 	require.Equal(t, int64(1), count)
 
 	row := readLedger(t, provisioner, "gen-a")
-	require.Equal(t, string(UsageCredentialOrganizationKey), row.Credential)
+	require.Equal(t, string(UsageCredentialFederated), row.Credential)
 	require.Equal(t, string(UsageAPICompletion), row.API)
 }
 

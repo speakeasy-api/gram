@@ -94,11 +94,9 @@ func configureSpendCapBillingSubscription(t *testing.T, service *Service, db rep
 
 func createUsageInferenceKey(t *testing.T, db repo.DBTX, organizationID string, keyType openrouter.KeyType, monthlyCredits int64) {
 	t.Helper()
-	_, err := openrouterrepo.New(db).CreateOpenRouterAPIKey(t.Context(), openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err := openrouterrepo.New(db).CreateOpenRouterPolicyRow(t.Context(), openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: organizationID,
 		KeyType:        string(keyType),
-		KeyEncrypted:   pgtype.Text{},
-		KeyHash:        "hash_placeholder_" + string(keyType),
 		MonthlyCredits: monthlyCredits,
 	})
 	require.NoError(t, err)

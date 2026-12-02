@@ -706,16 +706,9 @@ SET disabled = @disabled,
 WHERE organization_id = @organization_id
   AND key_type = @key_type;
 
--- name: SetOpenRouterAPIKeyHashFixture :exec
--- Test-only fixture: simulates key rotation between an upstream response and CAS.
-UPDATE openrouter_api_keys
-SET key_hash = @key_hash
-WHERE organization_id = @organization_id
-  AND key_type = @key_type;
-
 -- name: GetOpenRouterAPIKeyStateFixture :one
 -- Test-only fixture: observes guarded-mutation state, including soft-deleted rows.
-SELECT key_hash, monthly_credits, disabled, disable_causes, deleted
+SELECT monthly_credits, disabled, disable_causes, deleted
 FROM openrouter_api_keys
 WHERE organization_id = @organization_id
   AND key_type = @key_type;

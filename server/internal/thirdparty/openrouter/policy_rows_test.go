@@ -54,7 +54,7 @@ func TestPolicyRow_ConcurrentFirstRequestsCreateOneRow(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.False(t, readPolicyRow(t, queries, orgID).KeyHash.Valid)
+	require.Equal(t, int64(5), readPolicyRow(t, queries, orgID).MonthlyCredits)
 	require.Zero(t, upstream.requestCount())
 }
 
@@ -127,31 +127,12 @@ func TestPolicyRow_WithoutFederationIsRefused(t *testing.T) {
 	WithFederation(federation.Disabled())(provisioner)
 
 	token, ok, err := provisioner.LookupAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	require.False(t, ok, "a policy-only row holds no key to look up")
+	require.ErrorIs(t, err, ErrFederationRequired)
+	require.False(t, ok, "the row holds no key to look up")
 	require.Empty(t, token)
 
 	_, err = provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
 	require.ErrorIs(t, err, ErrFederationRequired)
-	require.Zero(t, upstream.requestCount(), "no key is minted for a policy-only row")
-	require.False(t, readPolicyRow(t, queries, orgID).KeyHash.Valid)
-}
-
-func TestGetCreditsUsed_ReadsTheLedgerForOrganizationKeys(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, upstream, _ := newDisableTestProvisioner(t, orgID)
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	requestsAfterMint := upstream.requestCount()
-
-	require.NoError(t, provisioner.RecordUsage(ctx, usageRecord(orgID, "gen-1", KeyTypeChat, 2.5, time.Now())))
-
-	used, limit, err := provisioner.GetCreditsUsed(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	require.InDelta(t, 2.5, used, 1e-9)
-	require.Equal(t, 5, limit)
-	require.Equal(t, requestsAfterMint, upstream.requestCount(), "usage is not read from OpenRouter")
+	require.Zero(t, upstream.requestCount(), "no key is minted")
+	require.Equal(t, int64(5), readPolicyRow(t, queries, orgID).MonthlyCredits, "the row keeps its policy")
 }

@@ -18,7 +18,6 @@ import (
 type openRouterKeyBillingDBProvisioner interface {
 	RefreshAPIKeyLimitWithDB(context.Context, openrouter.DBTX, string, openrouter.KeyType, *int) (int, error)
 	DisableAPIKeyWithDB(context.Context, openrouter.DBTX, string, openrouter.KeyType) error
-	ReconcileMonthlyCreditsWithDB(context.Context, openrouter.DBTX, string, openrouter.KeyType, int64, int64, *int64) (int64, error)
 }
 
 func withOpenRouterKeyBillingLock(

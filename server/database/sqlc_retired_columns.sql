@@ -11,3 +11,10 @@ ALTER TABLE shadow_mcp_official_servers DROP COLUMN allow_direct_access;
 -- The plaintext upstream OpenRouter key (DNO-1571). key_encrypted replaced it and
 -- nothing reads or writes it any more.
 ALTER TABLE openrouter_api_keys DROP COLUMN key;
+
+-- OpenRouter key material (item 2 of the move to workload identity
+-- federation). Inference authenticates with federated access tokens, so no
+-- organization key is minted, stored, decrypted or updated upstream any more.
+ALTER TABLE openrouter_api_keys DROP COLUMN key_encrypted;
+ALTER TABLE openrouter_api_keys DROP COLUMN key_org_encrypted;
+ALTER TABLE openrouter_api_keys DROP COLUMN key_hash;
