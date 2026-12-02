@@ -14,8 +14,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/federation"
 )
 
@@ -282,7 +284,7 @@ func TestSource_RejectedExchangeReportsOAuthError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"The subject token was not accepted."}`))
+		_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"echoed secret-marker","error_uri":"https://example.invalid/secret-marker"}`))
 	}))
 	t.Cleanup(server.Close)
 
@@ -303,6 +305,62 @@ func TestSource_RejectedExchangeReportsOAuthError(t *testing.T) {
 	require.ErrorAs(t, err, &tokenErr)
 	require.Equal(t, "invalid_grant", tokenErr.Code)
 	require.NotContains(t, err.Error(), "subject.jwt.one")
+	require.NotContains(t, err.Error(), "secret-marker", "upstream description and URI stay out of the error")
+}
+
+func TestSource_UnregisteredErrorCodeStaysOutOfErrors(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"secret-marker-code","error_description":"secret-marker"}`))
+	}))
+	t.Cleanup(server.Close)
+	source := newRedactionSource(t, server.Client(), server.URL)
+
+	_, err := source.Token(t.Context(), federation.IdentityInference)
+	require.ErrorContains(t, err, "token endpoint returned HTTP 400")
+	require.NotContains(t, err.Error(), "secret-marker")
+}
+
+func TestSource_RetryExhaustionKeepsOnlyAttemptsAndStatus(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`secret-marker`))
+	}))
+	t.Cleanup(server.Close)
+
+	// Guardian's real retry handler, with a backoff short enough to exhaust
+	// the retries inside the exchange timeout.
+	retry := guardian.DefaultRetryConfig()
+	retry.WaitMin = time.Millisecond
+	retry.WaitMax = 5 * time.Millisecond
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
+	require.NoError(t, err)
+	source := newRedactionSource(t, policy.PooledClient(guardian.WithRetryConfig(retry)), server.URL)
+
+	_, err = source.Token(t.Context(), federation.IdentityInference)
+	require.ErrorContains(t, err, "giving up after 5 attempt(s), final status 503")
+	require.NotContains(t, err.Error(), "secret-marker")
+}
+
+func newRedactionSource(t *testing.T, client federation.Doer, tokenURL string) *federation.Source {
+	t.Helper()
+
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	writeSubjectToken(t, tokenFile, "subject.jwt.one")
+	source, err := federation.New(client, federation.Config{
+		InferenceTokenURL:  tokenURL,
+		ManagementTokenURL: tokenURL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
+		Logger:             nil,
+	}, time.Now)
+	require.NoError(t, err)
+	return source
 }
 
 func TestSource_MalformedResponsesAreRejected(t *testing.T) {
@@ -583,4 +641,44 @@ func TestSource_ServesValidCachedTokenWhenRefreshFails(t *testing.T) {
 	clk.Advance(time.Minute)
 	_, err = source.Token(t.Context(), federation.IdentityInference)
 	require.Error(t, err)
+}
+
+// slowClock advances by step every time it is read, so an exchange appears to
+// take longer than the token's lifetime.
+type slowClock struct {
+	mu   sync.Mutex
+	now  time.Time
+	step time.Duration
+}
+
+func (c *slowClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(c.step)
+	return c.now
+}
+
+func TestSource_TokenExpiredOnArrivalIsNotPublished(t *testing.T) {
+	t.Parallel()
+
+	// The endpoint issues 1-second tokens; the clock moves 2 seconds per
+	// read, so every token has expired by the time the exchange completes.
+	endpoint := &tokenEndpoint{expiresIn: 1}
+	server := httptest.NewServer(endpoint)
+	t.Cleanup(server.Close)
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	writeSubjectToken(t, tokenFile, "subject.jwt.one")
+	clk := &slowClock{mu: sync.Mutex{}, now: time.Now(), step: 2 * time.Second}
+
+	source, err := federation.New(server.Client(), federation.Config{
+		InferenceTokenURL:  server.URL,
+		ManagementTokenURL: server.URL,
+		SubjectTokenFile:   tokenFile,
+		PolicyIDs:          federation.PolicyIDs{Inference: "policy-inference"},
+		Logger:             nil,
+	}, clk.Now)
+	require.NoError(t, err)
+
+	_, err = source.Token(t.Context(), federation.IdentityInference)
+	require.ErrorContains(t, err, "expired before the exchange completed")
 }

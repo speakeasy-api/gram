@@ -116,26 +116,27 @@ func (e *spendTransportError) Unwrap() error {
 
 // GetDailySpend first uses the arbitrary-range analytics API, then falls back
 // to the retained per-day activity API when analytics cannot be trusted.
+// errSpendCredential marks a failure to obtain the management credential, as
+// opposed to a failed spend request.
+var errSpendCredential = errors.New("obtain OpenRouter spend credential")
+
 func (o *OpenRouter) GetDailySpend(ctx context.Context, keyHash string, startDay, endDay time.Time) (DailySpendResult, error) {
 	startDay, endDay, err := validateSpendRequest(keyHash, startDay, endDay)
 	if err != nil {
 		return DailySpendResult{}, err
 	}
 
-	// Spend analytics and activity are both reads, so a read-only credential
-	// serves them. It is obtained once: a failure to obtain it is not an
-	// analytics failure the activity fallback could recover from.
-	bearer, err := o.managementReadBearer(ctx)
-	if err != nil {
-		return DailySpendResult{}, fmt.Errorf("obtain OpenRouter spend credential: %w", err)
-	}
-
-	days, analyticsErr := o.getAnalyticsDailySpend(ctx, bearer, keyHash, startDay, endDay)
+	days, analyticsErr := o.getAnalyticsDailySpend(ctx, keyHash, startDay, endDay)
 	if analyticsErr == nil {
 		return DailySpendResult{Days: days, Source: DailySpendSourceAnalytics}, nil
 	}
+	// Failing to obtain the credential is not an analytics failure the
+	// activity fallback could recover from.
+	if errors.Is(analyticsErr, errSpendCredential) {
+		return DailySpendResult{}, fmt.Errorf("query OpenRouter analytics: %w", analyticsErr)
+	}
 
-	days, activityErr := o.getActivityDailySpend(ctx, bearer, keyHash, startDay, endDay)
+	days, activityErr := o.getActivityDailySpend(ctx, keyHash, startDay, endDay)
 	if activityErr != nil {
 		return DailySpendResult{}, errors.Join(
 			fmt.Errorf("query OpenRouter analytics: %w", analyticsErr),
@@ -166,7 +167,7 @@ func validateSpendRequest(keyHash string, startDay, endDay time.Time) (time.Time
 	return startUTC, endUTC, nil
 }
 
-func (o *OpenRouter) getAnalyticsDailySpend(ctx context.Context, bearer string, keyHash string, startDay, endDay time.Time) ([]DailySpendDay, error) {
+func (o *OpenRouter) getAnalyticsDailySpend(ctx context.Context, keyHash string, startDay, endDay time.Time) ([]DailySpendDay, error) {
 	requestBody := analyticsSpendRequest{
 		Metrics:     []string{"total_usage"},
 		Granularity: "day",
@@ -180,7 +181,7 @@ func (o *OpenRouter) getAnalyticsDailySpend(ctx context.Context, bearer string, 
 	}
 
 	var response analyticsSpendResponse
-	if err := o.doSpendRequest(ctx, bearer, http.MethodPost, "/v1/analytics/query", requestBody, &response); err != nil {
+	if err := o.doSpendRequest(ctx, http.MethodPost, "/v1/analytics/query", requestBody, &response); err != nil {
 		return nil, err
 	}
 	if response.Data == nil || response.Data.Data == nil || response.Data.Metadata == nil {
@@ -221,7 +222,7 @@ func (o *OpenRouter) getAnalyticsDailySpend(ctx context.Context, bearer string, 
 	return days, nil
 }
 
-func (o *OpenRouter) getActivityDailySpend(ctx context.Context, bearer string, keyHash string, startDay, endDay time.Time) ([]DailySpendDay, error) {
+func (o *OpenRouter) getActivityDailySpend(ctx context.Context, keyHash string, startDay, endDay time.Time) ([]DailySpendDay, error) {
 	days := make([]DailySpendDay, 0, int(endDay.Sub(startDay)/(24*time.Hour)))
 	var requestErrors []error
 	for day := startDay; day.Before(endDay); day = day.AddDate(0, 0, 1) {
@@ -231,7 +232,11 @@ func (o *OpenRouter) getActivityDailySpend(ctx context.Context, bearer string, k
 		}.Encode()
 
 		var response activitySpendResponse
-		if err := o.doSpendRequest(ctx, bearer, http.MethodGet, endpoint, nil, &response); err != nil {
+		if err := o.doSpendRequest(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
+			if errors.Is(err, errSpendCredential) {
+				// Every later day would fail the same way.
+				return nil, fmt.Errorf("fetch activity for %s: %w", day.Format(time.DateOnly), err)
+			}
 			requestErrors = append(requestErrors, fmt.Errorf("fetch activity for %s: %w", day.Format(time.DateOnly), err))
 			continue
 		}
@@ -268,7 +273,7 @@ func (o *OpenRouter) getActivityDailySpend(ctx context.Context, bearer string, k
 	return days, nil
 }
 
-func (o *OpenRouter) doSpendRequest(ctx context.Context, bearer string, method, path string, requestBody any, responseBody any) error {
+func (o *OpenRouter) doSpendRequest(ctx context.Context, method, path string, requestBody any, responseBody any) error {
 	var body io.Reader
 	if requestBody != nil {
 		encoded, err := json.Marshal(requestBody)
@@ -276,6 +281,13 @@ func (o *OpenRouter) doSpendRequest(ctx context.Context, bearer string, method, 
 			return fmt.Errorf("encode request: %w", err)
 		}
 		body = bytes.NewReader(encoded)
+	}
+
+	// Resolved for every request, so a long recovery never holds on to a
+	// token that has since expired.
+	bearer, err := o.managementReadBearer(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSpendCredential, err)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, o.managementURL+path, body)

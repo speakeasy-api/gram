@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
@@ -308,7 +309,7 @@ func (s *Source) Token(ctx context.Context, identity Identity) (string, error) {
 		return token, nil
 	}
 	if state.inflight == nil && state.failure != nil && now.Before(state.failedUntil) {
-		token, err := s.fallback(ctx, identity, state, now, state.failure)
+		token, err := fallback(state, now, state.failure)
 		state.mu.Unlock()
 		return token, err
 	}
@@ -333,15 +334,14 @@ func (s *Source) Token(ctx context.Context, identity Identity) (string, error) {
 	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	return s.fallback(ctx, identity, state, s.now(), call.err)
+	return fallback(state, s.now(), call.err)
 }
 
-// fallback returns the cached token if it has not expired, logging that a
-// refresh failed, and err otherwise. state.mu must be held.
-func (s *Source) fallback(ctx context.Context, identity Identity, state *identityState, now time.Time, err error) (string, error) {
+// fallback returns the cached token if it has not expired, and err otherwise.
+// state.mu must be held. runExchange logs the failure once, so serving the
+// fallback logs nothing.
+func fallback(state *identityState, now time.Time, err error) (string, error) {
 	if state.token != "" && now.Before(state.expiresAt) {
-		s.logger.WarnContext(ctx, "serving a cached OpenRouter access token because its refresh failed",
-			attr.SlogOpenRouterFederationIdentity(string(identity)), attr.SlogError(err))
 		return state.token, nil
 	}
 	return "", err
@@ -350,27 +350,43 @@ func (s *Source) fallback(ctx context.Context, identity Identity, state *identit
 // runExchange performs call's exchange and publishes its result to the state
 // and to every caller waiting on call.
 func (s *Source) runExchange(ctx context.Context, identity Identity, state *identityState, call *exchangeCall) {
+	// The issuer's expires_in counts from when it answered, which is after
+	// the request was sent. Counting from the send time keeps the cached
+	// expiry no later than the issuer's.
+	sentAt := s.now()
 	token, lifetime, err := s.exchange(ctx, state.tokenURL, state.policyID)
 
 	state.mu.Lock()
-	defer state.mu.Unlock()
-	defer close(call.done)
-
 	state.inflight = nil
 	now := s.now()
+	cachedValid := state.token != "" && now.Before(state.expiresAt)
+	// An exchange slower than the token's lifetime returns a token that has
+	// already expired: publishing it would replace a cached token that may
+	// still be usable, so it counts as a failure.
+	if err == nil && !now.Before(sentAt.Add(lifetime)) {
+		err = errors.New("the issued token expired before the exchange completed")
+	}
 	if err != nil {
 		call.err = fmt.Errorf("exchange OpenRouter %s token: %w", identity, err)
 		state.failure = call.err
 		state.failedUntil = now.Add(failureBackoff)
-		return
+	} else {
+		call.token = token
+		state.token = token
+		state.expiresAt = sentAt.Add(lifetime)
+		state.refreshAt = sentAt.Add(lifetime - refreshMargin(lifetime))
+		state.failure = nil
+		state.failedUntil = time.Time{}
 	}
+	close(call.done)
+	state.mu.Unlock()
 
-	call.token = token
-	state.token = token
-	state.expiresAt = now.Add(lifetime)
-	state.refreshAt = now.Add(lifetime - refreshMargin(lifetime))
-	state.failure = nil
-	state.failedUntil = time.Time{}
+	// Logged once per failed exchange, outside the lock, however many
+	// callers are then served the cached token.
+	if err != nil && cachedValid {
+		s.logger.WarnContext(ctx, "OpenRouter access token refresh failed; serving the cached token until it expires",
+			attr.SlogOpenRouterFederationIdentity(string(identity)), attr.SlogError(err))
+	}
 }
 
 // refreshMargin is how long before expiry a token of the given lifetime is
@@ -416,6 +432,12 @@ func (s *Source) exchange(ctx context.Context, tokenURL, policyID string) (strin
 
 	resp, err := s.client.Do(req)
 	if err != nil {
+		// Exhausted retries carry a snippet of the final response body, which
+		// is upstream text: keep only the attempt count and status.
+		var exhausted *guardian.RetriesExhaustedError
+		if errors.As(err, &exhausted) {
+			return "", 0, fmt.Errorf("send request: giving up after %d attempt(s), final status %d", exhausted.Attempts, exhausted.StatusCode)
+		}
 		return "", 0, fmt.Errorf("send request: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
@@ -429,12 +451,15 @@ func (s *Source) exchange(ctx context.Context, tokenURL, policyID string) (strin
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		// OpenRouter answers every rejected subject token with one generic
-		// invalid_grant, so the code and description carry no secret.
+		// Only the status code and a registered OAuth error code are kept:
+		// descriptions, URIs, unregistered codes and the reason phrase are
+		// upstream text that could echo something sensitive into logs.
 		if tokenErr, ok := oautherr.ParseTokenError(body); ok {
-			return "", 0, fmt.Errorf("token endpoint returned %s: %w", resp.Status, tokenErr)
+			if code := oautherr.RegisteredCodeLabel(tokenErr.Code); code != "" {
+				return "", 0, fmt.Errorf("token endpoint returned HTTP %d: %w", resp.StatusCode, oautherr.RFC6749Error{Code: code, Description: "", URI: ""})
+			}
 		}
-		return "", 0, fmt.Errorf("token endpoint returned %s", resp.Status)
+		return "", 0, fmt.Errorf("token endpoint returned HTTP %d", resp.StatusCode)
 	}
 
 	var parsed tokenResponse
