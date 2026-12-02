@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
 )
@@ -152,7 +151,6 @@ func TestJudgeCallBillsInternalKeyAndEfficacySource(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, openrouter.KeyTypeInternal, captured.KeyType)
 	require.Equal(t, "skill-efficacy", string(captured.UsageSource))
-	require.Equal(t, "skill-efficacy", string(captured.KeySlot))
 	require.Equal(t, SystemPrompt, captured.SystemPrompt)
 	require.NotNil(t, captured.JSONSchema)
 }
@@ -437,8 +435,4 @@ func TestVerdictSchemaIsStrictOverEveryVerdictField(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, recommendationConfidenceValues, confidenceSchema["enum"])
 	require.Contains(t, SystemPrompt, "These are evidence, not find/replace edits or edit suggestions.")
-}
-
-func (m *mockCompletionClient) ResolveKey(_ context.Context, _ string, _ string, _ billing.ModelUsageSource, _ openrouter.KeyType) (openrouter.ResolvedKey, error) {
-	return openrouter.PlatformKey(), nil
 }

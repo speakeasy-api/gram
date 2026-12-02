@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/partition"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/memoryeval"
@@ -119,17 +118,19 @@ func TestParseVerdictRejectsIncompleteOrContradictoryReplies(t *testing.T) {
 	}
 }
 
-// keyResolverSentinel stops a completion right after request validation.
-type keyResolverSentinel struct{}
+// keyProvisionSentinel stops a completion right after request validation.
+type keyProvisionSentinel struct {
+	*openrouter.Development
+}
 
-var errReachedKeyResolver = errors.New("reached key resolution")
+var errReachedKeyProvision = errors.New("reached key provisioning")
 
-func (keyResolverSentinel) ResolveKey(context.Context, string, string, billing.ModelUsageSource, openrouter.KeyType) (openrouter.ResolvedKey, error) {
-	return openrouter.ResolvedKey{}, errReachedKeyResolver
+func (keyProvisionSentinel) ProvisionAPIKey(context.Context, string, openrouter.KeyType) (string, error) {
+	return "", errReachedKeyProvision
 }
 
 // TestCompletionRequestPassesClientValidation runs the eval's request through
-// the real completion client. Key resolution happens after validation, so
+// the real completion client. Key provisioning happens after validation, so
 // reaching it proves the client would send the request to the model.
 func TestCompletionRequestPassesClientValidation(t *testing.T) {
 	t.Parallel()
@@ -137,12 +138,11 @@ func TestCompletionRequestPassesClientValidation(t *testing.T) {
 		testenv.NewLogger(t),
 		guardian.NewDefaultPolicy(testenv.NewTracerProvider(t)),
 		openrouter.EndpointsFor(partition.US),
-		openrouter.NewDevelopment("unused"),
-		keyResolverSentinel{},
+		keyProvisionSentinel{Development: openrouter.NewDevelopment("unused")},
 		nil, nil, nil, nil,
 	)
 	_, err := client.GetCompletion(t.Context(), completionRequest("anthropic/claude-sonnet-5.5", []or.ChatMessages{openrouter.CreateMessageUser("hi")}, nil, nil))
-	require.ErrorIs(t, err, errReachedKeyResolver)
+	require.ErrorIs(t, err, errReachedKeyProvision)
 }
 
 func TestSomeSucceeded(t *testing.T) {

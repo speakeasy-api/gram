@@ -35,7 +35,7 @@ func TestChatSessionEpoch_CompletionPreservesServerError(t *testing.T) {
 
 	request := httptest.NewRequest(http.MethodPost, "/rpc/chat.completions", nil)
 	request.Header.Set(constants.ChatSessionsTokenHeader, token)
-	_, _, _, err = ti.service.TestingAuthorizeCompletion(request, false)
+	_, _, err = ti.service.TestingAuthorizeCompletion(request, false)
 	var shareable *oops.ShareableError
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeUnavailable, shareable.Code)

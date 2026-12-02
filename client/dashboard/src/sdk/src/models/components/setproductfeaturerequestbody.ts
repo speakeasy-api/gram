@@ -18,7 +18,6 @@ export const FeatureName = {
   Scim: "scim",
   HooksBrowserLogin: "hooks_browser_login",
   HooksFailOpen: "hooks_fail_open",
-  CustomModelKeys: "custom_model_keys",
   Skills: "skills",
   SkillCaptureMetadataOnly: "skill_capture_metadata_only",
   AiPlatformPushIntegrations: "ai_platform_push_integrations",

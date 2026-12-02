@@ -258,22 +258,14 @@ func (s *Service) JWTAuth(ctx context.Context, token string, schema *security.JW
 // directAuthorize performs authentication and authorization for chat requests.
 // It tries session auth first, then API key auth, then chat session token as
 // fallback. It also validates the project header and ensures ProjectID is
-// present. The returned key slot names the customer key slot the surface
-// bills to; it is derived from which credential authenticated the request —
-// like KeyType, never from client-claimed headers — so a caller cannot pick
-// another slot's customer key.
-func (s *Service) directAuthorize(ctx context.Context, r *http.Request) (context.Context, *contextvalues.AuthContext, billing.ModelUsageSource, error) {
+// present.
+func (s *Service) directAuthorize(ctx context.Context, r *http.Request) (context.Context, *contextvalues.AuthContext, error) {
 	// Try session auth first
 	sc := security.APIKeyScheme{
 		Name:           constants.SessionSecurityScheme,
 		Scopes:         []string{},
 		RequiredScopes: []string{},
 	}
-
-	// Dashboard sessions and API-key clients bill the playground slot (the
-	// resolver falls back to the project default key); embedded chat (chat
-	// session tokens) bills the elements slot.
-	keySlot := billing.ModelUsageSourcePlayground
 
 	authorizedCtx, err := s.auth.Authorize(ctx, r.Header.Get(constants.SessionHeader), &sc)
 
@@ -293,9 +285,8 @@ func (s *Service) directAuthorize(ctx context.Context, r *http.Request) (context
 		token := r.Header.Get(constants.ChatSessionsTokenHeader)
 		authorizedCtx, err = s.chatSessions.Authorize(ctx, token)
 		if err != nil {
-			return authorizedCtx, nil, "", err
+			return authorizedCtx, nil, err
 		}
-		keySlot = billing.ModelUsageSourceElements
 	}
 
 	// Authorize with project
@@ -306,19 +297,19 @@ func (s *Service) directAuthorize(ctx context.Context, r *http.Request) (context
 	}
 	authorizedCtx, err = s.auth.Authorize(authorizedCtx, r.Header.Get(constants.ProjectHeader), &sc)
 	if err != nil {
-		return authorizedCtx, nil, "", oops.E(oops.CodeUnauthorized, err, "unauthorized access")
+		return authorizedCtx, nil, oops.E(oops.CodeUnauthorized, err, "unauthorized access")
 	}
 
 	authCtx, ok := contextvalues.GetAuthContext(authorizedCtx)
 	if !ok {
-		return authorizedCtx, nil, "", oops.C(oops.CodeUnauthorized)
+		return authorizedCtx, nil, oops.C(oops.CodeUnauthorized)
 	}
 
 	if authCtx.ProjectID == nil {
-		return authorizedCtx, nil, "", oops.E(oops.CodeUnauthorized, nil, "unauthorized: project id is required")
+		return authorizedCtx, nil, oops.E(oops.CodeUnauthorized, nil, "unauthorized: project id is required")
 	}
 
-	return authorizedCtx, authCtx, keySlot, nil
+	return authorizedCtx, authCtx, nil
 }
 
 func (s *Service) ListChats(ctx context.Context, payload *gen.ListChatsPayload) (*gen.ListChatsResult, error) {
@@ -1927,7 +1918,7 @@ func (s *Service) linkSetupAssistantThread(ctx context.Context, projectID *uuid.
 // HandleCompletion is a proxy to the OpenAI API that logs request and response data.
 func (s *Service) HandleCompletion(w http.ResponseWriter, r *http.Request) error {
 	started := time.Now()
-	ctx, authCtx, keySlot, err := s.authorizeCompletion(r)
+	ctx, authCtx, err := s.authorizeCompletion(r)
 	if err != nil {
 		return err
 	}
@@ -1940,7 +1931,6 @@ func (s *Service) HandleCompletion(w http.ResponseWriter, r *http.Request) error
 	metadata := extractHTTPMetadata(r)
 	if isWorkloadInference(ctx) && !assistanttokens.InferenceTranscriptOwned(ctx) {
 		metadata.Source = string(workloadInferenceSource)
-		keySlot = workloadInferenceSource
 	}
 
 	orgID := authCtx.ActiveOrganizationID
@@ -1968,16 +1958,8 @@ func (s *Service) HandleCompletion(w http.ResponseWriter, r *http.Request) error
 	if source == "" {
 		source = billing.ModelUsageSourcePlayground
 	}
-	// Anything classified as the assistants surface — the runner's credential
-	// or the dashboard's setup/onboarding claim — must also resolve the
-	// assistants key slot, so it cannot be routed through another surface's
-	// customer key. No other slot value ever comes from the header.
-	if source == billing.ModelUsageSourceAssistants {
-		keySlot = billing.ModelUsageSourceAssistants
-	}
 	if isWorkloadInference(ctx) && !assistanttokens.InferenceTranscriptOwned(ctx) {
 		source = workloadInferenceSource
-		keySlot = workloadInferenceSource
 	}
 	sourceName := string(source)
 
@@ -2155,7 +2137,6 @@ func (s *Service) HandleCompletion(w http.ResponseWriter, r *http.Request) error
 		Stream:         false,
 		UsageSource:    source,
 		KeyType:        openrouter.KeyTypeChat,
-		KeySlot:        keySlot,
 		ChatID:         completionChatID,
 		UserID:         userID,
 		ExternalUserID: authCtx.ExternalUserID,
@@ -2706,7 +2687,6 @@ func (s *Service) Summarize(ctx context.Context, payload *gen.SummarizePayload) 
 		Stream:                    false,
 		UsageSource:               billing.ModelUsageSourceGram,
 		KeyType:                   openrouter.KeyTypeInternal,
-		KeySlot:                   "",
 		UserID:                    "",
 		ExternalUserID:            "",
 		UserEmail:                 "",
@@ -2926,7 +2906,7 @@ func (s *Service) SummarizeToolCall(ctx context.Context, payload *gen.SummarizeT
 		},
 		Tools: nil, Temperature: nil, Model: "google/gemini-3.1-flash-lite", Stream: false, UsageSource: billing.ModelUsageSourceGram,
 		ToolChoice: nil,
-		KeyType:    openrouter.KeyTypeInternal, KeySlot: "", UserID: "", ExternalUserID: "", UserEmail: "",
+		KeyType:    openrouter.KeyTypeInternal, UserID: "", ExternalUserID: "", UserEmail: "",
 		HTTPMetadata: nil, APIKeyID: "", JSONSchema: &jsonSchema,
 		Reasoning:    &openrouter.Reasoning{Effort: "none", MaxTokens: nil, Exclude: nil, Enabled: nil},
 		CacheControl: nil, NormalizeOutboundMessages: false,
@@ -3775,23 +3755,20 @@ func clampUint64ToInt64(value uint64) int64 {
 // authorizeCompletion accepts an assistant turn's runtime credential for model
 // work only: directAuthorize also serves transcript APIs, which keep their own
 // authentication.
-func (s *Service) authorizeCompletion(r *http.Request) (context.Context, *contextvalues.AuthContext, billing.ModelUsageSource, error) {
+func (s *Service) authorizeCompletion(r *http.Request) (context.Context, *contextvalues.AuthContext, error) {
 	if ctx, authCtx, handled, err := s.authorizeWorkloadCompletion(r); handled || err != nil {
-		if assistanttokens.InferenceTranscriptOwned(ctx) {
-			return ctx, authCtx, billing.ModelUsageSourceAssistants, err
-		}
-		return ctx, authCtx, workloadInferenceSource, err
+		return ctx, authCtx, err
 	}
 	if !assistanttokens.IsRuntimeCredential(r.Header.Get("Authorization")) {
 		return s.directAuthorize(r.Context(), r)
 	}
 	ctx, _, err := s.assistantTokens.AuthorizeRuntime(r.Context(), r.Header.Get("Authorization"))
 	if err != nil {
-		return ctx, nil, "", fmt.Errorf("authorize assistant model request: %w", err)
+		return ctx, nil, fmt.Errorf("authorize assistant model request: %w", err)
 	}
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
-		return ctx, nil, "", oops.C(oops.CodeUnauthorized)
+		return ctx, nil, oops.C(oops.CodeUnauthorized)
 	}
-	return ctx, authCtx, billing.ModelUsageSourceAssistants, nil
+	return ctx, authCtx, nil
 }

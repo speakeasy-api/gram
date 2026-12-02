@@ -174,7 +174,6 @@ Output ONLY the JSON object. No prose, no markdown fences.`
 		Temperature:            &temperature,
 		UsageSource:            billing.ModelUsageSourceGram,
 		KeyType:                openrouter.KeyTypeInternal,
-		KeySlot:                "",
 		UserID:                 userID,
 		ExternalUserID:         "",
 		UserEmail:              userEmail,

@@ -58,7 +58,6 @@ func TestFeedbackContentEvalJudged(t *testing.T) { //nolint:paralleltest // one 
 		guardian.NewDefaultPolicy(testenv.NewTracerProvider(t)),
 		openrouter.EndpointsFor(partition.US),
 		provisioner,
-		&openrouter.PlatformKeyResolver{Provisioner: provisioner},
 		nil,
 		nil,
 		nil,

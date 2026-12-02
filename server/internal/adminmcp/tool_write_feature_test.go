@@ -40,7 +40,7 @@ func TestFeatureWriteChangesOnlyTheExactFeatureAndOrganization(t *testing.T) {
 	writer, features := newFeatureWriterFixture(t, f)
 	ctx := writeContext(t, f)
 
-	for _, unreviewed := range []string{"custom_model_keys", "remote_session_auto_refresh_enforced", "session_portability", "platform_mcp", "skills", "automatic-role-distribution", ""} {
+	for _, unreviewed := range []string{"remote_session_auto_refresh_enforced", "session_portability", "platform_mcp", "skills", "automatic-role-distribution", ""} {
 		_, err := writer.apply(ctx, FeatureInput{OrganizationID: f.orgA, Feature: unreviewed, Enabled: true})
 		require.ErrorContains(t, err, "available for this write", "unreviewed feature %q stays disabled", unreviewed)
 	}

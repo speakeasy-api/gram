@@ -11,7 +11,6 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/auth/assistanttokens"
 	"github.com/speakeasy-api/gram/server/internal/auth/chatsessions"
-	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 )
 
@@ -23,7 +22,7 @@ func (s *Service) TestingCompletionTokens() *assistanttokens.Manager {
 	return s.assistantTokens
 }
 
-func (s *Service) TestingAuthorizeCompletion(r *http.Request, completion bool) (context.Context, *contextvalues.AuthContext, billing.ModelUsageSource, error) {
+func (s *Service) TestingAuthorizeCompletion(r *http.Request, completion bool) (context.Context, *contextvalues.AuthContext, error) {
 	if completion {
 		return s.authorizeCompletion(r)
 	}

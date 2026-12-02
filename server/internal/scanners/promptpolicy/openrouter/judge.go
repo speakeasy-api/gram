@@ -138,7 +138,7 @@ func (j *Judge) Evaluate(ctx context.Context, in promptpolicy.Input) (*promptpol
 	))
 	defer span.End()
 
-	bucket := openrouter.ResolveJudgeRateLimitKey(ctx, j.logger, j.client, in.OrgID, in.ProjectID, billing.ModelUsageSourceRiskPolicy, judgeModel)
+	bucket := openrouter.JudgeRateLimitKey(judgeModel)
 
 	// A throttled call is treated like a judge error: the policy's fail-mode
 	// decides. A Store outage is not a throttle, so proceed rather than let
@@ -256,7 +256,6 @@ func (j *Judge) call(ctx context.Context, in promptpolicy.Input, judgePrompt str
 		Temperature:            &temperature,
 		UsageSource:            billing.ModelUsageSourceRiskAnalysis,
 		KeyType:                openrouter.KeyTypeInternal,
-		KeySlot:                billing.ModelUsageSourceRiskPolicy,
 		UserID:                 in.UserID,
 		ExternalUserID:         "",
 		UserEmail:              "",

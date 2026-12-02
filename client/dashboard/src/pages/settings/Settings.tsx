@@ -3,7 +3,6 @@ import { PlatformAdminOnlyPanel } from "@/components/platform-admin-only-panel";
 import { useOrganization, useProject } from "@/contexts/Auth";
 import { SettingsDangerZone } from "./SettingsDangerZone";
 import { RegistryCacheSection } from "./RegistryCacheSection";
-import { ModelProviderKeysSection } from "./ModelProviderKeysSection";
 import { ProjectNameSection } from "./ProjectNameSection";
 
 export default function Settings(): JSX.Element {
@@ -17,8 +16,6 @@ export default function Settings(): JSX.Element {
       description="Manage your project configuration and perform administrative actions."
     >
       <ProjectNameSection />
-
-      <ModelProviderKeysSection />
 
       <SettingsDangerZone />
 

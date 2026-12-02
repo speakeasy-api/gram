@@ -26,7 +26,7 @@ export type ProductFeatures = {
    */
   codeModeEnabled: boolean;
   /**
-   * Whether the organization can supply its own model provider API keys (BYOK)
+   * Deprecated compatibility field for already-open clients; always false. Customer-supplied model provider keys are retired.
    */
   customModelKeysEnabled: boolean;
   /**

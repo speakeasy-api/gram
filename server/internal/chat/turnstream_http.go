@@ -37,7 +37,7 @@ func (s *Service) HandleTurnStream(w http.ResponseWriter, r *http.Request) error
 	// These raw /chat routes get no auth middleware — HandleCompletion
 	// authorizes itself and so must this, or every browser subscription is
 	// rejected before the handler runs.
-	ctx, authCtx, _, err := s.directAuthorize(r.Context(), r)
+	ctx, authCtx, err := s.directAuthorize(r.Context(), r)
 	if err != nil {
 		return err
 	}

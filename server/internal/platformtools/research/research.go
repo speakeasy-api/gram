@@ -131,7 +131,6 @@ func (c *SearchClient) Search(ctx context.Context, orgID, projectID, query strin
 		HTTPMetadata:   nil,
 		APIKeyID:       "",
 		KeyType:        openrouter.KeyTypeChat,
-		KeySlot:        "",
 		JSONSchema:     nil,
 		// The answer text is discarded, so reasoning tokens are waste — but
 		// this route REJECTS a disabled setting outright ("Reasoning is

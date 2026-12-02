@@ -18000,7 +18000,7 @@ components:
           description: Whether the organization has the staff-managed gateway Code Mode entitlement
         custom_model_keys_enabled:
           type: boolean
-          description: Whether the organization can supply its own model provider API keys (BYOK)
+          description: Deprecated compatibility field for already-open clients; always false. Customer-supplied model provider keys are retired.
         customer_managed_encryption_keys_enabled:
           type: boolean
           description: Whether the organization can manage the external credentials and cloud KMS keys backing customer-managed encryption
@@ -18816,7 +18816,6 @@ components:
             - scim
             - hooks_browser_login
             - hooks_fail_open
-            - custom_model_keys
             - skills
             - skill_capture_metadata_only
             - ai_platform_push_integrations

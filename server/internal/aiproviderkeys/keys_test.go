@@ -15,11 +15,9 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/aiproviderkeys"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	modelkeysrepo "github.com/speakeasy-api/gram/server/internal/modelkeys/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
-	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	openrouterrepo "github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/repo"
 )
@@ -33,7 +31,6 @@ func TestQueriesFenceEveryKeyWrite(t *testing.T) {
 	}{
 		{path: "queries.sql", columns: []string{"api_key_encrypted", "api_key_org_encrypted", "key_encrypted", "key_org_encrypted"}},
 		{path: "../aiintegrations/queries.sql", columns: []string{"api_key_encrypted", "api_key_org_encrypted"}},
-		{path: "../modelkeys/queries.sql", columns: []string{"api_key_encrypted", "api_key_org_encrypted"}},
 		{path: "../thirdparty/openrouter/queries.sql", columns: []string{"key_encrypted", "key_org_encrypted"}},
 	} {
 		queries, err := os.ReadFile(check.path)
@@ -205,44 +202,13 @@ func TestCopyStoresReportValues(t *testing.T) {
 
 	ti := newTestInstance(t)
 	ctx := t.Context()
-	project, err := projectsrepo.New(ti.conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
-		Name:           "AI Provider Keys Test Project",
-		Slug:           "ai-provider-keys-" + uuid.NewString()[:8],
-		OrganizationID: ti.orgID,
-	})
-	require.NoError(t, err)
 
 	none := pgtype.Text{String: "", Valid: false}
 
 	// Each seed stores a platform-only value and an organization-only value
-	// for the test organization, soft-deleting the first where the table
-	// supports it and adding a row that holds neither copy, and returns the
-	// latest updated_at of the rows storing a value.
+	// for the test organization and returns the latest updated_at of the rows
+	// storing a value.
 	seeds := map[string]func(t *testing.T) time.Time{
-		aiproviderkeys.ModelProviderKeys.PlatformColumn: func(t *testing.T) time.Time {
-			t.Helper()
-
-			q := modelkeysrepo.New(ti.conn)
-			insert := func(slot string) uuid.UUID {
-				row, err := q.InsertKey(ctx, modelkeysrepo.InsertKeyParams{OrganizationID: ti.orgID, ProjectID: project.ID, Slot: slot, Provider: "openrouter", Enabled: true})
-				require.NoError(t, err)
-				return row.ID
-			}
-			set := func(id uuid.UUID, platform, org pgtype.Text) time.Time {
-				row, err := q.SetKeyAPIKey(ctx, modelkeysrepo.SetKeyAPIKeyParams{PlatformCopy: platform, OrgCopy: org, ID: id, OrganizationID: ti.orgID, DecidedGeneration: 0})
-				require.NoError(t, err)
-				return row.UpdatedAt.Time
-			}
-
-			deletedID := insert("playground")
-			deleted := set(deletedID, conv.ToPGText("platform-copy"), none)
-			_, err := q.SoftDeleteKeyByID(ctx, modelkeysrepo.SoftDeleteKeyByIDParams{ID: deletedID, ProjectID: project.ID})
-			require.NoError(t, err)
-			live := set(insert("assistants"), none, conv.ToPGText("org-copy"))
-			insert("default")
-
-			return latest(deleted, live)
-		},
 		aiproviderkeys.OpenRouterAPIKeys.PlatformColumn: func(t *testing.T) time.Time {
 			t.Helper()
 

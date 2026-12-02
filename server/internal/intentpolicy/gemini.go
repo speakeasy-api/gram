@@ -159,7 +159,6 @@ func (e *GeminiEvaluator) Label(ctx context.Context, in LabelInput) (LabelSet, U
 		},
 		MaxTokens:              new(geminiMaxTokens),
 		KeyType:                openrouter.KeyTypeInternal,
-		KeySlot:                billing.ModelUsageSourceRiskPolicy,
 		Reasoning:              &openrouter.Reasoning{Effort: geminiReasoningEffort, MaxTokens: nil, Exclude: nil, Enabled: nil},
 		DisableResponseHealing: true,
 	})

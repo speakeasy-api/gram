@@ -985,8 +985,6 @@ tags:
     description: Managing MCP servers, which configure authentication, environment, and backend selection for an MCP server.
   - name: metaMcp
     description: 'Managing meta MCP servers: aggregate servers that front an explicitly managed set of MCP servers through a single endpoint.'
-  - name: modelKeys
-    description: Manage customer-supplied model provider API keys, scoped per project and responsibility slot.
   - name: networkIngress
     description: Manage an organization's private network ingress desired state.
   - name: oktaResourceConnections

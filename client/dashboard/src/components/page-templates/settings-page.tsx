@@ -17,7 +17,7 @@ import {
  *   <SettingsPage scope="project:write" title="Project settings" description="…">
  *     <SettingsSection>
  *       <SettingsSection.Header>
- *         <SettingsSection.Title>Model provider keys</SettingsSection.Title>
+ *         <SettingsSection.Title>Project name</SettingsSection.Title>
  *       </SettingsSection.Header>
  *       …
  *     </SettingsSection>

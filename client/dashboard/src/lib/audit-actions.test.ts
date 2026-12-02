@@ -114,10 +114,20 @@ describe("AUDIT_ACTIONS", () => {
     ).toBe("changed enterprise trial end date");
   });
 
+  // Retired actions no longer emitted by the server, kept in AUDIT_ACTIONS so
+  // historical audit-log entries still render readable phrases.
+  const RETIRED_AUDIT_ACTIONS = [
+    "model_provider_key:delete",
+    "model_provider_key:upsert",
+  ] as const;
+
   // Guards the exhaustive switch in staticActionPhrase: it only proves every
-  // action has a phrase if this list matches what the server can emit.
+  // action has a phrase if this list matches what the server can emit plus any
+  // retired actions kept for historical entries.
   it("matches the Action constants declared in server/internal/audit", () => {
-    expect([...AUDIT_ACTIONS].sort()).toEqual(goAuditActions());
+    expect([...AUDIT_ACTIONS].sort()).toEqual(
+      [...goAuditActions(), ...RETIRED_AUDIT_ACTIONS].sort(),
+    );
   });
 
   it("gives every action a past-tense phrase", () => {

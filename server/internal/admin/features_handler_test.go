@@ -37,7 +37,6 @@ var adminGenericWritableFeatures = []productfeatures.Feature{
 	productfeatures.FeatureSCIM,
 	productfeatures.FeatureHooksBrowserLogin,
 	productfeatures.FeatureHooksFailOpen,
-	productfeatures.FeatureCustomModelKeys,
 	productfeatures.FeatureSkillCaptureMetadataOnly,
 	productfeatures.FeatureAIPlatformPushIntegrations,
 	productfeatures.FeaturePlatformMCP,
@@ -110,8 +109,8 @@ func TestGetOrganizationFeatures_ReturnsEveryField(t *testing.T) {
 	wantKeys := map[string]struct{}{
 		"logs_enabled": {}, "tool_io_logs_enabled": {}, "session_capture_enabled": {},
 		"authz_challenge_logging_enabled": {}, "sso_enabled": {}, "scim_enabled": {},
-		"hooks_browser_login_enabled": {}, "hooks_fail_open_enabled": {}, "custom_model_keys_enabled": {},
-		"skills_enabled": {}, "skill_capture_metadata_only": {}, "ai_platform_push_integrations_enabled": {},
+		"hooks_browser_login_enabled": {}, "hooks_fail_open_enabled": {},
+		"custom_model_keys_enabled": {}, "skills_enabled": {}, "skill_capture_metadata_only": {}, "ai_platform_push_integrations_enabled": {},
 		"platform_mcp_enabled": {}, "customer_managed_encryption_keys_enabled": {},
 		"remote_session_auto_refresh_enabled": {}, "remote_session_auto_refresh_enforced_enabled": {},
 		"network_ingress_enabled": {}, "session_portability_enabled": {}, "device_agent": {},
@@ -230,7 +229,7 @@ func TestSetOrganizationFeature_EnableThenDisableEveryGenericWritableFeature(t *
 	Attach(mux, svc)
 	handler := SessionMiddleware(mux)
 	sessionID := makeAdminFeatureSession(t, ctx, svc, "operator@example.com")
-	require.Len(t, adminGenericWritableFeatures, 14)
+	require.Len(t, adminGenericWritableFeatures, 13)
 	for _, feature := range adminGenericWritableFeatures {
 		setAdminOrganizationFeature(t, handler, sessionID, orgID, feature, true)
 	}

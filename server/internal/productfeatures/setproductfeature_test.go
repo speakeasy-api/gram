@@ -348,7 +348,6 @@ func TestFeature_RequiresPlatformAdmin(t *testing.T) {
 		productfeatures.FeatureSCIM,
 		productfeatures.FeatureSkills,
 		productfeatures.FeatureAuthzChallengeLogging,
-		productfeatures.FeatureCustomModelKeys,
 		productfeatures.FeatureAIPlatformPushIntegrations,
 		productfeatures.FeatureCustomerManagedEncryptionKeys,
 		productfeatures.FeatureSessionPortability,

@@ -186,7 +186,7 @@ func CallStructured(ctx context.Context, logger *slog.Logger, client openrouter.
 	// A Store outage is not a throttle: proceed rather than stall the pipeline on
 	// limiter infrastructure. A real throttle is retryable — the unit keeps its
 	// reservation and its attempt budget.
-	bucket := openrouter.ResolveJudgeRateLimitKey(ctx, logger, client, in.OrgID, in.ProjectID, billing.ModelUsageSourceChatAnalysis, call.Model)
+	bucket := openrouter.JudgeRateLimitKey(call.Model)
 	switch res, err := limiter.Allow(ctx, bucket); {
 	case err != nil:
 		logger.WarnContext(ctx, "judge rate limiter unavailable, allowing call",
@@ -225,7 +225,6 @@ func CallStructured(ctx context.Context, logger *slog.Logger, client openrouter.
 		// Platform-initiated inference: bill the org's internal key, never the
 		// customer-facing chat key's monthly cap.
 		KeyType:                openrouter.KeyTypeInternal,
-		KeySlot:                billing.ModelUsageSourceChatAnalysis,
 		UserID:                 "",
 		ExternalUserID:         "",
 		UserEmail:              "",

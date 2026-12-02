@@ -668,18 +668,10 @@ SELECT
     om.id AS organization_id,
     om.name AS organization_name,
     om.gram_account_type,
-    bm.alert_email,
-    EXISTS (
-        SELECT 1
-        FROM model_provider_keys mpk
-        WHERE mpk.organization_id = om.id
-          AND mpk.enabled = TRUE
-          AND mpk.deleted = FALSE
-          AND mpk.slot <> ALL($1::text[])
-    )::boolean AS chat_byok
+    bm.alert_email
 FROM organization_metadata om
 JOIN billing_metadata bm ON bm.organization_id = om.id
-WHERE om.id = ANY($2::text[])
+WHERE om.id = ANY($1::text[])
   AND om.disabled_at IS NULL
   AND (
     (om.gram_account_type = 'enterprise' AND bm.alert_email IS NOT NULL)
@@ -687,33 +679,19 @@ WHERE om.id = ANY($2::text[])
   )
 `
 
-type GetOpenRouterCreditsAlertRecipientsParams struct {
-	InternalOnlySlots []string
-	OrganizationIds   []string
-}
-
 type GetOpenRouterCreditsAlertRecipientsRow struct {
 	OrganizationID   string
 	OrganizationName string
 	GramAccountType  string
 	AlertEmail       pgtype.Text
-	ChatByok         bool
 }
 
 // Resolve the billing alert recipient for each supplied organization that
 // should receive an OpenRouter credit threshold warning. An org qualifies only
 // if it is not disabled and has a billing alert email configured (the address
-// set on the billing page). chat_byok reports whether the org has an enabled,
-// non-deleted customer-supplied model provider key outside the internal-only
-// slots (@internal_only_slots, the platform-initiated judge slots that never
-// carry chat completions); such a key means the platform chat key is not what
-// pays for the org's completions, so the caller suppresses chat-key warnings —
-// deliberately org-wide, matching the ticket-level "no alerts for BYOK orgs"
-// decision. The flag is returned rather than filtered on because it only
-// applies to some key types: usage on the internal key is platform-billed
-// regardless of any customer keys.
-func (q *Queries) GetOpenRouterCreditsAlertRecipients(ctx context.Context, arg GetOpenRouterCreditsAlertRecipientsParams) ([]GetOpenRouterCreditsAlertRecipientsRow, error) {
-	rows, err := q.db.Query(ctx, getOpenRouterCreditsAlertRecipients, arg.InternalOnlySlots, arg.OrganizationIds)
+// set on the billing page).
+func (q *Queries) GetOpenRouterCreditsAlertRecipients(ctx context.Context, organizationIds []string) ([]GetOpenRouterCreditsAlertRecipientsRow, error) {
+	rows, err := q.db.Query(ctx, getOpenRouterCreditsAlertRecipients, organizationIds)
 	if err != nil {
 		return nil, err
 	}
@@ -726,7 +704,6 @@ func (q *Queries) GetOpenRouterCreditsAlertRecipients(ctx context.Context, arg G
 			&i.OrganizationName,
 			&i.GramAccountType,
 			&i.AlertEmail,
-			&i.ChatByok,
 		); err != nil {
 			return nil, err
 		}

@@ -268,15 +268,16 @@ func (s *Service) GetProductFeatures(ctx context.Context, payload *gen.GetProduc
 		upstreamAuthEnforced = &enforced
 	}
 	return &gen.ProductFeatures{
-		LogsEnabled:                             snapshot.LogsEnabled,
-		ToolIoLogsEnabled:                       snapshot.ToolIoLogsEnabled,
-		SessionCaptureEnabled:                   snapshot.SessionCaptureEnabled,
-		AuthzChallengeLoggingEnabled:            snapshot.AuthzChallengeLoggingEnabled,
-		SsoEnabled:                              snapshot.SsoEnabled,
-		ScimEnabled:                             snapshot.ScimEnabled,
-		HooksBrowserLoginEnabled:                snapshot.HooksBrowserLoginEnabled,
-		HooksFailOpenEnabled:                    snapshot.HooksFailOpenEnabled,
-		CustomModelKeysEnabled:                  snapshot.CustomModelKeysEnabled,
+		LogsEnabled:                  snapshot.LogsEnabled,
+		ToolIoLogsEnabled:            snapshot.ToolIoLogsEnabled,
+		SessionCaptureEnabled:        snapshot.SessionCaptureEnabled,
+		AuthzChallengeLoggingEnabled: snapshot.AuthzChallengeLoggingEnabled,
+		SsoEnabled:                   snapshot.SsoEnabled,
+		ScimEnabled:                  snapshot.ScimEnabled,
+		HooksBrowserLoginEnabled:     snapshot.HooksBrowserLoginEnabled,
+		HooksFailOpenEnabled:         snapshot.HooksFailOpenEnabled,
+		// Always false; kept in the response for already-open clients during rollout.
+		CustomModelKeysEnabled:                  false,
 		SkillsEnabled:                           snapshot.SkillsEnabled,
 		SkillCaptureMetadataOnly:                snapshot.SkillCaptureMetadataOnly,
 		AiPlatformPushIntegrationsEnabled:       snapshot.AiPlatformPushIntegrationsEnabled,

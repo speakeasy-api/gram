@@ -23,7 +23,7 @@ func TestWeeklyUsageSummary_UsesCompletedUTCDaysAndExactPaygProductCosts(t *test
 	require.NoError(t, err)
 	chConn, err := infra.NewClickhouseClient(t)
 	require.NoError(t, err)
-	orgID, orgName := createAlertOrgWithAccountType(t, ctx, db, "billing@example.test", "", billing.TierPayg)
+	orgID, orgName := createAlertOrgWithAccountType(t, ctx, db, "billing@example.test", billing.TierPayg)
 
 	runTime := time.Date(2026, time.September, 21, 12, 0, 0, 0, time.UTC)
 	currentStart := time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC)
@@ -85,7 +85,7 @@ func TestWeeklyUsageSummary_EnterpriseOmitsEveryCost(t *testing.T) {
 	require.NoError(t, err)
 	chConn, err := infra.NewClickhouseClient(t)
 	require.NoError(t, err)
-	orgID, orgName := createAlertOrgWithAccountType(t, ctx, db, "enterprise@example.test", "", billing.TierEnterprise)
+	orgID, orgName := createAlertOrgWithAccountType(t, ctx, db, "enterprise@example.test", billing.TierEnterprise)
 	runTime := time.Date(2026, time.September, 21, 0, 0, 0, 0, time.UTC)
 	require.NoError(t, chrepo.New(chConn).InsertReadings(ctx, []chrepo.ReadingRow{
 		weeklyMeterReading(orgID, metering.MeterAgentSessionStorage, 1_000_000, runTime.AddDate(0, 0, -1)),
@@ -122,7 +122,7 @@ func TestWeeklyUsageSummary_SkipsWhenBothWindowsAreEmpty(t *testing.T) {
 	require.NoError(t, err)
 	chConn, err := infra.NewClickhouseClient(t)
 	require.NoError(t, err)
-	orgID, orgName := createAlertOrgWithAccountType(t, ctx, db, "billing@example.test", "", billing.TierPayg)
+	orgID, orgName := createAlertOrgWithAccountType(t, ctx, db, "billing@example.test", billing.TierPayg)
 	captured := &captureLoopsClient{sent: nil, failNext: 0}
 	activity := activities.NewWeeklyUsageSummary(testenv.NewLogger(t), db, chConn, email.NewService(testenv.NewLogger(t), captured, email.NewTemplateIDs(map[string]string{
 		"weekly_usage_summary": "weekly-usage-summary-test-id",

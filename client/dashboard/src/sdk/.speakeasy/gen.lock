@@ -458,10 +458,6 @@ trackedFiles:
   src/funcs/metaMcpRemoveMember.ts: {}
   src/funcs/metaMcpUpdate.ts: {}
   src/funcs/metaMcpUpdateMember.ts: {}
-  src/funcs/modelKeysDeleteKey.ts: {}
-  src/funcs/modelKeysListKeys.ts: {}
-  src/funcs/modelKeysSetKeyEnabled.ts: {}
-  src/funcs/modelKeysUpsertKey.ts: {}
   src/funcs/networkIngressCheckHealth.ts: {}
   src/funcs/networkIngressCreateIngress.ts: {}
   src/funcs/networkIngressDeleteIngress.ts: {}
@@ -1600,7 +1596,6 @@ trackedFiles:
   src/models/components/listjsonwebkeysetsresult.ts: {}
   src/models/components/listjsonwebkeysresult.ts: {}
   src/models/components/listkeysresponsebody.ts: {}
-  src/models/components/listkeysresponsebody2.ts: {}
   src/models/components/listkeysresult.ts: {}
   src/models/components/listmanageddevicesresult.ts: {}
   src/models/components/listmcpendpointsresult.ts: {}
@@ -1753,7 +1748,6 @@ trackedFiles:
   src/models/components/migrateremotesessionissuerresult.ts: {}
   src/models/components/mintusersessionrequestbody.ts: {}
   src/models/components/mintusersessionresponsebody.ts: {}
-  src/models/components/modelproviderkey.ts: {}
   src/models/components/modelusage.ts: {}
   src/models/components/moveissuerrequestbody.ts: {}
   src/models/components/networkingress.ts: {}
@@ -2040,7 +2034,6 @@ trackedFiles:
   src/models/components/setexecutionprofilechoicerequestbody.ts: {}
   src/models/components/setidentityproviderconnectionsetupmethodrequestbody.ts: {}
   src/models/components/setissuanceprofilerequestbody.ts: {}
-  src/models/components/setkeyenabledrequestbody.ts: {}
   src/models/components/setmcpmetadatarequestbody.ts: {}
   src/models/components/setmcpserverupstreamauthrequirementrequestbody.ts: {}
   src/models/components/setorganizationwhitelistrequestbody.ts: {}
@@ -2327,7 +2320,6 @@ trackedFiles:
   src/models/components/upsertconfigrequestbody2.ts: {}
   src/models/components/upsertglobaltoolvariationform.ts: {}
   src/models/components/upsertglobaltoolvariationresult.ts: {}
-  src/models/components/upsertkeyrequestbody.ts: {}
   src/models/components/upsertrequestbody.ts: {}
   src/models/components/upsertsettingsrequestbody.ts: {}
   src/models/components/upsertworkunitssettingsrequestbody.ts: {}
@@ -2546,7 +2538,6 @@ trackedFiles:
   src/models/operations/deletemcpserver.ts: {}
   src/models/operations/deletemcpservertoolmetadata.ts: {}
   src/models/operations/deletemetamcpserver.ts: {}
-  src/models/operations/deletemodelproviderkey.ts: {}
   src/models/operations/deletenetworkingress.ts: {}
   src/models/operations/deleteorganizationremotesessionclient.ts: {}
   src/models/operations/deleteorganizationremotesessionissuer.ts: {}
@@ -2904,7 +2895,6 @@ trackedFiles:
   src/models/operations/listmembers.ts: {}
   src/models/operations/listmetamcpmembers.ts: {}
   src/models/operations/listmetamcpservers.ts: {}
-  src/models/operations/listmodelproviderkeys.ts: {}
   src/models/operations/listoktaresourceconnections.ts: {}
   src/models/operations/listoktaserversuggestions.ts: {}
   src/models/operations/listorganizationremotesessionclientmcpservers.ts: {}
@@ -3136,7 +3126,6 @@ trackedFiles:
   src/models/operations/setmcpservertoolmetadata.ts: {}
   src/models/operations/setmcpservertoolmetadatabatch.ts: {}
   src/models/operations/setmcpserverupstreamauthrequirement.ts: {}
-  src/models/operations/setmodelproviderkeyenabled.ts: {}
   src/models/operations/setorganizationremotesessionissueremaproviders.ts: {}
   src/models/operations/setorganizationusersessionissuerauthenticationhost.ts: {}
   src/models/operations/setorganizationwhitelist.ts: {}
@@ -3267,7 +3256,6 @@ trackedFiles:
   src/models/operations/upsertchatanalysissettings.ts: {}
   src/models/operations/upsertdeviceintegrationconfig.ts: {}
   src/models/operations/upsertglobalvariation.ts: {}
-  src/models/operations/upsertmodelproviderkey.ts: {}
   src/models/operations/upsertservernameoverride.ts: {}
   src/models/operations/upsertskillefficacysettings.ts: {}
   src/models/operations/validateapikey.ts: {}
@@ -3518,7 +3506,6 @@ trackedFiles:
   src/react-query/deleteMcpServer.ts: {}
   src/react-query/deleteMcpServerToolMetadata.ts: {}
   src/react-query/deleteMetaMcpServer.ts: {}
-  src/react-query/deleteModelProviderKey.ts: {}
   src/react-query/deleteOrgEncryptionKey.ts: {}
   src/react-query/deleteOrganizationRemoteSessionClient.ts: {}
   src/react-query/deleteOrganizationRemoteSessionIssuer.ts: {}
@@ -3961,8 +3948,6 @@ trackedFiles:
   src/react-query/migrateOrganizationUserSessionIssuer.ts: {}
   src/react-query/migrateToGlobalRemoteSessionIssuer.ts: {}
   src/react-query/mintUserSession.ts: {}
-  src/react-query/modelProviderKeys.core.ts: {}
-  src/react-query/modelProviderKeys.ts: {}
   src/react-query/moveOrganizationRemoteSessionIssuer.ts: {}
   src/react-query/moveOrganizationUserSessionIssuer.ts: {}
   src/react-query/networkIngress.core.ts: {}
@@ -4307,7 +4292,6 @@ trackedFiles:
   src/react-query/setMcpServerToolMetadata.ts: {}
   src/react-query/setMcpServerToolMetadataBatch.ts: {}
   src/react-query/setMcpServerUpstreamAuthRequirement.ts: {}
-  src/react-query/setModelProviderKeyEnabled.ts: {}
   src/react-query/setOrganizationRemoteSessionIssuerEMAProviders.ts: {}
   src/react-query/setOrganizationUserSessionIssuerAuthenticationHost.ts: {}
   src/react-query/setPluginAssignments.ts: {}
@@ -4506,7 +4490,6 @@ trackedFiles:
   src/react-query/upsertChatAnalysisSettings.ts: {}
   src/react-query/upsertDeviceIntegrationConfig.ts: {}
   src/react-query/upsertGlobalVariation.ts: {}
-  src/react-query/upsertModelProviderKey.ts: {}
   src/react-query/upsertSkillEfficacySettings.ts: {}
   src/react-query/userSessionClient.core.ts: {}
   src/react-query/userSessionClient.ts: {}
@@ -4617,7 +4600,6 @@ trackedFiles:
   src/sdk/mcpregistries.ts: {}
   src/sdk/mcpservers.ts: {}
   src/sdk/metamcp.ts: {}
-  src/sdk/modelkeys.ts: {}
   src/sdk/networkingress.ts: {}
   src/sdk/oktaresourceconnections.ts: {}
   src/sdk/oktaserversuggestions.ts: {}
