@@ -32,6 +32,7 @@ func (c *retireGrantsPlanCapture) Query(ctx context.Context, sql string, args ..
 type retireGrantsPlanNode struct {
 	NodeType     string                 `json:"Node Type"`
 	RelationName string                 `json:"Relation Name"`
+	IndexName    string                 `json:"Index Name"`
 	Plans        []retireGrantsPlanNode `json:"Plans"`
 }
 
@@ -44,9 +45,19 @@ func collectRelationScans(node retireGrantsPlanNode, relation string, out *[]ret
 	}
 }
 
-// Retiring an issuer's grants must reach live sessions through an index, not
-// by scanning user_sessions once per grant.
-func TestRetireOrphanedGrantsForDeletedIssuerAvoidsSessionSeqScan(t *testing.T) {
+// A Bitmap Heap Scan names its indexes on the Bitmap Index Scan children.
+func collectIndexNames(node retireGrantsPlanNode, out *[]string) {
+	if node.IndexName != "" {
+		*out = append(*out, node.IndexName)
+	}
+	for _, child := range node.Plans {
+		collectIndexNames(child, out)
+	}
+}
+
+// Retiring an issuer's grants must start from the subject's live sessions, not
+// scan user_sessions or every selection in the project once per grant.
+func TestRetireOrphanedGrantsForDeletedIssuerDrivesFromSubjectSessions(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	container, clone, err := testenv.NewTestPostgres(ctx)
@@ -90,5 +101,8 @@ func TestRetireOrphanedGrantsForDeletedIssuerAvoidsSessionSeqScan(t *testing.T) 
 	require.NotEmpty(t, scans, "user_sessions missing from plan: %s", raw)
 	for _, scan := range scans {
 		require.NotEqual(t, "Seq Scan", scan.NodeType, "user_sessions is sequentially scanned: %s", raw)
+		var indexes []string
+		collectIndexNames(scan, &indexes)
+		require.Contains(t, indexes, "user_sessions_subject_idx", "user_sessions is not looked up by subject: %s", raw)
 	}
 }
