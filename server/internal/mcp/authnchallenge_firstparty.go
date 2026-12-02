@@ -252,7 +252,7 @@ func (s *Service) firstPartyIDPAuthorizationURL(ctx context.Context, endpoint *R
 		State:           state.ID,
 		ScopesSupported: nil,
 		LoginHint:       "",
-		ScreenHint:      "",
+		ScreenHint:      identity.ScreenHintSignIn,
 		Prompt:          prompt,
 		OrganizationID:  "",
 	})

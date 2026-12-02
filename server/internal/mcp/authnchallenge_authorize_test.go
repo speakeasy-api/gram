@@ -379,3 +379,36 @@ func TestAuthorize_MatchingResourceStartsFlow(t *testing.T) {
 	require.Empty(t, loc.Query().Get("error"), "matching resource must not be rejected")
 	require.Equal(t, idpURL.Host, loc.Host, "a matching resource must carry the flow on to the IDP")
 }
+
+// A private server's sign-in names the sign-in screen, because the identity
+// provider's default screen is its sign-up or waitlist form whenever
+// self-serve sign-up is gated.
+func TestAuthorize_PrivateServerSignInLandsOnSignInScreen(t *testing.T) {
+	t.Parallel()
+
+	idpURL, err := url.Parse("https://idp.example.test/authorize")
+	require.NoError(t, err)
+
+	mock := &mockIdentityResolver{buildAuthURLResult: idpURL}
+	ctx, ti := newTestMCPServiceWithIdentityResolver(t, mock)
+	toolset, _, client := seedPrivateToolsetWithIssuer(t, ctx, ti)
+	mcpSlug := toolset.McpSlug.String
+
+	q := url.Values{}
+	q.Set("response_type", "code")
+	q.Set("client_id", client.ClientID)
+	q.Set("redirect_uri", client.RedirectUris[0])
+	q.Set("state", "client-state")
+	q.Set("code_challenge", "challenge")
+	q.Set("code_challenge_method", "S256")
+	req := httptest.NewRequest(http.MethodGet, "/mcp/"+mcpSlug+"/authorize?"+q.Encode(), nil)
+
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("mcpSlug", mcpSlug)
+	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
+
+	w := httptest.NewRecorder()
+	require.NoError(t, ti.service.HandleAuthorize(w, req))
+	require.Equal(t, http.StatusFound, w.Code)
+	require.Equal(t, "sign-in", mock.buildAuthURLParams.ScreenHint)
+}

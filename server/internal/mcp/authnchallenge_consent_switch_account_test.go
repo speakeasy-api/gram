@@ -287,6 +287,7 @@ func switchAccount(t *testing.T, fx *switchFixture) mcp.AuthnChallengeState {
 	require.Equal(t, http.StatusSeeOther, w.Code)
 	require.Equal(t, "https://idp.example.com/authorize", w.Header().Get("Location"), "only ever to the sign-in page")
 	require.Equal(t, "login", fx.mock.buildAuthURLParams.Prompt, "the old sign-in can't be reused silently")
+	require.Equal(t, "sign-in", fx.mock.buildAuthURLParams.ScreenHint, "a restarted sign-in lands on the sign-in screen")
 	restarted, err := fx.ti.authnChallengeCache.Get(fx.ctx, "authnChallenge:"+fx.mock.buildAuthURLParams.State)
 	require.NoError(t, err)
 	return restarted
@@ -444,7 +445,7 @@ func TestConsentSwitchAccount_RestartsTheSameAuthorizationRequest(t *testing.T) 
 		State:           restarted.ID,
 		ScopesSupported: nil,
 		LoginHint:       fx.subject.ID + "@" + switchWorkDomain,
-		ScreenHint:      "",
+		ScreenHint:      identity.ScreenHintSignIn,
 		Prompt:          "login",
 		OrganizationID:  fx.workosOrganization,
 	}, sent, "a fresh login, in this organization, for the work email")

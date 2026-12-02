@@ -539,7 +539,7 @@ func (s *OAuthHTTP) AuthorizeHandler() http.Handler {
 		// callback stays on the pinned callback origin for every platform host;
 		// the challenge carries the origin to return to afterwards.
 		callback := endpointURL(s.idpCallbackBaseURL, "idp_callback")
-		idpURL, err := s.identity.BuildAuthorizationURL(r.Context(), identity.AuthorizationURLParams{CallbackURL: callback, State: challenge.ID, Scope: "", ScopesSupported: nil})
+		idpURL, err := s.identity.BuildAuthorizationURL(r.Context(), identity.AuthorizationURLParams{CallbackURL: callback, State: challenge.ID, Scope: "", ScopesSupported: nil, LoginHint: "", ScreenHint: identity.ScreenHintSignIn, Prompt: "", OrganizationID: ""})
 		if err != nil {
 			writeBrowserOAuthError(r.Context(), w, http.StatusInternalServerError, "server_error", "could not start login", oauthui.ReasonDefault)
 			return
