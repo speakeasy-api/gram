@@ -649,9 +649,9 @@ func startMCPControlServer(ctx context.Context, c *cli.Context, logger *slog.Log
 		healthzEndpoint.TLSCertificate = cert
 	}
 	controlServer := control.Server{
-		Address:          c.String("control-address"),
-		Logger:           logger.With(attr.SlogComponent("control")),
-		DisableProfiling: false,
+		Address:              c.String("control-address"),
+		Logger:               logger.With(attr.SlogComponent("control")),
+		EnableDebugEndpoints: c.Bool(controlDebugEndpointsFlag),
 	}
 	stop, err := controlServer.Start(ctx, o11y.NewHealthCheckHandler(
 		[]*o11y.NamedResource[*o11y.HTTPEndpoint]{{Name: "api", Resource: healthzEndpoint}},
