@@ -59,6 +59,12 @@ function readMessage(error: unknown): string | undefined {
   return trimmed;
 }
 
+/** The API's own message for a failed request, if it sent one. */
+export function apiErrorMessage(error: unknown): string | undefined {
+  if (getHttpStatusCode(error) === undefined) return undefined;
+  return readMessage(error);
+}
+
 /** Turn an SDK error into inline copy; the API's own message wins when it has one. */
 export function describeApiError(error: unknown): ApiErrorDescription {
   const kind = kindForStatus(getHttpStatusCode(error));

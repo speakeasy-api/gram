@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { apiErrorMessage } from "@/lib/api-error";
 import { Book, ExternalLink, GitBranch, Users } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -73,11 +74,12 @@ export function MarketplaceSection({
         { description: data.repoUrl },
       );
     },
-    onError: () => {
+    onError: (error) => {
       toast.error(
-        dialogMode === "manage"
-          ? "Failed to add collaborators"
-          : "Failed to publish plugins to GitHub",
+        apiErrorMessage(error) ??
+          (dialogMode === "manage"
+            ? "Failed to add collaborators"
+            : "Failed to publish plugins to GitHub"),
       );
     },
   });

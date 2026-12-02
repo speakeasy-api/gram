@@ -70,7 +70,7 @@ func (s *Service) ResolvePublicationEvidence(ctx context.Context, organizationID
 		return nil, fmt.Errorf("project %s does not belong to organization %s", projectID, organizationID)
 	}
 
-	allInfos, serverURL, err := s.resolvePluginInfos(ctx, projectID)
+	allInfos, serverURL, err := s.resolvePluginInfos(ctx, requireAddresses, projectID)
 	if err != nil {
 		return nil, err
 	}

@@ -1,4 +1,5 @@
 import { useProjectSlugForRequests } from "@/contexts/Sdk";
+import { apiErrorMessage } from "@/lib/api-error";
 import { useRBAC } from "@/hooks/useRBAC";
 import { useRoutes } from "@/routes";
 import type { PublishStatusResult } from "@gram/client/models/components/publishstatusresult.js";
@@ -52,7 +53,10 @@ export function useMarketplaceCandidate({
     enabled: enabled && inProject,
     throwOnError: false,
   });
-  const { mutateAsync: publishPlugins } = usePublishPluginsMutation();
+  // publish toasts its own failure, so this opts out of the global toast.
+  const { mutateAsync: publishPlugins } = usePublishPluginsMutation({
+    onError: () => {},
+  });
 
   return useMemo(() => {
     if (!inProject || !status) return [];
@@ -67,7 +71,9 @@ export function useMarketplaceCandidate({
           request: { publishPluginsRequestBody: { githubUsernames: [] } },
         });
       } catch (error) {
-        toast.error("Failed to publish plugins to GitHub");
+        toast.error(
+          apiErrorMessage(error) ?? "Failed to publish plugins to GitHub",
+        );
         throw error;
       }
       await invalidateAllPublishStatus(queryClient);

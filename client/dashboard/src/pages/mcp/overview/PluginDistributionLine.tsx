@@ -5,6 +5,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/Popover";
 import { usePluginWriteAccess } from "@/hooks/usePluginWriteAccess";
+import { Text } from "@/components/ui/Text";
+import { memberAddressIssue } from "@/pages/plugins/address-issue";
 import { usePluginQueryScope } from "@/pages/plugins/usePluginQueryScope";
 import { useRoutes } from "@/routes";
 import { usePlugins } from "@gram/client/react-query/plugins";
@@ -60,15 +62,20 @@ function WritablePluginDistributionLine({
       a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
     );
   const count = memberPlugins.length;
+  // A member with no usable address is in the plugin but can't be published.
+  const addressIssue = memberAddressIssue(
+    memberPlugins.flatMap((plugin) => plugin.servers ?? []),
+    (s) => serverMatchesRef(s, server),
+  );
 
-  return (
+  const line = (
     <div className="text-muted-foreground flex min-w-0 items-center gap-2 text-sm">
       <Icon name="puzzle" className="size-3.5 shrink-0" />
       {count === 0 ? (
         <span>Not in a plugin yet</span>
       ) : (
         <span className="flex items-center gap-1.5">
-          Distributed in
+          {addressIssue ? "In" : "Distributed in"}
           <Popover>
             <PopoverTrigger asChild>
               <button
@@ -97,12 +104,22 @@ function WritablePluginDistributionLine({
               </ul>
             </PopoverContent>
           </Popover>
+          {addressIssue && <span>but can&apos;t be published</span>}
         </span>
       )}
       <span aria-hidden="true">·</span>
       <Link to={settingsHref} className={LINK_CLASS}>
         {count === 0 ? "Add to a plugin" : "Manage plugins"}
       </Link>
+    </div>
+  );
+  if (!addressIssue) return line;
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      {line}
+      <Text muted small className="block pl-5">
+        {addressIssue}
+      </Text>
     </div>
   );
 }

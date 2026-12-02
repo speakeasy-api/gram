@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
         plugins: {
           id: string;
           name: string;
-          servers?: { mcpServerId?: string }[];
+          servers?: { mcpServerId?: string; addressIssue?: string }[];
         }[];
       }
     | undefined,
@@ -81,6 +81,26 @@ describe("PluginDistributionLine", () => {
       ["Alpha", "/plugins/a"],
       ["zeta", "/plugins/z"],
     ]);
+  });
+
+  it("says a member with no usable address can't be published, and why", () => {
+    state.plugins = {
+      plugins: [
+        {
+          id: "a",
+          name: "Alpha",
+          servers: [
+            { mcpServerId: "server-a", addressIssue: "no_public_endpoint" },
+          ],
+        },
+      ],
+    };
+    renderLine();
+    expect(screen.queryByText("Distributed in")).toBeNull();
+    expect(screen.getByText("but can't be published")).toBeTruthy();
+    expect(
+      screen.getByText("Add an endpoint so this server has a public address."),
+    ).toBeTruthy();
   });
 
   it("says one plugin in the singular", () => {

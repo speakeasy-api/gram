@@ -3355,6 +3355,7 @@ func EncodeRotateObservabilityCredentialRequest(encoder func(*http.Request) goah
 // returned by the plugins rotateObservabilityCredential endpoint. restoreBody
 // controls whether the response body should be restored after having been read.
 // DecodeRotateObservabilityCredentialResponse may return the following errors:
+//   - "failed_precondition" (type *goa.ServiceError): http.StatusPreconditionFailed
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -3397,6 +3398,20 @@ func DecodeRotateObservabilityCredentialResponse(decoder func(*http.Response) go
 			}
 			res := NewRotateObservabilityCredentialResultOK(&body)
 			return res, nil
+		case http.StatusPreconditionFailed:
+			var (
+				body RotateObservabilityCredentialFailedPreconditionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("plugins", "rotateObservabilityCredential", err)
+			}
+			err = ValidateRotateObservabilityCredentialFailedPreconditionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("plugins", "rotateObservabilityCredential", err)
+			}
+			return nil, NewRotateObservabilityCredentialFailedPrecondition(&body)
 		case http.StatusUnauthorized:
 			var (
 				body RotateObservabilityCredentialUnauthorizedResponseBody
@@ -4368,6 +4383,7 @@ func EncodePublishPluginsRequest(encoder func(*http.Request) goahttp.Encoder) fu
 // plugins publishPlugins endpoint. restoreBody controls whether the response
 // body should be restored after having been read.
 // DecodePublishPluginsResponse may return the following errors:
+//   - "failed_precondition" (type *goa.ServiceError): http.StatusPreconditionFailed
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -4410,6 +4426,20 @@ func DecodePublishPluginsResponse(decoder func(*http.Response) goahttp.Decoder, 
 			}
 			res := NewPublishPluginsResultOK(&body)
 			return res, nil
+		case http.StatusPreconditionFailed:
+			var (
+				body PublishPluginsFailedPreconditionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("plugins", "publishPlugins", err)
+			}
+			err = ValidatePublishPluginsFailedPreconditionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("plugins", "publishPlugins", err)
+			}
+			return nil, NewPublishPluginsFailedPrecondition(&body)
 		case http.StatusUnauthorized:
 			var (
 				body PublishPluginsUnauthorizedResponseBody
@@ -4872,6 +4902,7 @@ func EncodeUpdateMarketplaceSettingsRequest(encoder func(*http.Request) goahttp.
 // returned by the plugins updateMarketplaceSettings endpoint. restoreBody
 // controls whether the response body should be restored after having been read.
 // DecodeUpdateMarketplaceSettingsResponse may return the following errors:
+//   - "failed_precondition" (type *goa.ServiceError): http.StatusPreconditionFailed
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -4914,6 +4945,20 @@ func DecodeUpdateMarketplaceSettingsResponse(decoder func(*http.Response) goahtt
 			}
 			res := NewUpdateMarketplaceSettingsResultOK(&body)
 			return res, nil
+		case http.StatusPreconditionFailed:
+			var (
+				body UpdateMarketplaceSettingsFailedPreconditionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("plugins", "updateMarketplaceSettings", err)
+			}
+			err = ValidateUpdateMarketplaceSettingsFailedPreconditionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("plugins", "updateMarketplaceSettings", err)
+			}
+			return nil, NewUpdateMarketplaceSettingsFailedPrecondition(&body)
 		case http.StatusUnauthorized:
 			var (
 				body UpdateMarketplaceSettingsUnauthorizedResponseBody
@@ -5154,6 +5199,7 @@ func unmarshalPluginServerResponseBodyToPluginsPluginServer(v *PluginServerRespo
 		DisplayName:     *v.DisplayName,
 		Policy:          *v.Policy,
 		SortOrder:       *v.SortOrder,
+		AddressIssue:    v.AddressIssue,
 		CreatedAt:       *v.CreatedAt,
 	}
 

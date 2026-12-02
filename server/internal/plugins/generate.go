@@ -72,6 +72,9 @@ type PluginInfo struct {
 	// Skills are emitted into each platform plugin's skills/ directory.
 	Skills               []PluginSkillInfo
 	AgentPluginsV1Issues []string
+	// UnresolvedServers are servers left out of Servers because their address
+	// cannot be resolved. Only reads that report unresolved addresses set it.
+	UnresolvedServers []UnresolvedPluginServer
 }
 
 // GenerateConfig holds org-level configuration for package generation.
@@ -3624,6 +3627,7 @@ func platformMCPPluginInfo(platformURL string) PluginInfo {
 		// native adapter runs.
 		Skills:               nil,
 		AgentPluginsV1Issues: nil,
+		UnresolvedServers:    nil,
 	}
 }
 

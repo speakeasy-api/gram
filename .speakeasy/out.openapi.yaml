@@ -54569,6 +54569,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: 'conflict: resource already exists'
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'failed_precondition: resource is not in a valid state for this operation'
         "415":
           content:
             application/json:
@@ -54779,6 +54785,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: 'conflict: resource already exists'
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'failed_precondition: resource is not in a valid state for this operation'
         "415":
           content:
             application/json:
@@ -54983,6 +54995,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: 'conflict: resource already exists'
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'failed_precondition: resource is not in a valid state for this operation'
         "415":
           content:
             application/json:
@@ -113331,6 +113349,15 @@ components:
     PluginServer:
       type: object
       properties:
+        address_issue:
+          type: string
+          description: Why this server has no usable address, so plugin packages cannot include it. Absent when its address resolves. Set only on plugin reads.
+          enum:
+            - private_network_not_set_up
+            - no_private_endpoint
+            - no_public_endpoint
+            - unproxied_requires_public_only
+            - unknown_network_mode
         created_at:
           type: string
           format: date-time
