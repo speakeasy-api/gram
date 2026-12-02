@@ -14,6 +14,7 @@ import {
   ExternalLinkIcon,
   FolderIcon,
   GlobeIcon,
+  GitForkIcon,
   HistoryIcon,
   SearchIcon,
   ServerIcon,
@@ -40,10 +41,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useOnUnmount } from "@/hooks/useOnUnmount";
+import { statusCode } from "@/lib/adminAuth";
 import {
   adminListCustomDomainsQuery,
   organizationQuery,
   organizationsListQuery,
+  pluginRepositoryMigrationsSearchQuery,
 } from "@/lib/adminQueries";
 import { ADMIN_NAV } from "@/lib/adminNav";
 import {
@@ -208,6 +211,13 @@ export function CommandPalette(): JSX.Element {
 
   const trimmed = term.trim();
   const searching = trimmed.length > 0;
+  // Match the server's rune limit rather than counting UTF-16 units.
+  const repositorySearchLength = Array.from(trimmed).length;
+  const searchRepositories =
+    open &&
+    repositorySearchLength >= 2 &&
+    repositorySearchLength <= 128 &&
+    !trimmed.includes("\0");
 
   const {
     data,
@@ -321,7 +331,7 @@ export function CommandPalette(): JSX.Element {
         onClick={() => changeOpen(true)}
         // Named for what it opens rather than what it is. The shortcut is on
         // the button as an attribute too, so it is announced and not only drawn.
-        aria-label="Search organizations, custom domains, and pages"
+        aria-label="Search organizations, custom domains, plugin repositories, and pages"
         aria-keyshortcuts={shortcut.announced}
         // Square and iconic where the bar is narrow, an input-shaped box where
         // there is room for one. Never hidden outright: the shortcut is the
@@ -347,7 +357,8 @@ export function CommandPalette(): JSX.Element {
           <DialogHeader className="sr-only">
             <DialogTitle>Command palette</DialogTitle>
             <DialogDescription>
-              Search organizations or custom domains, or jump to a page
+              Search organizations, custom domains, or plugin repositories, or
+              jump to a page
             </DialogDescription>
           </DialogHeader>
 
@@ -360,7 +371,7 @@ export function CommandPalette(): JSX.Element {
             <CommandInput
               value={term}
               onValueChange={changeTerm}
-              placeholder="Search organizations or custom domains, or jump to a page..."
+              placeholder="Search organizations, custom domains, or plugin repositories, or jump to a page..."
             />
             <CommandList>
               {searchState !== "idle" && (
@@ -480,6 +491,13 @@ export function CommandPalette(): JSX.Element {
                 </CommandGroup>
               )}
 
+              {searchRepositories && (
+                <PluginRepositoryMigrationResults
+                  term={settled ? query : ""}
+                  onSelect={() => changeOpen(false)}
+                />
+              )}
+
               {recordPages.length > 0 && org && (
                 <CommandGroup heading={org.name}>
                   {recordPages.map(({ to, label, icon: Icon }) => (
@@ -520,5 +538,77 @@ export function CommandPalette(): JSX.Element {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+function PluginRepositoryMigrationResults({
+  term,
+  onSelect,
+}: {
+  term: string;
+  onSelect: () => void;
+}): JSX.Element | null {
+  const navigate = useNavigate();
+  // Reads are available to verified staff; platform-admin access is only
+  // required for mutations. If staff access changes, don't surface results.
+  // Move the observer to a disabled key during debounce so an obsolete
+  // request is aborted immediately. Keep its rows in place but inert.
+  const inventory = useQuery({
+    ...pluginRepositoryMigrationsSearchQuery(term),
+    enabled: term !== "",
+    placeholderData: keepPreviousData,
+  });
+  if ([401, 403].includes(statusCode(inventory.error) ?? 0)) return null;
+  const results = inventory.data?.items ?? [];
+  const pending =
+    term === "" || inventory.isPending || inventory.isPlaceholderData;
+  return (
+    <CommandGroup heading="Plugin repositories">
+      {pending && (
+        <p
+          role="status"
+          className={
+            results.length > 0
+              ? "sr-only"
+              : "text-muted-foreground px-2 py-3 text-sm"
+          }
+        >
+          Searching plugin repositories...
+        </p>
+      )}
+      {inventory.isError ? (
+        <p className="text-muted-foreground px-2 py-3 text-sm">
+          Could not search plugin repositories.
+        </p>
+      ) : !pending && results.length === 0 ? (
+        <p className="text-muted-foreground px-2 py-3 text-sm">
+          No plugin repositories match.
+        </p>
+      ) : (
+        results.map((item) => (
+          <CommandItem
+            key={item.projectId}
+            value={`plugin-repository:${item.projectId}`}
+            disabled={pending}
+            onSelect={() => {
+              if (pending) return;
+              onSelect();
+              void navigate({
+                to: "/plugin-repository-migrations",
+                search: { project: item.projectId },
+              });
+            }}
+          >
+            <GitForkIcon />
+            <span className="truncate">
+              {item.repoOwner}/{item.repoName}
+            </span>
+            <span className="text-muted-foreground ml-auto truncate pl-2 text-xs">
+              {item.projectName}
+            </span>
+          </CommandItem>
+        ))
+      )}
+    </CommandGroup>
   );
 }

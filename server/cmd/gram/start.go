@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -1405,12 +1404,9 @@ func newStartCommand() *cli.Command {
 			// Construct the GitHub App client once; share with the plugin publish
 			// flow and the marketplace proxy so they hit the same token cache and
 			// the same App identity. nil when the App isn't configured.
-			var ghClient *ghclient.Client
-			if appID, key := c.Int64("plugins-github-app-id"), c.String("plugins-github-private-key"); appID != 0 && key != "" {
-				ghClient, err = ghclient.NewClient(appID, []byte(key), guardianPolicy.Client(), tracerProvider)
-				if err != nil {
-					return fmt.Errorf("create github app client: %w", err)
-				}
+			pluginsGitHub, ghClient, localPublisher, err := newPluginGitHubConfig(c, guardianPolicy.Client(), tracerProvider)
+			if err != nil {
+				return err
 			}
 
 			// Marketplace proxy routes (URL-based marketplace.json + git Smart
@@ -1767,25 +1763,7 @@ func newStartCommand() *cli.Command {
 				organizationsService.DrainDeliveries(ctx)
 				return nil
 			})
-			pluginsGitHub, err := plugins.NewGitHubConfig(plugins.GitHubConfigInput{
-				Client:         ghClient,
-				Org:            c.String("plugins-github-org"),
-				InstallationID: c.Int64("plugins-github-installation-id"),
-			})
-			if err != nil {
-				return fmt.Errorf("plugins github config: %w", err)
-			}
-			var localPublisher *localfixture.InMemoryGitHubPublisher
-			if c.String("environment") == "local" && pluginsGitHub == nil {
-				localPublisher, err = localfixture.NewPersistentGitHubPublisher(filepath.Join(c.String("assets-uri"), "local-plugin-marketplaces"))
-				if err != nil {
-					return fmt.Errorf("create local plugin publisher: %w", err)
-				}
-				pluginsGitHub = &plugins.GitHubConfig{
-					Client:         localPublisher,
-					Org:            "local-fixture",
-					InstallationID: 1,
-				}
+			if localPublisher != nil {
 				localMarketplaceServer = marketplace.NewLocalServer(
 					localMarketplaceResolver{projectRepositories: marketplace.NewLocalDBResolver(logger, db)},
 					func(ctx context.Context, owner, repo string) (map[string][]byte, error) {

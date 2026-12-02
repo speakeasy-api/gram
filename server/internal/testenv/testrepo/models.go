@@ -12,6 +12,41 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
+type AiIntegrationSync struct {
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+	// @access: confidential
+	AiIntegrationConfigID uuid.UUID
+	// @access: confidential
+	Schedule string
+	// @access: confidential
+	Kind string
+	// @access: confidential
+	PollWatermarkAt pgtype.Timestamptz
+	// @access: opaque-restricted
+	PollCheckpoint pgtype.Text
+	// @access: confidential
+	LastCursorID pgtype.Text
+	// @access: confidential
+	NextPollAfter pgtype.Timestamptz
+	// @access: opaque-restricted
+	LastPollError pgtype.Text
+	// @access: confidential
+	LastPollFailedAt pgtype.Timestamptz
+	// @access: confidential
+	LastPollSuccessAt pgtype.Timestamptz
+	// @access: confidential
+	ConsecutiveFailures int32
+	// @access: confidential
+	AutoPausedAt pgtype.Timestamptz
+	// @access: confidential
+	DisabledAt pgtype.Timestamptz
+	// @access: confidential
+	ID uuid.UUID
+}
+
 type DeviceAgentStateReport struct {
 	// @access: confidential
 	ID uuid.UUID

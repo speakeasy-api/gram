@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
@@ -170,6 +171,17 @@ func withoutProject(t *testing.T, ctx context.Context) context.Context {
 	orgOnly.ProjectSlug = nil
 
 	return contextvalues.SetAuthContext(ctx, &orgOnly)
+}
+
+// selectedProject returns the test project's slug, for a session payload that
+// selects the project explicitly and so reads and writes both tiers.
+func selectedProject(t *testing.T, ctx context.Context, ti *testInstance) *string {
+	t.Helper()
+
+	project, err := projectsrepo.New(ti.conn).GetProjectByID(ctx, ti.projectID)
+	require.NoError(t, err)
+
+	return &project.Slug
 }
 
 // asAPIKey returns ctx as a legacy API key arrives: the key names the project

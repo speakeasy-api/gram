@@ -283,7 +283,7 @@ func TestUpdateSubject_ReassignsTheAgent(t *testing.T) {
 func TestUpdateSubject_ReassigningOneTierReassignsTheSharedAssignment(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
-	ctx = asAPIKey(t, ctx)
+	project := selectedProject(t, ctx, ti)
 
 	registerAnthropic(t, ctx, ti, true)
 	firstAgent := newAgent(t, ctx, ti, "claude-tag-poc")
@@ -295,7 +295,7 @@ func TestUpdateSubject_ReassigningOneTierReassignsTheSharedAssignment(t *testing
 	_, err := ti.service.AdmitSubject(ctx, &gen.AdmitSubjectPayload{
 		SessionToken:     nil,
 		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
+		ProjectSlugInput: project,
 		Issuer:           anthropicIssuer,
 		Subject:          channelOne,
 		MatchKind:        string(workloadidentity.MatchKindExact),
@@ -308,6 +308,7 @@ func TestUpdateSubject_ReassigningOneTierReassignsTheSharedAssignment(t *testing
 
 	payload := updateSubjectPayload(orgTier.ID)
 	payload.AgentID = new(secondAgent.String())
+	payload.ProjectSlugInput = project
 	policy, err := ti.service.UpdateSubject(ctx, payload)
 	require.NoError(t, err)
 
@@ -607,11 +608,24 @@ func TestUpdateSubject_LegacyAPIKeyRetainsAuthorization(t *testing.T) {
 	registerAnthropic(t, ctx, ti, false)
 	first := newAgent(t, ctx, ti, "first-workload")
 	second := newAgent(t, ctx, ti, "second-workload")
-	original := admitLabelled(t, ctx, ti, first)
 	writer := withScopes(t, ctx, ti, authz.ScopeWorkloadRead, authz.ScopeWorkloadWrite)
+	admitted, err := ti.service.AdmitSubject(asAPIKey(t, writer), &gen.AdmitSubjectPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		Issuer:           anthropicIssuer,
+		Subject:          channelOne,
+		MatchKind:        string(workloadidentity.MatchKindExact),
+		Name:             nil,
+		Tags:             nil,
+		AgentID:          first.String(),
+		ProjectScoped:    true,
+	})
+	require.NoError(t, err)
+	original := onlyAdmission(t, admitted)
 	payload := updateSubjectPayload(original.ID)
 	payload.AgentID = new(second.String())
-	_, err := ti.service.UpdateSubject(asAPIKey(t, writer), payload)
+	_, err = ti.service.UpdateSubject(asAPIKey(t, writer), payload)
 	require.NoError(t, err)
 	require.Equal(t, second, resolvedAgent(t, ctx, ti, original))
 

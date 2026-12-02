@@ -90,6 +90,11 @@ func (s *Service) CreateDeviceJoinToken(ctx context.Context, payload *gen.Create
 	if !ok || authCtx == nil || authCtx.UserID == "" {
 		return nil, oops.E(oops.CodeForbidden, nil, "a device join token must be created by a person, not an agent credential")
 	}
+	// A redeemed token admits the device at the organization tier, under an
+	// agent whose policy reaches past any one project.
+	if err := s.requireWritableTier(ctx, uuid.NullUUID{UUID: uuid.Nil, Valid: false}); err != nil {
+		return nil, err
+	}
 
 	agentID, err := uuid.Parse(payload.AgentID)
 	if err != nil {

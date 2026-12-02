@@ -513,6 +513,19 @@ func (q *Queries) AdminFindAgentSlackAuthClient(ctx context.Context, arg AdminFi
 	return id, err
 }
 
+const adminFindPluginRepositoryID = `-- name: AdminFindPluginRepositoryID :one
+SELECT repository_id
+FROM plugin_repository_bindings
+WHERE repository_id = $1
+`
+
+func (q *Queries) AdminFindPluginRepositoryID(ctx context.Context, repositoryID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, adminFindPluginRepositoryID, repositoryID)
+	var repository_id int64
+	err := row.Scan(&repository_id)
+	return repository_id, err
+}
+
 const adminGetConnectGrantExpiryFixture = `-- name: AdminGetConnectGrantExpiryFixture :one
 SELECT expires_at
 FROM principal_grants
@@ -956,6 +969,32 @@ func (q *Queries) AdminGetOrganizationStats(ctx context.Context) (AdminGetOrgani
 		&i.TrialsEndingSoon,
 		&i.Disabled,
 		&i.DisabledLast7Days,
+	)
+	return i, err
+}
+
+const adminGetPluginRepositoryMigration = `-- name: AdminGetPluginRepositoryMigration :one
+SELECT p.organization_id, c.installation_id, c.repo_owner, c.repo_name
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE c.project_id = $1
+`
+
+type AdminGetPluginRepositoryMigrationRow struct {
+	OrganizationID string
+	InstallationID int64
+	RepoOwner      string
+	RepoName       string
+}
+
+func (q *Queries) AdminGetPluginRepositoryMigration(ctx context.Context, projectID uuid.UUID) (AdminGetPluginRepositoryMigrationRow, error) {
+	row := q.db.QueryRow(ctx, adminGetPluginRepositoryMigration, projectID)
+	var i AdminGetPluginRepositoryMigrationRow
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.InstallationID,
+		&i.RepoOwner,
+		&i.RepoName,
 	)
 	return i, err
 }
@@ -2869,6 +2908,85 @@ func (q *Queries) AdminListPlatformMCPFeedback(ctx context.Context, rowLimit int
 	return items, nil
 }
 
+const adminListPluginRepositoryMigrations = `-- name: AdminListPluginRepositoryMigrations :many
+WITH candidates AS (
+  SELECT c.project_id, c.repo_owner, c.repo_name, b.project_id IS NOT NULL AS bound, b.repository_id
+  FROM plugin_github_connections c
+  LEFT JOIN plugin_repository_bindings b USING (project_id)
+  WHERE c.project_id > $3::uuid
+    AND ($4::uuid IS NULL OR c.project_id = $4::uuid)
+  UNION ALL
+  SELECT b.project_id, b.repo_owner, b.repo_name, true AS bound, b.repository_id
+  FROM plugin_repository_bindings b
+  WHERE b.project_id > $3::uuid
+    AND ($4::uuid IS NULL OR b.project_id = $4::uuid)
+    AND NOT EXISTS (SELECT 1 FROM plugin_github_connections c WHERE c.project_id = b.project_id)
+)
+SELECT p.id AS project_id, p.organization_id, p.name AS project_name, p.slug AS project_slug,
+  c.repo_owner, c.repo_name, c.bound::boolean AS bound,
+  coalesce(c.repository_id, 0)::bigint AS repository_id
+FROM candidates c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE $1::text = '' OR strpos(
+  lower(c.repo_owner || '/' || c.repo_name || ' ' || p.id::text || ' ' || p.name || ' ' || p.slug),
+  lower($1::text)
+) > 0
+ORDER BY c.project_id
+LIMIT $2
+`
+
+type AdminListPluginRepositoryMigrationsParams struct {
+	SearchTerm      string
+	PageSize        int32
+	AfterProjectID  uuid.UUID
+	SearchProjectID uuid.NullUUID
+}
+
+type AdminListPluginRepositoryMigrationsRow struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+	ProjectName    string
+	ProjectSlug    string
+	RepoOwner      string
+	RepoName       string
+	Bound          bool
+	RepositoryID   int64
+}
+
+func (q *Queries) AdminListPluginRepositoryMigrations(ctx context.Context, arg AdminListPluginRepositoryMigrationsParams) ([]AdminListPluginRepositoryMigrationsRow, error) {
+	rows, err := q.db.Query(ctx, adminListPluginRepositoryMigrations,
+		arg.SearchTerm,
+		arg.PageSize,
+		arg.AfterProjectID,
+		arg.SearchProjectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListPluginRepositoryMigrationsRow
+	for rows.Next() {
+		var i AdminListPluginRepositoryMigrationsRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.OrganizationID,
+			&i.ProjectName,
+			&i.ProjectSlug,
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.Bound,
+			&i.RepositoryID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListProjectMcpServerRows = `-- name: AdminListProjectMcpServerRows :many
 SELECT
     m.id,
@@ -3393,6 +3511,37 @@ func (q *Queries) AdminLockAssistantAgentNames(ctx context.Context, organization
 	return err
 }
 
+const adminLockPluginRepositoryMigrationConnection = `-- name: AdminLockPluginRepositoryMigrationConnection :one
+SELECT c.project_id
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE c.project_id = $1
+  AND c.installation_id = $2
+  AND c.repo_owner = $3
+  AND c.repo_name = $4
+FOR UPDATE OF c, p
+`
+
+type AdminLockPluginRepositoryMigrationConnectionParams struct {
+	ProjectID      uuid.UUID
+	InstallationID int64
+	RepoOwner      string
+	RepoName       string
+}
+
+// Verify that the destination attested against GitHub is still current and lock it until commit.
+func (q *Queries) AdminLockPluginRepositoryMigrationConnection(ctx context.Context, arg AdminLockPluginRepositoryMigrationConnectionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, adminLockPluginRepositoryMigrationConnection,
+		arg.ProjectID,
+		arg.InstallationID,
+		arg.RepoOwner,
+		arg.RepoName,
+	)
+	var project_id uuid.UUID
+	err := row.Scan(&project_id)
+	return project_id, err
+}
+
 const adminProjectBelongsToOrganization = `-- name: AdminProjectBelongsToOrganization :one
 SELECT EXISTS (
     SELECT 1 FROM projects
@@ -3410,6 +3559,71 @@ func (q *Queries) AdminProjectBelongsToOrganization(ctx context.Context, arg Adm
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const adminRelocatePluginRepositoryBinding = `-- name: AdminRelocatePluginRepositoryBinding :execrows
+UPDATE plugin_repository_bindings
+SET installation_id = $1,
+    repo_owner = $2,
+    repo_name = $3,
+    updated_at = clock_timestamp()
+WHERE project_id = $4::uuid
+  AND repository_id = $5
+`
+
+type AdminRelocatePluginRepositoryBindingParams struct {
+	InstallationID int64
+	RepoOwner      string
+	RepoName       string
+	ProjectID      uuid.UUID
+	RepositoryID   int64
+}
+
+// Record a verified new location for the same repository ID, for example after
+// a rename or a GitHub App reinstallation.
+func (q *Queries) AdminRelocatePluginRepositoryBinding(ctx context.Context, arg AdminRelocatePluginRepositoryBindingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRelocatePluginRepositoryBinding,
+		arg.InstallationID,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.ProjectID,
+		arg.RepositoryID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminRelocatePluginRepositoryConnection = `-- name: AdminRelocatePluginRepositoryConnection :execrows
+UPDATE plugin_github_connections
+SET installation_id = $1,
+    repo_owner = $2,
+    repo_name = $3,
+    updated_at = clock_timestamp()
+WHERE project_id = $4
+`
+
+type AdminRelocatePluginRepositoryConnectionParams struct {
+	InstallationID int64
+	RepoOwner      string
+	RepoName       string
+	ProjectID      uuid.UUID
+}
+
+// Move the connection to the same repository at its verified new location.
+// The repository keeps its contents, so publication state is preserved.
+func (q *Queries) AdminRelocatePluginRepositoryConnection(ctx context.Context, arg AdminRelocatePluginRepositoryConnectionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRelocatePluginRepositoryConnection,
+		arg.InstallationID,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.ProjectID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const adminRemoteSessionStats = `-- name: AdminRemoteSessionStats :many
@@ -3617,6 +3831,44 @@ func (q *Queries) AdminRepointSlackTriggerToAuthClient(ctx context.Context, arg 
 	return i, err
 }
 
+const adminReprovisionPluginRepository = `-- name: AdminReprovisionPluginRepository :execrows
+UPDATE plugin_github_connections
+SET installation_id = $1,
+    repo_owner = $2,
+    repo_name = $3,
+    published_fingerprint = NULL,
+    published_mcp_fingerprints = NULL,
+    published_hooks_version = NULL,
+    published_hooks_config = CASE
+      WHEN published_hooks_config ->> 'published_marketplace_name' <> ''
+      THEN jsonb_build_object('published_marketplace_name', published_hooks_config ->> 'published_marketplace_name')
+      ELSE NULL
+    END
+WHERE project_id = $4
+`
+
+type AdminReprovisionPluginRepositoryParams struct {
+	InstallationID int64
+	RepoOwner      string
+	RepoName       string
+	ProjectID      uuid.UUID
+}
+
+// The install URL and encrypted credential columns stay untouched. Preserve
+// only the frozen marketplace identity, not the prior publication state.
+func (q *Queries) AdminReprovisionPluginRepository(ctx context.Context, arg AdminReprovisionPluginRepositoryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminReprovisionPluginRepository,
+		arg.InstallationID,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.ProjectID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminResolveOrganizationID = `-- name: AdminResolveOrganizationID :one
 SELECT id
 FROM organization_metadata
@@ -3744,6 +3996,29 @@ func (q *Queries) AdminResolveProjectIDBySlugInOrganization(ctx context.Context,
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const adminRetirePluginRepositoryBinding = `-- name: AdminRetirePluginRepositoryBinding :execrows
+UPDATE plugin_repository_bindings
+SET project_id = NULL,
+    updated_at = clock_timestamp()
+WHERE project_id = $1::uuid
+  AND repository_id = $2
+`
+
+type AdminRetirePluginRepositoryBindingParams struct {
+	ProjectID    uuid.UUID
+	RepositoryID int64
+}
+
+// Detach a binding from its project without deleting it. The retired row keeps
+// its repository ID reserved, so no project can claim that repository later.
+func (q *Queries) AdminRetirePluginRepositoryBinding(ctx context.Context, arg AdminRetirePluginRepositoryBindingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRetirePluginRepositoryBinding, arg.ProjectID, arg.RepositoryID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const adminSetOrganizationAdoptionDashboardURL = `-- name: AdminSetOrganizationAdoptionDashboardURL :one

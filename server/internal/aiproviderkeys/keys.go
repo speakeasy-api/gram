@@ -3,12 +3,23 @@
 // signing secrets, customer model provider (BYOK) keys, and provisioned
 // OpenRouter keys.
 //
-// Each row stores two copies of its key: one under the platform key and one
-// under the owning organization's key. Which copies are written and read
-// follows the organization's transition state for the ai-provider-keys use
-// case (package orgencryption). Every reader and writer goes through Keys, and
-// every statement that writes either copy fences on the transition
-// generation.
+// Each row has two columns for its key: one for a copy under the platform key
+// and one for a copy under the owning organization's key. Every reader and
+// writer goes through Keys, and every statement that writes either column
+// fences on the transition generation of the table's use case.
+//
+// Model provider keys and OpenRouter keys belong to the ai-provider-keys use
+// case: which copies are written and read follows the organization's
+// transition state for it (package orgencryption).
+//
+// AI integration keys belong to the ai-integration-keys use case, which is
+// always in org_kms (orgencryption.UseCase.AlwaysOrgKMS). They are written and
+// read only under the organization's key. A copy stored under the platform
+// key before stays in its column, unread: nothing copies, clears or
+// overwrites it, and a key held only there reads as unreadable until it is
+// entered again. When Keys can provision, the first write of such a key
+// creates the organization's key and data key, and concurrent first writes
+// share that work.
 //
 // Every row belongs to one organization, so nothing here is unattributed.
 package aiproviderkeys
@@ -18,9 +29,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
@@ -33,7 +47,7 @@ import (
 // organization-key ciphertext, so it must never change.
 var (
 	AIIntegrationConfigs = orgencryption.CopyColumns{
-		UseCase:        orgencryption.UseCaseAIProviderKeys,
+		UseCase:        orgencryption.UseCaseAIIntegrationKeys,
 		PlatformColumn: "ai_integration_configs.api_key_encrypted",
 		OrgColumn:      "ai_integration_configs.api_key_org_encrypted",
 	}
@@ -101,45 +115,124 @@ func Error(err error, msg string) *oops.ShareableError {
 
 // Keys is the one seam for AI provider and model keys.
 type Keys struct {
-	logger *slog.Logger
-	cipher *orgencryption.Cipher
+	logger      *slog.Logger
+	cipher      *orgencryption.Cipher
+	provisioner Provisioner
+
+	// provisioned holds the organization and use case pairs whose key and
+	// data key this Keys has seen exist. A data key, once created, stays
+	// active: rotation replaces it in the same transaction. So a later write
+	// skips the check. An entry is dropped if a seal still finds no data key.
+	provisioned *sync.Map
+	// flights shares one provisioning call between concurrent first writes
+	// for an organization and use case, so a burst creates at most one key.
+	flights *singleflight.Group
 }
+
+// Provisioner makes sure an organization has its key and a data key for a
+// use case. *orgencryption.Provisioner implements it.
+type Provisioner interface {
+	EnsureUseCase(ctx context.Context, organizationID string, useCase orgencryption.UseCase, actor orgencryption.Actor) error
+}
+
+// provisionTimeout bounds a shared provisioning call, which outlives any one
+// caller's cancellation.
+const provisionTimeout = time.Minute
 
 // New builds Keys over the process's shared cipher.
 func New(logger *slog.Logger, cipher *orgencryption.Cipher) *Keys {
-	return &Keys{logger: logger.With(attr.SlogComponent("aiproviderkeys")), cipher: cipher}
+	return &Keys{logger: logger.With(attr.SlogComponent("aiproviderkeys")), cipher: cipher, provisioner: nil, provisioned: &sync.Map{}, flights: &singleflight.Group{}}
+}
+
+// WithProvisioner returns Keys that create the organization's key and data
+// key, when missing, before storing a key of a use case that is always in
+// org_kms (today AI integration keys) or checking that one can be stored.
+// Without it such a write fails until something else creates them. Model
+// provider and OpenRouter keys never provision: they follow ai-provider-keys
+// transitions.
+func (k *Keys) WithProvisioner(provisioner Provisioner) *Keys {
+	return &Keys{logger: k.logger, cipher: k.cipher, provisioner: provisioner, provisioned: &sync.Map{}, flights: &singleflight.Group{}}
 }
 
 // WithoutOrganizationEncryption builds Keys for a process without
-// organization encryption: organizations in platform_key work, and any other
-// transition state fails closed.
+// organization encryption: model provider and OpenRouter keys of
+// organizations in platform_key work, and any other transition state fails
+// closed. AI integration keys always fail closed, with
+// orgencryption.ErrOrganizationEncryptionUnavailable: they are only ever
+// stored under organization keys.
 func WithoutOrganizationEncryption(logger *slog.Logger, db *pgxpool.Pool, platform *encryption.Client) *Keys {
 	transitions := orgencryption.NewTransitions(logger, db, nil, nil, orgencryption.TransitionsConfig{ClearSettleDelay: 0})
 
 	return New(logger, orgencryption.NewCipher(logger, platform, nil, transitions))
 }
 
-// decide returns the organization's decision, reading transition state
-// through db on a cache miss, or through the process's pool when db is nil.
-func (k *Keys) decide(ctx context.Context, db orgrepo.DBTX, organizationID string) (orgencryption.Decision, error) {
+// decide returns the organization's decision for useCase, reading transition
+// state through db on a cache miss, or through the process's pool when db is
+// nil.
+func (k *Keys) decide(ctx context.Context, db orgrepo.DBTX, organizationID string, useCase orgencryption.UseCase) (orgencryption.Decision, error) {
 	var decision orgencryption.Decision
 	var err error
 	if db == nil {
-		decision, err = k.cipher.Decide(ctx, organizationID, orgencryption.UseCaseAIProviderKeys)
+		decision, err = k.cipher.Decide(ctx, organizationID, useCase)
 	} else {
-		decision, err = k.cipher.DecideIn(ctx, db, organizationID, orgencryption.UseCaseAIProviderKeys)
+		decision, err = k.cipher.DecideIn(ctx, db, organizationID, useCase)
 	}
 	if err != nil {
-		return orgencryption.Decision{}, fmt.Errorf("decide ai provider keys state: %w", err)
+		return orgencryption.Decision{}, fmt.Errorf("decide %s state: %w", useCase, err)
 	}
 
 	return decision, nil
 }
 
+// provision creates the organization's key and its data key for useCase when
+// they are missing, the use case is always in org_kms and Keys can. Once they
+// exist it returns without a database read, so a write inside a caller's
+// transaction takes no second connection. Callers that hold a transaction
+// call RequireUsableFor before they begin it, so creating a key never runs
+// inside one.
+func (k *Keys) provision(ctx context.Context, organizationID string, useCase orgencryption.UseCase) error {
+	if k.provisioner == nil || !useCase.AlwaysOrgKMS() {
+		return nil
+	}
+	key := organizationID + "\x00" + string(useCase)
+	if _, ok := k.provisioned.Load(key); ok {
+		return nil
+	}
+
+	flight := k.flights.DoChan(key, func() (any, error) {
+		// Callers still waiting on the flight get its result even when the
+		// one that started it gives up. provisionTimeout bounds it.
+		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), provisionTimeout)
+		defer cancel()
+
+		if err := k.provisioner.EnsureUseCase(flightCtx, organizationID, useCase, orgencryption.SystemActor()); err != nil {
+			return nil, fmt.Errorf("provision %s key: %w", useCase, err)
+		}
+		k.provisioned.Store(key, struct{}{})
+
+		return nil, nil
+	})
+
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("wait for %s key: %w", useCase, ctx.Err())
+	case result := <-flight:
+		return result.Err
+	}
+}
+
+// forgetProvisioned drops the remembered pair when err shows the data key is
+// missing after all, so the next write checks again.
+func (k *Keys) forgetProvisioned(organizationID string, useCase orgencryption.UseCase, err error) {
+	if errors.Is(err, orgencryption.ErrNotProvisioned) {
+		k.provisioned.Delete(organizationID + "\x00" + string(useCase))
+	}
+}
+
 // Open decrypts the copy the organization's transition state reads. db is
-// whatever the caller already holds, or nil.
+// whatever the caller already holds, or nil. It never creates a key.
 func (k *Keys) Open(ctx context.Context, db orgrepo.DBTX, organizationID string, columns orgencryption.CopyColumns, stored orgencryption.Copies) ([]byte, error) {
-	decision, err := k.decide(ctx, db, organizationID)
+	decision, err := k.decide(ctx, db, organizationID, columns.UseCase)
 	if err != nil {
 		return nil, err
 	}
@@ -152,18 +245,35 @@ func (k *Keys) Open(ctx context.Context, db orgrepo.DBTX, organizationID string,
 	return plaintext, nil
 }
 
-// RequireUsable checks that a key could be sealed for the organization now.
-// Callers run it before an irreversible provider call whose result must then
-// be stored, such as minting an upstream OpenRouter key, and skip the call
-// when it fails.
+// RequireUsable checks that an ai-provider-keys key could be sealed for the
+// organization now. Callers run it before an irreversible provider call whose
+// result must then be stored, such as minting an upstream OpenRouter key, and
+// skip the call when it fails.
 func (k *Keys) RequireUsable(ctx context.Context, db orgrepo.DBTX, organizationID string) error {
-	decision, err := k.decide(ctx, db, organizationID)
+	return k.requireUsable(ctx, db, organizationID, orgencryption.UseCaseAIProviderKeys)
+}
+
+// RequireUsableFor checks that a key for columns could be sealed for the
+// organization now, first creating the organization's key when the columns'
+// use case is always in org_kms and Keys can. Callers that store such a key
+// inside a transaction run it before they begin the transaction.
+func (k *Keys) RequireUsableFor(ctx context.Context, db orgrepo.DBTX, organizationID string, columns orgencryption.CopyColumns) error {
+	if err := k.provision(ctx, organizationID, columns.UseCase); err != nil {
+		return err
+	}
+
+	return k.requireUsable(ctx, db, organizationID, columns.UseCase)
+}
+
+func (k *Keys) requireUsable(ctx context.Context, db orgrepo.DBTX, organizationID string, useCase orgencryption.UseCase) error {
+	decision, err := k.decide(ctx, db, organizationID, useCase)
 	if err != nil {
 		return err
 	}
 
 	if err := k.cipher.RequireUsable(ctx, decision); err != nil {
-		return fmt.Errorf("ai provider keys key: %w", err)
+		k.forgetProvisioned(organizationID, useCase, err)
+		return fmt.Errorf("%s key: %w", useCase, err)
 	}
 
 	return nil
@@ -178,9 +288,14 @@ type Write func(ctx context.Context, copies orgencryption.Copies, generation int
 // seals the same plaintext again and retries; it never asks the caller to
 // repeat whatever produced the key. When write matches no row and the
 // transition did not move, Store returns ErrNotStored. db is whatever the
-// caller already holds, or nil.
+// caller already holds, or nil. For a use case always in org_kms, Store first
+// creates the organization's key when it has none and Keys can.
 func (k *Keys) Store(ctx context.Context, db orgrepo.DBTX, organizationID string, columns orgencryption.CopyColumns, plaintext []byte, write Write) error {
-	decision, err := k.decide(ctx, db, organizationID)
+	if err := k.provision(ctx, organizationID, columns.UseCase); err != nil {
+		return err
+	}
+
+	decision, err := k.decide(ctx, db, organizationID, columns.UseCase)
 	if err != nil {
 		return err
 	}
@@ -194,7 +309,11 @@ func (k *Keys) Store(ctx context.Context, db orgrepo.DBTX, organizationID string
 			continue
 		}
 		if err != nil {
+			k.forgetProvisioned(organizationID, columns.UseCase, err)
 			return fmt.Errorf("seal ai provider key: %w", err)
+		}
+		if columns.UseCase.AlwaysOrgKMS() && (copies.Platform.Valid || !copies.Org.Valid) {
+			return fmt.Errorf("seal ai provider key: %s must store only an organization-key copy", columns.UseCase)
 		}
 
 		landed, err := write(ctx, copies, decision.Generation)
@@ -214,7 +333,7 @@ func (k *Keys) Store(ctx context.Context, db orgrepo.DBTX, organizationID string
 		}
 
 		k.logger.InfoContext(ctx, "ai provider key write fenced by a transition, sealing again",
-			attr.SlogOrganizationID(organizationID), attr.SlogOrgEncryptionUseCase(orgencryption.UseCaseAIProviderKeys))
+			attr.SlogOrganizationID(organizationID), attr.SlogOrgEncryptionUseCase(decision.UseCase))
 		decision = fresh
 	}
 
@@ -230,7 +349,7 @@ func (k *Keys) redecide(ctx context.Context, db orgrepo.DBTX, stale orgencryptio
 		decision, err = k.cipher.RedecideIn(ctx, db, stale)
 	}
 	if err != nil {
-		return orgencryption.Decision{}, fmt.Errorf("decide ai provider keys state again: %w", err)
+		return orgencryption.Decision{}, fmt.Errorf("decide %s state again: %w", stale.UseCase, err)
 	}
 
 	return decision, nil

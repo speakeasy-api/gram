@@ -124,8 +124,13 @@ The `platform-tool-eval` job reports regressions without blocking the merge:
 - When the branch has no `baseline.json`, the gated run takes every case to
   record one and gates nothing.
 
-It needs the `OPENROUTER_TOOL_EVAL_KEY` repository secret, and skips without
-it. A provider outage that errors every case fails the job; re-run it.
+It holds no OpenRouter key. The job exchanges its GitHub OIDC token for an
+OpenRouter token that lasts at most 15 minutes, through the OpenRouter
+workload identity policy whose id is the `OPENROUTER_TOOL_EVAL_POLICY_ID`
+repository variable. The policy matches this repository's `pull_request`
+subject and acts as a dedicated, credit-limited workspace key. The job fails
+when the variable is unset or the run gets no OIDC token. A provider outage
+that errors every case fails the job; re-run it.
 
 ### Updating the baseline
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
-	aiintegrationsrepo "github.com/speakeasy-api/gram/server/internal/aiintegrations/repo"
 	"github.com/speakeasy-api/gram/server/internal/aiproviderkeys"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	modelkeysrepo "github.com/speakeasy-api/gram/server/internal/modelkeys/repo"
@@ -65,10 +65,13 @@ func TestStoreInPlatformKeyWritesOnlyThePlatformCopy(t *testing.T) {
 	ti := newTestInstance(t)
 
 	require.NoError(t, ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), ti.createKey("chat")))
+	require.NoError(t, ti.keys.RequireUsable(t.Context(), nil, ti.orgID))
 
 	stored := ti.stored(t, "chat")
 	require.True(t, stored.Platform.Valid)
 	require.False(t, stored.Org.Valid)
+	require.False(t, ti.hasDataKey(t, orgencryption.UseCaseAIProviderKeys), "model provider and OpenRouter keys never create an organization key")
+	require.False(t, ti.hasDataKey(t, orgencryption.UseCaseAIIntegrationKeys))
 
 	opened, err := ti.keys.Open(t.Context(), nil, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, stored)
 	require.NoError(t, err)
@@ -216,31 +219,6 @@ func TestCopyStoresReportValues(t *testing.T) {
 	// supports it and adding a row that holds neither copy, and returns the
 	// latest updated_at of the rows storing a value.
 	seeds := map[string]func(t *testing.T) time.Time{
-		aiproviderkeys.AIIntegrationConfigs.PlatformColumn: func(t *testing.T) time.Time {
-			t.Helper()
-
-			q := aiintegrationsrepo.New(ti.conn)
-			insert := func(provider string) uuid.UUID {
-				row, err := q.InsertConfig(ctx, aiintegrationsrepo.InsertConfigParams{
-					OrganizationID: ti.orgID, Provider: provider, ProjectID: project.ID,
-					ExternalOrganizationID: none, Enabled: true, BillingMode: none, Settings: nil,
-				})
-				require.NoError(t, err)
-				return row.ID
-			}
-			set := func(id uuid.UUID, platform, org pgtype.Text) time.Time {
-				row, err := q.SetConfigAPIKey(ctx, aiintegrationsrepo.SetConfigAPIKeyParams{PlatformCopy: platform, OrgCopy: org, ID: id, OrganizationID: ti.orgID, DecidedGeneration: 0})
-				require.NoError(t, err)
-				return row.UpdatedAt.Time
-			}
-
-			deleted := set(insert("openai"), conv.ToPGText("platform-copy"), none)
-			require.NoError(t, q.SoftDeleteConfig(ctx, aiintegrationsrepo.SoftDeleteConfigParams{OrganizationID: ti.orgID, Provider: "openai"}))
-			live := set(insert("openai"), none, conv.ToPGText("org-copy"))
-			insert("anthropic")
-
-			return latest(deleted, live)
-		},
 		aiproviderkeys.ModelProviderKeys.PlatformColumn: func(t *testing.T) time.Time {
 			t.Helper()
 
@@ -282,7 +260,9 @@ func TestCopyStoresReportValues(t *testing.T) {
 	}
 
 	emptyOrgID := "org_" + uuid.NewString()
-	for _, store := range aiproviderkeys.CopyStores(ti.conn) {
+	stores := aiproviderkeys.CopyStores(ti.conn)
+	require.Len(t, stores, len(seeds), "AI integration keys have no copy store")
+	for _, store := range stores {
 		column := store.Columns().PlatformColumn
 		seed, ok := seeds[column]
 		require.True(t, ok, "no seed for %s", column)
@@ -307,6 +287,185 @@ func TestCopyStoresReportValues(t *testing.T) {
 		require.Zero(t, empty.Values, column)
 		require.True(t, empty.LastWrittenAt.IsZero(), column)
 	}
+}
+
+func TestAIIntegrationStoreCreatesItsOwnKeyAndWritesOnlyTheOrganizationCopy(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestInstance(t)
+	id := ti.createConfig(t)
+	old := ti.plantConfigPlatformKey(t, id, "sk-old")
+
+	var generations []int64
+	require.NoError(t, ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, []byte("sk-new"), ti.setConfigKey(id, &generations)))
+
+	require.True(t, ti.hasDataKey(t, orgencryption.UseCaseAIIntegrationKeys), "the first write created the organization's key")
+	require.False(t, ti.hasDataKey(t, orgencryption.UseCaseAIProviderKeys), "no data key for model provider or OpenRouter keys")
+
+	stored := ti.configCopies(t, id)
+	require.Equal(t, old.Platform, stored.Platform, "the earlier platform-key copy stays as it was")
+	require.True(t, stored.Org.Valid)
+
+	opened, err := ti.keys.Open(t.Context(), nil, ti.orgID, aiproviderkeys.AIIntegrationConfigs, stored)
+	require.NoError(t, err)
+	require.Equal(t, "sk-new", string(opened))
+}
+
+func TestAIIntegrationKeyHeldOnlyUnderThePlatformKeyIsUnreadable(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestInstance(t)
+	stored := ti.plantConfigPlatformKey(t, ti.createConfig(t), "sk-old")
+
+	_, err := ti.keys.Open(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, stored)
+	require.ErrorIs(t, err, orgencryption.ErrUnreadable)
+	require.True(t, aiproviderkeys.IsUnreadable(err), "%v", err)
+	require.False(t, ti.hasDataKey(t, orgencryption.UseCaseAIIntegrationKeys), "a read never creates a key")
+}
+
+func TestAIIntegrationKeysIgnoreAIProviderKeysTransitions(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestInstance(t)
+	ti.enroll(t)
+	inference := ti.insertConfig(t, "anthropic_inference")
+
+	var generations []int64
+	writes := map[uuid.UUID]aiproviderkeys.Write{}
+	apiKey := ti.createConfig(t)
+	writes[apiKey] = ti.setConfigKey(apiKey, &generations)
+	writes[inference.ID] = ti.updateInferenceConfig(inference, &generations)
+
+	for id, write := range writes {
+		generations = nil
+		require.NoError(t, ti.keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, []byte("sk-new"), write))
+		require.Equal(t, []int64{0}, generations, "fenced on the ai-integration-keys generation, not ai-provider-keys")
+
+		stored := ti.configCopies(t, id)
+		require.False(t, stored.Platform.Valid, "no platform-key copy, even while ai-provider-keys is in dual_write")
+		require.True(t, stored.Org.Valid)
+	}
+}
+
+// fakeProvisioner reports success without creating anything, as a check
+// against a data key that is later found missing would.
+type fakeProvisioner struct {
+	calls atomic.Int32
+}
+
+func (p *fakeProvisioner) EnsureUseCase(context.Context, string, orgencryption.UseCase, orgencryption.Actor) error {
+	p.calls.Add(1)
+	return nil
+}
+
+func TestAMissingDataKeyIsCheckedAgainOnTheNextWrite(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestInstance(t)
+	provisioner := &fakeProvisioner{calls: atomic.Int32{}}
+	keys := aiproviderkeys.New(testenv.NewLogger(t), ti.cipher).WithProvisioner(provisioner)
+	id := ti.createConfig(t)
+
+	require.ErrorIs(t, keys.RequireUsableFor(t.Context(), nil, ti.orgID, aiproviderkeys.AIIntegrationConfigs), orgencryption.ErrNotProvisioned)
+	require.Equal(t, int32(1), provisioner.calls.Load())
+
+	var generations []int64
+	err := keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, []byte("sk-new"), ti.setConfigKey(id, &generations))
+	require.ErrorIs(t, err, orgencryption.ErrNotProvisioned)
+	require.Equal(t, int32(2), provisioner.calls.Load(), "a check that found no data key is not remembered")
+	require.Empty(t, generations)
+
+	require.NoError(t, ti.fixture.Provisioner.EnsureUseCase(t.Context(), ti.orgID, orgencryption.UseCaseAIIntegrationKeys, orgencryption.SystemActor()))
+	require.NoError(t, keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, []byte("sk-new"), ti.setConfigKey(id, &generations)))
+	require.NoError(t, keys.RequireUsableFor(t.Context(), nil, ti.orgID, aiproviderkeys.AIIntegrationConfigs))
+	require.Equal(t, int32(3), provisioner.calls.Load(), "a check that found the data key is remembered")
+}
+
+func TestWithoutOrganizationEncryptionFailsClosedForAIIntegrationKeys(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestInstance(t)
+	id := ti.createConfig(t)
+	planted := ti.plantConfigPlatformKey(t, id, "sk-old")
+	keys := aiproviderkeys.WithoutOrganizationEncryption(testenv.NewLogger(t), ti.conn, ti.platform)
+
+	_, err := keys.Open(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, planted)
+	require.ErrorIs(t, err, orgencryption.ErrOrganizationEncryptionUnavailable)
+	require.ErrorIs(t, keys.RequireUsableFor(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs), orgencryption.ErrOrganizationEncryptionUnavailable)
+	var generations []int64
+	err = keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, []byte("sk-new"), ti.setConfigKey(id, &generations))
+	require.ErrorIs(t, err, orgencryption.ErrOrganizationEncryptionUnavailable)
+	require.Empty(t, generations, "nothing is written")
+	require.Equal(t, planted, ti.configCopies(t, id))
+
+	require.NoError(t, keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), ti.createKey("chat")), "OpenRouter keys still work in platform_key")
+	require.True(t, ti.stored(t, "chat").Platform.Valid)
+}
+
+func TestAIIntegrationStoreWithoutAProvisionerNeedsAnExistingKey(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestInstance(t)
+	id := ti.createConfig(t)
+	keys := aiproviderkeys.New(testenv.NewLogger(t), ti.cipher)
+
+	var generations []int64
+	err := keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, []byte("sk-new"), ti.setConfigKey(id, &generations))
+	require.ErrorIs(t, err, orgencryption.ErrNotProvisioned)
+	require.Empty(t, generations, "nothing is written")
+
+	require.NoError(t, ti.fixture.Provisioner.EnsureUseCase(t.Context(), ti.orgID, orgencryption.UseCaseAIIntegrationKeys, orgencryption.SystemActor()))
+	require.NoError(t, keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, []byte("sk-new"), ti.setConfigKey(id, &generations)))
+	require.True(t, ti.configCopies(t, id).Org.Valid)
+}
+
+// countingProvisioner counts provisioning calls and holds each one until
+// release is closed, so concurrent callers overlap.
+type countingProvisioner struct {
+	inner   aiproviderkeys.Provisioner
+	calls   atomic.Int32
+	release chan struct{}
+}
+
+func (p *countingProvisioner) EnsureUseCase(ctx context.Context, organizationID string, useCase orgencryption.UseCase, actor orgencryption.Actor) error {
+	p.calls.Add(1)
+	select {
+	case <-p.release:
+	case <-ctx.Done():
+		return fmt.Errorf("wait for release: %w", ctx.Err())
+	}
+	if err := p.inner.EnsureUseCase(ctx, organizationID, useCase, actor); err != nil {
+		return fmt.Errorf("ensure use case: %w", err)
+	}
+	return nil
+}
+
+func TestConcurrentFirstAIIntegrationWritesCreateTheKeyOnce(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestInstance(t)
+	provisioner := &countingProvisioner{inner: ti.fixture.Provisioner, calls: atomic.Int32{}, release: make(chan struct{})}
+	keys := aiproviderkeys.New(testenv.NewLogger(t), ti.cipher).WithProvisioner(provisioner)
+
+	const writers = 8
+	errs := make(chan error, writers)
+	for range writers {
+		go func() {
+			errs <- keys.RequireUsableFor(t.Context(), nil, ti.orgID, aiproviderkeys.AIIntegrationConfigs)
+		}()
+	}
+	require.Eventually(t, func() bool { return provisioner.calls.Load() > 0 }, 5*time.Second, time.Millisecond)
+	close(provisioner.release)
+	for range writers {
+		require.NoError(t, <-errs)
+	}
+	require.Equal(t, int32(1), provisioner.calls.Load(), "concurrent first writes share one creation")
+
+	var generations []int64
+	require.NoError(t, keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.AIIntegrationConfigs, []byte("sk-new"), ti.setConfigKey(ti.createConfig(t), &generations)))
+	require.NoError(t, keys.Store(t.Context(), ti.conn, ti.orgID, aiproviderkeys.OpenRouterAPIKeys, []byte("sk-or-key"), ti.createKey("chat")))
+	require.NoError(t, keys.RequireUsable(t.Context(), nil, ti.orgID))
+	require.Equal(t, int32(1), provisioner.calls.Load(), "later writes do not check again, and other keys never provision")
 }
 
 func findOrganization(organizations []orgencryption.OrganizationValues, organizationID string) (orgencryption.OrganizationValues, bool) {

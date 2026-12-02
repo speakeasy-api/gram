@@ -43,10 +43,11 @@ const pluginRepublishSignalSkippedNote = "This repeats a republish that was alre
 const pluginAlreadyCurrentNote = "The plugin's published package already matches its current inputs, and no plugin whose auto sync is off has changes waiting, so no publish was requested. Installed clients are not inspected."
 
 var (
-	ErrPluginRepublishInvalid       = errors.New("invalid platform mcp plugin republish")
-	ErrPluginRepublishUnavailable   = errors.New("platform mcp plugin republish unavailable")
-	ErrPluginRepublishNotConfigured = errors.New("platform mcp plugin publishing not configured")
-	ErrPluginRepublishConflict      = errors.New("platform mcp plugin republish conflict")
+	ErrPluginRepublishInvalid                  = errors.New("invalid platform mcp plugin republish")
+	ErrPluginRepublishUnavailable              = errors.New("platform mcp plugin republish unavailable")
+	ErrPluginRepublishNotConfigured            = errors.New("platform mcp plugin publishing not configured")
+	ErrPluginRepublishConflict                 = errors.New("platform mcp plugin republish conflict")
+	ErrPluginRepublishBindingMigrationRequired = errors.New("platform mcp plugin repository binding migration required")
 )
 
 // PluginRepublishError is a bounded refusal from republish_plugin.
@@ -154,7 +155,7 @@ func (s *PluginsService) RepublishPlugin(ctx context.Context, principal Principa
 	if !input.Confirmed {
 		return RepublishPluginOutput{}, &PluginRepublishError{
 			Code:         "confirmation_required",
-			Message:      "Tell the user that this republishes every plugin in the project, not only the one named, including any changes waiting on plugins whose auto sync is off, ask them to explicitly confirm it, then call this tool again with confirmed: true.",
+			Message:      "Tell the user that this republishes every plugin in the project, not only the one named, including any changes waiting on plugins whose auto sync is off, ask them to explicitly confirm it, then call this tool again with the same inputs and idempotency_key, changing only confirmed to true.",
 			DashboardURL: "",
 			Cause:        ErrPluginRepublishInvalid,
 		}
@@ -173,6 +174,13 @@ func (s *PluginsService) RepublishPlugin(ctx context.Context, principal Principa
 	if err != nil {
 		return RepublishPluginOutput{}, err
 	}
+	// A legacy connection cannot publish until staff verifies and binds its
+	// repository. An existing receipt can still answer without side effects.
+	destination, err := pluginsrepo.New(s.db).GetPluginPublishDestination(ctx, project.ID)
+	migrationRequired := err == nil && !destination.Bound
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return RepublishPluginOutput{}, pluginRepublishUnavailable(fmt.Errorf("check plugin repository binding: %w", err))
+	}
 	payload, err := json.Marshal(normalizedRepublishPlugin{ProjectID: project.ID.String(), PluginID: target.ID.String()})
 	if err != nil {
 		return RepublishPluginOutput{}, pluginRepublishInvalid("The republish request could not be normalized.")
@@ -186,7 +194,18 @@ func (s *PluginsService) RepublishPlugin(ctx context.Context, principal Principa
 	charge := func(ctx context.Context) error {
 		return s.republishBudget.AllowConnectionOrOrganization(ctx, principal)
 	}
-	receipt, err := executeChargedMutationReceipt(ctx, charge, mutationReceiptExecution[pluginRepublishReceipt]{
+	chargeNew := func(ctx context.Context) error {
+		if migrationRequired {
+			return &PluginRepublishError{
+				Code:         "binding_migration_required",
+				Message:      "This project's existing plugin repository has no verified binding. Ask Speakeasy staff to migrate the repository binding, then retry after they confirm the migration. Nothing was requested.",
+				DashboardURL: "",
+				Cause:        ErrPluginRepublishBindingMigrationRequired,
+			}
+		}
+		return charge(ctx)
+	}
+	receipt, err := executeChargedMutationReceipt(ctx, chargeNew, mutationReceiptExecution[pluginRepublishReceipt]{
 		DB: s.db, Now: s.now, Principal: principal, Project: project, Operation: operationRepublishPlugin,
 		IdempotencyKey: input.IdempotencyKey, InputHash: hex.EncodeToString(digest[:]), Label: "plugin republish",
 		Invalid: func(error) error { return pluginRepublishInvalid("The republish request is invalid.") },
@@ -257,7 +276,9 @@ func (s *PluginsService) RepublishPlugin(ctx context.Context, principal Principa
 		note = pluginAlreadyCurrentNote
 	}
 	if stored.Outcome == PluginRepublishEnqueued && stored.Publication != string(plugindelivery.ProjectPublicationEnqueued) {
-		if err := chargeRerun(ctx, receipt, charge); err != nil {
+		if migrationRequired {
+			note = "This repeats a republish that was already requested. The publish was not signalled again because the repository binding needs migration. Ask Speakeasy staff to migrate the repository binding."
+		} else if err := chargeRerun(ctx, receipt, charge); err != nil {
 			skippedRerun(ctx, s.metadataLogger, err)
 			note = pluginRepublishSignalSkippedNote
 		} else if s.publisher != nil {
