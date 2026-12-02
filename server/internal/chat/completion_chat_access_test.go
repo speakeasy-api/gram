@@ -141,6 +141,26 @@ func TestHandleCompletion_EndUserCannotWriteToAnotherEndUsersChat(t *testing.T) 
 	require.Empty(t, e.publishedText(t, victim))
 }
 
+// An end user's token also carries the user id of the key's creator. That id
+// must not let the end user write to the creator's own dashboard chat.
+func TestHandleCompletion_EndUserCannotWriteToKeyCreatorsChat(t *testing.T) {
+	t.Parallel()
+	e := newCompletionEndpoint(t)
+	ti := e.ti
+
+	creatorChat := seedChat(t, t.Context(), ti, "embed-key-creator", "", "Key creator's chat")
+	seedNMessages(t, t.Context(), ti, creatorChat, 2)
+
+	alice := e.endUserToken(t, ti.orgID, ti.projectID, ti.projectSlug, "alice")
+	for _, skipCapture := range []bool{true, false} {
+		_, err := e.complete(t, alice, ti.projectSlug, creatorChat, skipCapture)
+		requireOopsCode(t, err, oops.CodeUnauthorized)
+	}
+
+	e.model.AssertNotCalled(t, "GetCompletionStream", mock.Anything, mock.Anything)
+	require.Empty(t, e.publishedText(t, creatorChat))
+}
+
 // A caller in another organization names a chat it cannot see and asks for
 // the turn not to be stored, which skips the chat upsert and its project
 // check. The reply must still not reach the chat's turn stream, which is keyed
@@ -314,4 +334,28 @@ func TestCompletionChat_AgentContinuesOnlyItsOwnSession(t *testing.T) {
 	require.NoError(t, ti.service.TestingAuthorizeCompletionChat(agentCtx, ownSession))
 	require.Error(t, ti.service.TestingAuthorizeCompletionChat(agentCtx, otherSession))
 	require.Error(t, ti.service.TestingAuthorizeCompletionChat(agentCtx, memberSession))
+}
+
+// A support session holds every grant, chat:write included. Outside the demo
+// organization it still cannot add turns to an existing transcript, as it
+// cannot read one. A new chat id is not a transcript yet.
+func TestCompletionChat_SupportSessionCannotWriteToExistingChat(t *testing.T) {
+	t.Parallel()
+	ti := newTestChatService(t)
+	ctx := initSessionCtx(t, ti)
+	existing := seedChat(t, ctx, ti, "a-member", "", "customer session")
+
+	supportCtx := grantOrgAdminWithChatWrite(t, ctx)
+	require.NoError(t, ti.service.TestingAuthorizeCompletionChat(supportCtx, existing))
+
+	authCtx, ok := contextvalues.GetAuthContext(supportCtx)
+	require.True(t, ok)
+	support := *authCtx
+	support.IsAdmin = true
+	support.SupportOrganizationID = support.ActiveOrganizationID
+	supportCtx = contextvalues.WithValidatedSupportSession(contextvalues.SetAuthContext(supportCtx, &support), &support)
+	require.True(t, contextvalues.IsSupportSession(supportCtx))
+
+	requireOopsCode(t, ti.service.TestingAuthorizeCompletionChat(supportCtx, existing), oops.CodeForbidden)
+	require.NoError(t, ti.service.TestingAuthorizeCompletionChat(supportCtx, uuid.New()))
 }

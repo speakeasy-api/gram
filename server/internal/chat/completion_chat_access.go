@@ -3,11 +3,13 @@ package chat
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/speakeasy-api/gram/server/internal/auth/assistanttokens"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -49,6 +51,14 @@ func (s *Service) authorizeCompletionChat(ctx context.Context, authCtx *contextv
 	// per-chat endpoint.
 	if target.ProjectID != *authCtx.ProjectID {
 		return oops.E(oops.CodeNotFound, nil, "chat not found")
+	}
+
+	// Impersonation bypasses RBAC, so a support session holds chat:write on
+	// every chat. The sensitive-content policy that keeps it out of existing
+	// transcripts on read keeps it out of them on write too, with the same
+	// demo organization exception.
+	if err := authz.CheckSensitiveContentAccess(ctx); err != nil {
+		return fmt.Errorf("authorize completion chat: %w", err)
 	}
 
 	// An agent continuing the session it drives is that session's author. The
