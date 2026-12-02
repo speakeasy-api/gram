@@ -1172,7 +1172,7 @@ describe("AddCredentialSheet", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Remove write from selection" }),
       );
-      expect(screen.queryByText("Check the scopes")).toBeNull();
+      expect(screen.queryByText(/Check the scopes/)).toBeNull();
       expect(screen.getByText(/no secret is copied/)).toBeTruthy();
 
       add();
@@ -1216,7 +1216,7 @@ describe("AddCredentialSheet", () => {
         const header = clientSettings();
         expect(header.getAttribute("aria-expanded")).toBe("false");
         expect(clientSettingsText()).toContain(
-          "Copied from Linear: client ID linear-app, stored secret, client_secret_post, audience https://api.linear.app",
+          "Copied from Linear: client ID linear-app, stored secret, secret in request body, audience https://api.linear.app",
         );
         expect(screen.queryByPlaceholderText("client_abc123")).toBeNull();
         expect(
@@ -1237,7 +1237,7 @@ describe("AddCredentialSheet", () => {
         expect(screen.getByText("https://example.test/callback")).toBeTruthy();
         expect(screen.getByPlaceholderText("client_abc123")).toBeTruthy();
         expect(screen.getByText("Client secret")).toBeTruthy();
-        expect(screen.getByText("Token Endpoint Auth Method")).toBeTruthy();
+        expect(screen.getByText("Token endpoint auth method")).toBeTruthy();
         expect(
           (
             screen.getByPlaceholderText(
@@ -1262,7 +1262,7 @@ describe("AddCredentialSheet", () => {
         expandClientSettings();
         expect(clientSettings().getAttribute("aria-expanded")).toBe("false");
         expect(clientSettingsText()).toContain(
-          "client ID another-app, new secret entered, client_secret_post",
+          "client ID another-app, new secret entered, secret in request body",
         );
 
         add();

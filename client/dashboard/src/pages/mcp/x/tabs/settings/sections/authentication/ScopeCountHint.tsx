@@ -6,6 +6,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useRef, useState } from "react";
 import { HOVER_HINT_CLASS } from "./ClientIdHint";
+import { HINT_BELOW, type HintPlacement, placeHint } from "./hintPlacement";
 import { scopeCountLabel, scopeListLayout } from "./startingSignInRow";
 
 const NO_SCOPES_MEANING =
@@ -29,24 +30,23 @@ export function ScopeCountHint({
       ? `${count}. ${NO_SCOPES_MEANING}`
       : `${count}: ${layout.labels.join(", ")}`;
   const trigger = useRef<HTMLSpanElement>(null);
-  const [placement, setPlacement] = useState<{
-    side: "top" | "bottom";
-    offset: number;
-  }>({ side: "bottom", offset: 4 });
-  // Below the count where it fits. Above, it clears the whole row, so the
-  // list never covers the row's name.
+  const [placement, setPlacement] = useState<HintPlacement>(HINT_BELOW);
   const place = (open: boolean) => {
-    const el = trigger.current;
-    if (!open || !el) return;
-    const box = el.getBoundingClientRect();
-    const height =
-      scopes.length === 0 ? 40 : 18 + layout.rows * 20 + (layout.more ? 24 : 0);
-    if (window.innerHeight - box.bottom - 16 >= height) {
-      setPlacement({ side: "bottom", offset: 4 });
-      return;
-    }
-    const row = el.closest('[role="option"]')?.getBoundingClientRect();
-    setPlacement({ side: "top", offset: (row ? box.top - row.top : 0) + 4 });
+    if (!open || !trigger.current) return;
+    const longest = Math.max(0, ...layout.shown.map((label) => label.length));
+    setPlacement(
+      placeHint(trigger.current, {
+        // Monospace 12px is about 7.2px a character.
+        width:
+          scopes.length === 0
+            ? 320
+            : layout.columns * longest * 7.2 + (layout.columns - 1) * 24 + 26,
+        height:
+          scopes.length === 0
+            ? 40
+            : 18 + layout.rows * 20 + (layout.more ? 24 : 0),
+      }),
+    );
   };
   return (
     <>
@@ -66,8 +66,10 @@ export function ScopeCountHint({
         </TooltipTrigger>
         <TooltipContent
           side={placement.side}
-          sideOffset={placement.offset}
+          sideOffset={placement.sideOffset}
+          alignOffset={placement.alignOffset}
           align="start"
+          collisionPadding={16}
           className="w-max max-w-[calc(100vw-2rem)] px-3 py-2"
         >
           {scopes.length === 0 ? (

@@ -14,6 +14,7 @@ export function ScopeMultiSelect({
   onValueChange,
   placeholder,
   disabled,
+  maxCount = SCOPE_BADGE_LIMIT,
 }: {
   id: string;
   labelId: string;
@@ -22,6 +23,8 @@ export function ScopeMultiSelect({
   onValueChange: (values: string[]) => void;
   placeholder: string;
   disabled: boolean;
+  /** Chips shown before the rest collapse to "+ N more". */
+  maxCount?: number;
 }): JSX.Element {
   // Typed scopes join the list so the menu shows every selection. URL scopes
   // under a shared base are labeled by what follows it; the value stays whole.
@@ -41,7 +44,8 @@ export function ScopeMultiSelect({
       emptyIndicator="Type a scope to add it."
       // Scopes are case-sensitive, so the badge must not uppercase them.
       badgeClassName="normal-case tracking-normal"
-      maxCount={SCOPE_BADGE_LIMIT}
+      maxCount={maxCount}
+      overflowAsText
       disabled={disabled}
       creatable
       caseSensitiveCreate

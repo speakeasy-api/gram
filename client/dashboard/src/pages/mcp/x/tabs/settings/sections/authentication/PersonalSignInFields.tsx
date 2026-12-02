@@ -136,11 +136,14 @@ export function PersonalSignInFields({
             ),
             keywords: [...row.keywords, choice.description],
             icon: (
-              <IssuerLogo
-                logoAssetId={choice.issuer?.logoAssetId}
-                name={choice.label}
-                size="sm"
-              />
+              // On the name's line, not centred on the three-line row.
+              <span className="mt-0.5 self-start">
+                <IssuerLogo
+                  logoAssetId={choice.issuer?.logoAssetId}
+                  name={choice.label}
+                  size="sm"
+                />
+              </span>
             ),
           };
         })}
@@ -149,11 +152,11 @@ export function PersonalSignInFields({
         filter={matchesEveryWord}
         searchPlaceholder="Search sign-ins…"
         emptyMessage="No sign-ins match."
-        className="w-full justify-between"
-        contentClassName="w-[min(500px,calc(100vw-2rem))]"
+        className="w-full justify-between px-4 font-sans font-light tracking-normal"
+        contentClassName="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)]"
       >
         {picked && pickedRow ? (
-          // Only the name gives way; "Used on" is on hover.
+          // The client ID gives way first, then the name; "Used on" is on hover.
           <span
             className="flex min-w-0 items-center gap-2"
             title={
@@ -171,11 +174,17 @@ export function PersonalSignInFields({
             <ClientIdHint
               shown={pickedRow.shortClientId}
               full={pickedRow.clientId}
-              className="text-muted-foreground shrink-0 text-xs font-normal"
+              className="text-muted-foreground min-w-[7ch] shrink-[999] text-xs"
             />
+            <span
+              aria-hidden="true"
+              className="text-muted-foreground shrink-0 text-xs"
+            >
+              ·
+            </span>
             <ScopeCountHint
               scopes={pickedRow.scopes}
-              className="text-muted-foreground shrink-0 text-xs font-normal"
+              className="text-muted-foreground mr-2 shrink-0 text-xs"
             />
           </span>
         ) : (
@@ -213,33 +222,35 @@ export function PersonalSignInFields({
           audience: f.audience,
         })
       : null;
+  const copiedNoteShown =
+    !!pickedRow &&
+    copiedScopes.length > 0 &&
+    copiedScopes.join("\n") === f.scope.join("\n");
   const scopesField = (
     <ScopesField
+      showEverySelected={copiedNoteShown}
       value={f.scope}
       onValueChange={f.setScope}
       options={[...f.scopeOptions, ...copiedScopes]}
       note={
-        pickedRow &&
-        copiedScopes.length > 0 &&
-        copiedScopes.join("\n") === f.scope.join("\n") ? (
-          // Light body: Diatype ships 300 and 400 only, so "medium" reads as 400.
-          <div
-            role="alert"
-            className="bg-muted/50 flex items-start gap-2.5 px-3.5 py-3 text-sm font-light"
-          >
+        copiedNoteShown && pickedRow ? (
+          <p role="alert" className="flex items-start gap-1.5 text-sm">
             <Info
               aria-hidden="true"
-              className="text-default-information mt-0.5 size-4 shrink-0"
+              className="text-default-information mt-[3px] size-3.5 shrink-0"
             />
-            <div className="min-w-0 space-y-0.5">
-              <p className="font-medium">Check the scopes</p>
-              <p className="break-words">
-                Copied from{" "}
-                <span className="font-medium">{pickedRow.title}</span>. Remove
-                any this server does not need and add any it does.
-              </p>
-            </div>
-          </div>
+            {/* Diatype ships 300 and 400: the lead and name at 400 stand out. */}
+            <span className="text-muted-foreground min-w-0 font-light break-words">
+              <span className="text-foreground font-normal">
+                Check the scopes.
+              </span>{" "}
+              Copied from{" "}
+              <span className="text-foreground font-normal">
+                {pickedRow.title}
+              </span>
+              . Remove any this server does not need and add any it does.
+            </span>
+          </p>
         ) : undefined
       }
     />
@@ -248,7 +259,7 @@ export function PersonalSignInFields({
     <AudienceField value={f.audience} onValueChange={f.setAudience} />
   );
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <RadioRows
         label="Sign-in (required)"
         wrapDescriptions
@@ -271,7 +282,7 @@ export function PersonalSignInFields({
       />
 
       {f.source === "existing" ? (
-        <div className="space-y-4">
+        <div className="space-y-6">
           <div className="space-y-2">
             <Label htmlFor="credential-starting-sign-in">
               Copy from (required)
@@ -321,35 +332,34 @@ export function PersonalSignInFields({
                       }),
                     );
                 }}
-                className="border-t pt-4"
               >
                 <div ref={clientSettingsRef}>
-                  <CollapsibleTrigger className="hover:bg-muted/50 flex w-full items-start gap-2 py-1 text-left [&[data-state=open]>svg]:rotate-90">
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="text-muted-foreground mt-0.5 size-4 shrink-0 transition-transform"
-                    />
+                  <CollapsibleTrigger className="focus-visible:ring-ring flex w-full items-start justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none [&[data-state=open]>svg]:rotate-90">
                     <span className="min-w-0">
                       <span className="block text-sm font-medium">
                         Client settings
                       </span>
                       {summary ? (
-                        <span className="text-muted-foreground block text-sm break-words">
+                        <span className="text-muted-foreground mt-0.5 block text-xs leading-4 break-words">
                           {summary.lead}
                           {summary.clientId !== null ? (
                             <ClientIdHint
                               shown={summary.clientId}
                               full={f.clientId.trim()}
-                              className="align-bottom text-xs"
+                              className="align-bottom"
                             />
                           ) : null}
                           {summary.rest}
                         </span>
                       ) : null}
                     </span>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="text-muted-foreground mt-0.5 size-4 shrink-0 transition-transform motion-reduce:transition-none"
+                    />
                   </CollapsibleTrigger>
                 </div>
-                <CollapsibleContent className="space-y-4 pt-4">
+                <CollapsibleContent className="space-y-6 pt-6">
                   <StartingClientFields
                     starting={f.starting}
                     clientId={f.clientId}
@@ -359,14 +369,14 @@ export function PersonalSignInFields({
                     onClientSecretChange={f.setClientSecret}
                     onTokenEndpointAuthMethodChange={f.setAuthMethod}
                   />
-                  <div className="border-t pt-6">{audienceField}</div>
+                  {audienceField}
                 </CollapsibleContent>
               </Collapsible>
             </>
           ) : null}
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-6">
           <AuthorizationServerSelect
             excludedIssuerIds={NO_EXCLUDED_ISSUERS}
             selectedIssuerId={f.issuerId}
@@ -414,7 +424,7 @@ export function PersonalSignInFields({
                   {TUNNELED_DCR_PERMISSION_MESSAGE}
                 </Text>
               ) : null}
-              <div className="space-y-4 border-t pt-6">
+              <div className="space-y-6 border-t pt-6">
                 {scopesField}
                 {audienceField}
               </div>

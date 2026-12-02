@@ -218,13 +218,25 @@ export function clientSettingsSummary({
     const rest = `new hosted client ID${tail}`;
     return { lead, clientId: null, rest, text: lead + rest };
   }
+  // Plain words for the auth method; a method that sends no secret drops the
+  // secret part, and the default with the stored secret says nothing more.
   const secret = secretEntered
     ? "new secret entered"
     : sameRegistration
       ? "stored secret"
       : "no secret";
+  const parts =
+    authMethod === "none"
+      ? ["no client secret"]
+      : authMethod === "private_key_jwt"
+        ? ["signed key"]
+        : authMethod === "client_secret_post"
+          ? [secret, "secret in request body"]
+          : secret === "stored secret"
+            ? [secret]
+            : [secret, "secret in auth header"];
   const shortId = startOfClientId(clientId.trim());
-  const rest = `, ${secret}, ${authMethod || "client_secret_basic (default)"}${tail}`;
+  const rest = `, ${parts.join(", ")}${tail}`;
   return {
     lead: `${lead}client ID `,
     clientId: shortId,

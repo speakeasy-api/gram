@@ -328,6 +328,13 @@ interface MultiSelectProps
    * Optional, defaults to false.
    */
   caseSensitiveCreate?: boolean;
+
+  /**
+   * If true, the "+ N more" overflow reads as plain muted text that opens the
+   * list, with no badge border and no button to remove the hidden values.
+   * Optional, defaults to false.
+   */
+  overflowAsText?: boolean;
 }
 
 /**
@@ -443,6 +450,7 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
       closeOnSelect = false,
       creatable = false,
       caseSensitiveCreate = false,
+      overflowAsText = false,
       ...props
     },
     ref,
@@ -1177,76 +1185,91 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
                         );
                       })
                       .filter(Boolean)}
-                    {visibleSelectedValues.length >
-                      responsiveSettings.maxCount && (
-                      <Badge
-                        className={cn(
-                          "text-foreground border-foreground/1 bg-transparent hover:bg-transparent",
-                          getBadgeAnimationClass(),
-                          multiSelectVariants({ variant }),
-                          responsiveSettings.compactMode &&
-                            "px-1.5 py-0.5 text-xs",
-                          singleLine && "shrink-0 whitespace-nowrap",
-                          "pointer-events-none",
-                          badgeClassName,
-                        )}
-                        style={{
-                          animationDuration: `${
-                            animationConfig?.duration || animation
-                          }s`,
-                          animationDelay: `${animationConfig?.delay || 0}s`,
-                        }}
-                      >
-                        {`+ ${
-                          visibleSelectedValues.length -
-                          responsiveSettings.maxCount
-                        } more`}
-                        <button
-                          type="button"
-                          disabled={disabled}
-                          aria-label={`Remove ${
+                    {overflowAsText &&
+                      visibleSelectedValues.length >
+                        responsiveSettings.maxCount && (
+                        <span className="text-muted-foreground pointer-events-none m-1 px-1 text-sm whitespace-nowrap">
+                          {`+ ${
                             visibleSelectedValues.length -
                             responsiveSettings.maxCount
-                          } extra selected options`}
-                          className="pointer-events-auto ml-2 flex shrink-0 disabled:cursor-not-allowed"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            clearExtraOptions();
+                          } more`}
+                        </span>
+                      )}
+                    {!overflowAsText &&
+                      visibleSelectedValues.length >
+                        responsiveSettings.maxCount && (
+                        <Badge
+                          className={cn(
+                            "text-foreground border-foreground/1 bg-transparent hover:bg-transparent",
+                            getBadgeAnimationClass(),
+                            multiSelectVariants({ variant }),
+                            responsiveSettings.compactMode &&
+                              "px-1.5 py-0.5 text-xs",
+                            singleLine && "shrink-0 whitespace-nowrap",
+                            "pointer-events-none",
+                            badgeClassName,
+                          )}
+                          style={{
+                            animationDuration: `${
+                              animationConfig?.duration || animation
+                            }s`,
+                            animationDelay: `${animationConfig?.delay || 0}s`,
                           }}
-                          onKeyDown={stopNestedActionKeyDown}
                         >
-                          <XIcon
-                            className={cn(
-                              "h-4 w-4 cursor-pointer",
-                              responsiveSettings.compactMode && "ml-1 h-3 w-3",
-                            )}
-                          />
-                        </button>
-                      </Badge>
-                    )}
+                          {`+ ${
+                            visibleSelectedValues.length -
+                            responsiveSettings.maxCount
+                          } more`}
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            aria-label={`Remove ${
+                              visibleSelectedValues.length -
+                              responsiveSettings.maxCount
+                            } extra selected options`}
+                            className="pointer-events-auto ml-2 flex shrink-0 disabled:cursor-not-allowed"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              clearExtraOptions();
+                            }}
+                            onKeyDown={stopNestedActionKeyDown}
+                          >
+                            <XIcon
+                              className={cn(
+                                "h-4 w-4 cursor-pointer",
+                                responsiveSettings.compactMode &&
+                                  "ml-1 h-3 w-3",
+                              )}
+                            />
+                          </button>
+                        </Badge>
+                      )}
                   </div>
-                  <div className="flex shrink-0 items-center justify-between">
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleClear();
-                      }}
-                      onKeyDown={stopNestedActionKeyDown}
-                      aria-label={`Clear all ${selectedValues.length} selected options`}
-                      className="text-muted-foreground hover:text-foreground focus:ring-ring pointer-events-auto mx-2 flex h-4 w-4 cursor-pointer items-center justify-center focus:ring-2 focus:ring-offset-1 focus:outline-none"
-                    >
-                      <XIcon className="h-4 w-4" />
-                    </button>
-                    <Separator
-                      orientation="vertical"
-                      className="flex h-full min-h-6"
-                    />
-                    <ChevronDown
-                      className="text-muted-foreground mx-2 h-4 cursor-pointer"
-                      aria-hidden="true"
-                    />
+                  {/* Level with the first row of badges, at any height. */}
+                  <div className="flex shrink-0 self-stretch">
+                    <div className="flex h-full max-h-[34px] items-center justify-between">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleClear();
+                        }}
+                        onKeyDown={stopNestedActionKeyDown}
+                        aria-label={`Clear all ${selectedValues.length} selected options`}
+                        className="text-muted-foreground hover:text-foreground focus:ring-ring pointer-events-auto mx-2 flex h-4 w-4 cursor-pointer items-center justify-center focus:ring-2 focus:ring-offset-1 focus:outline-none"
+                      >
+                        <XIcon className="h-4 w-4" />
+                      </button>
+                      <Separator
+                        orientation="vertical"
+                        className="flex h-6 min-h-6"
+                      />
+                      <ChevronDown
+                        className="text-muted-foreground mx-2 h-4 cursor-pointer"
+                        aria-hidden="true"
+                      />
+                    </div>
                   </div>
                 </>
               ) : (

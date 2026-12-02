@@ -246,9 +246,9 @@ describe("clientSettingsSummary", () => {
     audience: "",
   };
 
-  it("names the copied client, its secret and auth method", () => {
+  it("names the copied client, its secret and how it is sent", () => {
     expect(clientSettingsSummary(base).text).toBe(
-      "Copied from Calendar team: client ID 481920375516-k2v9qc7m0ap…, stored secret, client_secret_post",
+      "Copied from Calendar team: client ID 481920375516-k2v9qc7m0ap…, stored secret, secret in request body",
     );
   });
 
@@ -257,8 +257,32 @@ describe("clientSettingsSummary", () => {
       clientSettingsSummary({ ...base, audience: " https://api.example.com " })
         .text,
     ).toBe(
-      "Copied from Calendar team: client ID 481920375516-k2v9qc7m0ap…, stored secret, client_secret_post, audience https://api.example.com",
+      "Copied from Calendar team: client ID 481920375516-k2v9qc7m0ap…, stored secret, secret in request body, audience https://api.example.com",
     );
+  });
+
+  it("says nothing more for the default method with the stored secret", () => {
+    for (const authMethod of ["", "client_secret_basic"]) {
+      expect(clientSettingsSummary({ ...base, authMethod }).text).toBe(
+        "Copied from Calendar team: client ID 481920375516-k2v9qc7m0ap…, stored secret",
+      );
+    }
+  });
+
+  it("names the method in plain words", () => {
+    expect(
+      clientSettingsSummary({ ...base, authMethod: "none" }).text,
+    ).toContain("481920375516-k2v9qc7m0ap…, no client secret");
+    expect(
+      clientSettingsSummary({ ...base, authMethod: "private_key_jwt" }).text,
+    ).toContain("481920375516-k2v9qc7m0ap…, signed key");
+    expect(
+      clientSettingsSummary({
+        ...base,
+        authMethod: "client_secret_basic",
+        sameRegistration: false,
+      }).text,
+    ).toContain(", no secret, secret in auth header");
   });
 
   it("follows edits", () => {
@@ -271,11 +295,8 @@ describe("clientSettingsSummary", () => {
         authMethod: "",
       }).text,
     ).toBe(
-      "Copied from Calendar team: client ID other-app, new secret entered, client_secret_basic (default)",
+      "Copied from Calendar team: client ID other-app, new secret entered, secret in auth header",
     );
-    expect(
-      clientSettingsSummary({ ...base, sameRegistration: false }).text,
-    ).toContain(", no secret,");
   });
 
   it("says a hosted client gets a new client ID", () => {

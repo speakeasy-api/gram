@@ -321,7 +321,7 @@ export function TokenEndpointAuthMethodField({
   return (
     <Stack gap={2}>
       <Label className="text-muted-foreground text-xs">
-        Token Endpoint Auth Method
+        Token endpoint auth method
       </Label>
       <Select
         value={value}
@@ -553,12 +553,15 @@ export function ScopesField({
   onValueChange,
   options,
   note,
+  showEverySelected = false,
 }: {
   value: string[];
   onValueChange: (value: string[]) => void;
   options?: readonly (string | null | undefined)[] | null;
   /** Shown between the label and the control, such as where they came from. */
   note?: ReactNode;
+  /** Every selected scope as a chip, up to 24, for a list to be checked. */
+  showEverySelected?: boolean;
 }): JSX.Element {
   const id = useId();
   const offered = useMemo(
@@ -583,6 +586,7 @@ export function ScopesField({
         onValueChange={onValueChange}
         placeholder="Discovered at sign-in"
         disabled={false}
+        maxCount={showEverySelected && value.length <= 24 ? 24 : undefined}
       />
       <Text muted small>
         Leave empty to request what the MCP server asks for at each sign-in.
