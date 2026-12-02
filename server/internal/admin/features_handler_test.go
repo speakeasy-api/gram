@@ -229,7 +229,7 @@ func TestSetOrganizationFeature_EnableThenDisableEveryGenericWritableFeature(t *
 	Attach(mux, svc)
 	handler := SessionMiddleware(mux)
 	sessionID := makeAdminFeatureSession(t, ctx, svc, "operator@example.com")
-	require.Len(t, adminGenericWritableFeatures, 14)
+	require.Len(t, adminGenericWritableFeatures, 13)
 	for _, feature := range adminGenericWritableFeatures {
 		setAdminOrganizationFeature(t, handler, sessionID, orgID, feature, true)
 	}
