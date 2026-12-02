@@ -27,10 +27,21 @@ export function placeHint(
   const popover = trigger
     .closest("[data-radix-popper-content-wrapper]")
     ?.getBoundingClientRect();
-  if (row && popover && popover.left - GAP - size.width >= EDGE) {
+  // Clear of the sheet too: the popover is portalled, so find the dialog it
+  // opens over by position.
+  let edge = popover?.left ?? 0;
+  if (popover) {
+    for (const dialog of document.querySelectorAll('[role="dialog"]')) {
+      const r = dialog.getBoundingClientRect();
+      if (r.left < popover.left && r.right > popover.left) {
+        edge = Math.min(edge, r.left);
+      }
+    }
+  }
+  if (row && popover && edge - GAP - size.width >= EDGE) {
     return {
       side: "left",
-      sideOffset: box.left - popover.left + GAP,
+      sideOffset: box.left - edge + GAP,
       alignOffset: row.top - box.top,
     };
   }

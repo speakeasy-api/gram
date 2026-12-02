@@ -153,7 +153,8 @@ export function PersonalSignInFields({
         searchPlaceholder="Search sign-ins…"
         emptyMessage="No sign-ins match."
         className="w-full justify-between px-4 font-sans font-light tracking-normal"
-        contentClassName="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)]"
+        // A row whose hint is showing its list stays marked, to follow it back.
+        contentClassName="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] [&_[data-slot=command-item]:has([data-slot=tooltip-trigger][data-state$=-open])]:bg-muted"
       >
         {picked && pickedRow ? (
           // The client ID gives way first, then the name; "Used on" is on hover.
@@ -331,7 +332,7 @@ export function PersonalSignInFields({
                     );
                 }}
               >
-                <div ref={clientSettingsRef}>
+                <div ref={clientSettingsRef} className="scroll-mb-6">
                   <CollapsibleTrigger className="focus-visible:ring-ring flex w-full items-start justify-between gap-3 pr-4 text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none [&[data-state=open]>svg]:rotate-90">
                     <span className="min-w-0">
                       <span className="block text-sm leading-none font-medium">
@@ -367,7 +368,7 @@ export function PersonalSignInFields({
                     />
                   </CollapsibleTrigger>
                 </div>
-                <CollapsibleContent className="space-y-6 pt-6">
+                <CollapsibleContent className="space-y-4 pt-6">
                   <StartingClientFields
                     starting={f.starting}
                     clientId={f.clientId}

@@ -1247,7 +1247,7 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
                   </div>
                   {/* Level with the first row of badges, at any height. */}
                   <div className="flex shrink-0 self-stretch">
-                    <div className="flex h-full max-h-[34px] items-center justify-between">
+                    <div className="flex h-full max-h-[var(--multiselect-actions-height,34px)] items-center justify-between">
                       <button
                         type="button"
                         disabled={disabled}

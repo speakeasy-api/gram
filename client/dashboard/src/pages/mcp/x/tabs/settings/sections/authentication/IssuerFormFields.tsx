@@ -332,7 +332,13 @@ export function TokenEndpointAuthMethodField({
         }
         disabled={disabled}
       >
-        <SelectTrigger className={fullWidth ? "w-full" : undefined}>
+        <SelectTrigger
+          className={
+            fullWidth
+              ? "bg-surface-primary-default hover:bg-surface-primary-default dark:bg-surface-primary-default dark:hover:bg-surface-primary-default w-full px-4"
+              : undefined
+          }
+        >
           <SelectValue placeholder="client_secret_basic (default)" />
         </SelectTrigger>
         <SelectContent>

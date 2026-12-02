@@ -44,6 +44,8 @@ export function ScopeMultiSelect({
       emptyIndicator="Type a scope to add it."
       // Scopes are case-sensitive, so the badge must not uppercase them.
       badgeClassName="m-0.5 normal-case tracking-normal"
+      // Clear-all and the chevron centre on the first 24px row of chips.
+      className="[--multiselect-actions-height:24px]"
       maxCount={maxCount}
       overflowAsText
       disabled={disabled}
