@@ -2852,3 +2852,24 @@ UPDATE organization_metadata
 SET whitelisted = @whitelisted,
     disabled_at = CASE WHEN @disabled::boolean THEN clock_timestamp() ELSE NULL END
 WHERE id = @id;
+
+-- name: SetAIIntegrationPlatformKeyFixture :exec
+-- Leaves a config row as a key saved under the platform key alone sits:
+-- a platform-key copy and no organization-key copy.
+-- orgencryption:unfenced test fixture.
+UPDATE ai_integration_configs
+SET api_key_encrypted = @api_key_encrypted,
+    api_key_org_encrypted = NULL
+WHERE id = @id;
+
+-- name: GetAIIntegrationKeyCopiesFixture :one
+SELECT api_key_encrypted, api_key_org_encrypted
+FROM ai_integration_configs
+WHERE id = @id;
+
+-- name: ListAIIntegrationSyncsFixture :many
+-- Reads every sync row of a config, deleted or not.
+SELECT *
+FROM ai_integration_syncs
+WHERE ai_integration_config_id = @ai_integration_config_id
+ORDER BY schedule;

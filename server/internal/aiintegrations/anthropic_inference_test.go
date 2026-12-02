@@ -1,8 +1,10 @@
 package aiintegrations
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -11,12 +13,13 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/ai_integrations"
 	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	"github.com/speakeasy-api/gram/server/internal/aiintegrations/repo"
+	"github.com/speakeasy-api/gram/server/internal/aiproviderkeys"
 	"github.com/speakeasy-api/gram/server/internal/anthropicinference"
 	auditrepo "github.com/speakeasy-api/gram/server/internal/audit/repo"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
 
@@ -93,10 +96,13 @@ func TestInferenceRotationExpiresPreviousSecret(t *testing.T) {
 	secrets.PreviousExpiresAt = time.Now().Add(-time.Minute)
 	plaintext, err := json.Marshal(secrets)
 	require.NoError(t, err)
-	ciphertext, err := testenv.NewEncryptionClient(t).Encrypt(plaintext)
-	require.NoError(t, err)
-	_, err = service.store.repo.UpdateAnthropicInferenceConfig(ctx, repo.UpdateAnthropicInferenceConfigParams{PlatformCopy: conv.ToPGText(ciphertext), OrgCopy: pgtype.Text{String: "", Valid: false}, Enabled: true, ID: row.ID, OrganizationID: orgID, ProjectID: row.ProjectID, DecidedGeneration: 0})
-	require.NoError(t, err)
+	require.NoError(t, service.store.keys.Store(ctx, nil, orgID, aiproviderkeys.AIIntegrationConfigs, plaintext, func(ctx context.Context, copies orgencryption.Copies, generation int64) (bool, error) {
+		_, err := service.store.repo.UpdateAnthropicInferenceConfig(ctx, repo.UpdateAnthropicInferenceConfigParams{OrgCopy: copies.Org, Enabled: true, ID: row.ID, OrganizationID: orgID, ProjectID: row.ProjectID, DecidedGeneration: generation})
+		if err != nil {
+			return false, fmt.Errorf("update inference config: %w", err)
+		}
+		return true, nil
+	}))
 	binding, err = resolver.Resolve(ctx, *saved.ID)
 	require.NoError(t, err)
 	require.Equal(t, []string{second}, binding.SigningSecrets)

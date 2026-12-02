@@ -36,11 +36,12 @@ type CopyStore struct {
 
 var _ orgencryption.CopyStore = (*CopyStore)(nil)
 
-// CopyStores returns the copy stores of every table, which the
-// ai-provider-keys use case backfills, verifies and clears together.
+// CopyStores returns the copy stores of the ai-provider-keys tables, which
+// the use case backfills, verifies and clears together. AI integration keys
+// have none: their use case is always in org_kms, so nothing moves or clears
+// them.
 func CopyStores(db *pgxpool.Pool) []orgencryption.CopyStore {
 	return []orgencryption.CopyStore{
-		&CopyStore{db: db, columns: AIIntegrationConfigs, queries: aiIntegrationQueries},
 		&CopyStore{db: db, columns: ModelProviderKeys, queries: modelProviderQueries},
 		&CopyStore{db: db, columns: OpenRouterAPIKeys, queries: openRouterQueries},
 	}
@@ -150,53 +151,6 @@ func sealed[R any](rows []R, get func(R) (string, string, string)) []orgencrypti
 
 func counts(waiting, unreadable, platformCopies, values int64, lastWrittenAt pgtype.Timestamptz) orgencryption.CopyCounts {
 	return orgencryption.CopyCounts{Waiting: waiting, Unreadable: unreadable, Unattributed: 0, PlatformCopies: platformCopies, Values: values, LastWrittenAt: orgencryption.LastWrittenAt(lastWrittenAt)}
-}
-
-var aiIntegrationQueries = copyQueries{
-	listWaiting: func(ctx context.Context, q *repo.Queries, organizationID string, after string, limit int32) ([]orgencryption.WaitingValue, error) {
-		afterID, err := uuidAfter(after)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := q.ListAIIntegrationConfigAPIKeyWaiting(ctx, repo.ListAIIntegrationConfigAPIKeyWaitingParams{OrganizationID: organizationID, After: afterID, LimitValue: limit})
-		return waiting(rows, func(r repo.ListAIIntegrationConfigAPIKeyWaitingRow) (string, string) {
-			return r.ID.String(), r.PlatformCopy
-		}), err
-	},
-	sealWaiting: func(ctx context.Context, q *repo.Queries, organizationID string, generation int64, rowID, platform, org string) (int64, error) {
-		id, err := uuid.Parse(rowID)
-		if err != nil {
-			return 0, fmt.Errorf("parse row id %q: %w", rowID, err)
-		}
-		return q.SealAIIntegrationConfigAPIKeyWaiting(ctx, repo.SealAIIntegrationConfigAPIKeyWaitingParams{OrgCopy: conv.ToPGText(org), ID: id, OrganizationID: organizationID, PlatformCopy: conv.ToPGText(platform), DecidedGeneration: generation})
-	},
-	listSealed: func(ctx context.Context, q *repo.Queries, organizationID string, after string, limit int32) ([]orgencryption.SealedValue, error) {
-		afterID, err := uuidAfter(after)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := q.ListAIIntegrationConfigAPIKeySealed(ctx, repo.ListAIIntegrationConfigAPIKeySealedParams{OrganizationID: organizationID, After: afterID, LimitValue: limit})
-		return sealed(rows, func(r repo.ListAIIntegrationConfigAPIKeySealedRow) (string, string, string) {
-			return r.ID.String(), r.PlatformCopy, r.OrgCopy
-		}), err
-	},
-	count: func(ctx context.Context, q *repo.Queries, organizationID string) (orgencryption.CopyCounts, error) {
-		row, err := q.CountAIIntegrationConfigAPIKeyCopies(ctx, organizationID)
-		return counts(row.Waiting, row.Unreadable, row.PlatformCopies, row.ValueCount, row.LastWrittenAt), err
-	},
-	listValues: func(ctx context.Context, q *repo.Queries) ([]orgencryption.OrganizationValues, error) {
-		rows, err := q.ListOrganizationsWithAIIntegrationConfigAPIKeys(ctx)
-		return organizationValues(rows, func(r repo.ListOrganizationsWithAIIntegrationConfigAPIKeysRow) (string, int64, pgtype.Timestamptz) {
-			return r.OrganizationID, r.ValueCount, r.LastWrittenAt
-		}), err
-	},
-	clear: func(ctx context.Context, q *repo.Queries, organizationID string, generation int64, limit int32) (orgencryption.ClearedCopies, error) {
-		row, err := q.ClearAIIntegrationConfigAPIKeyPlatformCopies(ctx, repo.ClearAIIntegrationConfigAPIKeyPlatformCopiesParams{OrganizationID: organizationID, LimitValue: limit, DecidedGeneration: generation})
-		if err != nil {
-			return orgencryption.ClearedCopies{}, fmt.Errorf("clear AI integration config API key platform copies: %w", err)
-		}
-		return orgencryption.ClearedCopies{PlatformOnly: row.PlatformOnly, BesideOrgCopy: row.BesideOrgCopy, Empty: 0}, nil
-	},
 }
 
 var modelProviderQueries = copyQueries{
