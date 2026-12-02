@@ -318,7 +318,18 @@ func TestAdmitSubject_LegacyAPIKeyRetainsAuthorization(t *testing.T) {
 	registerAnthropic(t, ctx, ti, false)
 	agent := newAgent(t, ctx, ti, "assigned-workload")
 	writer := withScopes(t, ctx, ti, authz.ScopeWorkloadRead, authz.ScopeWorkloadWrite)
-	_, err := admit(t, asAPIKey(t, writer), ti, channelOne, string(workloadidentity.MatchKindExact), agent)
+	_, err := ti.service.AdmitSubject(asAPIKey(t, writer), &gen.AdmitSubjectPayload{
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+		Issuer:           anthropicIssuer,
+		Subject:          channelOne,
+		MatchKind:        string(workloadidentity.MatchKindExact),
+		Name:             nil,
+		Tags:             nil,
+		AgentID:          agent.String(),
+		ProjectScoped:    true,
+	})
 	require.NoError(t, err)
 }
 
@@ -359,7 +370,7 @@ func TestAdmitSubject_OrganizationAdmissionCannotReuseProjectIssuer(t *testing.T
 	ctx, ti := newTestService(t)
 	registerProjectGitHub(t, ctx, ti)
 	agent := newAgent(t, ctx, ti, "assigned-workload")
-	_, err := ti.service.AdmitSubject(asAPIKey(t, ctx), &gen.AdmitSubjectPayload{
+	_, err := ti.service.AdmitSubject(ctx, &gen.AdmitSubjectPayload{
 		Issuer:        githubIssuer,
 		Subject:       "repo:example/service:environment:production",
 		MatchKind:     string(workloadidentity.MatchKindExact),

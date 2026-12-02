@@ -884,6 +884,8 @@ Agent identity management (the `agents` service, agent API keys, and assigning a
 
 RBAC is not currently enforced for API key requests. Unauthenticated contexts are handled as authorization errors by the normal auth path. This may change as the RBAC model expands, especially when API keys move into RBAC.
 
+Because `Require` evaluates no grants for a legacy API key, a handler that changes how the organization is administered refuses one itself. `Engine.RequireOrgAdminMutation` requires `org:admin` and then returns 403 to a legacy key; it guards every `access` mutation that accepts a key (roles, role assignments, directory role mappings and review, audiences, challenge resolution) and the writes of `aiIntegrations` and `deviceIntegrations`. A handler that checks an organization prerequisite first, such as the WorkOS link, calls `Engine.RefuseLegacyAPIKey` before it so the key still gets the 403. `workloadIdentities` keeps accepting a legacy key for the project tier of the project it names and refuses it on the organization tier, on device join tokens, and on an agent assignment that a subject admitted outside that project shares, because assignments resolve with no project boundary. Use `authz.IsLegacyAPIKey` for a new handler that needs the same refusal under another scope. Principal API keys carry grants and are decided by the scope check alone.
+
 ### Add checks at the handler boundary
 
 The normal pattern is to check authorization near the top of a handler, before doing work with side effects.

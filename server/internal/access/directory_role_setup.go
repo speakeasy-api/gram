@@ -265,11 +265,11 @@ type directoryRoleSetupItem struct {
 // ApplyDirectoryRoleSetup creates the requested roles and replaces each
 // source's role set in one transaction.
 func (s *Service) ApplyDirectoryRoleSetup(ctx context.Context, payload *gen.ApplyDirectoryRoleSetupPayload) (*gen.ApplyDirectoryRoleSetupResult, error) {
-	ac, workosOrgID, err := s.roleOrgContext(ctx)
+	ac, workosOrgID, err := s.adminMutationOrgContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(

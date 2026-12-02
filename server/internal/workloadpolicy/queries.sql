@@ -195,6 +195,41 @@ WHERE organization_id = @organization_id
   AND deleted IS FALSE
 FOR UPDATE;
 
+-- name: AdmissionOutsideProjectOverlapsRule :one
+-- Whether a live admission outside one project, at the organization tier or in
+-- another project, could match a subject that an agent assignment rule under
+-- this issuer could also match.
+--
+-- ResolveWorkloadAgentAssignment picks a workload's agent by (issuer, subject)
+-- with no project arm, so writing such a rule can change the agent of a
+-- workload admitted outside the project: the same tuple repoints a shared
+-- assignment, and an exact rule or a longer wildcard stem outranks the rule
+-- the other admission's workloads resolve to now.
+--
+-- @stem is the rule's subject for an exact rule and its wildcard stem
+-- otherwise. Two rules overlap when both are exact and equal, or when one is a
+-- wildcard whose stem leads the other's subject or stem. The issuer's wildcard
+-- permission is ignored, so re-enabling it cannot widen what this allowed.
+SELECT EXISTS (
+  SELECT 1
+  FROM workload_identity_admissions a
+  WHERE a.organization_id = @organization_id
+    AND a.workload_issuer_id = @workload_issuer_id
+    AND a.project_id IS DISTINCT FROM @project_id::uuid
+    AND a.deleted IS FALSE
+    AND (
+      (a.match_kind = 'exact' AND NOT @wildcard::boolean AND a.subject = @stem::text)
+      OR (a.match_kind = 'wildcard' AND starts_with(@stem::text, left(a.subject, length(a.subject) - 1)))
+      OR (
+        @wildcard::boolean
+        AND starts_with(
+          CASE WHEN a.match_kind = 'wildcard' THEN left(a.subject, length(a.subject) - 1) ELSE a.subject END,
+          @stem::text
+        )
+      )
+    )
+);
+
 -- name: CountLiveAdmissionsForSubject :one
 -- How many live admissions still name this tuple, across both tiers. The agent
 -- assignment is keyed on (issuer, match_kind, subject) and is therefore shared

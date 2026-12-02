@@ -12,6 +12,63 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const admissionOutsideProjectOverlapsRule = `-- name: AdmissionOutsideProjectOverlapsRule :one
+SELECT EXISTS (
+  SELECT 1
+  FROM workload_identity_admissions a
+  WHERE a.organization_id = $1
+    AND a.workload_issuer_id = $2
+    AND a.project_id IS DISTINCT FROM $3::uuid
+    AND a.deleted IS FALSE
+    AND (
+      (a.match_kind = 'exact' AND NOT $4::boolean AND a.subject = $5::text)
+      OR (a.match_kind = 'wildcard' AND starts_with($5::text, left(a.subject, length(a.subject) - 1)))
+      OR (
+        $4::boolean
+        AND starts_with(
+          CASE WHEN a.match_kind = 'wildcard' THEN left(a.subject, length(a.subject) - 1) ELSE a.subject END,
+          $5::text
+        )
+      )
+    )
+)
+`
+
+type AdmissionOutsideProjectOverlapsRuleParams struct {
+	OrganizationID   string
+	WorkloadIssuerID uuid.UUID
+	ProjectID        uuid.UUID
+	Wildcard         bool
+	Stem             string
+}
+
+// Whether a live admission outside one project, at the organization tier or in
+// another project, could match a subject that an agent assignment rule under
+// this issuer could also match.
+//
+// ResolveWorkloadAgentAssignment picks a workload's agent by (issuer, subject)
+// with no project arm, so writing such a rule can change the agent of a
+// workload admitted outside the project: the same tuple repoints a shared
+// assignment, and an exact rule or a longer wildcard stem outranks the rule
+// the other admission's workloads resolve to now.
+//
+// @stem is the rule's subject for an exact rule and its wildcard stem
+// otherwise. Two rules overlap when both are exact and equal, or when one is a
+// wildcard whose stem leads the other's subject or stem. The issuer's wildcard
+// permission is ignored, so re-enabling it cannot widen what this allowed.
+func (q *Queries) AdmissionOutsideProjectOverlapsRule(ctx context.Context, arg AdmissionOutsideProjectOverlapsRuleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, admissionOutsideProjectOverlapsRule,
+		arg.OrganizationID,
+		arg.WorkloadIssuerID,
+		arg.ProjectID,
+		arg.Wildcard,
+		arg.Stem,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const consumeWorkloadDeviceJoinToken = `-- name: ConsumeWorkloadDeviceJoinToken :one
 UPDATE workload_device_join_tokens
 SET consumed_at = clock_timestamp(), consumed_by_subject = $1, updated_at = clock_timestamp()
