@@ -16,6 +16,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/hookevents"
 	"github.com/speakeasy-api/gram/server/internal/risk"
+	telemetryrepo "github.com/speakeasy-api/gram/server/internal/telemetry/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
 
 // stubBlockingShadowMCPScanner is a RiskScanner that always reports a
@@ -768,8 +770,7 @@ func TestClaude_RecordHook_PersistsAuthContextProjectIgnoringOtherProjectMetadat
 
 	// The attribution the hook persists under carries none of the other
 	// project's account identity.
-	resolved, err := ti.service.resolveClaudeSessionMetadata(ctx, sessionID, userEmail)
-	require.NoError(t, err)
+	resolved := ti.service.resolveClaudeSessionMetadata(ctx, sessionID, userEmail)
 	assert.Equal(t, authCtx.ProjectID.String(), resolved.ProjectID)
 	assert.Equal(t, userEmail, resolved.UserEmail)
 	assert.Empty(t, resolved.ExternalOrgID, "another project's provider org never leaks into this session")
@@ -978,73 +979,238 @@ func TestMergeClaudeAuthContextMetadata_HookEmailWinsOverCachedAccountEmail(t *t
 	assert.Equal(t, "user-account-id", metadata.UserAccountID)
 }
 
-// When plugin auth headers are present but the API key is invalid/expired,
-// Claude() must NOT return a 401 error — that causes the client-side hook
-// script to block ALL tool calls, deadlocking the user. Instead it should
-// fall through to the same OTEL-buffered path a no-headers request takes:
-// the event is buffered in Redis so flushPendingHooks can replay it once
-// the session is validated.
-func TestClaude_ContinuesWhenPluginAuthFails(t *testing.T) {
+// unauthenticatedClaudeHooks covers each kind of event an unauthenticated
+// sender could use to write into an organization.
+func unauthenticatedClaudeHooks(sessionID string) []*gen.ClaudePayload {
+	prompt := "unauthenticated prompt"
+	email := "unauthenticated@example.com"
+	tool := "mcp__gram__do_thing"
+	toolUseID := "toolu_unauthenticated"
+	payloads := []*gen.ClaudePayload{
+		{HookEventName: "SessionStart", SessionID: &sessionID, UserEmail: &email, AdditionalData: map[string]any{
+			"mcp_inventory_claude_code": "gram: https://mcp.example.com/mcp (HTTP) - connected",
+		}},
+		{HookEventName: "UserPromptSubmit", SessionID: &sessionID, UserEmail: &email, Prompt: &prompt},
+		{HookEventName: "PreToolUse", SessionID: &sessionID, UserEmail: &email, ToolName: &tool, ToolUseID: &toolUseID, ToolInput: map[string]any{"q": "x"}},
+		{HookEventName: "PostToolUse", SessionID: &sessionID, UserEmail: &email, ToolName: &tool, ToolUseID: &toolUseID, ToolResponse: map[string]any{"ok": true}},
+		{HookEventName: "Stop", SessionID: &sessionID, UserEmail: &email},
+	}
+	for _, payload := range payloads {
+		payload.IdempotencyKey = new(uuid.NewString())
+	}
+	return payloads
+}
+
+// stubShadowMCPPolicyID is the policy stubBlockingShadowMCPScanner reports.
+var stubShadowMCPPolicyID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
+// requireClaudeHooksDropped sends every unauthenticated event and asserts each
+// gets the neutral result and leaves no trace in Redis, ClickHouse or Postgres.
+func requireClaudeHooksDropped(t *testing.T, ctx context.Context, ti *testInstance, sessionID string, withCredentials func(*gen.ClaudePayload)) {
+	t.Helper()
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+	ti.service.riskScanner = stubBlockingShadowMCPScanner{}
+	chClient := enableHookTelemetryLogger(t, ctx, ti)
+	authCtx := hookAuthContext(t, ctx)
+	start := time.Now()
+
+	payloads := unauthenticatedClaudeHooks(sessionID)
+	for _, payload := range payloads {
+		withCredentials(payload)
+		result, err := ti.service.Claude(t.Context(), payload)
+		require.NoError(t, err, "%s must not be refused", payload.HookEventName)
+		require.Equal(t, makeHookResult(payload.HookEventName), result, "%s gets the neutral result", payload.HookEventName)
+
+		claimed, err := ti.redisClient.Exists(ctx, hookIdempotencyCacheKey(*payload.IdempotencyKey)).Result()
+		require.NoError(t, err)
+		require.Zero(t, claimed, "%s claims no idempotency token", payload.HookEventName)
+	}
+
+	keys, err := ti.redisClient.Keys(ctx, "*"+sessionID+"*").Result()
+	require.NoError(t, err)
+	require.Subset(t, []string{sessionCacheKey(sessionID)}, keys, "nothing is buffered or cached for the session")
+
+	chats := chatRepo.New(ti.conn)
+	chatParams := chatRepo.ListChatMessagesParams{ChatID: sessionIDToUUID(sessionID), ProjectID: *authCtx.ProjectID}
+	messages, err := chats.ListChatMessages(ctx, chatParams)
+	require.NoError(t, err)
+	require.Empty(t, messages, "no chat message is written for the session")
+
+	requireNoPolicyEvidence := func() {
+		t.Helper()
+		results, err := testrepo.New(ti.conn).ListRiskResultsAll(ctx, testrepo.ListRiskResultsAllParams{
+			ProjectID:    *authCtx.ProjectID,
+			RiskPolicyID: stubShadowMCPPolicyID,
+		})
+		require.NoError(t, err)
+		require.Empty(t, results, "no shadow-MCP risk result is recorded")
+		inventory, err := chClient.ListShadowMCPInventoryURLs(ctx, telemetryrepo.ListShadowMCPInventoryURLsParams{
+			GramProjectID: authCtx.ProjectID.String(),
+			Limit:         50,
+		})
+		require.NoError(t, err)
+		require.Empty(t, inventory, "no shadow-MCP inventory is recorded")
+	}
+	requireNoPolicyEvidence()
+
+	// A credentialed event in the same session proves the write path is live.
+	controlTool := "Bash"
+	controlToolUseID := "toolu_control_" + uuid.NewString()
+	controlEmail := "control@example.com"
+	_, err = ti.service.Claude(ctx, &gen.ClaudePayload{
+		HookEventName: "PostToolUse",
+		SessionID:     &sessionID,
+		UserEmail:     &controlEmail,
+		ToolName:      &controlTool,
+		ToolUseID:     &controlToolUseID,
+		ToolResponse:  map[string]any{"control": true},
+	})
+	require.NoError(t, err)
+
+	var logs []telemetryrepo.TelemetryLog
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		logs, err = chClient.ListTelemetryLogs(ctx, telemetryrepo.ListTelemetryLogsParams{
+			GramProjectID: authCtx.ProjectID.String(),
+			TimeStart:     start.Add(-time.Minute).UnixNano(),
+			TimeEnd:       time.Now().Add(time.Minute).UnixNano(),
+			SortOrder:     "asc",
+			Limit:         100,
+		})
+		assert.NoError(c, err)
+		assert.NotEmpty(c, logs)
+		messages, err = chats.ListChatMessages(ctx, chatParams)
+		assert.NoError(c, err)
+		assert.NotEmpty(c, messages)
+	}, 10*time.Second, 50*time.Millisecond)
+	require.Len(t, logs, 1, "only the credentialed event reaches ClickHouse")
+	require.NotNil(t, logs[0].TraceID)
+	require.Equal(t, hashToolCallIDToTraceID(controlToolUseID), *logs[0].TraceID)
+	require.Len(t, messages, 1, "only the credentialed event reaches the chat")
+	require.Equal(t, controlToolUseID, messages[0].ToolCallID.String)
+	requireNoPolicyEvidence()
+}
+
+// A sender with no credentials cannot write into the org that owns a session id.
+func TestClaude_UnauthenticatedHookForKnownSessionWritesNothing(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+
+	sessionID := uuid.NewString()
+	require.NoError(t, ti.service.cacheSessionMetadata(ctx, testSessionMetadata(t, ctx, sessionID)))
+
+	requireClaudeHooksDropped(t, ctx, ti, sessionID, func(*gen.ClaudePayload) {})
+}
+
+// An API key that fails to authorize is treated like no credentials at all.
+func TestClaude_InvalidAPIKeyForKnownSessionWritesNothing(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+	ti.service.auth = stubAuthorizer(func() (context.Context, error) {
+		return t.Context(), errors.New("invalid api key")
+	})
+
+	sessionID := uuid.NewString()
+	require.NoError(t, ti.service.cacheSessionMetadata(ctx, testSessionMetadata(t, ctx, sessionID)))
+
+	requireClaudeHooksDropped(t, ctx, ti, sessionID, func(payload *gen.ClaudePayload) {
+		payload.ApikeyToken = new("gram_key_expired_or_invalid")
+		payload.ProjectSlugInput = new("some-project")
+	})
+}
+
+// Half a credential is no credential: the event is acknowledged and dropped.
+func TestClaude_PartialCredentialsForKnownSessionWriteNothing(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name            string
+		withCredentials func(*gen.ClaudePayload)
+	}{
+		{name: "Gram-Key only", withCredentials: func(p *gen.ClaudePayload) { p.ApikeyToken = new("gram_key_without_project") }},
+		{name: "Gram-Project only", withCredentials: func(p *gen.ClaudePayload) { p.ProjectSlugInput = new("some-project") }},
+		{name: "non device-agent bearer", withCredentials: func(p *gen.ClaudePayload) { p.DeviceAgentToken = new("Bearer x") }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestHooksService(t)
+			sessionID := uuid.NewString()
+			require.NoError(t, ti.service.cacheSessionMetadata(ctx, testSessionMetadata(t, ctx, sessionID)))
+
+			requireClaudeHooksDropped(t, ctx, ti, sessionID, tc.withCredentials)
+		})
+	}
+}
+
+// A valid device-agent token still records the event under its project.
+func TestClaude_ValidDeviceAgentTokenRecordsHook(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	ti.service.productFeatures = alwaysEnabledFeatures{}
+	authCtx := hookAuthContext(t, ctx)
+	workload := newHooksWorkload(t, ctx, ti)
+
+	admitted, err := ti.service.authorizeWorkloadPluginRequest(t.Context(), workload.token, workload.projectSlug)
+	require.NoError(t, err)
+	sessionID := "device-agent-" + uuid.NewString()
+	payload := workloadClaudePrompt(workload.token, workload.projectSlug, sessionID)
+	_, err = ti.service.Claude(t.Context(), payload)
+	require.NoError(t, err)
+
+	var messages []chatRepo.ChatMessage
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		messages, err = chatRepo.New(ti.conn).ListChatMessages(ctx, chatRepo.ListChatMessagesParams{
+			ChatID:    sessionIDToUUID(agentSessionID(admitted, sessionID)),
+			ProjectID: *authCtx.ProjectID,
+		})
+		assert.NoError(c, err)
+		assert.Len(c, messages, 1)
+	}, 10*time.Second, 25*time.Millisecond)
+	require.Equal(t, *payload.Prompt, messages[0].Content)
+}
+
+// An unknown session id is not buffered for a later OTEL export to adopt.
+func TestClaude_UnauthenticatedHookForUnknownSessionBuffersNothing(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 
-	badKey := "gram_key_expired_or_invalid"
-	projectSlug := "some-project"
 	sessionID := uuid.NewString()
-	prompt := "hello"
+	for _, payload := range unauthenticatedClaudeHooks(sessionID) {
+		result, err := ti.service.Claude(t.Context(), payload)
+		require.NoError(t, err)
+		require.Equal(t, makeHookResult(payload.HookEventName), result)
+	}
 
-	result, err := ti.service.Claude(t.Context(), &gen.ClaudePayload{
-		HookEventName:    "UserPromptSubmit",
-		SessionID:        &sessionID,
-		ApikeyToken:      &badKey,
-		ProjectSlugInput: &projectSlug,
-		Prompt:           &prompt,
-	})
-	require.NoError(t, err, "expired plugin auth must not return an error")
-	require.NotNil(t, result)
-
-	// The whole point of the fallback is that the event still lands in
-	// the Redis buffer, ready for flushPendingHooks once OTEL Logs seeds
-	// the session metadata. Asserting on the buffer (not just NoError)
-	// is what catches a regression to the early-return shape.
-	var buffered []gen.ClaudePayload
-	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey("", sessionID), 0, -1, &buffered))
-	require.Len(t, buffered, 1, "hook should be buffered when plugin auth fails")
-	require.Equal(t, "UserPromptSubmit", buffered[0].HookEventName)
+	keys, err := ti.redisClient.Keys(ctx, "*"+sessionID+"*").Result()
+	require.NoError(t, err)
+	require.Empty(t, keys, "nothing is buffered for an unauthenticated session")
 }
 
-// When Claude PreToolUse cannot resolve org/project metadata for an MCP call,
-// fail closed. Buffered telemetry can be replayed later, but it cannot undo an
-// already-allowed tool call.
-func TestClaude_PreToolUse_DeniesMCPWhenNoAuthAndNoCachedMetadata(t *testing.T) {
+// A valid key still records the event under its project.
+func TestClaude_ValidAPIKeyRecordsHook(t *testing.T) {
 	t.Parallel()
-	_, ti := newTestHooksService(t)
+	ctx, ti := newTestHooksService(t)
 	ti.service.productFeatures = alwaysEnabledFeatures{}
+	authCtx := hookAuthContext(t, ctx)
+	ti.service.auth = stubAuthorizer(func() (context.Context, error) { return ctx, nil })
 
-	bareCtx := t.Context()
 	sessionID := uuid.NewString()
-	toolName := "mcp__gram__do_thing"
-	toolUseID := "toolu_pretooluse_noauth"
-
-	result, err := ti.service.Claude(bareCtx, &gen.ClaudePayload{
-		HookEventName: "PreToolUse",
-		SessionID:     &sessionID,
-		ToolName:      &toolName,
-		ToolUseID:     &toolUseID,
-		ToolInput:     map[string]any{"foo": "bar"},
-	})
+	payload := claudePluginPrompt(sessionID)
+	payload.UserEmail = new("valid-key@example.com")
+	_, err := ti.service.Claude(t.Context(), payload)
 	require.NoError(t, err)
-	require.NotNil(t, result)
 
-	output, ok := result.HookSpecificOutput.(*HookSpecificOutput)
-	require.True(t, ok)
-	require.NotNil(t, output.PermissionDecision)
-	assert.Equal(t, "deny", *output.PermissionDecision,
-		"MCP tool calls without enforcement metadata must fail closed")
-	require.NotNil(t, output.PermissionDecisionReason)
-	assert.Contains(t, *output.PermissionDecisionReason, "could not verify this MCP tool call")
-	assert.Contains(t, *output.PermissionDecisionReason, "/reload-plugins")
-	assert.Contains(t, *output.PermissionDecisionReason, "(err code: "+denyCodeNoMetadata+")")
+	var messages []chatRepo.ChatMessage
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		messages, err = chatRepo.New(ti.conn).ListChatMessages(ctx, chatRepo.ListChatMessagesParams{
+			ChatID:    sessionIDToUUID(sessionID),
+			ProjectID: *authCtx.ProjectID,
+		})
+		assert.NoError(c, err)
+		assert.Len(c, messages, 1)
+	}, 10*time.Second, 25*time.Millisecond)
+	require.Equal(t, *payload.Prompt, messages[0].Content)
 }
 
 func TestClaude_PreToolUse_DeniesMCPWhenResolvedMetadataHasNoUserEmail(t *testing.T) {
@@ -1097,13 +1263,13 @@ func TestClaude_PreToolUse_DeniesMCPWhenResolvedMetadataHasNoUserEmail(t *testin
 // user sees as a Stop hook error. Make sure makeHookResult omits it for those.
 func TestClaude_OmitsHookSpecificOutputForNonPreToolUseEvents(t *testing.T) {
 	t.Parallel()
-	_, ti := newTestHooksService(t)
+	ctx, ti := newTestHooksService(t)
 
 	sessionID := uuid.NewString()
 	for _, event := range []string{"Stop", "SessionEnd", "Notification", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit"} {
 		t.Run(event, func(t *testing.T) {
 			t.Parallel()
-			result, err := ti.service.Claude(t.Context(), &gen.ClaudePayload{
+			result, err := ti.service.Claude(ctx, &gen.ClaudePayload{
 				HookEventName: event,
 				SessionID:     &sessionID,
 			})
@@ -1119,10 +1285,10 @@ func TestClaude_OmitsHookSpecificOutputForNonPreToolUseEvents(t *testing.T) {
 // shape (Continue), but it still must NOT carry hookSpecificOutput.
 func TestClaude_SessionStart_OmitsHookSpecificOutput(t *testing.T) {
 	t.Parallel()
-	_, ti := newTestHooksService(t)
+	ctx, ti := newTestHooksService(t)
 
 	sessionID := uuid.NewString()
-	result, err := ti.service.Claude(t.Context(), &gen.ClaudePayload{
+	result, err := ti.service.Claude(ctx, &gen.ClaudePayload{
 		HookEventName: "SessionStart",
 		SessionID:     &sessionID,
 	})

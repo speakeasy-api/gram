@@ -117,16 +117,16 @@ func (s *Service) claimBlockedPromptTelemetry(ctx context.Context, payload *gen.
 	return claimed
 }
 
-// bufferHook stores a hook payload in Redis for later processing using atomic RPUSH
+// pendingHookTTL bounds how long a buffered hook waits for OTEL, which normally arrives within seconds.
+const pendingHookTTL = 5 * time.Minute
+
+// bufferHook queues a hook under its project until OTEL attributes the session.
 func (s *Service) bufferHook(ctx context.Context, sessionID string, payload *gen.ClaudePayload) error {
-	// Use atomic RPUSH operation to append to the list
-	// This eliminates the race condition from read-modify-write
-	ttl := 5 * time.Minute // TTL for buffered hooks. This is very generous. Could be lower since this can trigger through an unauthenticated endpoint.
-	projectID := ""
-	if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.ProjectID != nil {
-		projectID = authCtx.ProjectID.String()
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
+		return errors.New("buffer hook: no authenticated project")
 	}
-	if err := s.cache.ListAppend(ctx, hookPendingCacheKey(projectID, sessionID), payload, ttl); err != nil {
+	if err := s.cache.ListAppend(ctx, hookPendingCacheKey(authCtx.ProjectID.String(), sessionID), payload, pendingHookTTL); err != nil {
 		return fmt.Errorf("append hook to list: %w", err)
 	}
 
@@ -665,23 +665,12 @@ func isDeltaTemporality(v any) bool {
 	return ok && n == 1
 }
 
-// flushPendingHooks retrieves the hooks buffered for a session and writes them to ClickHouse.
-// Conversation events (UserPromptSubmit, Stop) are written to PostgreSQL.
-// Hooks buffered under metadata's project always flush; unauthenticated ones
-// flush only when includeUnscoped is set.
-func (s *Service) flushPendingHooks(ctx context.Context, sessionID string, metadata *SessionMetadata, includeUnscoped bool) {
-	// Only hooks.claude buffers events, and the flush runs in a later
-	// request, so the endpoint generation comes from the buffer: unscoped
-	// buffers hold events no credential tied to a project, either because
-	// none was sent or because it failed to authenticate.
-	s.flushPendingHookList(middleware.WithHookEndpointGeneration(ctx, middleware.HookEndpointGenerationLegacyKeyed), hookPendingCacheKey(metadata.ProjectID, sessionID), metadata)
-	if includeUnscoped {
-		s.flushPendingHookList(middleware.WithHookEndpointGeneration(ctx, middleware.HookEndpointGenerationLegacyUnkeyed), hookPendingCacheKey("", sessionID), metadata)
-	}
-}
+// flushPendingHooks persists the hooks buffered under metadata's project for a session.
+func (s *Service) flushPendingHooks(ctx context.Context, sessionID string, metadata *SessionMetadata) {
+	// Only authenticated hooks.claude requests buffer, so flushed rows are keyed.
+	ctx = middleware.WithHookEndpointGeneration(ctx, middleware.HookEndpointGenerationLegacyKeyed)
+	key := hookPendingCacheKey(metadata.ProjectID, sessionID)
 
-func (s *Service) flushPendingHookList(ctx context.Context, key string, metadata *SessionMetadata) {
-	// Use LRANGE to get all payloads from the list atomically
 	var payloads []gen.ClaudePayload
 
 	if err := s.cache.ListRange(ctx, key, 0, -1, &payloads); err != nil {
@@ -693,11 +682,21 @@ func (s *Service) flushPendingHookList(ctx context.Context, key string, metadata
 		return
 	}
 
+	flushed := 0
 	for i := range payloads {
+		// A retired unscoped entry can share this key through a crafted session id.
+		if conv.PtrValOr(payloads[i].SessionID, "") != sessionID {
+			s.logger.WarnContext(ctx, "skipping buffered hook for another session",
+				attr.SlogEvent("claude_hook_pending_session_mismatch"),
+				attr.SlogGenAIConversationID(sessionID),
+			)
+			continue
+		}
 		s.persistHook(ctx, &payloads[i], metadata)
+		flushed++
 	}
 
-	s.logger.InfoContext(ctx, fmt.Sprintf("Flushed %d pending hooks", len(payloads)))
+	s.logger.InfoContext(ctx, fmt.Sprintf("Flushed %d pending hooks", flushed))
 
 	// Delete the list after successful processing
 	if err := s.cache.Delete(ctx, key); err != nil {

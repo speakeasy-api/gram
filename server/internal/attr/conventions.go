@@ -1054,6 +1054,7 @@ const (
 	HookSourceKey               = attribute.Key("gram.hook.source")
 	HookServerNameOverrideIDKey = attribute.Key("gram.hook.server_name_override_id")
 	HookHasPluginAuthKey        = attribute.Key("gram.hook.has_plugin_auth")
+	HookHasAPIKeyKey            = attribute.Key("gram.hook.has_api_key")
 	HookHostnameKey             = attribute.Key("gram.hook.hostname")
 	// The hooks ingest endpoint stamps these on the copy of a hook row it
 	// republishes into the OTel pipeline, so the row says where it came
@@ -1837,6 +1838,9 @@ func SlogTenantDimensionOrphanProjectCount(v int) slog.Attr {
 
 func HookHasPluginAuth(v bool) attribute.KeyValue { return HookHasPluginAuthKey.Bool(v) }
 func SlogHookHasPluginAuth(v bool) slog.Attr      { return slog.Bool(string(HookHasPluginAuthKey), v) }
+
+func HookHasAPIKey(v bool) attribute.KeyValue { return HookHasAPIKeyKey.Bool(v) }
+func SlogHookHasAPIKey(v bool) slog.Attr      { return slog.Bool(string(HookHasAPIKeyKey), v) }
 
 func HookHostname(v string) attribute.KeyValue { return HookHostnameKey.String(v) }
 func SlogHookHostname(v string) slog.Attr      { return slog.String(string(HookHostnameKey), v) }

@@ -18,13 +18,8 @@ func sessionNativeHooksCacheKey(projectID, sessionID string) string {
 	return fmt.Sprintf("session:native-prompt:v1:%s:%s", projectID, sessionID)
 }
 
-// hookPendingCacheKey returns the Redis key for hooks buffered until OTEL
-// attributes their session. Authenticated hooks buffer under their project;
-// unauthenticated hooks (projectID "") buffer by session id alone.
+// hookPendingCacheKey returns the Redis key for a project's hooks awaiting OTEL attribution.
 func hookPendingCacheKey(projectID, sessionID string) string {
-	if projectID == "" {
-		return fmt.Sprintf("hook:pending:%s", sessionID)
-	}
 	return fmt.Sprintf("hook:pending:v2:%s:%s", projectID, sessionID)
 }
 
