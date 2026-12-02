@@ -1276,6 +1276,9 @@ WHERE candidates.indexed IS NULL
             AND templates.tool_urn = ANY(candidates.tool_urns)
             AND templates.deleted IS FALSE
       )
+      -- Registered built-in tools resolve from code, not the deployment, so
+      -- the caller passes their URNs.
+      OR candidates.tool_urns && @platform_tool_urns::text[]
   )
 -- Rotate the bounded scan each tick so already-running permanent-failure
 -- workflows cannot remain at the front and starve the rest of the backlog.

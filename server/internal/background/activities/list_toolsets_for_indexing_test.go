@@ -14,6 +14,7 @@ import (
 	deploymentsrepo "github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/platformtools"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	ragrepo "github.com/speakeasy-api/gram/server/internal/rag/repo"
 	templatesrepo "github.com/speakeasy-api/gram/server/internal/templates/repo"
@@ -107,6 +108,13 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 	})
 	require.NoError(t, err)
 	promptToolset := createMCPToolset(t, db, organizationID, project.ID, "prompt", []urn.Tool{packageToolURN, promptToolURN})
+	// Registered built-ins resolve from code, so the same holds for them, but
+	// not for a built-in URN the registry does not know.
+	builtinToolURN := platformtools.ListPlatformTools()[0].ToolURN()
+	builtinToolset := createMCPToolset(t, db, organizationID, project.ID, "builtin", []urn.Tool{packageToolURN, builtinToolURN})
+	createMCPToolset(t, db, organizationID, project.ID, "unregistered-builtin", []urn.Tool{
+		packageToolURN, urn.NewTool(urn.ToolKindPlatform, "unregistered", "missing_tool"),
+	})
 	createMCPToolset(t, db, organizationID, project.ID, "dangling", []urn.Tool{
 		urn.NewTool(urn.ToolKindHTTP, "test-api", "deleted-tool"),
 	})
@@ -135,6 +143,12 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		ProjectID:      project.ID,
 		ToolsetID:      promptToolset.ID,
 		ToolsetSlug:    "prompt",
+		ToolsetVersion: 1,
+		DeploymentID:   deploymentID,
+	}, {
+		ProjectID:      project.ID,
+		ToolsetID:      builtinToolset.ID,
+		ToolsetSlug:    "builtin",
 		ToolsetVersion: 1,
 		DeploymentID:   deploymentID,
 	}}, targets)
@@ -179,6 +193,17 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		Tags:           []string{},
 	})
 	require.NoError(t, err)
+	_, err = ragrepo.New(db).InsertToolsetEmbedding(ctx, ragrepo.InsertToolsetEmbeddingParams{
+		ProjectID:      project.ID,
+		ToolsetID:      builtinToolset.ID,
+		ToolsetVersion: 1,
+		EntryKey:       builtinToolURN.String(),
+		EmbeddingModel: "test-model",
+		Embedding1536:  pgvector.NewVector(make([]float32, 1536)),
+		Payload:        []byte(fmt.Sprintf(`{"_gramIndexDeploymentId":%q}`, deploymentID)),
+		Tags:           []string{},
+	})
+	require.NoError(t, err)
 
 	targets, err = activity.Do(ctx, activities.ListToolsetsForIndexingInput{RotationSeed: 2, ScanLimit: 100, ProjectIDs: projectIDs})
 	require.NoError(t, err)
@@ -211,6 +236,12 @@ func TestListToolsetsForIndexingRequiresResolvableToolsAndMissingEmbeddings(t *t
 		ProjectID:      project.ID,
 		ToolsetID:      promptToolset.ID,
 		ToolsetSlug:    "prompt",
+		ToolsetVersion: 1,
+		DeploymentID:   newDeploymentID,
+	}, {
+		ProjectID:      project.ID,
+		ToolsetID:      builtinToolset.ID,
+		ToolsetSlug:    "builtin",
 		ToolsetVersion: 1,
 		DeploymentID:   newDeploymentID,
 	}}, targets)

@@ -2020,7 +2020,7 @@ WITH latest_toolsets AS (
             AND k.deleted IS FALSE
             AND COALESCE(cardinality(k.disable_causes) > 0, k.disabled)
       )
-      AND t.project_id = ANY($3::uuid[])
+      AND t.project_id = ANY($4::uuid[])
       AND cardinality(tv.tool_urns) > 0
 ), candidates AS (
     SELECT
@@ -2091,15 +2091,19 @@ WHERE candidates.indexed IS NULL
             AND templates.tool_urn = ANY(candidates.tool_urns)
             AND templates.deleted IS FALSE
       )
+      -- Registered built-in tools resolve from code, not the deployment, so
+      -- the caller passes their URNs.
+      OR candidates.tool_urns && $1::text[]
   )
-ORDER BY hashtextextended(candidates.id::text, $1), candidates.id
-LIMIT $2
+ORDER BY hashtextextended(candidates.id::text, $2), candidates.id
+LIMIT $3
 `
 
 type ListToolsetsForIndexingParams struct {
-	RotationSeed int64
-	ScanLimit    int32
-	ProjectIds   []uuid.UUID
+	PlatformToolUrns []string
+	RotationSeed     int64
+	ScanLimit        int32
+	ProjectIds       []uuid.UUID
 }
 
 type ListToolsetsForIndexingRow struct {
@@ -2118,7 +2122,12 @@ type ListToolsetsForIndexingRow struct {
 // Rotate the bounded scan each tick so already-running permanent-failure
 // workflows cannot remain at the front and starve the rest of the backlog.
 func (q *Queries) ListToolsetsForIndexing(ctx context.Context, arg ListToolsetsForIndexingParams) ([]ListToolsetsForIndexingRow, error) {
-	rows, err := q.db.Query(ctx, listToolsetsForIndexing, arg.RotationSeed, arg.ScanLimit, arg.ProjectIds)
+	rows, err := q.db.Query(ctx, listToolsetsForIndexing,
+		arg.PlatformToolUrns,
+		arg.RotationSeed,
+		arg.ScanLimit,
+		arg.ProjectIds,
+	)
 	if err != nil {
 		return nil, err
 	}
