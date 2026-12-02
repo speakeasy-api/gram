@@ -1851,3 +1851,98 @@ SELECT (
     + (SELECT count(*) FROM mcp_server_auth_clients msac
        WHERE msac.mcp_server_id = @mcp_server_id AND msac.project_id = @project_id AND msac.deleted IS FALSE)
 )::bigint AS ref_count;
+
+-- name: AdminListPluginRepositoryMigrations :many
+WITH candidates AS (
+  SELECT c.project_id, c.repo_owner, c.repo_name, b.project_id IS NOT NULL AS bound, b.repository_id
+  FROM plugin_github_connections c
+  LEFT JOIN plugin_repository_bindings b USING (project_id)
+  WHERE c.project_id > @after_project_id::uuid
+    AND (sqlc.narg('search_project_id')::uuid IS NULL OR c.project_id = sqlc.narg('search_project_id')::uuid)
+  UNION ALL
+  SELECT b.project_id, b.repo_owner, b.repo_name, true AS bound, b.repository_id
+  FROM plugin_repository_bindings b
+  WHERE b.project_id > @after_project_id::uuid
+    AND (sqlc.narg('search_project_id')::uuid IS NULL OR b.project_id = sqlc.narg('search_project_id')::uuid)
+    AND NOT EXISTS (SELECT 1 FROM plugin_github_connections c WHERE c.project_id = b.project_id)
+)
+SELECT p.id AS project_id, p.organization_id, p.name AS project_name, p.slug AS project_slug,
+  c.repo_owner, c.repo_name, c.bound::boolean AS bound,
+  coalesce(c.repository_id, 0)::bigint AS repository_id
+FROM candidates c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE @search_term::text = '' OR strpos(
+  lower(c.repo_owner || '/' || c.repo_name || ' ' || p.id::text || ' ' || p.name || ' ' || p.slug),
+  lower(@search_term::text)
+) > 0
+ORDER BY c.project_id
+LIMIT @page_size;
+
+-- name: AdminGetPluginRepositoryMigration :one
+SELECT p.organization_id, c.installation_id, c.repo_owner, c.repo_name
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE c.project_id = @project_id;
+
+-- name: AdminLockPluginRepositoryMigrationConnection :one
+-- Verify that the destination attested against GitHub is still current and lock it until commit.
+SELECT c.project_id
+FROM plugin_github_connections c
+JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
+WHERE c.project_id = @project_id
+  AND c.installation_id = @installation_id
+  AND c.repo_owner = @repo_owner
+  AND c.repo_name = @repo_name
+FOR UPDATE OF c, p;
+
+-- name: AdminFindPluginRepositoryID :one
+SELECT repository_id
+FROM plugin_repository_bindings
+WHERE repository_id = @repository_id;
+
+-- name: AdminReprovisionPluginRepository :execrows
+-- The install URL and encrypted credential columns stay untouched. Preserve
+-- only the frozen marketplace identity, not the prior publication state.
+UPDATE plugin_github_connections
+SET installation_id = @installation_id,
+    repo_owner = @repo_owner,
+    repo_name = @repo_name,
+    published_fingerprint = NULL,
+    published_mcp_fingerprints = NULL,
+    published_hooks_version = NULL,
+    published_hooks_config = CASE
+      WHEN published_hooks_config ->> 'published_marketplace_name' <> ''
+      THEN jsonb_build_object('published_marketplace_name', published_hooks_config ->> 'published_marketplace_name')
+      ELSE NULL
+    END
+WHERE project_id = @project_id;
+
+-- name: AdminRetirePluginRepositoryBinding :execrows
+-- Detach a binding from its project without deleting it. The retired row keeps
+-- its repository ID reserved, so no project can claim that repository later.
+UPDATE plugin_repository_bindings
+SET project_id = NULL,
+    updated_at = clock_timestamp()
+WHERE project_id = @project_id::uuid
+  AND repository_id = @repository_id;
+
+-- name: AdminRelocatePluginRepositoryBinding :execrows
+-- Record a verified new location for the same repository ID, for example after
+-- a rename or a GitHub App reinstallation.
+UPDATE plugin_repository_bindings
+SET installation_id = @installation_id,
+    repo_owner = @repo_owner,
+    repo_name = @repo_name,
+    updated_at = clock_timestamp()
+WHERE project_id = @project_id::uuid
+  AND repository_id = @repository_id;
+
+-- name: AdminRelocatePluginRepositoryConnection :execrows
+-- Move the connection to the same repository at its verified new location.
+-- The repository keeps its contents, so publication state is preserved.
+UPDATE plugin_github_connections
+SET installation_id = @installation_id,
+    repo_owner = @repo_owner,
+    repo_name = @repo_name,
+    updated_at = clock_timestamp()
+WHERE project_id = @project_id;

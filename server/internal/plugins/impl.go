@@ -78,9 +78,14 @@ var validGitHubUsername = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$`)
 // (e.g. Cursor's "Serve Marketplace From Cursor") requires repo admin.
 const marketplaceCollaboratorPermission = "admin"
 
-// GitHubPublisher is the interface for creating repos and pushing files to GitHub.
+// GitHubPublisher provisions repositories and opens identity-scoped clients.
 type GitHubPublisher interface {
-	CreateRepo(ctx context.Context, installationID int64, org, name string, private bool) error
+	CreatePrivateRepository(ctx context.Context, installationID int64, owner, name string) (int64, error)
+	ForRepository(ctx context.Context, installationID, repositoryID int64, owner, name string) (GitHubRepository, error)
+}
+
+// GitHubRepository operates with an installation token restricted to a single repository.
+type GitHubRepository interface {
 	PushFiles(ctx context.Context, installationID int64, owner, repo, branch, commitMsg string, files map[string][]byte) (string, error)
 	AddCollaborator(ctx context.Context, installationID int64, owner, repo, username, permission string) error
 	HasDirectCollaborator(ctx context.Context, installationID int64, owner, repo string) (bool, error)
@@ -150,7 +155,7 @@ func NewGitHubConfig(in GitHubConfigInput) (*GitHubConfig, error) {
 		return nil, nil
 	case 3:
 		return &GitHubConfig{
-			Client:         in.Client,
+			Client:         githubProvisioner{in.Client},
 			Org:            in.Org,
 			InstallationID: in.InstallationID,
 		}, nil
@@ -1649,10 +1654,14 @@ func (s *Service) DownloadCodexInstallScript(ctx context.Context, payload *gen.D
 		return nil, nil, oops.E(oops.CodeBadRequest, nil, "GitHub publishing is not configured; publish plugins first to get a marketplace URL")
 	}
 
-	conn, err := s.repo.GetGitHubConnection(ctx, *ac.ProjectID)
+	destination, err := s.repo.GetPluginPublishDestination(ctx, *ac.ProjectID)
 	if err != nil {
 		return nil, nil, oops.E(oops.CodeBadRequest, nil, "no published marketplace found; publish plugins first")
 	}
+	if !destination.Bound {
+		return nil, nil, oops.E(oops.CodeConflict, ErrGitHubRepoConflict, "the plugin repository must be migrated before it can be installed").LogWarn(ctx, s.logger)
+	}
+	conn := destination.PluginGithubConnection
 
 	if !marketplacetokens.FromConnection(conn).Has() || s.serverURL == "" {
 		return nil, nil, oops.E(oops.CodeBadRequest, nil, "marketplace URL not available; publish plugins first")
@@ -1824,11 +1833,16 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 	}
 
 	if s.github != nil {
-		conn, err := s.repo.GetGitHubConnection(ctx, *ac.ProjectID)
+		destination, err := s.repo.GetPluginPublishDestination(ctx, *ac.ProjectID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeUnexpected, err, "get github connection").LogError(ctx, s.logger)
 		}
-		if err == nil {
+		conn := destination.PluginGithubConnection
+		// The marketplace refuses a repository without a verified binding
+		// until staff migrate it, so its install URL and freshness would both
+		// mislead. Such a project reads as not connected; publishing explains
+		// that the repository needs migration.
+		if err == nil && destination.Bound {
 			result.Connected = true
 			result.RepoOwner = &conn.RepoOwner
 			result.RepoName = &conn.RepoName
@@ -1902,7 +1916,7 @@ func (s *Service) GetPublishStatus(ctx context.Context, payload *gen.GetPublishS
 			result.LiveVersion = s.cachedLiveManifestVersion(ctx, ac, conn)
 
 			if decision.AllAllowed {
-				hasCollaborators, err := s.cachedHasDirectCollaborator(ctx, conn.RepoOwner, conn.RepoName)
+				hasCollaborators, err := s.cachedHasDirectCollaborator(ctx, *ac.ProjectID, conn.RepoOwner, conn.RepoName)
 				if err != nil {
 					// Degrade rather than fail the whole status read — the
 					// dashboard treats a missing value as "unknown", not "false".
@@ -1929,38 +1943,35 @@ func collaboratorCacheKey(owner, repo string) string {
 	return fmt.Sprintf("plugins:has-collaborator:%s/%s", owner, repo)
 }
 
-// cachedHasDirectCollaborator wraps GitHubPublisher.HasDirectCollaborator
+// cachedHasDirectCollaborator wraps GitHubRepository.HasDirectCollaborator
 // with a short-lived cache. Falls back to an uncached live call when no
 // cache is configured (e.g. the publish-only worker instance from
 // NewPublisher, which never serves GetPublishStatus).
-func (s *Service) cachedHasDirectCollaborator(ctx context.Context, owner, repo string) (bool, error) {
-	if s.cache == nil {
-		hasCollaborators, err := s.github.Client.HasDirectCollaborator(ctx, s.github.InstallationID, owner, repo)
-		if err != nil {
-			return false, fmt.Errorf("check repo collaborators: %w", err)
-		}
-		return hasCollaborators, nil
-	}
-
+func (s *Service) cachedHasDirectCollaborator(ctx context.Context, projectID uuid.UUID, owner, repo string) (bool, error) {
 	key := collaboratorCacheKey(owner, repo)
 
-	var cached bool
-	switch err := s.cache.Get(ctx, key, &cached); {
-	case err == nil:
-		return cached, nil
-	case errors.Is(err, redisCache.ErrCacheMiss):
-		// Fall through to the live check below.
-	default:
-		s.logger.WarnContext(ctx, "read collaborator cache", attr.SlogError(err))
+	if s.cache != nil {
+		var cached bool
+		switch err := s.cache.Get(ctx, key, &cached); {
+		case err == nil:
+			return cached, nil
+		case errors.Is(err, redisCache.ErrCacheMiss):
+		default:
+			s.logger.WarnContext(ctx, "read collaborator cache", attr.SlogError(err))
+		}
 	}
-
-	hasCollaborators, err := s.github.Client.HasDirectCollaborator(ctx, s.github.InstallationID, owner, repo)
+	client, err := s.projectRepository(ctx, projectID, owner, repo)
+	if err != nil {
+		return false, err
+	}
+	hasCollaborators, err := client.HasDirectCollaborator(ctx, s.github.InstallationID, owner, repo)
 	if err != nil {
 		return false, fmt.Errorf("check repo collaborators: %w", err)
 	}
-
-	if err := s.cache.Set(ctx, key, &hasCollaborators, hasCollaboratorsCacheTTL); err != nil {
-		s.logger.WarnContext(ctx, "write collaborator cache", attr.SlogError(err))
+	if s.cache != nil {
+		if err := s.cache.Set(ctx, key, &hasCollaborators, hasCollaboratorsCacheTTL); err != nil {
+			s.logger.WarnContext(ctx, "write collaborator cache", attr.SlogError(err))
+		}
 	}
 
 	return hasCollaborators, nil
@@ -2044,8 +2055,13 @@ func (s *Service) liveManifestVersion(ctx context.Context, ac *contextvalues.Aut
 		return !slices.Contains(pausedSlugs, pluginInfos[i].Slug) && slices.Contains(pausedSlugs, pluginInfos[j].Slug)
 	})
 
+	client, err := s.projectRepository(ctx, *ac.ProjectID, conn.RepoOwner, conn.RepoName)
+	if err != nil {
+		s.logger.WarnContext(ctx, "live version: verify repository", attr.SlogError(err))
+		return "", false
+	}
 	for _, p := range pluginInfos {
-		content, err := s.github.Client.GetFileContent(ctx, s.github.InstallationID, conn.RepoOwner, conn.RepoName, "main", p.Slug+"/.claude-plugin/plugin.json")
+		content, err := client.GetFileContent(ctx, s.github.InstallationID, conn.RepoOwner, conn.RepoName, "main", p.Slug+"/.claude-plugin/plugin.json")
 		if errors.Is(err, ghclient.ErrFileNotFound) {
 			continue
 		}
@@ -2491,12 +2507,37 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 		projectName = project.Name
 	}
 
-	existing, connErr := s.repo.GetGitHubConnection(ctx, input.ProjectID)
+	destination, connErr := s.repo.GetPluginPublishDestination(ctx, input.ProjectID)
 	if connErr != nil && !errors.Is(connErr, pgx.ErrNoRows) {
 		return nil, oops.E(oops.CodeUnexpected, connErr, "get github connection").LogError(ctx, s.logger)
 	}
-	firstPublish := errors.Is(connErr, pgx.ErrNoRows)
+	hasConnection := connErr == nil
+	if hasConnection && !destination.Bound {
+		if input.RotateHooksKey {
+			// The marketplace cannot be republished until staff bind its
+			// repository, but a leaked credential must still be replaceable.
+			// The caller persists the candidate in the database and reports
+			// the marketplace update as deferred, as it does for a held-back
+			// rollout.
+			s.logger.InfoContext(ctx, "defer observability credential republish until the plugin repository is bound",
+				attr.SlogProjectID(input.ProjectID.String()))
+			return &publishOutcome{
+				RepoURL:             "",
+				Skipped:             true,
+				HooksConfigDeferred: true,
+				HooksKeyPublished:   false,
+			}, nil
+		}
+		return nil, oops.E(oops.CodeConflict, ErrGitHubRepoConflict, "no verified binding for the plugin repository").LogWarn(ctx, s.logger)
+	}
+	existing := destination.PluginGithubConnection
 	publishedMCPFingerprints := decodeMCPFingerprints(existing.PublishedMcpFingerprints)
+	// A verified replacement can already have a connection row without any
+	// published files to carry. Treat it as an initial publication for generation,
+	// but still require its exact binding and never create another repository.
+	firstPublish := len(publishedMCPFingerprints) == 0 &&
+		conv.FromPGTextOrEmpty[string](existing.PublishedFingerprint) == "" &&
+		conv.FromPGTextOrEmpty[string](existing.PublishedHooksVersion) == ""
 
 	// The stored snapshot carries the marketplace name the repo was last
 	// published under, so cfg.MarketplaceName stays frozen across org renames,
@@ -2508,6 +2549,11 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// unique index on (installation_id, LOWER(repo_owner), LOWER(repo_name)).
 	repoOwner := strings.ToLower(s.github.Org)
 	repoName := strings.ToLower(input.OrganizationSlug + "-" + input.ProjectSlug + "-plugins")
+	if hasConnection {
+		// A project slug change must not move an existing publication to a new repository.
+		// projectRepository verifies this stored name against the immutable binding before I/O.
+		repoName = existing.RepoName
+	}
 	repoURL := fmt.Sprintf("https://github.com/%s/%s", repoOwner, repoName)
 
 	// Package admission is available before the first Platform MCP connection,
@@ -2595,11 +2641,12 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	// otherwise push an uncleared version onto the org. A held-back rotation
 	// leaves the published credential in place and is reported as deferred.
 	if input.RotateHooksKey {
-		if observabilityEnabled && !hooksCollision && targetHooksVersion == hooksGeneratorVersion {
+		if !firstPublish && observabilityEnabled && !hooksCollision && targetHooksVersion == hooksGeneratorVersion {
 			rotateHooks = true
 		} else {
 			// Publish nothing. This call exists only to carry a new credential
-			// into the marketplace, and the gate says it may not — so falling
+			// into an existing marketplace, and there is either no publication
+			// yet or the rollout gate says it may not proceed — so falling
 			// through to an ordinary publish would do work the caller never
 			// asked for: regenerating MCP (minting a consumer key customers did
 			// not ask to rotate), or regenerating the hooks subtree through the
@@ -2632,7 +2679,12 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 		planCfg.HooksOrgName = carryHooksOrgName
 	}
 	plan := allPluginsActive(pluginInfos)
-	if !input.IncludePausedPlugins {
+	// A first publish to an existing connection follows a staff replacement of
+	// the repository, which clears the published fingerprints. Holding paused
+	// plugins would read every one of them as never published and drop it from
+	// the new marketplace, so this publish includes them as a manual sync does.
+	replacementPublish := hasConnection && firstPublish
+	if !input.IncludePausedPlugins && !replacementPublish {
 		plan, err = s.planPausedPlugins(ctx, input.ProjectID, repoOwner, repoName, pluginInfos, publishedMCPFingerprints, planCfg, observabilityEnabled)
 		if err != nil {
 			return nil, err
@@ -2692,6 +2744,17 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 		return &publishOutcome{RepoURL: repoURL, Skipped: true, HooksConfigDeferred: hooksConfigDeferred, HooksKeyPublished: false}, nil
 	}
 
+	// Only a project without a connection may create and bind a repository.
+	var provision *repositoryProvisioning
+	if !hasConnection {
+		provision = &repositoryProvisioning{OrganizationID: input.OrganizationID, Actor: input.Actor}
+	}
+	client, repoName, err := s.resolveProjectRepository(ctx, input.ProjectID, repoOwner, repoName, provision)
+	if err != nil {
+		return nil, s.repositoryResolutionError(ctx, err)
+	}
+	repoURL = fmt.Sprintf("https://github.com/%s/%s", repoOwner, repoName)
+
 	// When exactly one component changed, carry the other verbatim from the
 	// existing repo so its files (and their embedded API key) are untouched.
 	// Fetch only the files a carry reads: each is a GitHub round trip, and a
@@ -2720,7 +2783,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 				return strings.HasPrefix(path, prefix)
 			})
 		}
-		existingFiles, err = s.github.Client.GetRepoFiles(ctx, s.github.InstallationID, repoOwner, repoName, "main", include)
+		existingFiles, err = client.GetRepoFiles(ctx, s.github.InstallationID, repoOwner, repoName, "main", include)
 		if err != nil {
 			if !errors.Is(err, ghclient.ErrRepoNotFound) {
 				return nil, oops.E(oops.CodeGatewayError, err, "get existing repo files").LogError(ctx, s.logger)
@@ -2873,11 +2936,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	mcpFingerprints[mcpSharedFingerprintKey] = hashFiles(mcpGeneratorVersion, sharedFiles)
 	maps.Copy(files, sharedFiles)
 
-	if err := s.github.Client.CreateRepo(ctx, s.github.InstallationID, repoOwner, repoName, true); err != nil {
-		return nil, oops.E(oops.CodeGatewayError, err, "create github repo").LogError(ctx, s.logger)
-	}
-
-	_, err = s.github.Client.PushFiles(
+	_, err = client.PushFiles(
 		ctx,
 		s.github.InstallationID,
 		repoOwner,
@@ -2891,7 +2950,7 @@ func (s *Service) publishProject(ctx context.Context, input publishProjectInput)
 	}
 
 	for _, username := range input.GitHubUsernames {
-		if err := s.github.Client.AddCollaborator(ctx, s.github.InstallationID, repoOwner, repoName, username, marketplaceCollaboratorPermission); err != nil {
+		if err := client.AddCollaborator(ctx, s.github.InstallationID, repoOwner, repoName, username, marketplaceCollaboratorPermission); err != nil {
 			s.logger.WarnContext(ctx, "failed to add collaborator (non-fatal)",
 				attr.SlogOrganizationID(input.OrganizationID),
 				attr.SlogGitHubUsername(username),
@@ -3411,14 +3470,9 @@ func (s *Service) buildPluginAPIKeyCandidate(scope auth.APIKeyScope, purpose str
 	}, nil
 }
 
-// ErrGitHubRepoConflict indicates the computed repo_owner/repo_name for this
-// project's publish already belongs to a different, still-active project's
-// GitHub connection (plugin_github_connections_installation_repo_key) — see
-// upsertGitHubConnection, which self-heals the far more common case of a
-// stale row from a soft-deleted project and only returns this when the
-// blocking project is genuinely still active. Callers should treat this as a
-// non-retryable, human-actionable condition rather than a transient failure.
-var ErrGitHubRepoConflict = errors.New("github repo already connected to a different active project")
+// ErrGitHubRepoConflict indicates that this project cannot prove exclusive
+// ownership of the target repository. Retrying must not adopt it by name.
+var ErrGitHubRepoConflict = ghclient.ErrRepositoryConflict
 
 // upsertGitHubConnection wraps UpsertGitHubConnection with a SAVEPOINT so a
 // plugin_github_connections_installation_repo_key conflict can self-heal in

@@ -216,7 +216,7 @@ func TestList_RequiresWorkloadRead(t *testing.T) {
 func TestWithdrawSubject_LeavesTheOtherTiersAgentInPlace(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
-	ctx = asAPIKey(t, ctx)
+	project := selectedProject(t, ctx, ti)
 
 	registerAnthropic(t, ctx, ti, true)
 	agentID := newAgent(t, ctx, ti, "claude-tag-poc")
@@ -231,7 +231,7 @@ func TestWithdrawSubject_LeavesTheOtherTiersAgentInPlace(t *testing.T) {
 	_, err = ti.service.AdmitSubject(ctx, &gen.AdmitSubjectPayload{
 		SessionToken:     nil,
 		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
+		ProjectSlugInput: project,
 		Issuer:           anthropicIssuer,
 		Subject:          channelOne,
 		MatchKind:        string(workloadidentity.MatchKindExact),
@@ -245,7 +245,7 @@ func TestWithdrawSubject_LeavesTheOtherTiersAgentInPlace(t *testing.T) {
 	after, err := ti.service.WithdrawSubject(ctx, &gen.WithdrawSubjectPayload{
 		SessionToken:     nil,
 		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
+		ProjectSlugInput: project,
 		ID:               orgTier.Admissions[0].ID,
 	})
 	require.NoError(t, err)
@@ -280,10 +280,10 @@ func TestWithdrawSubject_LeavesTheOtherTiersAgentInPlace(t *testing.T) {
 func TestWithdrawSubject_NamesTheProjectTier(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestService(t)
-	ctx = asAPIKey(t, ctx)
 
 	registerAnthropic(t, ctx, ti, true)
 	agentID := newAgent(t, ctx, ti, "claude-tag-poc")
+	ctx = asAPIKey(t, ctx)
 
 	projectTier, err := ti.service.AdmitSubject(ctx, &gen.AdmitSubjectPayload{
 		SessionToken:     nil,
