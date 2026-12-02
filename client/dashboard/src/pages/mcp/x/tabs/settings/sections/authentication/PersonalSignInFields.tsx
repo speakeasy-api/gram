@@ -11,6 +11,7 @@ import { useMemo } from "react";
 import { Link } from "react-router";
 import { AuthorizationServerSelect } from "./AuthorizationServerSelect";
 import { ClientIdHint } from "./ClientIdHint";
+import { ScopeCountHint } from "./ScopeCountHint";
 import { ClientTypeFields, OverridesFields } from "./IssuerFormFields";
 import { TUNNELED_DCR_PERMISSION_MESSAGE } from "./issuerFormUtils";
 import { StartingClientFields } from "./StartingClientFields";
@@ -51,7 +52,7 @@ export function PersonalSignInFields({
   const templatesKey = templates
     .map(
       ({ registration, label }) =>
-        `${registration.id}|${registration.clientId}|${registration.clientIdMetadataUri ?? ""}|${registration.displayName ?? ""}|${label}`,
+        `${registration.id}|${registration.clientId}|${registration.clientIdMetadataUri ?? ""}|${registration.displayName ?? ""}|${label}|${(registration.scope ?? []).join(" ")}`,
     )
     .join("\n");
   const rows = useMemo(
@@ -103,7 +104,15 @@ export function PersonalSignInFields({
                     {row.usedOn.label}
                   </span>
                 ) : null}
-                <ClientIdHint shown={row.shortClientId} full={row.clientId} />
+                <span className="flex min-w-0 items-center gap-2">
+                  <ClientIdHint
+                    shown={row.shortClientId}
+                    full={row.clientId}
+                    className="min-w-0"
+                  />
+                  <span aria-hidden="true">·</span>
+                  <ScopeCountHint scopes={row.scopes} className="shrink-0" />
+                </span>
               </>
             ),
             keywords: [...row.keywords, choice.description],
@@ -143,6 +152,10 @@ export function PersonalSignInFields({
             <ClientIdHint
               shown={pickedRow.shortClientId}
               full={pickedRow.clientId}
+              className="text-muted-foreground shrink-0 text-xs font-normal"
+            />
+            <ScopeCountHint
+              scopes={pickedRow.scopes}
               className="text-muted-foreground shrink-0 text-xs font-normal"
             />
           </span>

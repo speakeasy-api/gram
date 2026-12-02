@@ -2,7 +2,13 @@
 import type { AuthClient } from "@gram/client/models/components/authclient.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
 import { describe, expect, it } from "vitest";
-import { startOfClientId, startingSignInRows } from "./startingSignInRow";
+import {
+  matchesEveryWord,
+  scopeCountLabel,
+  scopeListLayout,
+  startOfClientId,
+  startingSignInRows,
+} from "./startingSignInRow";
 
 const signIn = {
   id: "sign-in",
@@ -146,5 +152,84 @@ describe("startOfClientId", () => {
   it("shows a short ID in full", () => {
     expect(startOfClientId("abc123")).toBe("abc123");
     expect(startOfClientId("x".repeat(24))).toBe("x".repeat(24));
+  });
+});
+
+const base = "https://www.example-apis.com/auth/";
+const urlScopes = (n: number) =>
+  Array.from({ length: n }, (_, i) => `${base}product${i + 1}.readonly`);
+
+describe("scopes on a row", () => {
+  const rowWith = (scope: string[] | undefined) =>
+    startingSignInRows(
+      [{ registration: { ...signIn, scope }, label: "auth.example.com" }],
+      [],
+      "here",
+    ).get("sign-in")!;
+
+  it("keeps the stored order without repeats", () => {
+    expect(rowWith(["openid", "repo", "openid"]).scopes).toEqual([
+      "openid",
+      "repo",
+    ]);
+    expect(rowWith(undefined).scopes).toEqual([]);
+  });
+
+  it("is found by any of its scopes", () => {
+    const row = rowWith([`${base}calendar.events`]);
+    expect(matchesEveryWord("", "calendar", row.keywords)).toBe(1);
+    expect(matchesEveryWord("", "gmail", row.keywords)).toBe(0);
+  });
+});
+
+describe("scopeCountLabel", () => {
+  it("counts scopes, and says when none are set", () => {
+    expect(scopeCountLabel(0)).toBe("No scopes set");
+    expect(scopeCountLabel(1)).toBe("1 scope");
+    expect(scopeCountLabel(23)).toBe("23 scopes");
+  });
+});
+
+describe("scopeListLayout", () => {
+  it("lists a few scopes whole, in one column", () => {
+    expect(scopeListLayout(["read:user", "repo", "openid"])).toEqual({
+      labels: ["read:user", "repo", "openid"],
+      shown: ["read:user", "repo", "openid"],
+      columns: 1,
+      rows: 3,
+      more: 0,
+    });
+    expect(scopeListLayout(["openid"]).columns).toBe(1);
+  });
+
+  it("drops a base that several scopes share", () => {
+    const layout = scopeListLayout(["openid", ...urlScopes(3)]);
+    expect(layout.shown).toEqual([
+      "openid",
+      "product1.readonly",
+      "product2.readonly",
+      "product3.readonly",
+    ]);
+  });
+
+  it("splits a long list into columns of at most twelve", () => {
+    const layout = scopeListLayout(urlScopes(23));
+    expect(layout).toMatchObject({ columns: 2, rows: 12, more: 0 });
+    expect(layout.shown).toHaveLength(23);
+  });
+
+  it("counts what does not fit in three columns", () => {
+    const layout = scopeListLayout(urlScopes(60));
+    expect(layout).toMatchObject({ columns: 3, rows: 11, more: 27 });
+    expect(layout.shown[0]).toBe("product1.readonly");
+    expect(layout.labels).toHaveLength(60);
+  });
+
+  it("fills three columns before counting the rest", () => {
+    expect(scopeListLayout(urlScopes(36))).toMatchObject({
+      columns: 3,
+      rows: 12,
+      more: 0,
+    });
   });
 });

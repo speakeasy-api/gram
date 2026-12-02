@@ -1,4 +1,5 @@
 import { serverLabel } from "@/lib/auth-clients";
+import { scopeLabels } from "@/lib/remote-identity/model/scopePrefix";
 import { remoteSessionClientShortId } from "@/pages/remote-identity-providers/clientDisplay";
 import type { AuthClient } from "@gram/client/models/components/authclient.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
@@ -12,6 +13,8 @@ export type StartingSignInRow = {
    * short id instead of its metadata URL. */
   shortClientId: string;
   clientId: string;
+  /** In stored order, without repeats. */
+  scopes: string[];
   keywords: string[];
 };
 
@@ -119,6 +122,7 @@ export function startingSignInRows(
       named[0]?.name.trim() || registration.displayName?.trim() || label;
     const row = usedOn(owners, projectId);
     const hosted = !!registration.clientIdMetadataUri;
+    const scopes = [...new Set(registration.scope ?? [])];
     rows.set(registration.id, {
       title,
       usedOn: credentials ? row : null,
@@ -126,11 +130,13 @@ export function startingSignInRows(
         ? remoteSessionClientShortId(registration)
         : startOfClientId(registration.clientId),
       clientId: registration.clientId,
+      scopes,
       keywords: [
         ...owners.map((owner) => owner.name),
         registration.displayName ?? "",
         label,
         registration.clientId,
+        ...scopes,
         ...owners.flatMap((owner) =>
           owner.servers
             .filter((server) => server.projectId === projectId)
@@ -140,6 +146,48 @@ export function startingSignInRows(
     });
   }
   return rows;
+}
+
+/** "No scopes set", "1 scope", "23 scopes". */
+export function scopeCountLabel(count: number): string {
+  return count === 0 ? "No scopes set" : plural(count, "scope", "scopes");
+}
+
+export type ScopeListLayout = {
+  /** Every scope's short label, in stored order. */
+  labels: string[];
+  /** The labels that fit, column by column. */
+  shown: string[];
+  columns: number;
+  rows: number;
+  /** Scopes left out of `shown`, for "and N more". */
+  more: number;
+};
+
+const ROWS_PER_COLUMN = 12;
+const MAX_COLUMNS = 3;
+
+/**
+ * Lays scopes out for a hover card, which cannot scroll: up to twelve to a
+ * column, at most three columns, the rest counted.
+ */
+export function scopeListLayout(scopes: readonly string[]): ScopeListLayout {
+  const labels = scopeLabels(scopes);
+  const all = scopes.map((scope) => labels.get(scope) ?? scope);
+  const max = ROWS_PER_COLUMN * MAX_COLUMNS;
+  // Room for the "and N more" line keeps the card at twelve lines.
+  const shown = all.length > max ? all.slice(0, max - MAX_COLUMNS) : all;
+  const columns = Math.min(
+    MAX_COLUMNS,
+    Math.max(1, Math.ceil(shown.length / ROWS_PER_COLUMN)),
+  );
+  return {
+    labels: all,
+    shown,
+    columns,
+    rows: Math.ceil(shown.length / columns),
+    more: all.length - shown.length,
+  };
 }
 
 /**

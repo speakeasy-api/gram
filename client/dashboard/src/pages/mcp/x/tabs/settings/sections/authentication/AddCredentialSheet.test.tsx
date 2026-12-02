@@ -737,6 +737,12 @@ describe("AddCredentialSheet", () => {
             clientId: "shared-app.apps.example.com",
             credentialOwner: "subject",
             remoteSessionIssuerId: "linear",
+            scope: [
+              "openid",
+              "https://www.example-apis.com/auth/tasks.readonly",
+              "https://www.example-apis.com/auth/notes",
+              "https://www.example-apis.com/auth/files.readonly",
+            ],
           },
           {
             id: "sign-in-b",
@@ -842,6 +848,38 @@ describe("AddCredentialSheet", () => {
         expect(picker().textContent).toContain("Drive accounts");
       });
 
+      it("counts each sign-in's scopes and lists them on hover", async () => {
+        copies();
+        const calendar = await screen.findByRole("option", {
+          name: /Calendar accounts/,
+        });
+        const drive = screen.getByRole("option", { name: /Drive accounts/ });
+        expect(within(drive).getByText("No scopes set")).toBeTruthy();
+        expect(drive.textContent).toContain(
+          "Requests what the MCP server asks for at each sign-in.",
+        );
+        // Every scope is read out, not only the count.
+        expect(calendar.textContent).toContain(
+          "4 scopes: openid, tasks.readonly, notes, files.readonly",
+        );
+
+        fireEvent.pointerMove(within(calendar).getByText("4 scopes"), {
+          pointerType: "mouse",
+        });
+        const tooltip = await screen.findByRole("tooltip");
+        expect(tooltip.textContent).toContain("tasks.readonly");
+        const content = document.querySelector('[data-slot="tooltip-content"]');
+        expect(content?.getAttribute("data-side")).toBe("bottom");
+        expect(
+          [...(content?.querySelectorAll("li") ?? [])].map(
+            (item) => item.textContent,
+          ),
+        ).toEqual(["openid", "tasks.readonly", "notes", "files.readonly"]);
+
+        fireEvent.click(calendar);
+        expect(within(picker()).getByText("4 scopes")).toBeTruthy();
+      });
+
       // The list offers search once it holds more than four sign-ins.
       const search = async (text: string) => {
         mocks.extraRegistrations = ["extra-1", "extra-2"];
@@ -882,6 +920,13 @@ describe("AddCredentialSheet", () => {
           expect.stringContaining("Calendar accounts"),
           expect.stringContaining("Drive accounts"),
         ]);
+      });
+
+      it("keeps only the rows with a searched scope", async () => {
+        await search("tasks");
+        const options = screen.getAllByRole("option");
+        expect(options).toHaveLength(1);
+        expect(options[0]!.textContent).toContain("Calendar accounts");
       });
 
       it("says when nothing matches", async () => {
