@@ -40,10 +40,8 @@ func evolveOpenAPIv3(t *testing.T, ctx context.Context, ti *testInstance, upsert
 		DeploymentID:           nil,
 		UpsertOpenapiv3Assets:  upsert,
 		UpsertFunctions:        []*gen.AddFunctionsForm{},
-		UpsertPackages:         []*gen.AddPackageForm{},
 		ExcludeOpenapiv3Assets: exclude,
 		ExcludeFunctions:       []string{},
-		ExcludePackages:        []string{},
 	})
 	require.NoError(t, err, "evolve deployment")
 	require.Equal(t, "completed", res.Deployment.Status)
@@ -219,7 +217,6 @@ func createOpenAPIv3Deployment(t *testing.T, ctx context.Context, ti *testInstan
 		IdempotencyKey:   key,
 		Openapiv3Assets:  assets,
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,

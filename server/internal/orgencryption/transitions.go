@@ -109,7 +109,8 @@ var errPlatformCopiesAlreadyCleared = errors.New("orgencryption: platform-key co
 // Transition is one use case's transition state for an organization.
 type Transition struct {
 	// ID is the state row's id, or uuid.Nil when the organization has no row
-	// and is therefore in platform_key.
+	// and is therefore in platform_key, or in org_kms for a use case that is
+	// always in org_kms.
 	ID uuid.UUID
 
 	// OrganizationID owns the values being moved.
@@ -837,6 +838,9 @@ func (t *Transitions) requireWritable(useCase UseCase) error {
 	if err := useCase.validateTransition(); err != nil {
 		return err
 	}
+	if useCase.AlwaysOrgKMS() {
+		return fmt.Errorf("%w: %s is always in org_kms", ErrTransitionNotAllowed, useCase)
+	}
 	if t.audit == nil || t.provisioner == nil {
 		return errors.New("orgencryption: transition changes need a provisioner and an audit logger in this process")
 	}
@@ -845,6 +849,11 @@ func (t *Transitions) requireWritable(useCase UseCase) error {
 }
 
 func requireStores(useCase UseCase, stores []CopyStore) error {
+	// A use case always in org_kms has no platform-key copies to move: nothing
+	// backfills, verifies or clears them.
+	if useCase.AlwaysOrgKMS() {
+		return fmt.Errorf("%w: %s is always in org_kms", ErrTransitionNotAllowed, useCase)
+	}
 	if len(stores) == 0 {
 		return errors.New("orgencryption: at least one copy store is required")
 	}
@@ -888,13 +897,24 @@ func noTransition(organizationID string, useCase UseCase) Transition {
 		ID:                      uuid.Nil,
 		OrganizationID:          organizationID,
 		UseCase:                 useCase,
-		State:                   TransitionStatePlatformKey,
+		State:                   effectiveState(useCase, TransitionStatePlatformKey),
 		Generation:              0,
 		StateChangedAt:          time.Time{},
 		PlatformCopiesClearedAt: nil,
 		LastBackfill:            BackfillRecord{StartedAt: nil, CompletedAt: nil, Converted: nil, Remaining: nil, Unreadable: nil, Error: nil},
 		LastVerifiedAt:          nil,
 	}
+}
+
+// effectiveState is the state a use case is in, given the stored one: always
+// org_kms for a use case that is always in org_kms, whatever is stored. Its
+// generation still comes from the row, so fenced writes match it.
+func effectiveState(useCase UseCase, stored TransitionState) TransitionState {
+	if useCase.AlwaysOrgKMS() {
+		return TransitionStateOrgKMS
+	}
+
+	return stored
 }
 
 func toTransition(row repo.OrganizationEncryptionTransition) (Transition, error) {
@@ -907,7 +927,7 @@ func toTransition(row repo.OrganizationEncryptionTransition) (Transition, error)
 		ID:                      row.ID,
 		OrganizationID:          row.OrganizationID,
 		UseCase:                 UseCase(row.UseCase),
-		State:                   state,
+		State:                   effectiveState(UseCase(row.UseCase), state),
 		Generation:              row.Generation,
 		StateChangedAt:          row.StateChangedAt.Time,
 		PlatformCopiesClearedAt: optionalTime(row.PlatformCopiesClearedAt),

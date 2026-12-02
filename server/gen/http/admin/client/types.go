@@ -924,6 +924,9 @@ type GetOrganizationFeaturesResponseBody struct {
 	// Whether hooks fail open when the Speakeasy control plane is unreachable or
 	// erroring — blocking policies are not enforced for the duration of the outage
 	HooksFailOpenEnabled *bool `form:"hooks_fail_open_enabled,omitempty" json:"hooks_fail_open_enabled,omitempty" xml:"hooks_fail_open_enabled,omitempty"`
+	// Deprecated compatibility field for already-open clients; always false.
+	// Customer-supplied model provider keys are retired.
+	CustomModelKeysEnabled *bool `form:"custom_model_keys_enabled,omitempty" json:"custom_model_keys_enabled,omitempty" xml:"custom_model_keys_enabled,omitempty"`
 	// Whether the Skills page is enabled for the organization
 	SkillsEnabled *bool `form:"skills_enabled,omitempty" json:"skills_enabled,omitempty" xml:"skills_enabled,omitempty"`
 	// Whether skill capture stores activation metadata without requesting manifest
@@ -996,6 +999,9 @@ type SetOrganizationFeatureResponseBody struct {
 	// Whether hooks fail open when the Speakeasy control plane is unreachable or
 	// erroring — blocking policies are not enforced for the duration of the outage
 	HooksFailOpenEnabled *bool `form:"hooks_fail_open_enabled,omitempty" json:"hooks_fail_open_enabled,omitempty" xml:"hooks_fail_open_enabled,omitempty"`
+	// Deprecated compatibility field for already-open clients; always false.
+	// Customer-supplied model provider keys are retired.
+	CustomModelKeysEnabled *bool `form:"custom_model_keys_enabled,omitempty" json:"custom_model_keys_enabled,omitempty" xml:"custom_model_keys_enabled,omitempty"`
 	// Whether the Skills page is enabled for the organization
 	SkillsEnabled *bool `form:"skills_enabled,omitempty" json:"skills_enabled,omitempty" xml:"skills_enabled,omitempty"`
 	// Whether skill capture stores activation metadata without requesting manifest
@@ -36856,6 +36862,7 @@ func NewGetOrganizationFeaturesProductFeaturesOK(body *GetOrganizationFeaturesRe
 		ScimEnabled:                             body.ScimEnabled,
 		HooksBrowserLoginEnabled:                body.HooksBrowserLoginEnabled,
 		HooksFailOpenEnabled:                    body.HooksFailOpenEnabled,
+		CustomModelKeysEnabled:                  body.CustomModelKeysEnabled,
 		SkillsEnabled:                           body.SkillsEnabled,
 		SkillCaptureMetadataOnly:                body.SkillCaptureMetadataOnly,
 		AiPlatformPushIntegrationsEnabled:       body.AiPlatformPushIntegrationsEnabled,
@@ -37039,6 +37046,7 @@ func NewSetOrganizationFeatureProductFeaturesOK(body *SetOrganizationFeatureResp
 		ScimEnabled:                             body.ScimEnabled,
 		HooksBrowserLoginEnabled:                body.HooksBrowserLoginEnabled,
 		HooksFailOpenEnabled:                    body.HooksFailOpenEnabled,
+		CustomModelKeysEnabled:                  body.CustomModelKeysEnabled,
 		SkillsEnabled:                           body.SkillsEnabled,
 		SkillCaptureMetadataOnly:                body.SkillCaptureMetadataOnly,
 		AiPlatformPushIntegrationsEnabled:       body.AiPlatformPushIntegrationsEnabled,

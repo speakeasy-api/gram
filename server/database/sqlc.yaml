@@ -244,16 +244,6 @@ sql:
         omit_unused_structs: true
 
   - schema: [schema.sql, sqlc_retired_columns.sql]
-    queries: ../internal/packages/queries.sql
-    engine: postgresql
-    gen:
-      go:
-        package: "repo"
-        out: "../internal/packages/repo"
-        sql_package: "pgx/v5"
-        omit_unused_structs: true
-
-  - schema: [schema.sql, sqlc_retired_columns.sql]
     queries: ../internal/projects/queries.sql
     engine: postgresql
     gen:
@@ -480,16 +470,6 @@ sql:
       go:
         package: "repo"
         out: "../internal/tools/repo"
-        sql_package: "pgx/v5"
-        omit_unused_structs: true
-
-  - schema: [schema.sql, sqlc_retired_columns.sql]
-    queries: ../internal/integrations/queries.sql
-    engine: postgresql
-    gen:
-      go:
-        package: "repo"
-        out: "../internal/integrations/repo"
         sql_package: "pgx/v5"
         omit_unused_structs: true
 

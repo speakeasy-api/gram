@@ -15,7 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/deployments"
 )
 
-const projectRedeploySideEffects = "Creates a new deployment from the active one and processes every source again, deploying function runners again. The customer's deployment history and audit log show the redeploy, and their webhooks receive it. The current deployment stays active until the new one succeeds, and stays active if it fails."
+const projectRedeploySideEffects = "Creates a new deployment from the active one and processes its OpenAPI and function sources again, deploying function runners again. The customer's deployment history and audit log show the redeploy, and their webhooks receive it. The current deployment stays active until the new one succeeds, and stays active if it fails."
 
 // RedeployProjectInput is one exact project redeploy.
 type RedeployProjectInput struct {

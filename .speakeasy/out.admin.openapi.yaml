@@ -17998,6 +17998,9 @@ components:
         code_mode_enabled:
           type: boolean
           description: Whether the organization has the staff-managed gateway Code Mode entitlement
+        custom_model_keys_enabled:
+          type: boolean
+          description: Deprecated compatibility field for already-open clients; always false. Customer-supplied model provider keys are retired.
         customer_managed_encryption_keys_enabled:
           type: boolean
           description: Whether the organization can manage the external credentials and cloud KMS keys backing customer-managed encryption
@@ -18067,6 +18070,7 @@ components:
         - scim_enabled
         - hooks_browser_login_enabled
         - hooks_fail_open_enabled
+        - custom_model_keys_enabled
         - skills_enabled
         - skill_capture_metadata_only
         - ai_platform_push_integrations_enabled

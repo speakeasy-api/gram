@@ -15,7 +15,6 @@ import (
 
 	agen "github.com/speakeasy-api/gram/server/gen/assets"
 	gen "github.com/speakeasy-api/gram/server/gen/deployments"
-	pkggen "github.com/speakeasy-api/gram/server/gen/packages"
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
@@ -51,7 +50,6 @@ func TestDeploymentsService_CreateDeployment(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -135,7 +133,6 @@ func TestDeploymentsService_CreateDeployment_PersistsOperationTags(t *testing.T)
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -203,7 +200,6 @@ func TestDeploymentsService_CreateDeployment_NonBlocking(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -281,7 +277,6 @@ func TestDeploymentsService_CreateDeployment_Idempotency(t *testing.T) {
 					},
 				},
 				Functions: []*gen.AddFunctionsForm{},
-				Packages:  []*gen.AddDeploymentPackageForm{},
 			})
 			if err != nil {
 				return fmt.Errorf("create deployment: %w", err)
@@ -368,7 +363,6 @@ func TestDeploymentsService_CreateDeployment_MultipleDocuments(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -472,7 +466,6 @@ func TestDeploymentsService_CreateDeployment_AuditLog(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -519,7 +512,6 @@ func TestDeploymentsService_CreateDeployment_AuditLog_NotWrittenOnFailure(t *tes
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -581,7 +573,6 @@ func TestDeploymentsService_CreateDeployment_InvalidDocument(t *testing.T) {
 			},
 		},
 		Functions:        []*gen.AddFunctionsForm{},
-		Packages:         []*gen.AddDeploymentPackageForm{},
 		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
@@ -608,14 +599,13 @@ func TestCreateDeployment_CreateDeployment_Validation(t *testing.T) {
 	assetStorage := assetstest.NewTestBlobStore(t)
 	ctx, ti := newTestDeploymentService(t, assetStorage)
 
-	t.Run("no assets or packages", func(t *testing.T) {
+	t.Run("no assets", func(t *testing.T) {
 		t.Parallel()
 
 		_, err := ti.service.CreateDeployment(ctx, &gen.CreateDeploymentPayload{
 			IdempotencyKey:   "test-key",
 			Openapiv3Assets:  []*gen.AddOpenAPIv3DeploymentAssetForm{},
 			Functions:        []*gen.AddFunctionsForm{},
-			Packages:         []*gen.AddDeploymentPackageForm{},
 			ApikeyToken:      nil,
 			SessionToken:     nil,
 			ProjectSlugInput: nil,
@@ -627,7 +617,7 @@ func TestCreateDeployment_CreateDeployment_Validation(t *testing.T) {
 		})
 
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "at least one openapi document, functions file, or package is required")
+		require.Contains(t, err.Error(), "at least one openapi document or functions file is required")
 	})
 
 	t.Run("invalid asset ID", func(t *testing.T) {
@@ -643,7 +633,6 @@ func TestCreateDeployment_CreateDeployment_Validation(t *testing.T) {
 				},
 			},
 			Functions:        []*gen.AddFunctionsForm{},
-			Packages:         []*gen.AddDeploymentPackageForm{},
 			ApikeyToken:      nil,
 			SessionToken:     nil,
 			ProjectSlugInput: nil,
@@ -658,116 +647,4 @@ func TestCreateDeployment_CreateDeployment_Validation(t *testing.T) {
 		require.Contains(t, err.Error(), "error parsing openapi asset id")
 	})
 
-	t.Run("invalid package version", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := ti.service.CreateDeployment(ctx, &gen.CreateDeploymentPayload{
-			IdempotencyKey:  "test-key",
-			Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{},
-			Functions:       []*gen.AddFunctionsForm{},
-			Packages: []*gen.AddDeploymentPackageForm{
-				{
-					Name:    "test-package",
-					Version: new("invalid-version"),
-				},
-			},
-			ApikeyToken:      nil,
-			SessionToken:     nil,
-			ProjectSlugInput: nil,
-			GithubRepo:       nil,
-			GithubPr:         nil,
-			GithubSha:        nil,
-			ExternalID:       nil,
-			ExternalURL:      nil,
-		})
-
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "error parsing semver")
-	})
-
-	t.Run("circular package dependency", func(t *testing.T) {
-		t.Parallel()
-
-		bs := bytes.NewBuffer(testenv.ReadFixture(t, "fixtures/todo-valid.yaml"))
-		ares, err := ti.assets.UploadOpenAPIv3(ctx, &agen.UploadOpenAPIv3Form{
-			ApikeyToken:      nil,
-			SessionToken:     nil,
-			ProjectSlugInput: nil,
-			ContentType:      "application/x-yaml",
-			ContentLength:    int64(bs.Len()),
-		}, io.NopCloser(bs))
-		require.NoError(t, err, "upload openapi v3 asset")
-
-		dep, err := ti.service.CreateDeployment(ctx, &gen.CreateDeploymentPayload{
-			IdempotencyKey: "test-random-idempotency-key",
-			Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{
-				{
-					AssetID: ares.Asset.ID,
-					Name:    "test-doc",
-					Slug:    "test-doc",
-				},
-			},
-			Functions:        []*gen.AddFunctionsForm{},
-			Packages:         []*gen.AddDeploymentPackageForm{},
-			ApikeyToken:      nil,
-			SessionToken:     nil,
-			ProjectSlugInput: nil,
-			GithubRepo:       nil,
-			GithubPr:         nil,
-			GithubSha:        nil,
-			ExternalID:       nil,
-			ExternalURL:      nil,
-		})
-		require.NoError(t, err, "create deployment")
-		require.Equal(t, "completed", dep.Deployment.Status, "deployment status is not completed")
-
-		pkg, err := ti.packages.CreatePackage(ctx, &pkggen.CreatePackagePayload{
-			Name:             "test-package",
-			Title:            "Test Package",
-			Summary:          "Test Package Summary",
-			Description:      nil,
-			URL:              nil,
-			Keywords:         nil,
-			ImageAssetID:     nil,
-			ApikeyToken:      nil,
-			SessionToken:     nil,
-			ProjectSlugInput: nil,
-		})
-		require.NoError(t, err, "create package")
-		require.NotNil(t, pkg, "package is nil")
-
-		ver, err := ti.packages.Publish(ctx, &pkggen.PublishPayload{
-			ProjectSlugInput: nil,
-			ApikeyToken:      nil,
-			SessionToken:     nil,
-			Name:             "test-package",
-			Version:          "0.0.1",
-			DeploymentID:     dep.Deployment.ID,
-			Visibility:       "public",
-		})
-		require.NoError(t, err, "publish package")
-		require.NotNil(t, ver, "package version is nil")
-
-		dep, err = ti.service.CreateDeployment(ctx, &gen.CreateDeploymentPayload{
-			IdempotencyKey:  "test-random-idempotency-key",
-			Openapiv3Assets: []*gen.AddOpenAPIv3DeploymentAssetForm{},
-			Functions:       []*gen.AddFunctionsForm{},
-			Packages: []*gen.AddDeploymentPackageForm{
-				{
-					Name:    "test-package",
-					Version: new(ver.Version.Semver),
-				},
-			},
-			ApikeyToken:      nil,
-			SessionToken:     nil,
-			ProjectSlugInput: nil,
-			GithubRepo:       nil,
-			GithubPr:         nil,
-			GithubSha:        nil,
-			ExternalID:       nil,
-			ExternalURL:      nil,
-		})
-		require.Contains(t, err.Error(), "cannot add package to its own project: test-package")
-		require.Nil(t, dep, "deployment is not nil")
-	})
 }

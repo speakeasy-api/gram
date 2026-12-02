@@ -93,6 +93,50 @@ func (q *Queries) ClearSyncSchedulePauses(ctx context.Context, arg ClearSyncSche
 	return i, err
 }
 
+const copySyncPositions = `-- name: CopySyncPositions :execrows
+UPDATE ai_integration_syncs AS dst
+SET poll_watermark_at = src.poll_watermark_at,
+    poll_checkpoint = src.poll_checkpoint,
+    last_cursor_id = src.last_cursor_id,
+    updated_at = clock_timestamp()
+FROM ai_integration_syncs AS src, ai_integration_configs AS prev, ai_integration_configs AS cur
+WHERE prev.id = $1
+  AND cur.id = $2
+  AND src.ai_integration_config_id = prev.id
+  AND dst.ai_integration_config_id = cur.id
+  AND src.schedule = dst.schedule
+  AND src.kind = dst.kind
+  AND prev.deleted IS TRUE
+  AND cur.deleted IS FALSE
+  AND prev.organization_id = cur.organization_id
+  AND prev.provider = cur.provider
+  -- Only within one scope: the same external organization and org unit.
+  AND COALESCE(prev.external_organization_id, '') = COALESCE(cur.external_organization_id, '')
+  AND COALESCE(prev.settings->>'org_unit_id', '') = COALESCE(cur.settings->>'org_unit_id', '')
+  -- A schedule that never got anywhere has nothing to resume.
+  AND (src.last_poll_success_at IS NOT NULL OR src.poll_checkpoint IS NOT NULL OR src.last_cursor_id IS NOT NULL)
+  AND src.poll_watermark_at >= $3
+`
+
+type CopySyncPositionsParams struct {
+	FromConfigID      uuid.UUID
+	ToConfigID        uuid.UUID
+	OldestWatermarkAt pgtype.Timestamptz
+}
+
+// CopySyncPositions resumes a replaced config's schedules on the config that
+// replaced it. It copies only each schedule's position, and only when both
+// configs have the same scope, the schedule made progress, and its watermark
+// is not before oldest_watermark_at.
+// Due times, failures and pauses stay as the save left them.
+func (q *Queries) CopySyncPositions(ctx context.Context, arg CopySyncPositionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, copySyncPositions, arg.FromConfigID, arg.ToConfigID, arg.OldestWatermarkAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countConfigsByOrganization = `-- name: CountConfigsByOrganization :one
 SELECT count(*)
 FROM ai_integration_configs
@@ -173,7 +217,9 @@ FROM ai_integration_configs c
 WHERE c.provider = $5
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL
 ON CONFLICT (ai_integration_config_id, schedule) DO NOTHING
 `
 
@@ -492,7 +538,9 @@ JOIN organization_metadata om ON om.id = c.organization_id
 WHERE c.id = $1
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL
 LIMIT 1
 `
 
@@ -586,7 +634,9 @@ JOIN organization_metadata om ON om.id = c.organization_id
 WHERE c.id = $2
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL
 `
 
 type GetUsagePollConfigByIDParams struct {
@@ -680,7 +730,9 @@ JOIN organization_metadata om ON om.id = c.organization_id
 WHERE s.id = $1
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL
 `
 
 type GetUsagePollConfigBySyncIDRow struct {
@@ -834,7 +886,9 @@ JOIN ai_integration_syncs s
 WHERE c.provider = $1
   AND c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL
 ORDER BY c.organization_id, c.provider
 `
 
@@ -986,7 +1040,9 @@ JOIN ai_integration_configs c ON c.id = s.ai_integration_config_id
 JOIN organization_metadata om ON om.id = c.organization_id
 WHERE c.enabled IS TRUE
   AND c.deleted IS FALSE
-  AND (c.api_key_encrypted IS NOT NULL OR c.api_key_org_encrypted IS NOT NULL)
+  -- Only an organization-key copy can be read: a key held only under the
+  -- platform key counts as unset.
+  AND c.api_key_org_encrypted IS NOT NULL
   AND s.auto_paused_at IS NULL
   AND s.disabled_at IS NULL
   -- A disabled organization's syncs stay due without being selected, so they
@@ -1234,33 +1290,32 @@ func (q *Queries) RetrySyncSchedule(ctx context.Context, arg RetrySyncSchedulePa
 
 const setConfigAPIKey = `-- name: SetConfigAPIKey :one
 UPDATE ai_integration_configs AS c
-SET api_key_encrypted = $1,
-    api_key_org_encrypted = $2
-WHERE c.id = $3
-  AND c.organization_id = $4
+SET api_key_org_encrypted = $1
+WHERE c.id = $2
+  AND c.organization_id = $3
   AND c.deleted IS FALSE
   AND COALESCE((
     SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-provider-keys'
+    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-integration-keys'
     FOR KEY SHARE
-  ), 0) = $5
+  ), 0) = $4
 RETURNING created_at, deleted_at, updated_at, organization_id, provider, project_id, external_organization_id, api_key_encrypted, api_key_org_encrypted, enabled, billing_mode, id, deleted, settings
 `
 
 type SetConfigAPIKeyParams struct {
-	PlatformCopy      pgtype.Text
 	OrgCopy           pgtype.Text
 	ID                uuid.UUID
 	OrganizationID    string
 	DecidedGeneration int64
 }
 
-// Stores both copies of the API key sealed under the decided transition
-// generation. No rows means the config is gone or the transition moved;
-// aiproviderkeys tells the two apart.
+// Stores the API key's organization-key copy, sealed under the decided
+// ai-integration-keys generation. AI integration keys are only stored under
+// organization keys: a copy stored under the platform key before stays in
+// api_key_encrypted as it was. No rows means the config is gone or the
+// generation moved; aiproviderkeys tells the two apart.
 func (q *Queries) SetConfigAPIKey(ctx context.Context, arg SetConfigAPIKeyParams) (AiIntegrationConfig, error) {
 	row := q.db.QueryRow(ctx, setConfigAPIKey,
-		arg.PlatformCopy,
 		arg.OrgCopy,
 		arg.ID,
 		arg.OrganizationID,
@@ -1352,12 +1407,13 @@ func (q *Queries) SetSyncScheduleDisabled(ctx context.Context, arg SetSyncSchedu
 	return i, err
 }
 
-const softDeleteConfig = `-- name: SoftDeleteConfig :exec
+const softDeleteConfig = `-- name: SoftDeleteConfig :many
 UPDATE ai_integration_configs
 SET deleted_at = clock_timestamp()
 WHERE organization_id = $1
   AND provider = $2
   AND deleted IS FALSE
+RETURNING id
 `
 
 type SoftDeleteConfigParams struct {
@@ -1365,30 +1421,45 @@ type SoftDeleteConfigParams struct {
 	Provider       string
 }
 
-func (q *Queries) SoftDeleteConfig(ctx context.Context, arg SoftDeleteConfigParams) error {
-	_, err := q.db.Exec(ctx, softDeleteConfig, arg.OrganizationID, arg.Provider)
-	return err
+// SoftDeleteConfig returns the id of the config it deleted. There is at most
+// one, and none when the provider has no active config.
+func (q *Queries) SoftDeleteConfig(ctx context.Context, arg SoftDeleteConfigParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, softDeleteConfig, arg.OrganizationID, arg.Provider)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateAnthropicInferenceConfig = `-- name: UpdateAnthropicInferenceConfig :one
 UPDATE ai_integration_configs AS c
-SET api_key_encrypted = $1,
-    api_key_org_encrypted = $2,
-    enabled = $3,
+SET api_key_org_encrypted = $1,
+    enabled = $2,
     updated_at = clock_timestamp()
-WHERE c.id = $4 AND c.organization_id = $5
-  AND c.project_id = $6 AND c.provider = 'anthropic_inference'
+WHERE c.id = $3 AND c.organization_id = $4
+  AND c.project_id = $5 AND c.provider = 'anthropic_inference'
   AND c.deleted IS FALSE
   AND COALESCE((
     SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-provider-keys'
+    WHERE t.organization_id = c.organization_id AND t.use_case = 'ai-integration-keys'
     FOR KEY SHARE
-  ), 0) = $7
+  ), 0) = $6
 RETURNING created_at, deleted_at, updated_at, organization_id, provider, project_id, external_organization_id, api_key_encrypted, api_key_org_encrypted, enabled, billing_mode, id, deleted, settings
 `
 
 type UpdateAnthropicInferenceConfigParams struct {
-	PlatformCopy      pgtype.Text
 	OrgCopy           pgtype.Text
 	Enabled           bool
 	ID                uuid.UUID
@@ -1397,12 +1468,12 @@ type UpdateAnthropicInferenceConfigParams struct {
 	DecidedGeneration int64
 }
 
-// Stores both copies of the signing secrets sealed under the decided
-// transition generation. No rows means the config is gone or the transition
-// moved; aiproviderkeys tells the two apart.
+// Stores the signing secrets' organization-key copy, sealed under the decided
+// ai-integration-keys generation. A copy stored under the platform key before
+// stays in api_key_encrypted as it was. No rows means the config is gone or
+// the generation moved; aiproviderkeys tells the two apart.
 func (q *Queries) UpdateAnthropicInferenceConfig(ctx context.Context, arg UpdateAnthropicInferenceConfigParams) (AiIntegrationConfig, error) {
 	row := q.db.QueryRow(ctx, updateAnthropicInferenceConfig,
-		arg.PlatformCopy,
 		arg.OrgCopy,
 		arg.Enabled,
 		arg.ID,

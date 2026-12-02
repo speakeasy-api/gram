@@ -257,11 +257,6 @@ func (s *Service) getHTTPTools(
 	}
 
 	for _, tool := range tools {
-		var pkg *string
-		if tool.PackageName != "" {
-			pkg = &tool.PackageName
-		}
-
 		name := tool.Name
 		summary := tool.Summary
 		description := tool.Description
@@ -304,7 +299,6 @@ func (s *Service) getHTTPTools(
 				Schema:              string(tool.Schema),
 				Security:            new(string(tool.Security)),
 				DefaultServerURL:    conv.FromPGText[string](tool.DefaultServerUrl),
-				PackageName:         pkg,
 				CreatedAt:           tool.CreatedAt.Time.Format(time.RFC3339),
 				UpdatedAt:           tool.UpdatedAt.Time.Format(time.RFC3339),
 				Variation:           nil, // Applied later

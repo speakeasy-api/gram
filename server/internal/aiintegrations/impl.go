@@ -226,6 +226,19 @@ func (s *Service) UpsertConfig(ctx context.Context, payload *gen.UpsertConfigPay
 		&watermark,
 		nil,
 	)
+	// Re-entering a key that can no longer be read, for the same scope,
+	// resumes each schedule where the replaced config stopped. Any schedule
+	// the copy skips keeps the reset above. An existing config shows no key
+	// only when its key is unreadable or missing, and that forces a new key.
+	resumeSyncPositions := beforeRow != nil && before.APIKey == "" && !externalOrgChanged && !orgUnitChanged
+
+	// Create the organization's key, if it has none, before the transaction
+	// opens, so that work never runs while the transaction holds a connection.
+	if apiKeySupplied {
+		if err := s.store.keys.RequireUsableFor(ctx, nil, authCtx.ActiveOrganizationID, aiproviderkeys.AIIntegrationConfigs); err != nil {
+			return nil, apiKeyError(err, "save ai integration key")
+		}
+	}
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -239,6 +252,22 @@ func (s *Service) UpsertConfig(ctx context.Context, payload *gen.UpsertConfigPay
 	}
 	cfg := result.Config
 	row := result.Row
+
+	// The copy runs in the save's transaction: if it fails, nothing is saved.
+	// cfg keeps the reset position, which neither the view nor the audit
+	// snapshot shows. It copies only from the config the gate above checked.
+	// If another save replaced that config first, this save starts over.
+	if resumeSyncPositions && result.ReplacedConfigID == beforeRow.ID {
+		resumed, err := s.store.carrySyncPositionsWithTx(ctx, dbtx, result.ReplacedConfigID, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		s.logger.InfoContext(ctx, "resumed ai integration sync schedules from the replaced config",
+			attr.SlogAIIntegrationConfigID(row.ID.String()),
+			attr.SlogAIIntegrationReplacedConfigID(result.ReplacedConfigID.String()),
+			attr.SlogAIIntegrationResumedSchedules(resumed),
+		)
+	}
 
 	var beforeSnap *audit.AIIntegrationSnapshot
 	if beforeRow != nil {

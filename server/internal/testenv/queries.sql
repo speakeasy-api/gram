@@ -2852,3 +2852,100 @@ UPDATE organization_metadata
 SET whitelisted = @whitelisted,
     disabled_at = CASE WHEN @disabled::boolean THEN clock_timestamp() ELSE NULL END
 WHERE id = @id;
+
+-- name: InstallLegacyPackageFixture :exec
+-- Writes the rows the retired packages feature left behind: a package owned by
+-- publisher_project_id, a public 1.0.0 version that points at
+-- publisher_deployment_id, and an install of that version on
+-- consumer_deployment_id. deleted soft-deletes the package row. Nothing in the
+-- product reads these rows any more; tests use them to prove that.
+WITH package AS (
+  INSERT INTO packages (name, organization_id, project_id, deleted_at)
+  VALUES (
+    @name, @organization_id, @publisher_project_id,
+    CASE WHEN @deleted::boolean THEN clock_timestamp() END
+  )
+  RETURNING id
+),
+version AS (
+  INSERT INTO package_versions (package_id, deployment_id, visibility, major, minor, patch)
+  SELECT package.id, @publisher_deployment_id, 'public', 1, 0, 0
+  FROM package
+  RETURNING id, package_id
+)
+INSERT INTO deployments_packages (deployment_id, package_id, version_id)
+SELECT @consumer_deployment_id, version.package_id, version.id
+FROM version;
+
+-- name: CountLegacyPackageInstallsFixture :one
+-- Counts the package installs recorded on one deployment.
+SELECT COUNT(*)
+FROM deployments_packages
+WHERE deployment_id = @deployment_id;
+
+-- name: InsertHTTPToolDefinitionFixture :exec
+-- A minimal GET tool with an empty object schema.
+INSERT INTO http_tool_definitions (
+  tool_urn, project_id, deployment_id, name, summary, description,
+  server_env_var, http_method, path, schema_version, schema
+) VALUES (
+  @tool_urn, @project_id, @deployment_id, @name, @name, @name,
+  'FIXTURE_SERVER_URL', 'GET', '/' || @name, '3.0.0', '{"type":"object"}'::jsonb
+);
+
+-- name: InsertDeploymentWithStatusFixture :exec
+-- Test-only fixture: creates a deployment whose only status row is @status,
+-- such as a failed deployment that never completed.
+WITH created AS (
+  INSERT INTO deployments (id, user_id, project_id, organization_id, idempotency_key)
+  VALUES (@id, @user_id, @project_id, @organization_id, @idempotency_key)
+  RETURNING id
+)
+INSERT INTO deployment_statuses (deployment_id, status)
+SELECT id, @status FROM created;
+
+-- name: SoftDeleteFunctionToolDefinitionFixture :exec
+UPDATE function_tool_definitions
+SET deleted_at = clock_timestamp()
+WHERE project_id = @project_id
+  AND deployment_id = @deployment_id
+  AND tool_urn = @tool_urn;
+
+-- name: SetHTTPToolDefinitionHintsFixture :exec
+UPDATE http_tool_definitions
+SET read_only_hint = sqlc.narg(read_only_hint),
+    destructive_hint = sqlc.narg(destructive_hint),
+    idempotent_hint = sqlc.narg(idempotent_hint),
+    open_world_hint = sqlc.narg(open_world_hint)
+WHERE deployment_id = @deployment_id
+  AND tool_urn = @tool_urn;
+
+-- name: SetFunctionToolDefinitionHintsFixture :exec
+UPDATE function_tool_definitions
+SET read_only_hint = sqlc.narg(read_only_hint),
+    destructive_hint = sqlc.narg(destructive_hint),
+    idempotent_hint = sqlc.narg(idempotent_hint),
+    open_world_hint = sqlc.narg(open_world_hint)
+WHERE deployment_id = @deployment_id
+  AND tool_urn = @tool_urn;
+
+-- name: SetAIIntegrationPlatformKeyFixture :exec
+-- Leaves a config row as a key saved under the platform key alone sits:
+-- a platform-key copy and no organization-key copy.
+-- orgencryption:unfenced test fixture.
+UPDATE ai_integration_configs
+SET api_key_encrypted = @api_key_encrypted,
+    api_key_org_encrypted = NULL
+WHERE id = @id;
+
+-- name: GetAIIntegrationKeyCopiesFixture :one
+SELECT api_key_encrypted, api_key_org_encrypted
+FROM ai_integration_configs
+WHERE id = @id;
+
+-- name: ListAIIntegrationSyncsFixture :many
+-- Reads every sync row of a config, deleted or not.
+SELECT *
+FROM ai_integration_syncs
+WHERE ai_integration_config_id = @ai_integration_config_id
+ORDER BY schedule;

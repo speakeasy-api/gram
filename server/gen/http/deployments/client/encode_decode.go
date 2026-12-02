@@ -2575,21 +2575,6 @@ func marshalDeploymentsAddFunctionsFormToAddFunctionsFormRequestBody(v *deployme
 	return res
 }
 
-// marshalDeploymentsAddDeploymentPackageFormToAddDeploymentPackageFormRequestBody
-// builds a value of type *AddDeploymentPackageFormRequestBody from a value of
-// type *deployments.AddDeploymentPackageForm.
-func marshalDeploymentsAddDeploymentPackageFormToAddDeploymentPackageFormRequestBody(v *deployments.AddDeploymentPackageForm) *AddDeploymentPackageFormRequestBody {
-	if v == nil {
-		return nil
-	}
-	res := &AddDeploymentPackageFormRequestBody{
-		Name:    v.Name,
-		Version: v.Version,
-	}
-
-	return res
-}
-
 // marshalAddOpenAPIv3DeploymentAssetFormRequestBodyToDeploymentsAddOpenAPIv3DeploymentAssetForm
 // builds a value of type *deployments.AddOpenAPIv3DeploymentAssetForm from a
 // value of type *AddOpenAPIv3DeploymentAssetFormRequestBody.
@@ -2620,51 +2605,6 @@ func marshalAddFunctionsFormRequestBodyToDeploymentsAddFunctionsForm(v *AddFunct
 		Runtime:   v.Runtime,
 		MemoryMib: v.MemoryMib,
 		Scale:     v.Scale,
-	}
-
-	return res
-}
-
-// marshalAddDeploymentPackageFormRequestBodyToDeploymentsAddDeploymentPackageForm
-// builds a value of type *deployments.AddDeploymentPackageForm from a value of
-// type *AddDeploymentPackageFormRequestBody.
-func marshalAddDeploymentPackageFormRequestBodyToDeploymentsAddDeploymentPackageForm(v *AddDeploymentPackageFormRequestBody) *deployments.AddDeploymentPackageForm {
-	if v == nil {
-		return nil
-	}
-	res := &deployments.AddDeploymentPackageForm{
-		Name:    v.Name,
-		Version: v.Version,
-	}
-
-	return res
-}
-
-// marshalDeploymentsAddPackageFormToAddPackageFormRequestBody builds a value
-// of type *AddPackageFormRequestBody from a value of type
-// *deployments.AddPackageForm.
-func marshalDeploymentsAddPackageFormToAddPackageFormRequestBody(v *deployments.AddPackageForm) *AddPackageFormRequestBody {
-	if v == nil {
-		return nil
-	}
-	res := &AddPackageFormRequestBody{
-		Name:    v.Name,
-		Version: v.Version,
-	}
-
-	return res
-}
-
-// marshalAddPackageFormRequestBodyToDeploymentsAddPackageForm builds a value
-// of type *deployments.AddPackageForm from a value of type
-// *AddPackageFormRequestBody.
-func marshalAddPackageFormRequestBodyToDeploymentsAddPackageForm(v *AddPackageFormRequestBody) *deployments.AddPackageForm {
-	if v == nil {
-		return nil
-	}
-	res := &deployments.AddPackageForm{
-		Name:    v.Name,
-		Version: v.Version,
 	}
 
 	return res

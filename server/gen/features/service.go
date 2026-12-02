@@ -81,6 +81,9 @@ type ProductFeatures struct {
 	// Whether hooks fail open when the Speakeasy control plane is unreachable or
 	// erroring — blocking policies are not enforced for the duration of the outage
 	HooksFailOpenEnabled bool
+	// Deprecated compatibility field for already-open clients; always false.
+	// Customer-supplied model provider keys are retired.
+	CustomModelKeysEnabled bool
 	// Whether the Skills page is enabled for the organization
 	SkillsEnabled bool
 	// Whether skill capture stores activation metadata without requesting manifest
@@ -249,6 +252,9 @@ func newProductFeatures(vres *featuresviews.ProductFeaturesView) *ProductFeature
 	if vres.HooksFailOpenEnabled != nil {
 		res.HooksFailOpenEnabled = *vres.HooksFailOpenEnabled
 	}
+	if vres.CustomModelKeysEnabled != nil {
+		res.CustomModelKeysEnabled = *vres.CustomModelKeysEnabled
+	}
 	if vres.SkillsEnabled != nil {
 		res.SkillsEnabled = *vres.SkillsEnabled
 	}
@@ -303,6 +309,7 @@ func newProductFeaturesView(res *ProductFeatures) *featuresviews.ProductFeatures
 		ScimEnabled:                             &res.ScimEnabled,
 		HooksBrowserLoginEnabled:                &res.HooksBrowserLoginEnabled,
 		HooksFailOpenEnabled:                    &res.HooksFailOpenEnabled,
+		CustomModelKeysEnabled:                  &res.CustomModelKeysEnabled,
 		SkillsEnabled:                           &res.SkillsEnabled,
 		SkillCaptureMetadataOnly:                &res.SkillCaptureMetadataOnly,
 		AiPlatformPushIntegrationsEnabled:       &res.AiPlatformPushIntegrationsEnabled,

@@ -36,7 +36,6 @@ type CreateDeploymentRequestBody struct {
 	ExternalURL     *string                                       `form:"external_url,omitempty" json:"external_url,omitempty" xml:"external_url,omitempty"`
 	Openapiv3Assets []*AddOpenAPIv3DeploymentAssetFormRequestBody `form:"openapiv3_assets,omitempty" json:"openapiv3_assets,omitempty" xml:"openapiv3_assets,omitempty"`
 	Functions       []*AddFunctionsFormRequestBody                `form:"functions,omitempty" json:"functions,omitempty" xml:"functions,omitempty"`
-	Packages        []*AddDeploymentPackageFormRequestBody        `form:"packages,omitempty" json:"packages,omitempty" xml:"packages,omitempty"`
 }
 
 // EvolveRequestBody is the type of the "deployments" service "evolve" endpoint
@@ -51,16 +50,11 @@ type EvolveRequestBody struct {
 	NonBlocking *bool `form:"non_blocking,omitempty" json:"non_blocking,omitempty" xml:"non_blocking,omitempty"`
 	// The OpenAPI 3.x documents to upsert in the new deployment.
 	UpsertOpenapiv3Assets []*AddOpenAPIv3DeploymentAssetFormRequestBody `form:"upsert_openapiv3_assets,omitempty" json:"upsert_openapiv3_assets,omitempty" xml:"upsert_openapiv3_assets,omitempty"`
-	// The packages to upsert in the new deployment.
-	UpsertPackages []*AddPackageFormRequestBody `form:"upsert_packages,omitempty" json:"upsert_packages,omitempty" xml:"upsert_packages,omitempty"`
 	// The tool functions to upsert in the new deployment.
 	UpsertFunctions []*AddFunctionsFormRequestBody `form:"upsert_functions,omitempty" json:"upsert_functions,omitempty" xml:"upsert_functions,omitempty"`
 	// The OpenAPI 3.x documents, identified by slug, to exclude from the new
 	// deployment when cloning a previous deployment.
 	ExcludeOpenapiv3Assets []string `form:"exclude_openapiv3_assets,omitempty" json:"exclude_openapiv3_assets,omitempty" xml:"exclude_openapiv3_assets,omitempty"`
-	// The packages to exclude from the new deployment when cloning a previous
-	// deployment.
-	ExcludePackages []string `form:"exclude_packages,omitempty" json:"exclude_packages,omitempty" xml:"exclude_packages,omitempty"`
 	// The functions, identified by slug, to exclude from the new deployment when
 	// cloning a previous deployment.
 	ExcludeFunctions []string `form:"exclude_functions,omitempty" json:"exclude_functions,omitempty" xml:"exclude_functions,omitempty"`
@@ -129,7 +123,8 @@ type GetDeploymentResponseBody struct {
 	// The IDs, as returned from the assets upload service, to uploaded OpenAPI 3.x
 	// documents whose operations will become tool definitions.
 	FunctionsAssets []*DeploymentFunctionsResponseBody `form:"functions_assets,omitempty" json:"functions_assets,omitempty" xml:"functions_assets,omitempty"`
-	// The packages that were deployed.
+	// Always empty: deployments no longer include packages. Kept so older clients
+	// that required it keep working.
 	Packages []*DeploymentPackageResponseBody `form:"packages,omitempty" json:"packages,omitempty" xml:"packages,omitempty"`
 }
 
@@ -2188,7 +2183,8 @@ type DeploymentResponseBody struct {
 	// The IDs, as returned from the assets upload service, to uploaded OpenAPI 3.x
 	// documents whose operations will become tool definitions.
 	FunctionsAssets []*DeploymentFunctionsResponseBody `form:"functions_assets,omitempty" json:"functions_assets,omitempty" xml:"functions_assets,omitempty"`
-	// The packages that were deployed.
+	// Always empty: deployments no longer include packages. Kept so older clients
+	// that required it keep working.
 	Packages []*DeploymentPackageResponseBody `form:"packages,omitempty" json:"packages,omitempty" xml:"packages,omitempty"`
 }
 
@@ -2220,24 +2216,6 @@ type AddFunctionsFormRequestBody struct {
 	MemoryMib *uint `form:"memory_mib,omitempty" json:"memory_mib,omitempty" xml:"memory_mib,omitempty"`
 	// The number of instances to scale the function to.
 	Scale *uint `form:"scale,omitempty" json:"scale,omitempty" xml:"scale,omitempty"`
-}
-
-// AddDeploymentPackageFormRequestBody is used to define fields on request body
-// types.
-type AddDeploymentPackageFormRequestBody struct {
-	// The name of the package.
-	Name string `form:"name" json:"name" xml:"name"`
-	// The version of the package.
-	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
-}
-
-// AddPackageFormRequestBody is used to define fields on request body types.
-type AddPackageFormRequestBody struct {
-	// The name of the package to add.
-	Name string `form:"name" json:"name" xml:"name"`
-	// The version of the package to add. If omitted, the latest version will be
-	// used.
-	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
 }
 
 // DeploymentSummaryResponseBody is used to define fields on response body
@@ -2411,16 +2389,6 @@ func NewCreateDeploymentRequestBody(p *deployments.CreateDeploymentPayload) *Cre
 			body.Functions[i] = marshalDeploymentsAddFunctionsFormToAddFunctionsFormRequestBody(val)
 		}
 	}
-	if p.Packages != nil {
-		body.Packages = make([]*AddDeploymentPackageFormRequestBody, len(p.Packages))
-		for i, val := range p.Packages {
-			if val == nil {
-				body.Packages[i] = nil
-				continue
-			}
-			body.Packages[i] = marshalDeploymentsAddDeploymentPackageFormToAddDeploymentPackageFormRequestBody(val)
-		}
-	}
 	return body
 }
 
@@ -2441,16 +2409,6 @@ func NewEvolveRequestBody(p *deployments.EvolvePayload) *EvolveRequestBody {
 			body.UpsertOpenapiv3Assets[i] = marshalDeploymentsAddOpenAPIv3DeploymentAssetFormToAddOpenAPIv3DeploymentAssetFormRequestBody(val)
 		}
 	}
-	if p.UpsertPackages != nil {
-		body.UpsertPackages = make([]*AddPackageFormRequestBody, len(p.UpsertPackages))
-		for i, val := range p.UpsertPackages {
-			if val == nil {
-				body.UpsertPackages[i] = nil
-				continue
-			}
-			body.UpsertPackages[i] = marshalDeploymentsAddPackageFormToAddPackageFormRequestBody(val)
-		}
-	}
 	if p.UpsertFunctions != nil {
 		body.UpsertFunctions = make([]*AddFunctionsFormRequestBody, len(p.UpsertFunctions))
 		for i, val := range p.UpsertFunctions {
@@ -2465,12 +2423,6 @@ func NewEvolveRequestBody(p *deployments.EvolvePayload) *EvolveRequestBody {
 		body.ExcludeOpenapiv3Assets = make([]string, len(p.ExcludeOpenapiv3Assets))
 		for i, val := range p.ExcludeOpenapiv3Assets {
 			body.ExcludeOpenapiv3Assets[i] = val
-		}
-	}
-	if p.ExcludePackages != nil {
-		body.ExcludePackages = make([]string, len(p.ExcludePackages))
-		for i, val := range p.ExcludePackages {
-			body.ExcludePackages[i] = val
 		}
 	}
 	if p.ExcludeFunctions != nil {

@@ -136,9 +136,7 @@ function groupTools(
     if (tool.type === "http") {
       let groupKey: string | undefined;
 
-      if (tool.packageName) {
-        groupKey = tool.packageName;
-      } else if (tool.openapiv3DocumentId && documentIdToName) {
+      if (tool.openapiv3DocumentId && documentIdToName) {
         groupKey = documentIdToName[tool.openapiv3DocumentId];
       } else if (tool.deploymentId) {
         groupKey = tool.deploymentId;

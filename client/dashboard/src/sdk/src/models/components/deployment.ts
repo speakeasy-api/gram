@@ -82,7 +82,7 @@ export type Deployment = {
    */
   organizationId: string;
   /**
-   * The packages that were deployed.
+   * Always empty: deployments no longer include packages. Kept so older clients that required it keep working.
    */
   packages: Array<DeploymentPackage>;
   /**

@@ -60,7 +60,7 @@ jobs:
         id: generate-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          app-id: ${{ vars.GRAM_BOT_APP_ID }}
+          client-id: ${{ vars.GRAM_BOT_CLIENT_ID }}
           private-key: ${{ secrets.GRAM_BOT_PRIVATE_KEY }}
 
           # changesets pushes the version branch, opens its PR, and tags and
@@ -121,10 +121,10 @@ jobs:
         id: bot-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          app-id: ${{ secrets.GRAM_BOT_APP_ID }}
+          client-id: ${{ vars.GRAM_BOT_CLIENT_ID }}
           private-key: ${{ secrets.GRAM_BOT_PRIVATE_KEY }}
           owner: speakeasy-api
-          repositories: gram,homebrew-tap
+          repositories: aicp,homebrew-tap
           # goreleaser publishes the release and pushes the Homebrew formula.
           permission-contents: write
       - name: Create release tag

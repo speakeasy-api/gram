@@ -64,13 +64,6 @@ const ServiceName = "deployments"
 // MethodKey key.
 var MethodNames = [10]string{"getDeployment", "getLatestDeployment", "getActiveDeployment", "createDeployment", "evolve", "redeploy", "listDeployments", "getDeploymentLogs", "evaluateOpenAPIv3", "getDeploymentEvaluation"}
 
-type AddDeploymentPackageForm struct {
-	// The name of the package.
-	Name string
-	// The version of the package.
-	Version *string
-}
-
 type AddFunctionsForm struct {
 	// The ID of the functions file from the assets service.
 	AssetID string
@@ -96,14 +89,6 @@ type AddOpenAPIv3DeploymentAssetForm struct {
 	Name string
 	// The slug to give the document as it will be displayed in URLs.
 	Slug types.Slug
-}
-
-type AddPackageForm struct {
-	// The name of the package to add.
-	Name string
-	// The version of the package to add. If omitted, the latest version will be
-	// used.
-	Version *string
 }
 
 // CreateDeploymentPayload is the payload type of the deployments service
@@ -132,7 +117,6 @@ type CreateDeploymentPayload struct {
 	ExternalURL     *string
 	Openapiv3Assets []*AddOpenAPIv3DeploymentAssetForm
 	Functions       []*AddFunctionsForm
-	Packages        []*AddDeploymentPackageForm
 }
 
 // CreateDeploymentResult is the result type of the deployments service
@@ -211,16 +195,11 @@ type EvolvePayload struct {
 	NonBlocking *bool
 	// The OpenAPI 3.x documents to upsert in the new deployment.
 	UpsertOpenapiv3Assets []*AddOpenAPIv3DeploymentAssetForm
-	// The packages to upsert in the new deployment.
-	UpsertPackages []*AddPackageForm
 	// The tool functions to upsert in the new deployment.
 	UpsertFunctions []*AddFunctionsForm
 	// The OpenAPI 3.x documents, identified by slug, to exclude from the new
 	// deployment when cloning a previous deployment.
 	ExcludeOpenapiv3Assets []string
-	// The packages to exclude from the new deployment when cloning a previous
-	// deployment.
-	ExcludePackages []string
 	// The functions, identified by slug, to exclude from the new deployment when
 	// cloning a previous deployment.
 	ExcludeFunctions []string
@@ -346,7 +325,8 @@ type GetDeploymentResult struct {
 	// The IDs, as returned from the assets upload service, to uploaded OpenAPI 3.x
 	// documents whose operations will become tool definitions.
 	FunctionsAssets []*types.DeploymentFunctions
-	// The packages that were deployed.
+	// Always empty: deployments no longer include packages. Kept so older clients
+	// that required it keep working.
 	Packages []*types.DeploymentPackage
 }
 

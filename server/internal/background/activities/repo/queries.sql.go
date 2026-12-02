@@ -1997,7 +1997,7 @@ WITH latest_toolsets AS (
             AND k.deleted IS FALSE
             AND COALESCE(cardinality(k.disable_causes) > 0, k.disabled)
       )
-      AND t.project_id = ANY($3::uuid[])
+      AND t.project_id = ANY($4::uuid[])
       AND cardinality(tv.tool_urns) > 0
 ), candidates AS (
     SELECT
@@ -2043,24 +2043,11 @@ FROM candidates
 WHERE candidates.indexed IS NULL
   AND (
       -- Keep the deployment id as the leading index condition on
-      -- http_tool_definitions_deployment_tool_urn_idx. Folding the packaged
-      -- deployments into an OR turns the deployment match into a post-filter
-      -- and walks the whole index for every candidate.
+      -- http_tool_definitions_deployment_tool_urn_idx.
       EXISTS (
           SELECT 1
           FROM http_tool_definitions definitions
           WHERE definitions.deployment_id = candidates.deployment_id
-            AND definitions.tool_urn = ANY(candidates.tool_urns)
-            AND definitions.deleted IS FALSE
-      )
-      OR EXISTS (
-          SELECT 1
-          FROM deployments_packages
-          JOIN package_versions
-            ON package_versions.id = deployments_packages.version_id
-          JOIN http_tool_definitions definitions
-            ON definitions.deployment_id = package_versions.deployment_id
-          WHERE deployments_packages.deployment_id = candidates.deployment_id
             AND definitions.tool_urn = ANY(candidates.tool_urns)
             AND definitions.deleted IS FALSE
       )
@@ -2071,15 +2058,29 @@ WHERE candidates.indexed IS NULL
             AND definitions.deployment_id = candidates.deployment_id
             AND definitions.deleted IS FALSE
       )
+      -- Prompt tools resolve from the project, not the deployment, so a
+      -- toolset whose only resolvable tools are prompts still needs an index
+      -- for each new deployment.
+      OR EXISTS (
+          SELECT 1
+          FROM prompt_templates templates
+          WHERE templates.project_id = candidates.project_id
+            AND templates.tool_urn = ANY(candidates.tool_urns)
+            AND templates.deleted IS FALSE
+      )
+      -- Registered built-in tools resolve from code, not the deployment, so
+      -- the caller passes their URNs.
+      OR candidates.tool_urns && $1::text[]
   )
-ORDER BY hashtextextended(candidates.id::text, $1), candidates.id
-LIMIT $2
+ORDER BY hashtextextended(candidates.id::text, $2), candidates.id
+LIMIT $3
 `
 
 type ListToolsetsForIndexingParams struct {
-	RotationSeed int64
-	ScanLimit    int32
-	ProjectIds   []uuid.UUID
+	PlatformToolUrns []string
+	RotationSeed     int64
+	ScanLimit        int32
+	ProjectIds       []uuid.UUID
 }
 
 type ListToolsetsForIndexingRow struct {
@@ -2098,7 +2099,12 @@ type ListToolsetsForIndexingRow struct {
 // Rotate the bounded scan each tick so already-running permanent-failure
 // workflows cannot remain at the front and starve the rest of the backlog.
 func (q *Queries) ListToolsetsForIndexing(ctx context.Context, arg ListToolsetsForIndexingParams) ([]ListToolsetsForIndexingRow, error) {
-	rows, err := q.db.Query(ctx, listToolsetsForIndexing, arg.RotationSeed, arg.ScanLimit, arg.ProjectIds)
+	rows, err := q.db.Query(ctx, listToolsetsForIndexing,
+		arg.PlatformToolUrns,
+		arg.RotationSeed,
+		arg.ScanLimit,
+		arg.ProjectIds,
+	)
 	if err != nil {
 		return nil, err
 	}
