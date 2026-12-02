@@ -136,14 +136,11 @@ export function PersonalSignInFields({
             ),
             keywords: [...row.keywords, choice.description],
             icon: (
-              // On the name's line, not centred on the three-line row.
-              <span className="mt-0.5 self-start">
-                <IssuerLogo
-                  logoAssetId={choice.issuer?.logoAssetId}
-                  name={choice.label}
-                  size="sm"
-                />
-              </span>
+              <IssuerLogo
+                logoAssetId={choice.issuer?.logoAssetId}
+                name={choice.label}
+                size="sm"
+              />
             ),
           };
         })}
