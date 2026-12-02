@@ -57,9 +57,11 @@ function renderChartNode(node: JsonRenderNode): React.ReactNode {
   // Registry entries are heterogeneous (`ElementType` erases each component's
   // prop shape), so re-widen to an untyped-props component for the dynamic
   // JSON-driven render below.
-  const Component = chartComponents[node.type] as
-    | FC<Record<string, unknown>>
-    | undefined;
+  // Own keys only: `node.type` is untrusted JSON, and names such as
+  // `__proto__` or `constructor` must not resolve to inherited Object members.
+  const Component = Object.hasOwn(chartComponents, node.type)
+    ? (chartComponents[node.type] as FC<Record<string, unknown>>)
+    : undefined;
 
   if (!Component) {
     return (

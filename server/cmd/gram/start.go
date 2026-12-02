@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -87,7 +86,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/httpstream"
 	"github.com/speakeasy-api/gram/server/internal/identityapi"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections"
-	"github.com/speakeasy-api/gram/server/internal/integrations"
 	"github.com/speakeasy-api/gram/server/internal/intentpolicies"
 	"github.com/speakeasy-api/gram/server/internal/internalsessionissuers"
 	"github.com/speakeasy-api/gram/server/internal/jsonwebkeysets"
@@ -136,7 +134,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orgencryptionapi"
 	otelsvc "github.com/speakeasy-api/gram/server/internal/otel"
 	otelchrepo "github.com/speakeasy-api/gram/server/internal/otel/chrepo"
-	"github.com/speakeasy-api/gram/server/internal/packages"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/localfixture"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/memoryeval/evalrun"
@@ -1405,12 +1402,9 @@ func newStartCommand() *cli.Command {
 			// Construct the GitHub App client once; share with the plugin publish
 			// flow and the marketplace proxy so they hit the same token cache and
 			// the same App identity. nil when the App isn't configured.
-			var ghClient *ghclient.Client
-			if appID, key := c.Int64("plugins-github-app-id"), c.String("plugins-github-private-key"); appID != 0 && key != "" {
-				ghClient, err = ghclient.NewClient(appID, []byte(key), guardianPolicy.Client(), tracerProvider)
-				if err != nil {
-					return fmt.Errorf("create github app client: %w", err)
-				}
+			pluginsGitHub, ghClient, localPublisher, err := newPluginGitHubConfig(c, guardianPolicy.Client(), tracerProvider)
+			if err != nil {
+				return err
 			}
 
 			// Marketplace proxy routes (URL-based marketplace.json + git Smart
@@ -1767,25 +1761,7 @@ func newStartCommand() *cli.Command {
 				organizationsService.DrainDeliveries(ctx)
 				return nil
 			})
-			pluginsGitHub, err := plugins.NewGitHubConfig(plugins.GitHubConfigInput{
-				Client:         ghClient,
-				Org:            c.String("plugins-github-org"),
-				InstallationID: c.Int64("plugins-github-installation-id"),
-			})
-			if err != nil {
-				return fmt.Errorf("plugins github config: %w", err)
-			}
-			var localPublisher *localfixture.InMemoryGitHubPublisher
-			if c.String("environment") == "local" && pluginsGitHub == nil {
-				localPublisher, err = localfixture.NewPersistentGitHubPublisher(filepath.Join(c.String("assets-uri"), "local-plugin-marketplaces"))
-				if err != nil {
-					return fmt.Errorf("create local plugin publisher: %w", err)
-				}
-				pluginsGitHub = &plugins.GitHubConfig{
-					Client:         localPublisher,
-					Org:            "local-fixture",
-					InstallationID: 1,
-				}
+			if localPublisher != nil {
 				localMarketplaceServer = marketplace.NewLocalServer(
 					localMarketplaceResolver{projectRepositories: marketplace.NewLocalDBResolver(logger, db)},
 					func(ctx context.Context, owner, repo string) (map[string][]byte, error) {
@@ -1809,7 +1785,6 @@ func newStartCommand() *cli.Command {
 			}
 
 			projects.Attach(mux, projects.NewService(logger, tracerProvider, db, sessionManager, authzEngine, auditLogger, temporalEnv, pluginsGitHub != nil, staffOrg))
-			packages.Attach(mux, packages.NewService(logger, tracerProvider, db, sessionManager, authzEngine))
 
 			var pluginPublisher *plugins.Service
 			if pluginsGitHub != nil {
@@ -1888,7 +1863,6 @@ func newStartCommand() *cli.Command {
 				WithPublicationRequests(publicationEmit)
 			mcpMetadataService.WithPluginPublication(publicationEmit, pluginsPublishSignaler)
 			toolsets.Attach(mux, toolsetsSvc)
-			integrations.Attach(mux, integrations.NewService(logger, tracerProvider, db, sessionManager, authzEngine))
 			templates.Attach(mux, templates.NewService(logger, tracerProvider, db, sessionManager, toolsetsSvc, authzEngine, auditLogger))
 			assetsService := assets.NewService(logger, tracerProvider, guardianPolicy, db, sessionManager, chatSessionsManager, assetStorage, c.String(usersessions.JWTSigningKeyFlag), authzEngine, auditLogger, functionsAvailable)
 			assets.Attach(mux, assetsService)

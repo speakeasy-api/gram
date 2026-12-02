@@ -336,12 +336,6 @@ WITH deployment AS (
     AND ds.status = 'completed'
     ORDER BY d.seq DESC
     LIMIT 1
-),
-external_deployments AS (
-  SELECT package_versions.deployment_id as id
-  FROM deployments_packages
-  INNER JOIN package_versions ON deployments_packages.version_id = package_versions.id
-  WHERE deployments_packages.deployment_id = (SELECT id FROM deployment)
 )
 SELECT
   htd.id, htd.tool_urn, htd.deployment_id, htd.openapiv3_document_id, htd.name, htd.security, htd.server_env_var,
@@ -349,7 +343,7 @@ SELECT
   htd.http_method
 FROM http_tool_definitions htd
 WHERE
-  htd.deployment_id = ANY (SELECT id FROM deployment UNION ALL SELECT id FROM external_deployments)
+  htd.deployment_id = (SELECT id FROM deployment)
   AND htd.deleted IS FALSE
   AND htd.tool_urn = ANY ($1::text[])
 ORDER BY htd.id DESC
@@ -416,17 +410,9 @@ WITH project_deployments AS (
     WHERE d.project_id = ANY($1::uuid[])
       AND ds.status = 'completed'
     ORDER BY d.project_id, d.seq DESC
-),
-all_deployment_ids AS (
-    SELECT project_id, deployment_id as id FROM project_deployments
-    UNION
-    SELECT pd.project_id, pv.deployment_id as id
-    FROM project_deployments pd
-    JOIN deployments_packages dp ON dp.deployment_id = pd.deployment_id
-    JOIN package_versions pv ON dp.version_id = pv.id
 )
 SELECT
-  adi.project_id,
+  pd.project_id,
   htd.id,
   htd.tool_urn,
   htd.name,
@@ -436,7 +422,7 @@ SELECT
   htd.open_world_hint,
   htd.http_method
 FROM http_tool_definitions htd
-INNER JOIN all_deployment_ids adi ON htd.deployment_id = adi.id
+INNER JOIN project_deployments pd ON htd.deployment_id = pd.deployment_id
 WHERE htd.deleted IS FALSE
 `
 
@@ -453,7 +439,7 @@ type FindHttpToolEntriesForProjectsRow struct {
 }
 
 // Batch-resolves HTTP tool entries across multiple projects in a single query.
-// Resolves each project's latest completed deployment once, including package deployments.
+// Resolves each project's latest completed deployment once.
 // No URN filter — caller filters in Go against toolset version URN sets.
 func (q *Queries) FindHttpToolEntriesForProjects(ctx context.Context, projectIds []uuid.UUID) ([]FindHttpToolEntriesForProjectsRow, error) {
 	rows, err := q.db.Query(ctx, findHttpToolEntriesForProjects, projectIds)
@@ -490,50 +476,37 @@ WITH deployment AS (
     SELECT d.id
     FROM deployments d
     JOIN deployment_statuses ds ON d.id = ds.deployment_id
-    WHERE d.project_id = $1
+    WHERE d.project_id = $2
     AND ds.status = 'completed'
     ORDER BY d.seq DESC
     LIMIT 1
-),
-external_deployments AS (
-  SELECT package_versions.deployment_id as id
-  FROM deployments_packages
-  INNER JOIN package_versions ON deployments_packages.version_id = package_versions.id
-  WHERE deployments_packages.deployment_id = (SELECT id FROM deployment)
 )
-SELECT 
+SELECT
   http_tool_definitions.id, http_tool_definitions.tool_urn, http_tool_definitions.project_id, http_tool_definitions.deployment_id, http_tool_definitions.openapiv3_document_id, http_tool_definitions.confirm, http_tool_definitions.confirm_prompt, http_tool_definitions.summarizer, http_tool_definitions.name, http_tool_definitions.untruncated_name, http_tool_definitions.summary, http_tool_definitions.description, http_tool_definitions.openapiv3_operation, http_tool_definitions.tags, http_tool_definitions.x_gram, http_tool_definitions.original_name, http_tool_definitions.original_summary, http_tool_definitions.original_description, http_tool_definitions.server_env_var, http_tool_definitions.default_server_url, http_tool_definitions.security, http_tool_definitions.http_method, http_tool_definitions.path, http_tool_definitions.schema_version, http_tool_definitions.schema, http_tool_definitions.header_settings, http_tool_definitions.query_settings, http_tool_definitions.path_settings, http_tool_definitions.request_content_type, http_tool_definitions.response_filter, http_tool_definitions.read_only_hint, http_tool_definitions.destructive_hint, http_tool_definitions.idempotent_hint, http_tool_definitions.open_world_hint, http_tool_definitions.created_at, http_tool_definitions.updated_at, http_tool_definitions.deleted_at, http_tool_definitions.deleted,
   (select id from deployment) as owning_deployment_id,
-  doa.asset_id,
-  (CASE
-    WHEN http_tool_definitions.project_id = $1 THEN ''
-    WHEN packages.id IS NOT NULL THEN packages.name
-    ELSE ''
-  END) as package_name
+  doa.asset_id
 FROM http_tool_definitions
-LEFT JOIN packages ON http_tool_definitions.project_id = packages.project_id
 LEFT JOIN deployments_openapiv3_assets doa ON http_tool_definitions.openapiv3_document_id = doa.id
 WHERE
-  http_tool_definitions.deployment_id = ANY (SELECT id FROM deployment UNION ALL SELECT id FROM external_deployments)
+  http_tool_definitions.deployment_id = (SELECT id FROM deployment)
   AND http_tool_definitions.deleted IS FALSE
-  AND http_tool_definitions.tool_urn = ANY ($2::text[])
+  AND http_tool_definitions.tool_urn = ANY ($1::text[])
 ORDER BY http_tool_definitions.id DESC
 `
 
 type FindHttpToolsByUrnParams struct {
-	ProjectID uuid.UUID
 	Urns      []string
+	ProjectID uuid.UUID
 }
 
 type FindHttpToolsByUrnRow struct {
 	HttpToolDefinition HttpToolDefinition
 	OwningDeploymentID uuid.UUID
 	AssetID            uuid.NullUUID
-	PackageName        string
 }
 
 func (q *Queries) FindHttpToolsByUrn(ctx context.Context, arg FindHttpToolsByUrnParams) ([]FindHttpToolsByUrnRow, error) {
-	rows, err := q.db.Query(ctx, findHttpToolsByUrn, arg.ProjectID, arg.Urns)
+	rows, err := q.db.Query(ctx, findHttpToolsByUrn, arg.Urns, arg.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -582,7 +555,6 @@ func (q *Queries) FindHttpToolsByUrn(ctx context.Context, arg FindHttpToolsByUrn
 			&i.HttpToolDefinition.Deleted,
 			&i.OwningDeploymentID,
 			&i.AssetID,
-			&i.PackageName,
 		); err != nil {
 			return nil, err
 		}
@@ -875,7 +847,7 @@ WITH deployment AS (
     SELECT d.id
     FROM deployments d
     JOIN deployment_statuses ds ON d.id = ds.deployment_id
-    WHERE d.project_id = $2
+    WHERE d.project_id = $4
       AND ($5::uuid IS NOT NULL OR ds.status = 'completed')
       AND (
         $5::uuid IS NULL
@@ -883,14 +855,6 @@ WITH deployment AS (
       )
     ORDER BY d.seq DESC
     LIMIT 1
-),
-all_deployment_ids AS (
-    SELECT id FROM deployment
-    UNION
-    SELECT DISTINCT pv.deployment_id
-    FROM deployment d
-    JOIN deployments_packages dp ON dp.deployment_id = d.id
-    JOIN package_versions pv ON dp.version_id = pv.id
 )
 SELECT
   (SELECT id FROM deployment) as deployment_id,
@@ -918,29 +882,23 @@ SELECT
   htd.read_only_hint,
   htd.destructive_hint,
   htd.idempotent_hint,
-  htd.open_world_hint,
-  (CASE
-    WHEN htd.project_id = $2 THEN ''
-    WHEN packages.id IS NOT NULL THEN packages.name
-    ELSE ''
-  END) as package_name
+  htd.open_world_hint
 FROM http_tool_definitions htd
-LEFT JOIN packages ON htd.project_id = packages.project_id
 LEFT JOIN deployments_openapiv3_assets doa ON htd.openapiv3_document_id = doa.id
 WHERE
-  htd.deployment_id IN (SELECT id FROM all_deployment_ids)
+  htd.deployment_id = (SELECT id FROM deployment)
   AND htd.deleted IS FALSE
-  AND ($3::uuid IS NULL OR htd.id < $3)
-  AND ($4::text IS NULL OR htd.tool_urn LIKE $4 || '%' ESCAPE '\')
+  AND ($2::uuid IS NULL OR htd.id < $2)
+  AND ($3::text IS NULL OR htd.tool_urn LIKE $3 || '%' ESCAPE '\')
 ORDER BY htd.id DESC
 LIMIT $1
 `
 
 type ListHttpToolsParams struct {
 	Limit        int32
-	ProjectID    uuid.UUID
 	Cursor       uuid.NullUUID
 	UrnPrefix    pgtype.Text
+	ProjectID    uuid.UUID
 	DeploymentID uuid.NullUUID
 }
 
@@ -971,7 +929,6 @@ type ListHttpToolsRow struct {
 	DestructiveHint     pgtype.Bool
 	IdempotentHint      pgtype.Bool
 	OpenWorldHint       pgtype.Bool
-	PackageName         string
 }
 
 // Two use cases:
@@ -980,9 +937,9 @@ type ListHttpToolsRow struct {
 func (q *Queries) ListHttpTools(ctx context.Context, arg ListHttpToolsParams) ([]ListHttpToolsRow, error) {
 	rows, err := q.db.Query(ctx, listHttpTools,
 		arg.Limit,
-		arg.ProjectID,
 		arg.Cursor,
 		arg.UrnPrefix,
+		arg.ProjectID,
 		arg.DeploymentID,
 	)
 	if err != nil {
@@ -1019,7 +976,6 @@ func (q *Queries) ListHttpTools(ctx context.Context, arg ListHttpToolsParams) ([
 			&i.DestructiveHint,
 			&i.IdempotentHint,
 			&i.OpenWorldHint,
-			&i.PackageName,
 		); err != nil {
 			return nil, err
 		}
@@ -1040,17 +996,6 @@ WITH first_party AS (
     AND http_tool_definitions.deleted IS FALSE
   LIMIT 1
 ),
-third_party AS (
-  SELECT htd.id
-  FROM deployments d
-  INNER JOIN deployments_packages dp ON d.id =  dp.deployment_id
-  INNER JOIN package_versions pv ON dp.version_id = pv.id
-  INNER JOIN http_tool_definitions htd ON htd.deployment_id = pv.deployment_id
-  WHERE d.project_id = $2
-    AND htd.tool_urn = $1
-    AND NOT EXISTS(SELECT 1 FROM first_party)
-  LIMIT 1
-),
 function_tools AS (
   SELECT id
   FROM function_tool_definitions
@@ -1058,13 +1003,11 @@ function_tools AS (
     AND function_tool_definitions.project_id = $2
     AND function_tool_definitions.deleted IS FALSE
     AND NOT EXISTS(SELECT 1 FROM first_party)
-    AND NOT EXISTS(SELECT 1 FROM third_party)
   LIMIT 1
 )
 SELECT
   COALESCE(
     (SELECT id FROM first_party),
-    (SELECT id FROM third_party),
     (SELECT id FROM function_tools)
   ) AS id
 `
@@ -1074,7 +1017,6 @@ type PokeToolDefinitionByUrnParams struct {
 	ProjectID uuid.UUID
 }
 
-// This CTE is for integrating third party tools by checking for tool definitions from external deployments/packages.
 func (q *Queries) PokeToolDefinitionByUrn(ctx context.Context, arg PokeToolDefinitionByUrnParams) (interface{}, error) {
 	row := q.db.QueryRow(ctx, pokeToolDefinitionByUrn, arg.Urn, arg.ProjectID)
 	var id interface{}

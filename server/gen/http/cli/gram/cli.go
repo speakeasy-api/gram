@@ -52,7 +52,6 @@ import (
 	hooksservernamesc "github.com/speakeasy-api/gram/server/gen/http/hooks_server_names/client"
 	identityc "github.com/speakeasy-api/gram/server/gen/http/identity/client"
 	identityproviderconnectionsc "github.com/speakeasy-api/gram/server/gen/http/identity_provider_connections/client"
-	integrationsc "github.com/speakeasy-api/gram/server/gen/http/integrations/client"
 	intentpoliciesc "github.com/speakeasy-api/gram/server/gen/http/intent_policies/client"
 	internalsessionissuersc "github.com/speakeasy-api/gram/server/gen/http/internal_session_issuers/client"
 	jsonwebkeysetsc "github.com/speakeasy-api/gram/server/gen/http/json_web_key_sets/client"
@@ -79,7 +78,6 @@ import (
 	organizationusersessionissuersc "github.com/speakeasy-api/gram/server/gen/http/organization_user_session_issuers/client"
 	organizationsc "github.com/speakeasy-api/gram/server/gen/http/organizations/client"
 	otelc "github.com/speakeasy-api/gram/server/gen/http/otel/client"
-	packagesc "github.com/speakeasy-api/gram/server/gen/http/packages/client"
 	platformkillswitchesc "github.com/speakeasy-api/gram/server/gen/http/platform_killswitches/client"
 	platformmcpc "github.com/speakeasy-api/gram/server/gen/http/platform_mcp/client"
 	pluginsc "github.com/speakeasy-api/gram/server/gen/http/plugins/client"
@@ -156,7 +154,6 @@ func UsageCommands() []string {
 		"hooks (claude|cursor|codex|ingest|upload-skill-content|skill-feedback|logs|metrics|get-status)",
 		"identity resolve",
 		"identity-provider-connections (create|submit-client-id|replace-client-secret|set-setup-method|verify|get|record-agent|revoke|sync-applications|list-applications)",
-		"integrations (get|list)",
 		"intent-policies (get-guardrail|analyze-session|upload-transcript)",
 		"internal-session-issuers (get|set-enabled|rotate)",
 		"json-web-key-sets (create-set|update-set|list-sets|get-set|get-set-delete-preflight|delete-set|list-keys|publish-key|activate-key|retire-key|revoke-key)",
@@ -177,7 +174,6 @@ func UsageCommands() []string {
 		"organizations (get|get-gateway|get-project-gateway|send-invite|revoke-invite|update-invite-role|list-invites|list-users|remove-user|revoke-member-sign-ins|enable-webhooks|disable-webhooks|create-portal-session|get-onboarding-status|verify-onboarding-hooks-setup|send-enterprise-admin-onboarding-email|generate-work-os-admin-portal-link|list-setup-tasks|update-setup-task|submit-onboarding-survey)",
 		"org-encryption (get-config|list-keys|create-gcp-key|verify-key|delete-key|switch-key|complete-switch|rollback-switch|rotate-data-key|resume)",
 		"otel (logs|metrics|traces|list-event-log|get-event-volume|get-event-facets)",
-		"packages (create-package|update-package|list-packages|list-versions|publish)",
 		"admin-assets upload-platform-image",
 		"admin-chat-analysis (get-settings|upsert-work-units-settings|upsert-business-memory-settings|trigger-analysis)",
 		"platform-killswitches (list-definitions|activate-prescription|change-prescription|deactivate-prescription|get-prescription|list-prescriptions)",
@@ -210,7 +206,7 @@ func UsageCommands() []string {
 		"tunneled-mcp (create-server|list-servers|get-server|list-server-connections|get-server-metrics|update-server|rotate-server-key|delete-server)",
 		"unproxied-mcp (create-server|list-servers|get-server|delete-server)",
 		"usage (get-period-usage|get-meter-usage|get-spend-breakdown|get-tokens-under-management|set-billing-metadata|get-billing-email|set-billing-email|set-spend-cap|get-inference-spend-caps|get-usage-tiers|create-customer-session|get-stripe-checkout-status|create-stripe-checkout|create-trial-payment-method-checkout|get-stripe-subscription|get-payg-billing-summary|create-stripe-portal-session|cancel-stripe-subscription|resume-stripe-subscription|create-top-up-checkout)",
-		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|list-upstreamoauth-migration-organizations|get-upstreamoauth-migration-status|run-upstreamoauth-migration|enable-upstream-auth-enforcement|disable-upstream-auth-enforcement|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-secret-backfills|run-marketplace-token-backfill|run-runner-key-organization-backfill|get-project-redeploy-preview|redeploy-project|list-custom-domains|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|list-tailscaleoauth-migration|run-tailscaleoauth-migration-step|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption)",
+		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|list-upstreamoauth-migration-organizations|get-upstreamoauth-migration-status|run-upstreamoauth-migration|enable-upstream-auth-enforcement|disable-upstream-auth-enforcement|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-secret-backfills|run-marketplace-token-backfill|run-runner-key-organization-backfill|get-project-redeploy-preview|redeploy-project|list-custom-domains|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|list-tailscaleoauth-migration|run-tailscaleoauth-migration-step|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository)",
 		"user-session-clients (create-user-session-client|update-user-session-client-redirect-ur-is|list-user-session-clients|get-user-session-client|refresh-user-session-client-cimd|revoke-user-session-client)",
 		"user-session-consents (list-user-session-consents|revoke-user-session-consent)",
 		"user-session-issuers-cimd-clients (list-presets|create-user-session-issuer-cimd-client|verify-url|list-user-session-issuer-cimd-clients|get-user-session-issuer-cimd-client|delete-user-session-issuer-cimd-client)",
@@ -1698,19 +1694,6 @@ func ParseEndpoint(
 		identityProviderConnectionsListApplicationsIncludeRemovedFlag = identityProviderConnectionsListApplicationsFlags.String("include-removed", "", "")
 		identityProviderConnectionsListApplicationsSessionTokenFlag   = identityProviderConnectionsListApplicationsFlags.String("session-token", "", "")
 
-		integrationsFlags = flag.NewFlagSet("integrations", flag.ContinueOnError)
-
-		integrationsGetFlags                = flag.NewFlagSet("get", flag.ExitOnError)
-		integrationsGetIDFlag               = integrationsGetFlags.String("id", "", "")
-		integrationsGetNameFlag             = integrationsGetFlags.String("name", "", "")
-		integrationsGetSessionTokenFlag     = integrationsGetFlags.String("session-token", "", "")
-		integrationsGetProjectSlugInputFlag = integrationsGetFlags.String("project-slug-input", "", "")
-
-		integrationsListFlags                = flag.NewFlagSet("list", flag.ExitOnError)
-		integrationsListKeywordsFlag         = integrationsListFlags.String("keywords", "", "")
-		integrationsListSessionTokenFlag     = integrationsListFlags.String("session-token", "", "")
-		integrationsListProjectSlugInputFlag = integrationsListFlags.String("project-slug-input", "", "")
-
 		intentPoliciesFlags = flag.NewFlagSet("intent-policies", flag.ContinueOnError)
 
 		intentPoliciesGetGuardrailFlags                = flag.NewFlagSet("get-guardrail", flag.ExitOnError)
@@ -2435,37 +2418,6 @@ func ParseEndpoint(
 		otelGetEventFacetsFlags            = flag.NewFlagSet("get-event-facets", flag.ExitOnError)
 		otelGetEventFacetsBodyFlag         = otelGetEventFacetsFlags.String("body", "REQUIRED", "")
 		otelGetEventFacetsSessionTokenFlag = otelGetEventFacetsFlags.String("session-token", "", "")
-
-		packagesFlags = flag.NewFlagSet("packages", flag.ContinueOnError)
-
-		packagesCreatePackageFlags                = flag.NewFlagSet("create-package", flag.ExitOnError)
-		packagesCreatePackageBodyFlag             = packagesCreatePackageFlags.String("body", "REQUIRED", "")
-		packagesCreatePackageApikeyTokenFlag      = packagesCreatePackageFlags.String("apikey-token", "", "")
-		packagesCreatePackageSessionTokenFlag     = packagesCreatePackageFlags.String("session-token", "", "")
-		packagesCreatePackageProjectSlugInputFlag = packagesCreatePackageFlags.String("project-slug-input", "", "")
-
-		packagesUpdatePackageFlags                = flag.NewFlagSet("update-package", flag.ExitOnError)
-		packagesUpdatePackageBodyFlag             = packagesUpdatePackageFlags.String("body", "REQUIRED", "")
-		packagesUpdatePackageApikeyTokenFlag      = packagesUpdatePackageFlags.String("apikey-token", "", "")
-		packagesUpdatePackageSessionTokenFlag     = packagesUpdatePackageFlags.String("session-token", "", "")
-		packagesUpdatePackageProjectSlugInputFlag = packagesUpdatePackageFlags.String("project-slug-input", "", "")
-
-		packagesListPackagesFlags                = flag.NewFlagSet("list-packages", flag.ExitOnError)
-		packagesListPackagesApikeyTokenFlag      = packagesListPackagesFlags.String("apikey-token", "", "")
-		packagesListPackagesSessionTokenFlag     = packagesListPackagesFlags.String("session-token", "", "")
-		packagesListPackagesProjectSlugInputFlag = packagesListPackagesFlags.String("project-slug-input", "", "")
-
-		packagesListVersionsFlags                = flag.NewFlagSet("list-versions", flag.ExitOnError)
-		packagesListVersionsNameFlag             = packagesListVersionsFlags.String("name", "REQUIRED", "")
-		packagesListVersionsApikeyTokenFlag      = packagesListVersionsFlags.String("apikey-token", "", "")
-		packagesListVersionsSessionTokenFlag     = packagesListVersionsFlags.String("session-token", "", "")
-		packagesListVersionsProjectSlugInputFlag = packagesListVersionsFlags.String("project-slug-input", "", "")
-
-		packagesPublishFlags                = flag.NewFlagSet("publish", flag.ExitOnError)
-		packagesPublishBodyFlag             = packagesPublishFlags.String("body", "REQUIRED", "")
-		packagesPublishApikeyTokenFlag      = packagesPublishFlags.String("apikey-token", "", "")
-		packagesPublishSessionTokenFlag     = packagesPublishFlags.String("session-token", "", "")
-		packagesPublishProjectSlugInputFlag = packagesPublishFlags.String("project-slug-input", "", "")
 
 		adminAssetsFlags = flag.NewFlagSet("admin-assets", flag.ContinueOnError)
 
@@ -5246,6 +5198,20 @@ func ParseEndpoint(
 		adminFinalizeOrganizationEncryptionBodyFlag              = adminFinalizeOrganizationEncryptionFlags.String("body", "REQUIRED", "")
 		adminFinalizeOrganizationEncryptionAdminSessionTokenFlag = adminFinalizeOrganizationEncryptionFlags.String("admin-session-token", "", "")
 
+		adminListPluginRepositoryMigrationsFlags                 = flag.NewFlagSet("list-plugin-repository-migrations", flag.ExitOnError)
+		adminListPluginRepositoryMigrationsAfterFlag             = adminListPluginRepositoryMigrationsFlags.String("after", "", "")
+		adminListPluginRepositoryMigrationsSearchFlag            = adminListPluginRepositoryMigrationsFlags.String("search", "", "")
+		adminListPluginRepositoryMigrationsProjectIDFlag         = adminListPluginRepositoryMigrationsFlags.String("project-id", "", "")
+		adminListPluginRepositoryMigrationsAdminSessionTokenFlag = adminListPluginRepositoryMigrationsFlags.String("admin-session-token", "", "")
+
+		adminApplyPluginRepositoryMigrationsFlags                 = flag.NewFlagSet("apply-plugin-repository-migrations", flag.ExitOnError)
+		adminApplyPluginRepositoryMigrationsBodyFlag              = adminApplyPluginRepositoryMigrationsFlags.String("body", "REQUIRED", "")
+		adminApplyPluginRepositoryMigrationsAdminSessionTokenFlag = adminApplyPluginRepositoryMigrationsFlags.String("admin-session-token", "", "")
+
+		adminReprovisionPluginRepositoryFlags                 = flag.NewFlagSet("reprovision-plugin-repository", flag.ExitOnError)
+		adminReprovisionPluginRepositoryBodyFlag              = adminReprovisionPluginRepositoryFlags.String("body", "REQUIRED", "")
+		adminReprovisionPluginRepositoryAdminSessionTokenFlag = adminReprovisionPluginRepositoryFlags.String("admin-session-token", "", "")
+
 		userSessionClientsFlags = flag.NewFlagSet("user-session-clients", flag.ContinueOnError)
 
 		userSessionClientsCreateUserSessionClientFlags                = flag.NewFlagSet("create-user-session-client", flag.ExitOnError)
@@ -6228,10 +6194,6 @@ func ParseEndpoint(
 	identityProviderConnectionsSyncApplicationsFlags.Usage = identityProviderConnectionsSyncApplicationsUsage
 	identityProviderConnectionsListApplicationsFlags.Usage = identityProviderConnectionsListApplicationsUsage
 
-	integrationsFlags.Usage = integrationsUsage
-	integrationsGetFlags.Usage = integrationsGetUsage
-	integrationsListFlags.Usage = integrationsListUsage
-
 	intentPoliciesFlags.Usage = intentPoliciesUsage
 	intentPoliciesGetGuardrailFlags.Usage = intentPoliciesGetGuardrailUsage
 	intentPoliciesAnalyzeSessionFlags.Usage = intentPoliciesAnalyzeSessionUsage
@@ -6408,13 +6370,6 @@ func ParseEndpoint(
 	otelListEventLogFlags.Usage = otelListEventLogUsage
 	otelGetEventVolumeFlags.Usage = otelGetEventVolumeUsage
 	otelGetEventFacetsFlags.Usage = otelGetEventFacetsUsage
-
-	packagesFlags.Usage = packagesUsage
-	packagesCreatePackageFlags.Usage = packagesCreatePackageUsage
-	packagesUpdatePackageFlags.Usage = packagesUpdatePackageUsage
-	packagesListPackagesFlags.Usage = packagesListPackagesUsage
-	packagesListVersionsFlags.Usage = packagesListVersionsUsage
-	packagesPublishFlags.Usage = packagesPublishUsage
 
 	adminAssetsFlags.Usage = adminAssetsUsage
 	adminAssetsUploadPlatformImageFlags.Usage = adminAssetsUploadPlatformImageUsage
@@ -7001,6 +6956,9 @@ func ParseEndpoint(
 	adminRollbackOrganizationEncryptionFlags.Usage = adminRollbackOrganizationEncryptionUsage
 	adminRunOrganizationEncryptionFlags.Usage = adminRunOrganizationEncryptionUsage
 	adminFinalizeOrganizationEncryptionFlags.Usage = adminFinalizeOrganizationEncryptionUsage
+	adminListPluginRepositoryMigrationsFlags.Usage = adminListPluginRepositoryMigrationsUsage
+	adminApplyPluginRepositoryMigrationsFlags.Usage = adminApplyPluginRepositoryMigrationsUsage
+	adminReprovisionPluginRepositoryFlags.Usage = adminReprovisionPluginRepositoryUsage
 
 	userSessionClientsFlags.Usage = userSessionClientsUsage
 	userSessionClientsCreateUserSessionClientFlags.Usage = userSessionClientsCreateUserSessionClientUsage
@@ -7222,8 +7180,6 @@ func ParseEndpoint(
 			svcf = identityFlags
 		case "identity-provider-connections":
 			svcf = identityProviderConnectionsFlags
-		case "integrations":
-			svcf = integrationsFlags
 		case "intent-policies":
 			svcf = intentPoliciesFlags
 		case "internal-session-issuers":
@@ -7264,8 +7220,6 @@ func ParseEndpoint(
 			svcf = orgEncryptionFlags
 		case "otel":
 			svcf = otelFlags
-		case "packages":
-			svcf = packagesFlags
 		case "admin-assets":
 			svcf = adminAssetsFlags
 		case "admin-chat-analysis":
@@ -8309,16 +8263,6 @@ func ParseEndpoint(
 
 			}
 
-		case "integrations":
-			switch epn {
-			case "get":
-				epf = integrationsGetFlags
-
-			case "list":
-				epf = integrationsListFlags
-
-			}
-
 		case "intent-policies":
 			switch epn {
 			case "get-guardrail":
@@ -8807,25 +8751,6 @@ func ParseEndpoint(
 
 			case "get-event-facets":
 				epf = otelGetEventFacetsFlags
-
-			}
-
-		case "packages":
-			switch epn {
-			case "create-package":
-				epf = packagesCreatePackageFlags
-
-			case "update-package":
-				epf = packagesUpdatePackageFlags
-
-			case "list-packages":
-				epf = packagesListPackagesFlags
-
-			case "list-versions":
-				epf = packagesListVersionsFlags
-
-			case "publish":
-				epf = packagesPublishFlags
 
 			}
 
@@ -10519,6 +10444,15 @@ func ParseEndpoint(
 			case "finalize-organization-encryption":
 				epf = adminFinalizeOrganizationEncryptionFlags
 
+			case "list-plugin-repository-migrations":
+				epf = adminListPluginRepositoryMigrationsFlags
+
+			case "apply-plugin-repository-migrations":
+				epf = adminApplyPluginRepositoryMigrationsFlags
+
+			case "reprovision-plugin-repository":
+				epf = adminReprovisionPluginRepositoryFlags
+
 			}
 
 		case "user-session-clients":
@@ -11887,16 +11821,6 @@ func ParseEndpoint(
 				endpoint = c.ListApplications()
 				data, err = identityproviderconnectionsc.BuildListApplicationsPayload(*identityProviderConnectionsListApplicationsIDFlag, *identityProviderConnectionsListApplicationsIncludeRemovedFlag, *identityProviderConnectionsListApplicationsSessionTokenFlag)
 			}
-		case "integrations":
-			c := integrationsc.NewClient(scheme, host, doer, enc, dec, restore)
-			switch epn {
-			case "get":
-				endpoint = c.Get()
-				data, err = integrationsc.BuildGetPayload(*integrationsGetIDFlag, *integrationsGetNameFlag, *integrationsGetSessionTokenFlag, *integrationsGetProjectSlugInputFlag)
-			case "list":
-				endpoint = c.List()
-				data, err = integrationsc.BuildListPayload(*integrationsListKeywordsFlag, *integrationsListSessionTokenFlag, *integrationsListProjectSlugInputFlag)
-			}
 		case "intent-policies":
 			c := intentpoliciesc.NewClient(scheme, host, doer, enc, dec, restore)
 			switch epn {
@@ -12396,25 +12320,6 @@ func ParseEndpoint(
 			case "get-event-facets":
 				endpoint = c.GetEventFacets()
 				data, err = otelc.BuildGetEventFacetsPayload(*otelGetEventFacetsBodyFlag, *otelGetEventFacetsSessionTokenFlag)
-			}
-		case "packages":
-			c := packagesc.NewClient(scheme, host, doer, enc, dec, restore)
-			switch epn {
-			case "create-package":
-				endpoint = c.CreatePackage()
-				data, err = packagesc.BuildCreatePackagePayload(*packagesCreatePackageBodyFlag, *packagesCreatePackageApikeyTokenFlag, *packagesCreatePackageSessionTokenFlag, *packagesCreatePackageProjectSlugInputFlag)
-			case "update-package":
-				endpoint = c.UpdatePackage()
-				data, err = packagesc.BuildUpdatePackagePayload(*packagesUpdatePackageBodyFlag, *packagesUpdatePackageApikeyTokenFlag, *packagesUpdatePackageSessionTokenFlag, *packagesUpdatePackageProjectSlugInputFlag)
-			case "list-packages":
-				endpoint = c.ListPackages()
-				data, err = packagesc.BuildListPackagesPayload(*packagesListPackagesApikeyTokenFlag, *packagesListPackagesSessionTokenFlag, *packagesListPackagesProjectSlugInputFlag)
-			case "list-versions":
-				endpoint = c.ListVersions()
-				data, err = packagesc.BuildListVersionsPayload(*packagesListVersionsNameFlag, *packagesListVersionsApikeyTokenFlag, *packagesListVersionsSessionTokenFlag, *packagesListVersionsProjectSlugInputFlag)
-			case "publish":
-				endpoint = c.Publish()
-				data, err = packagesc.BuildPublishPayload(*packagesPublishBodyFlag, *packagesPublishApikeyTokenFlag, *packagesPublishSessionTokenFlag, *packagesPublishProjectSlugInputFlag)
 			}
 		case "admin-assets":
 			c := adminassetsc.NewClient(scheme, host, doer, enc, dec, restore)
@@ -14112,6 +14017,15 @@ func ParseEndpoint(
 			case "finalize-organization-encryption":
 				endpoint = c.FinalizeOrganizationEncryption()
 				data, err = adminc.BuildFinalizeOrganizationEncryptionPayload(*adminFinalizeOrganizationEncryptionBodyFlag, *adminFinalizeOrganizationEncryptionAdminSessionTokenFlag)
+			case "list-plugin-repository-migrations":
+				endpoint = c.ListPluginRepositoryMigrations()
+				data, err = adminc.BuildListPluginRepositoryMigrationsPayload(*adminListPluginRepositoryMigrationsAfterFlag, *adminListPluginRepositoryMigrationsSearchFlag, *adminListPluginRepositoryMigrationsProjectIDFlag, *adminListPluginRepositoryMigrationsAdminSessionTokenFlag)
+			case "apply-plugin-repository-migrations":
+				endpoint = c.ApplyPluginRepositoryMigrations()
+				data, err = adminc.BuildApplyPluginRepositoryMigrationsPayload(*adminApplyPluginRepositoryMigrationsBodyFlag, *adminApplyPluginRepositoryMigrationsAdminSessionTokenFlag)
+			case "reprovision-plugin-repository":
+				endpoint = c.ReprovisionPluginRepository()
+				data, err = adminc.BuildReprovisionPluginRepositoryPayload(*adminReprovisionPluginRepositoryBodyFlag, *adminReprovisionPluginRepositoryAdminSessionTokenFlag)
 			}
 		case "user-session-clients":
 			c := usersessionclientsc.NewClient(scheme, host, doer, enc, dec, restore)
@@ -18806,7 +18720,7 @@ func deploymentsCreateDeploymentUsage() {
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "deployments create-deployment --body '{\n      \"external_id\": \"bc5f4a555e933e6861d12edba4c2d87ef6caf8e6\",\n      \"external_url\": \"abc123\",\n      \"functions\": [\n         {\n            \"asset_id\": \"abc123\",\n            \"memory_mib\": 1,\n            \"name\": \"abc123\",\n            \"runtime\": \"abc123\",\n            \"scale\": 1,\n            \"slug\": \"aaa\"\n         }\n      ],\n      \"github_pr\": \"1234\",\n      \"github_repo\": \"speakeasyapi/gram\",\n      \"github_sha\": \"f33e693e9e12552043bc0ec5c37f1b8a9e076161\",\n      \"non_blocking\": false,\n      \"openapiv3_assets\": [\n         {\n            \"asset_id\": \"abc123\",\n            \"name\": \"abc123\",\n            \"slug\": \"aaa\"\n         }\n      ],\n      \"packages\": [\n         {\n            \"name\": \"abc123\",\n            \"version\": \"abc123\"\n         }\n      ]\n   }' --apikey-token \"abc123\" --session-token \"abc123\" --project-slug-input \"abc123\" --idempotency-key \"01jqq0ajmb4qh9eppz48dejr2m\"")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "deployments create-deployment --body '{\n      \"external_id\": \"bc5f4a555e933e6861d12edba4c2d87ef6caf8e6\",\n      \"external_url\": \"abc123\",\n      \"functions\": [\n         {\n            \"asset_id\": \"abc123\",\n            \"memory_mib\": 1,\n            \"name\": \"abc123\",\n            \"runtime\": \"abc123\",\n            \"scale\": 1,\n            \"slug\": \"aaa\"\n         }\n      ],\n      \"github_pr\": \"1234\",\n      \"github_repo\": \"speakeasyapi/gram\",\n      \"github_sha\": \"f33e693e9e12552043bc0ec5c37f1b8a9e076161\",\n      \"non_blocking\": false,\n      \"openapiv3_assets\": [\n         {\n            \"asset_id\": \"abc123\",\n            \"name\": \"abc123\",\n            \"slug\": \"aaa\"\n         }\n      ]\n   }' --apikey-token \"abc123\" --session-token \"abc123\" --project-slug-input \"abc123\" --idempotency-key \"01jqq0ajmb4qh9eppz48dejr2m\"")
 }
 
 func deploymentsEvolveUsage() {
@@ -18830,7 +18744,7 @@ func deploymentsEvolveUsage() {
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "deployments evolve --body '{\n      \"deployment_id\": \"abc123\",\n      \"exclude_functions\": [\n         \"abc123\"\n      ],\n      \"exclude_openapiv3_assets\": [\n         \"abc123\"\n      ],\n      \"exclude_packages\": [\n         \"abc123\"\n      ],\n      \"non_blocking\": false,\n      \"upsert_functions\": [\n         {\n            \"asset_id\": \"abc123\",\n            \"memory_mib\": 1,\n            \"name\": \"abc123\",\n            \"runtime\": \"abc123\",\n            \"scale\": 1,\n            \"slug\": \"aaa\"\n         }\n      ],\n      \"upsert_openapiv3_assets\": [\n         {\n            \"asset_id\": \"abc123\",\n            \"name\": \"abc123\",\n            \"slug\": \"aaa\"\n         }\n      ],\n      \"upsert_packages\": [\n         {\n            \"name\": \"abc123\",\n            \"version\": \"abc123\"\n         }\n      ]\n   }' --apikey-token \"abc123\" --session-token \"abc123\" --project-slug-input \"abc123\"")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "deployments evolve --body '{\n      \"deployment_id\": \"abc123\",\n      \"exclude_functions\": [\n         \"abc123\"\n      ],\n      \"exclude_openapiv3_assets\": [\n         \"abc123\"\n      ],\n      \"non_blocking\": false,\n      \"upsert_functions\": [\n         {\n            \"asset_id\": \"abc123\",\n            \"memory_mib\": 1,\n            \"name\": \"abc123\",\n            \"runtime\": \"abc123\",\n            \"scale\": 1,\n            \"slug\": \"aaa\"\n         }\n      ],\n      \"upsert_openapiv3_assets\": [\n         {\n            \"asset_id\": \"abc123\",\n            \"name\": \"abc123\",\n            \"slug\": \"aaa\"\n         }\n      ]\n   }' --apikey-token \"abc123\" --session-token \"abc123\" --project-slug-input \"abc123\"")
 }
 
 func deploymentsRedeployUsage() {
@@ -21096,64 +21010,6 @@ func identityProviderConnectionsListApplicationsUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "identity-provider-connections list-applications --id \"550e8400-e29b-41d4-a716-446655440000\" --include-removed false --session-token \"abc123\"")
-}
-
-// integrationsUsage displays the usage of the integrations command and its
-// subcommands.
-func integrationsUsage() {
-	fmt.Fprintln(os.Stderr, `Explore third-party tools in Speakeasy.`)
-	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] integrations COMMAND [flags]\n\n", os.Args[0])
-	fmt.Fprintln(os.Stderr, "COMMAND:")
-	fmt.Fprintln(os.Stderr, `    get: Get a third-party integration by ID or name.`)
-	fmt.Fprintln(os.Stderr, `    list: List available third-party integrations.`)
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Additional help:")
-	fmt.Fprintf(os.Stderr, "    %s integrations COMMAND --help\n", os.Args[0])
-}
-func integrationsGetUsage() {
-	// Header with flags
-	fmt.Fprintf(os.Stderr, "%s [flags] integrations get", os.Args[0])
-	fmt.Fprint(os.Stderr, " -id STRING")
-	fmt.Fprint(os.Stderr, " -name STRING")
-	fmt.Fprint(os.Stderr, " -session-token STRING")
-	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
-	fmt.Fprintln(os.Stderr)
-
-	// Description
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Get a third-party integration by ID or name.`)
-
-	// Flags list
-	fmt.Fprintln(os.Stderr, `    -id STRING: `)
-	fmt.Fprintln(os.Stderr, `    -name STRING: `)
-	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "integrations get --id \"abc123\" --name \"abc123\" --session-token \"abc123\" --project-slug-input \"abc123\"")
-}
-
-func integrationsListUsage() {
-	// Header with flags
-	fmt.Fprintf(os.Stderr, "%s [flags] integrations list", os.Args[0])
-	fmt.Fprint(os.Stderr, " -keywords JSON")
-	fmt.Fprint(os.Stderr, " -session-token STRING")
-	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
-	fmt.Fprintln(os.Stderr)
-
-	// Description
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `List available third-party integrations.`)
-
-	// Flags list
-	fmt.Fprintln(os.Stderr, `    -keywords JSON: `)
-	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "integrations list --keywords '[\n      \"aaa\",\n      \"aaa\",\n      \"aaa\"\n   ]' --session-token \"abc123\" --project-slug-input \"abc123\"")
 }
 
 // intentPoliciesUsage displays the usage of the intent-policies command and
@@ -24501,138 +24357,6 @@ func otelGetEventFacetsUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "otel get-event-facets --body '{\n      \"from\": \"2025-12-19T10:00:00Z\",\n      \"kinds\": [\n         \"span\"\n      ],\n      \"to\": \"2025-12-26T10:00:00Z\"\n   }' --session-token \"abc123\"")
-}
-
-// packagesUsage displays the usage of the packages command and its subcommands.
-func packagesUsage() {
-	fmt.Fprintln(os.Stderr, `Manages packages in Speakeasy.`)
-	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] packages COMMAND [flags]\n\n", os.Args[0])
-	fmt.Fprintln(os.Stderr, "COMMAND:")
-	fmt.Fprintln(os.Stderr, `    create-package: Create a new package for a project.`)
-	fmt.Fprintln(os.Stderr, `    update-package: Update package details.`)
-	fmt.Fprintln(os.Stderr, `    list-packages: List all packages for a project.`)
-	fmt.Fprintln(os.Stderr, `    list-versions: List published versions of a package.`)
-	fmt.Fprintln(os.Stderr, `    publish: Publish a new version of a package.`)
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Additional help:")
-	fmt.Fprintf(os.Stderr, "    %s packages COMMAND --help\n", os.Args[0])
-}
-func packagesCreatePackageUsage() {
-	// Header with flags
-	fmt.Fprintf(os.Stderr, "%s [flags] packages create-package", os.Args[0])
-	fmt.Fprint(os.Stderr, " -body JSON")
-	fmt.Fprint(os.Stderr, " -apikey-token STRING")
-	fmt.Fprint(os.Stderr, " -session-token STRING")
-	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
-	fmt.Fprintln(os.Stderr)
-
-	// Description
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Create a new package for a project.`)
-
-	// Flags list
-	fmt.Fprintln(os.Stderr, `    -body JSON: `)
-	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "packages create-package --body '{\n      \"description\": \"aaa\",\n      \"image_asset_id\": \"aaa\",\n      \"keywords\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"name\": \"aaa\",\n      \"summary\": \"aaa\",\n      \"title\": \"aaa\",\n      \"url\": \"aaa\"\n   }' --apikey-token \"abc123\" --session-token \"abc123\" --project-slug-input \"abc123\"")
-}
-
-func packagesUpdatePackageUsage() {
-	// Header with flags
-	fmt.Fprintf(os.Stderr, "%s [flags] packages update-package", os.Args[0])
-	fmt.Fprint(os.Stderr, " -body JSON")
-	fmt.Fprint(os.Stderr, " -apikey-token STRING")
-	fmt.Fprint(os.Stderr, " -session-token STRING")
-	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
-	fmt.Fprintln(os.Stderr)
-
-	// Description
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Update package details.`)
-
-	// Flags list
-	fmt.Fprintln(os.Stderr, `    -body JSON: `)
-	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "packages update-package --body '{\n      \"description\": \"aaa\",\n      \"id\": \"aaa\",\n      \"image_asset_id\": \"aaa\",\n      \"keywords\": [\n         \"abc123\",\n         \"abc123\",\n         \"abc123\"\n      ],\n      \"summary\": \"aaa\",\n      \"title\": \"aaa\",\n      \"url\": \"aaa\"\n   }' --apikey-token \"abc123\" --session-token \"abc123\" --project-slug-input \"abc123\"")
-}
-
-func packagesListPackagesUsage() {
-	// Header with flags
-	fmt.Fprintf(os.Stderr, "%s [flags] packages list-packages", os.Args[0])
-	fmt.Fprint(os.Stderr, " -apikey-token STRING")
-	fmt.Fprint(os.Stderr, " -session-token STRING")
-	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
-	fmt.Fprintln(os.Stderr)
-
-	// Description
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `List all packages for a project.`)
-
-	// Flags list
-	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "packages list-packages --apikey-token \"abc123\" --session-token \"abc123\" --project-slug-input \"abc123\"")
-}
-
-func packagesListVersionsUsage() {
-	// Header with flags
-	fmt.Fprintf(os.Stderr, "%s [flags] packages list-versions", os.Args[0])
-	fmt.Fprint(os.Stderr, " -name STRING")
-	fmt.Fprint(os.Stderr, " -apikey-token STRING")
-	fmt.Fprint(os.Stderr, " -session-token STRING")
-	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
-	fmt.Fprintln(os.Stderr)
-
-	// Description
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `List published versions of a package.`)
-
-	// Flags list
-	fmt.Fprintln(os.Stderr, `    -name STRING: `)
-	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "packages list-versions --name \"abc123\" --apikey-token \"abc123\" --session-token \"abc123\" --project-slug-input \"abc123\"")
-}
-
-func packagesPublishUsage() {
-	// Header with flags
-	fmt.Fprintf(os.Stderr, "%s [flags] packages publish", os.Args[0])
-	fmt.Fprint(os.Stderr, " -body JSON")
-	fmt.Fprint(os.Stderr, " -apikey-token STRING")
-	fmt.Fprint(os.Stderr, " -session-token STRING")
-	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
-	fmt.Fprintln(os.Stderr)
-
-	// Description
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Publish a new version of a package.`)
-
-	// Flags list
-	fmt.Fprintln(os.Stderr, `    -body JSON: `)
-	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "packages publish --body '{\n      \"deployment_id\": \"abc123\",\n      \"name\": \"abc123\",\n      \"version\": \"abc123\",\n      \"visibility\": \"private\"\n   }' --apikey-token \"abc123\" --session-token \"abc123\" --project-slug-input \"abc123\"")
 }
 
 // adminAssetsUsage displays the usage of the admin-assets command and its
@@ -34178,6 +33902,9 @@ func adminUsage() {
 	fmt.Fprintln(os.Stderr, `    rollback-organization-encryption: Moves one organization's use case from dual_write back to platform_key. Both copies still exist in dual_write, so nothing is lost. Not available once the use case is in org_kms.`)
 	fmt.Fprintln(os.Stderr, `    run-organization-encryption: Starts a background run for one organization's use case: in dual_write it converts waiting values and verifies both copies, and in org_kms it finishes destroying the platform-key copies after finalize. Joins a run already in progress. Returns at once with the current state.`)
 	fmt.Fprintln(os.Stderr, `    finalize-organization-encryption: Moves one organization's use case from dual_write to org_kms, then starts a run that destroys its platform-key copies, including every unreadable value. Irreversible: rollback is no longer possible afterwards. Refused unless no value waits for an organization-key copy, every value is attributed to the organization, a clean verification ran since the last backfill, the use case spent the minimum time in dual_write, the confirmation matches, and the acknowledged unreadable count matches the count when finalize runs.`)
+	fmt.Fprintln(os.Stderr, `    list-plugin-repository-migrations: Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.`)
+	fmt.Fprintln(os.Stderr, `    apply-plugin-repository-migrations: Verifies repository bindings and, unless dry_run is true, records them for the specified projects. An entry with replace_repository_id retires the project's current binding and records the verified repository in its place.`)
+	fmt.Fprintln(os.Stderr, `    reprovision-plugin-repository: Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Requires the organization to be cleared for the current hooks version.`)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Additional help:")
 	fmt.Fprintf(os.Stderr, "    %s admin COMMAND --help\n", os.Args[0])
@@ -37182,6 +36909,70 @@ func adminFinalizeOrganizationEncryptionUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin finalize-organization-encryption --body '{\n      \"acknowledged_unreadable_values\": 1,\n      \"confirmation\": \"abc123\",\n      \"organization_id\": \"abc123\",\n      \"use_case\": \"abc123\"\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminListPluginRepositoryMigrationsUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin list-plugin-repository-migrations", os.Args[0])
+	fmt.Fprint(os.Stderr, " -after STRING")
+	fmt.Fprint(os.Stderr, " -search STRING")
+	fmt.Fprint(os.Stderr, " -project-id STRING")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Lists plugin repositories across organizations for verified staff and reports whether each is bound to a trusted GitHub repository ID.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -after STRING: `)
+	fmt.Fprintln(os.Stderr, `    -search STRING: `)
+	fmt.Fprintln(os.Stderr, `    -project-id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin list-plugin-repository-migrations --after \"550e8400-e29b-41d4-a716-446655440000\" --search \"aaa\" --project-id \"550e8400-e29b-41d4-a716-446655440000\" --admin-session-token \"abc123\"")
+}
+
+func adminApplyPluginRepositoryMigrationsUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin apply-plugin-repository-migrations", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Verifies repository bindings and, unless dry_run is true, records them for the specified projects. An entry with replace_repository_id retires the project's current binding and records the verified repository in its place.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin apply-plugin-repository-migrations --body '{\n      \"dry_run\": false,\n      \"entries\": [\n         {\n            \"evidence\": \"\\u0001\",\n            \"project_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n            \"replace_repository_id\": \"11\",\n            \"repository_id\": \"11\",\n            \"repository_name\": \"aaa\"\n         },\n         {\n            \"evidence\": \"\\u0001\",\n            \"project_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n            \"replace_repository_id\": \"11\",\n            \"repository_id\": \"11\",\n            \"repository_name\": \"aaa\"\n         }\n      ]\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminReprovisionPluginRepositoryUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin reprovision-plugin-repository", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Provisions a new private repository for one project as a separate recovery operation. Without replace_repository_id the project must be unbound; with it, the current binding is retired and replaced. Requires the organization to be cleared for the current hooks version.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin reprovision-plugin-repository --body '{\n      \"project_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"reason\": \"\\u0001\",\n      \"replace_repository_id\": \"11\"\n   }' --admin-session-token \"abc123\"")
 }
 
 // userSessionClientsUsage displays the usage of the user-session-clients

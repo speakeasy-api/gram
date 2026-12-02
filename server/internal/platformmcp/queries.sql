@@ -3891,7 +3891,7 @@ FOR UPDATE;
 -- asked to expose a freshly pushed tool; it reports generated tool definitions
 -- only and never reads an environment, a secret, or a runtime credential.
 --
--- The deployment and all_deployment_ids CTEs below are duplicated verbatim in
+-- The deployment CTE below is duplicated verbatim in
 -- ListPlatformMCPProjectToolURNs, because sqlc cannot share a CTE between
 -- queries. The two MUST stay identical: this one decides what a caller is
 -- offered and that one decides what the mutation accepts, so any divergence
@@ -3907,14 +3907,6 @@ WITH deployment AS (
       AND ds.status = 'completed'
     ORDER BY d.seq DESC
     LIMIT 1
-),
-all_deployment_ids AS (
-    SELECT id FROM deployment
-    UNION
-    SELECT DISTINCT pv.deployment_id
-    FROM deployment d
-    JOIN deployments_packages dp ON dp.deployment_id = d.id
-    JOIN package_versions pv ON dp.version_id = pv.id
 ),
 project_tools AS (
     SELECT
@@ -3938,7 +3930,7 @@ project_tools AS (
         COALESCE(doa.name, '')::TEXT AS source_name
     FROM http_tool_definitions htd
     LEFT JOIN deployments_openapiv3_assets doa ON htd.openapiv3_document_id = doa.id
-    WHERE htd.deployment_id IN (SELECT id FROM all_deployment_ids)
+    WHERE htd.deployment_id = (SELECT id FROM deployment)
       AND htd.deleted IS FALSE
 )
 SELECT
@@ -3966,7 +3958,7 @@ LIMIT @limit_value;
 -- latest completed deployment. A URN missing from the result is named back to
 -- the caller rather than silently skipped.
 --
--- The deployment and all_deployment_ids CTEs below are duplicated verbatim from
+-- The deployment CTE below is duplicated verbatim from
 -- ListPlatformMCPProjectTools, because sqlc cannot share a CTE between
 -- queries. The two MUST stay identical: that one decides what a caller is
 -- offered and this one decides what the mutation accepts, so any divergence
@@ -3982,14 +3974,6 @@ WITH deployment AS (
       AND ds.status = 'completed'
     ORDER BY d.seq DESC
     LIMIT 1
-),
-all_deployment_ids AS (
-    SELECT id FROM deployment
-    UNION
-    SELECT DISTINCT pv.deployment_id
-    FROM deployment d
-    JOIN deployments_packages dp ON dp.deployment_id = d.id
-    JOIN package_versions pv ON dp.version_id = pv.id
 )
 SELECT ftd.tool_urn::TEXT AS tool_urn
 FROM function_tool_definitions ftd
@@ -3999,7 +3983,7 @@ WHERE ftd.deployment_id = (SELECT id FROM deployment)
 UNION
 SELECT htd.tool_urn::TEXT AS tool_urn
 FROM http_tool_definitions htd
-WHERE htd.deployment_id IN (SELECT id FROM all_deployment_ids)
+WHERE htd.deployment_id = (SELECT id FROM deployment)
   AND htd.deleted IS FALSE
   AND htd.tool_urn = ANY(@tool_urns::text[]);
 

@@ -348,6 +348,7 @@ func newAdminCommand() *cli.Command {
 	flags = append(flags, customDomainTargetSuffixFlag())
 	flags = append(flags, orgEncryptionFlags()...)
 	flags = append(flags, staffFlags()...)
+	flags = append(flags, pluginsFlags()...)
 
 	return &cli.Command{
 		Name:  "admin",
@@ -508,7 +509,22 @@ func newAdminCommand() *cli.Command {
 			mux.Use(admin.SessionMiddleware)
 
 			adminWorkOSClient := newAdminWorkOSOrganizationCreator(ctx, logger, guardianPolicy, c)
-			adminOpenRouter := newAdminOpenRouter(ctx, logger, tracerProvider, guardianPolicy, db, redisClient, c, staffOrg)
+			applicationEncryption, err := newAdminIssuerEncryption(c.String("encryption-key"))
+			if err != nil {
+				return err
+			}
+			gcpIdentity := newGCPIdentity(ctx, logger, c)
+			// Built whether or not the application key is set: the remote
+			// session service, the Tailscale OAuth client migration and the
+			// OpenRouter client's AI provider keys need both, but the
+			// organization encryption transition methods need only
+			// organization encryption. Building it here stops admin at
+			// startup when it is misconfigured.
+			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, audit.NewLogger())
+			if err != nil {
+				return err
+			}
+			adminOpenRouter := newAdminOpenRouter(ctx, logger, tracerProvider, guardianPolicy, db, redisClient, orgEncryption, c, staffOrg)
 			productFeatures := productfeatures.NewClient(logger, tracerProvider, db, redisClient)
 			posthogClient := posthog.New(ctx, logger, c.String("posthog-api-key"), c.String("posthog-endpoint"), c.String("posthog-personal-api-key"))
 			authz.SetUpstreamSelectorWriteGate(newAdminUpstreamSelectorWriteGate(ctx, c, logger, posthogClient))
@@ -549,6 +565,19 @@ func newAdminCommand() *cli.Command {
 				return fmt.Errorf("sync onboarding steps: %w", err)
 			}
 			adminService := admin.NewService(logger, tracerProvider, db, redisClient, adminOIDCClient, adminEncryption, adminAllowedOrigins, adminWorkOSClient, adminOpenRouter, trialNotifier, productFeatures, chatAnalysisSignaler, openRouterSpendCap, billingOperations, telemetry.NewSupportCoverage(db, chReadDB), telemetry.NewMCPServerHealth(db, chReadDB), siteURL, registryService, staffOrg)
+			// The admin server's assets location is optional. Without it, a local
+			// stack has no fixture publisher, so repository migration is
+			// unavailable while the rest of the admin server starts.
+			pluginGitHub, _, _, err := newPluginGitHubConfig(c, guardianPolicy.Client(), tracerProvider)
+			switch {
+			case errors.Is(err, errLocalPluginAssetsUnset):
+				logger.InfoContext(ctx, "plugin repository migration unavailable: no GitHub App credentials or assets-uri configured")
+				pluginGitHub = nil
+			case err != nil:
+				return err
+			}
+			adminService.SetPluginRepositoryGitHub(pluginGitHub)
+
 			adminService.SetProviderHealth(mcpconnectionattempts.NewProviderHealth(logger, chDB))
 			var projectRedeployer admin.ProjectRedeployer
 			if temporalEnv != nil {
@@ -579,20 +608,6 @@ func newAdminCommand() *cli.Command {
 				return err
 			}
 			adminService.SetCustomDomainTargetSuffix(customDomainTargetSuffix)
-			applicationEncryption, err := newAdminIssuerEncryption(c.String("encryption-key"))
-			if err != nil {
-				return err
-			}
-			gcpIdentity := newGCPIdentity(ctx, logger, c)
-			// Built whether or not the application key is set: the remote
-			// session service and the Tailscale OAuth client migration need
-			// both, but the organization encryption transition methods need
-			// only organization encryption. Building
-			// it here stops admin at startup when it is misconfigured.
-			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, audit.NewLogger())
-			if err != nil {
-				return err
-			}
 			if applicationEncryption != nil {
 				adminService.SetApplicationEncryption(applicationEncryption)
 				adminService.SetRemoteSessionService(remotesessions.NewGlobalService(logger, tracerProvider, meterProvider, db, applicationEncryption, orgEncryption.ClientSecrets(logger, applicationEncryption), guardianPolicy))

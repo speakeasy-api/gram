@@ -956,6 +956,7 @@ func newAdminOpenRouter(
 	guardianPolicy *guardian.Policy,
 	db *pgxpool.Pool,
 	redisClient *redis.Client,
+	orgEncryption orgEncryptionDeps,
 	c *cli.Context,
 	staffOrg staff.Organization,
 ) admin.AdminOpenRouter {
@@ -988,6 +989,7 @@ func newAdminOpenRouter(
 		nil,
 		encryptionClient,
 		staffOrg,
+		openrouter.WithAIProviderKeys(orgEncryption.AIProviderKeys(logger, encryptionClient)),
 	)
 }
 
@@ -2064,9 +2066,17 @@ func (d orgEncryptionDeps) UpstreamTokens(logger *slog.Logger, platform *encrypt
 }
 
 // AIProviderKeys builds the seam for AI provider and model keys over the
-// process's organization encryption.
+// process's organization encryption. AI integration keys are only stored
+// under organization keys: their first write creates the organization's key,
+// and a process without organization encryption fails closed for them. Model
+// provider and OpenRouter keys follow their ai-provider-keys transitions.
 func (d orgEncryptionDeps) AIProviderKeys(logger *slog.Logger, platform *encryption.Client) *aiproviderkeys.Keys {
-	return aiproviderkeys.New(logger, d.Cipher(logger, platform))
+	keys := aiproviderkeys.New(logger, d.Cipher(logger, platform))
+	if d.Provisioner == nil {
+		return keys
+	}
+
+	return keys.WithProvisioner(d.Provisioner)
 }
 
 // MarketplaceTokens builds the plugin marketplace token seam over the

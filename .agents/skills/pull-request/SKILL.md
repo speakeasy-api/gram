@@ -35,13 +35,11 @@ Derive the PR description from the diff, commits, and user intent. Do not merely
 - `## Summary`: the concrete, reviewer-relevant changes and their scope.
 - `## Motivation`: the problem being solved and why this approach was taken.
 - If the diff touches `server/internal/background/` or starts, signals, or schedules a Temporal workflow anywhere: a `Temporal actions/month ≈ N, scales with <fixed|projects|orgs|messages|tool calls>` line, computed as described in the `gram-temporal` skill.
-- If the diff changes UI or the PR carries the `preview` label: a `## Gutternote review steps` section, as described below.
+- If the diff changes UI: a `## Local UI review steps` section, as described below.
 
-### Gutternote review steps
+### Local UI review steps
 
-CI adds the `preview` label and launches a preview app when a PR that changes `.tsx` or `.css` files under `client/dashboard/` or `client/admin/` is opened or marked ready for review (see `preview-ui` in `.github/filters.yaml`). Later commits leave the label alone, so removing it by hand sticks. Reviewers open that preview and need to find the new UI without reading the diff. Write this section for any PR that matches those paths or already has the label. Skip it only when no change is visible, such as a type-only refactor, and say so in one line.
-
-Write it as numbered steps a reviewer can follow in the preview app, from the first page after login:
+Write numbered steps a reviewer can follow in the local dashboard, from the first page after login:
 
 1. **Setup**, only when needed: the feature flag, role, product feature, or data the reviewer needs first. Say how to get it, for example "enable `<flag>` for the org" or "create one MCP server first". Say whether the seeded demo data already covers it.
 2. **Navigate**: the exact click path with the visible labels, plus the route. For example: "Sidebar → **Settings** → **Slack** (`/<org>/projects/<project>/settings/slack`)". Use `<org>` and `<project>` placeholders, never real slugs.
@@ -53,7 +51,7 @@ Add one numbered flow per distinct user-visible change. Also list the states wor
 Example:
 
 ```md
-## Gutternote review steps
+## Local UI review steps
 
 1. Sidebar → **Settings** → **Slack** (`/<org>/projects/<project>/settings/slack`).
 2. Click **Connect workspace**. The new setup sheet opens on the right with three steps.
@@ -65,7 +63,7 @@ Shared change: `StatusBadge` also renders on **MCP servers** → server detail h
 
 Keep the steps concrete. "Check the settings page" is not enough; the reviewer must reach the change without guessing.
 
-Do not add a `Testing` or `Verification` section or enumerate test commands. The one exception is [Gutternote review steps](#gutternote-review-steps) for UI changes. Keep each included section concise but complete. If a Linear ticket was provided, include it at the top. Otherwise, tell the user after creating the PR; if they then provide one, amend the description.
+Do not add a `Testing` or `Verification` section or enumerate test commands. The one exception is [Local UI review steps](#local-ui-review-steps) for UI changes. Keep each included section concise but complete. If a Linear ticket was provided, include it at the top. Otherwise, tell the user after creating the PR; if they then provide one, amend the description.
 
 ## Public metadata hygiene
 

@@ -31,10 +31,14 @@ const (
 	// deliberately unavailable for this use case.
 	UseCaseChatTranscripts UseCase = "chat-transcripts"
 
-	// UseCaseAIProviderKeys is the use case for AI provider and model keys:
-	// AI integration API keys and webhook signing secrets, customer model
-	// provider keys, and provisioned OpenRouter keys.
+	// UseCaseAIProviderKeys is the use case for customer model provider keys
+	// and provisioned OpenRouter keys.
 	UseCaseAIProviderKeys UseCase = "ai-provider-keys"
+
+	// UseCaseAIIntegrationKeys is the use case for AI integration API keys and
+	// Anthropic inference webhook signing secrets. Every organization is in
+	// org_kms for it: see AlwaysOrgKMS.
+	UseCaseAIIntegrationKeys UseCase = "ai-integration-keys"
 
 	// UseCaseMarketplaceTokens is the use case for the plugin marketplace
 	// tokens, the URL-as-secret credentials of marketplace install URLs.
@@ -57,6 +61,7 @@ var registeredUseCases = []UseCase{
 	UseCaseOAuthSessionTokens,
 	UseCaseChatTranscripts,
 	UseCaseAIProviderKeys,
+	UseCaseAIIntegrationKeys,
 	UseCaseMarketplaceTokens,
 	UseCaseFunctionRunnerKeys,
 	UseCaseTailscaleOAuthClients,
@@ -78,6 +83,17 @@ func (u UseCase) validate() error {
 	}
 
 	return nil
+}
+
+// AlwaysOrgKMS reports whether every organization is in org_kms for the use
+// case, with or without a transition row, and no transition can change that.
+// Its values are written and read only under organization keys. Values it
+// held under the platform key stay in their columns, unread and unchanged:
+// nothing clears them, and writers keep them when they store a new
+// organization-key copy. A value held only under the platform key reads as
+// unreadable until it is stored again.
+func (u UseCase) AlwaysOrgKMS() bool {
+	return u == UseCaseAIIntegrationKeys
 }
 
 // validateTransition refuses to report or change migration state until a

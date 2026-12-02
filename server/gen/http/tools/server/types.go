@@ -239,8 +239,6 @@ type HTTPToolDefinitionResponseBody struct {
 	HTTPMethod string `form:"http_method" json:"http_method" xml:"http_method"`
 	// Path for the request
 	Path string `form:"path" json:"path" xml:"path"`
-	// The name of the source package
-	PackageName *string `form:"package_name,omitempty" json:"package_name,omitempty" xml:"package_name,omitempty"`
 	// The ID of the tool
 	ID string `form:"id" json:"id" xml:"id"`
 	// The URN of this tool

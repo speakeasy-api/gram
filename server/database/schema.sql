@@ -10019,11 +10019,12 @@ CREATE TABLE IF NOT EXISTS ai_integration_configs (
   project_id uuid NOT NULL,
   external_organization_id TEXT,
   api_key_encrypted TEXT,
-  -- The same credential as api_key_encrypted (an API key, or the Anthropic
-  -- webhook signing-secret JSON) sealed under the organization's own key
-  -- (orgencryption use case 'ai-provider-keys'). NULL until the organization
-  -- is enrolled. api_key_encrypted is cleared once the organization finishes
-  -- moving, so a row can hold either copy or both.
+  -- The credential (an API key, or the Anthropic webhook signing-secret JSON)
+  -- sealed under the organization's own key (orgencryption use case
+  -- 'ai-integration-keys', always in org_kms). Every save writes only this
+  -- column. api_key_encrypted holds only copies saved under the platform key
+  -- before that: nothing reads, copies, clears or overwrites them, and a row
+  -- holding only that copy reads as having no key.
   api_key_org_encrypted TEXT,
   enabled boolean NOT NULL DEFAULT true,
   -- Billing mode for the provider org this integration covers. Dashboard cost

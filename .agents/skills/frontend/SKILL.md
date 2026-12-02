@@ -1,6 +1,6 @@
 ---
 name: frontend
-description: Use when building, designing, redesigning, or reviewing any UI in the dashboard React frontend (client/dashboard, including the inlined Speakeasy Elements code) — a new page, tab, card, table, form, dialog, sheet, empty or error state, settings section, or UI copy — when writing or optimizing frontend hook/component tests, and when addressing design feedback or Gutternote comments on a preview. Triggers: "build a page for", "add UI for", "make this look better", "redesign", "the UX is confusing", "layout shift", "overflow", "add a tab", "dashboard component".
+description: Use when building, designing, redesigning, or reviewing any UI in the dashboard React frontend (client/dashboard, including the inlined Speakeasy Elements code) — a new page, tab, card, table, form, dialog, sheet, empty or error state, settings section, or UI copy — when writing or optimizing frontend hook/component tests, and when addressing design feedback or UI feedback on a pull request. Triggers: "build a page for", "add UI for", "make this look better", "redesign", "the UX is confusing", "layout shift", "overflow", "add a tab", "dashboard component".
 metadata:
   relevant_files:
     - "client/dashboard/**"
@@ -53,7 +53,7 @@ Working with no user to choose? Pick your recommended direction, put the other t
 3. **Show three directions.** ASCII sketches before code or data-model changes. Directions must differ in _structure_ (where it lives, what pattern, what the user does first), not in styling. At least one removes a step, a field, or a tab. Recommend one and say why.
 4. **Build on real data, then critique.** Seed realistic volume and edge cases (`gram-demo-seed` skill): long names, many rows, zero rows, failures. Screenshot each state with `mise run playwright` (`gram-playwright-cli` skill): loading, empty, error, full, longest real value, 400px wide. Then critique — see [How to critique](#how-to-critique). Fix, re-screenshot, repeat until a round finds nothing. Expect several rounds; strong surfaces here took dozens. No browser? Critique the code against the checklist, list the screenshots you would take, and say they are not taken.
 5. **Subtract, then systemise.** Remove at least one thing you built: a repeated heading, an intro that restates the title, a control nobody needs, a column nobody reads. If you built the same pattern twice, make it a component.
-6. **Ship and close the feedback loop.** Open the PR with Gutternote review steps (`pull-request` skill). Reviewers comment on the preview with [Gutternote](#gutternote-feedback); address the comments through its MCP and repeat step 4 on what changed.
+6. **Ship and close the feedback loop.** Open the PR with local UI review steps (`pull-request` skill). Reviewers follow the steps in their local dashboard and leave feedback on the PR; address it and repeat step 4 on what changed.
 
 ### Three laws
 
@@ -200,30 +200,7 @@ Each line is a sign the feature still describes the backend, not the outcome. Im
 
 - [ ] Every tab, route, and empty/error branch was clicked in the running app.
 - [ ] I compared three directions and two references, and removed at least one thing I first built.
-- [ ] Screenshots of each affected state are on the PR, and the PR has Gutternote review steps.
-
-### Gutternote feedback
-
-Preview apps for UI PRs load the [Gutternote](https://gutternote.com) widget, so reviewers comment directly on the page. Install its MCP once so your coding agent can read those comments and address them.
-
-Claude Code:
-
-```bash
-claude plugin marketplace add gutternote/gutternote-plugins
-claude plugin install gutternote@gutternote-plugins
-```
-
-Then run `/mcp`, choose `gutternote`, and approve the connection in your browser.
-
-Codex:
-
-```bash
-codex plugin marketplace add gutternote/gutternote-plugins
-codex plugin add gutternote@gutternote-plugins
-codex mcp login gutternote
-```
-
-When Gutternote comments arrive on your PR's preview: fetch them with the MCP, fix each one, re-run step 4 on the affected screens, push, and reply on the comment with what changed. If the MCP is not installed, tell the user and give them the commands above rather than skipping the feedback.
+- [ ] Screenshots of each affected state are on the PR, and the PR has local UI review steps.
 
 ## Building a page
 

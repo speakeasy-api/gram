@@ -223,6 +223,53 @@ func (t tenancy) requestedTier(projectScoped bool) (uuid.NullUUID, error) {
 	return t.projectID, nil
 }
 
+// requireWritableTier refuses a legacy API key that would change the
+// organization tier. Such a key passes the workload:write check without
+// holding it, so the project it names is the only limit on what it may
+// change, and an organization-tier row applies to every project.
+func (s *Service) requireWritableTier(ctx context.Context, projectID uuid.NullUUID) error {
+	if projectID.Valid || !authz.IsLegacyAPIKey(ctx) {
+		return nil
+	}
+	return oops.E(oops.CodeForbidden, nil, "an API key can change workload identities for its own project only, not for the whole organization").LogWarn(ctx, s.logger)
+}
+
+// requireAssignmentConfinedToProject refuses a legacy API key's agent
+// assignment that could change the agent of a workload admitted outside the
+// key's project. requireWritableTier confines the admission row, but the
+// assignment is keyed on (issuer, match_kind, subject) and resolved with no
+// project boundary, so a project-tier write under an organization-tier issuer
+// can reach workloads the organization tier or another project admitted.
+//
+// Callers hold the issuer's write lock, which AdmitSubject takes before it
+// inserts an admission, so no overlapping admission can be written under the
+// issuer between this check and the assignment.
+func (s *Service) requireAssignmentConfinedToProject(ctx context.Context, q *repo.Queries, organizationID string, projectID uuid.NullUUID, issuerID uuid.UUID, matchKind workloadidentity.MatchKind, subject string) error {
+	if !authz.IsLegacyAPIKey(ctx) {
+		return nil
+	}
+
+	stem := subject
+	if matchKind == workloadidentity.MatchKindWildcard {
+		stem = workloadidentity.WildcardStem(subject)
+	}
+
+	overlaps, err := q.AdmissionOutsideProjectOverlapsRule(ctx, repo.AdmissionOutsideProjectOverlapsRuleParams{
+		OrganizationID:   organizationID,
+		WorkloadIssuerID: issuerID,
+		ProjectID:        projectID.UUID,
+		Wildcard:         matchKind == workloadidentity.MatchKindWildcard,
+		Stem:             stem,
+	})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "error checking where the workload's agent assignment applies").LogError(ctx, s.logger)
+	}
+	if !overlaps {
+		return nil
+	}
+	return oops.E(oops.CodeForbidden, nil, "an API key cannot assign the agent of a subject that is also admitted outside its own project").LogWarn(ctx, s.logger)
+}
+
 // loadPolicy reads the whole visible policy. Every write returns it, so a client
 // replaces its view rather than merging into it and cannot show a stale list
 // after a mutation.
@@ -497,6 +544,9 @@ func (s *Service) RegisterIssuer(ctx context.Context, payload *gen.RegisterIssue
 	if err != nil {
 		return nil, err
 	}
+	if err := s.requireWritableTier(ctx, projectID); err != nil {
+		return nil, err
+	}
 
 	// SEP-1933 requires https for both, and the jwks_uri is the security-critical
 	// one: it is the only field the verification path reads, so an http spelling
@@ -656,11 +706,15 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *gen.UpdateIssuerPay
 
 	// Tenancy-scoped, and read before the organization-wide lock, so a caller
 	// cannot contend on a sibling project's issuer row it has no access to.
-	if _, err := q.GetWorkloadIssuer(ctx, getParams); err != nil {
+	located, err := q.GetWorkloadIssuer(ctx, getParams)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeNotFound, err, "workload issuer not found")
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "error reading workload issuer").LogError(ctx, s.logger)
+	}
+	if err := s.requireWritableTier(ctx, located.ProjectID); err != nil {
+		return nil, err
 	}
 
 	if _, err := q.LockWorkloadIssuerForWrite(ctx, repo.LockWorkloadIssuerForWriteParams{
@@ -774,6 +828,9 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 			return nil, oops.E(oops.CodeNotFound, err, "workload issuer not found")
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "error reading workload issuer").LogError(ctx, s.logger)
+	}
+	if err := s.requireWritableTier(ctx, existing.ProjectID); err != nil {
+		return nil, err
 	}
 
 	// Held before the cascade, so a concurrent admit cannot insert a child between
@@ -911,6 +968,9 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 	if err != nil {
 		return nil, err
 	}
+	if err := s.requireWritableTier(ctx, projectID); err != nil {
+		return nil, err
+	}
 
 	agentID, err := uuid.Parse(payload.AgentID)
 	if err != nil {
@@ -1035,6 +1095,9 @@ func (s *Service) AdmitSubject(ctx context.Context, payload *gen.AdmitSubjectPay
 	if err := workloadidentity.ValidateSubjectRule(matchKind, payload.Subject, issuerRow.AllowWildcardAdmission); err != nil {
 		return nil, oops.E(oops.CodeInvalid, err, "subject rule refused: %s", err.Error())
 	}
+	if err := s.requireAssignmentConfinedToProject(ctx, q, t.organizationID, projectID, issuerRow.ID, matchKind, payload.Subject); err != nil {
+		return nil, err
+	}
 
 	admission, err := q.CreateWorkloadAdmission(ctx, repo.CreateWorkloadAdmissionParams{
 		OrganizationID:   t.organizationID,
@@ -1151,6 +1214,9 @@ func (s *Service) UpdateSubject(ctx context.Context, payload *gen.UpdateSubjectP
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "error reading admission").LogError(ctx, s.logger)
 	}
+	if err := s.requireWritableTier(ctx, located.ProjectID); err != nil {
+		return nil, err
+	}
 
 	// Resolved exactly as admission resolves it: another organization's agent
 	// is a not-found, not a rejected write.
@@ -1226,6 +1292,16 @@ func (s *Service) UpdateSubject(ctx context.Context, payload *gen.UpdateSubjectP
 		agentBefore = live[0].AgentID.String()
 	}
 	agentAfter := agentBefore
+
+	if agent != nil {
+		matchKind, err := workloadidentity.ParseMatchKind(existing.MatchKind)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "error reading the admission's match kind").LogError(ctx, s.logger)
+		}
+		if err := s.requireAssignmentConfinedToProject(ctx, q, t.organizationID, existing.ProjectID, existing.WorkloadIssuerID, matchKind, existing.Subject); err != nil {
+			return nil, err
+		}
+	}
 
 	params := repo.UpdateWorkloadAdmissionParams{
 		Name:           existing.Name,
@@ -1318,6 +1394,9 @@ func (s *Service) WithdrawSubject(ctx context.Context, payload *gen.WithdrawSubj
 			return nil, oops.E(oops.CodeNotFound, err, "admission not found")
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "error reading admission").LogError(ctx, s.logger)
+	}
+	if err := s.requireWritableTier(ctx, existing.ProjectID); err != nil {
+		return nil, err
 	}
 
 	issuerRow, err := q.GetWorkloadIssuer(ctx, repo.GetWorkloadIssuerParams{

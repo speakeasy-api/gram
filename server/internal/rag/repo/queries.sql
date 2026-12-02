@@ -84,6 +84,9 @@ SELECT EXISTS (
 ) AS indexed;
 
 -- name: SearchToolsetToolEmbeddingsAnyTagsMatch :many
+-- tool_urns holds the tools that resolve in the toolset now. An index built for
+-- an older deployment can hold entries for tools that no longer resolve, and
+-- filtering before LIMIT keeps those from taking result slots.
 SELECT
     id,
     project_id,
@@ -102,6 +105,7 @@ WHERE project_id = @project_id
   AND toolset_version = @toolset_version
   AND entry_key LIKE 'tools:%'
   AND (cardinality(sqlc.arg('tags')::text[]) = 0 OR tags && sqlc.arg('tags')::text[])
+  AND entry_key = ANY(@tool_urns::text[])
   AND deleted IS FALSE
 ORDER BY embedding_1536 <=> @query_embedding_1536
 LIMIT @result_limit;
@@ -125,6 +129,7 @@ WHERE project_id = @project_id
   AND toolset_version = @toolset_version
   AND entry_key LIKE 'tools:%'
   AND (cardinality(@tags::text[]) = 0 OR tags @> @tags)
+  AND entry_key = ANY(@tool_urns::text[])
   AND deleted IS FALSE
 ORDER BY embedding_1536 <=> @query_embedding_1536
 LIMIT @result_limit;
@@ -149,6 +154,7 @@ WITH candidates AS MATERIALIZED (
     AND toolset_version = @toolset_version
     AND entry_key LIKE 'tools:%'
     AND (cardinality(sqlc.arg('tags')::text[]) = 0 OR tags && sqlc.arg('tags')::text[])
+    AND entry_key = ANY(@tool_urns::text[])
     AND deleted IS FALSE
 )
 SELECT
@@ -187,6 +193,7 @@ WITH candidates AS MATERIALIZED (
     AND toolset_version = @toolset_version
     AND entry_key LIKE 'tools:%'
     AND (cardinality(@tags::text[]) = 0 OR tags @> @tags)
+    AND entry_key = ANY(@tool_urns::text[])
     AND deleted IS FALSE
 )
 SELECT
@@ -206,11 +213,14 @@ ORDER BY embedding_1536 <=> @query_embedding_1536
 LIMIT @result_limit;
 
 -- name: ToolsetAvailableTags :many
+-- tool_urns holds the tools that resolve in the toolset now, so categories of
+-- index entries for tools that no longer resolve are not advertised.
 SELECT DISTINCT unnest(tags)::text as tag
 FROM toolset_embeddings
 WHERE project_id = @project_id
   AND toolset_id = @toolset_id
   AND toolset_version = @toolset_version
   AND entry_key LIKE 'tools:%'
+  AND entry_key = ANY(@tool_urns::text[])
   AND deleted IS FALSE
 ORDER BY tag;
