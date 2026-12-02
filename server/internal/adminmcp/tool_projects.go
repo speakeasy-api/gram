@@ -62,7 +62,6 @@ type ProjectRedeployPreview struct {
 	ActiveDeploymentID string `json:"active_deployment_id"`
 	OpenAPIAssets      int    `json:"openapi_assets"`
 	FunctionAssets     int    `json:"function_assets"`
-	Packages           int    `json:"packages"`
 }
 
 func registerProjectRedeployPreviewTool(server *mcp.Server, organizations OrganizationReader, previews ProjectRedeployPreviewReader) {
@@ -89,7 +88,6 @@ func registerProjectRedeployPreviewTool(server *mcp.Server, organizations Organi
 		return nil, ProjectRedeployPreview{
 			OrganizationID: preview.OrganizationID, ProjectID: preview.ProjectID, ProjectName: preview.ProjectName,
 			ActiveDeploymentID: preview.ActiveDeploymentID, OpenAPIAssets: preview.OpenapiAssets, FunctionAssets: preview.FunctionAssets,
-			Packages: preview.Packages,
 		}, nil
 	})
 }
