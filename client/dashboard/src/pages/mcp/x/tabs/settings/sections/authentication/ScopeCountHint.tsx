@@ -5,6 +5,7 @@ import {
 } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/utils";
 import { useRef, useState } from "react";
+import { HOVER_HINT_CLASS } from "./ClientIdHint";
 import { scopeCountLabel, scopeListLayout } from "./startingSignInRow";
 
 const NO_SCOPES_MEANING =
@@ -54,7 +55,11 @@ export function ScopeCountHint({
           <span
             ref={trigger}
             aria-hidden="true"
-            className={cn("inline-block whitespace-nowrap", className)}
+            className={cn(
+              "inline-block whitespace-nowrap",
+              HOVER_HINT_CLASS,
+              className,
+            )}
           >
             {count}
           </span>

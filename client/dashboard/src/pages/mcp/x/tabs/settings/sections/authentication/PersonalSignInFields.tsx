@@ -222,9 +222,10 @@ export function PersonalSignInFields({
         pickedRow &&
         copiedScopes.length > 0 &&
         copiedScopes.join("\n") === f.scope.join("\n") ? (
+          // Light body: Diatype ships 300 and 400 only, so "medium" reads as 400.
           <div
             role="alert"
-            className="bg-muted/50 flex items-start gap-2.5 px-3.5 py-3 text-sm"
+            className="bg-muted/50 flex items-start gap-2.5 px-3.5 py-3 text-sm font-light"
           >
             <Info
               aria-hidden="true"

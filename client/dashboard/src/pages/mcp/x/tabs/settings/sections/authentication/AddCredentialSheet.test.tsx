@@ -833,6 +833,9 @@ describe("AddCredentialSheet", () => {
         fireEvent.pointerMove(short, { pointerType: "mouse" });
         const tooltip = await screen.findByRole("tooltip");
         expect(tooltip.textContent).toContain("shared-app.apps.example.com");
+        // Dotted at rest, and marked open for its solid hover style.
+        expect(short.className).toContain("decoration-dotted");
+        expect(short.getAttribute("data-state")).toMatch(/open$/);
         // Below the ID, from its start, on one line where it fits.
         const content = document.querySelector('[data-slot="tooltip-content"]');
         expect(content?.getAttribute("data-side")).toBe("bottom");
