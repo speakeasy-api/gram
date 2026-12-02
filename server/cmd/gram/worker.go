@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -56,7 +55,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	"github.com/speakeasy-api/gram/server/internal/platformmcp/localfixture"
 	"github.com/speakeasy-api/gram/server/internal/platformmcp/memoryeval/evalrun"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
@@ -73,7 +71,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/spendrules"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	telemetryrepo "github.com/speakeasy-api/gram/server/internal/telemetry/repo"
-	ghclient "github.com/speakeasy-api/gram/server/internal/thirdparty/github"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/loops"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/posthog"
@@ -494,31 +491,11 @@ func newWorkerCommand() *cli.Command {
 			}
 			aiProviderKeys := orgEncryption.AIProviderKeys(logger, encryptionClient)
 
-			var ghClient *ghclient.Client
-			if appID, key := c.Int64("plugins-github-app-id"), c.String("plugins-github-private-key"); appID != 0 && key != "" {
-				ghClient, err = ghclient.NewClient(appID, []byte(key), guardianPolicy.Client(), tracerProvider)
-				if err != nil {
-					return fmt.Errorf("create github app client: %w", err)
-				}
-			}
-			pluginsGitHub, err := plugins.NewGitHubConfig(plugins.GitHubConfigInput{
-				Client:         ghClient,
-				Org:            c.String("plugins-github-org"),
-				InstallationID: c.Int64("plugins-github-installation-id"),
-			})
+			pluginsGitHub, _, localPublisher, err := newPluginGitHubConfig(c, guardianPolicy.Client(), tracerProvider)
 			if err != nil {
-				return fmt.Errorf("plugins github config: %w", err)
+				return err
 			}
-			if c.String("environment") == "local" && pluginsGitHub == nil {
-				localPublisher, err := localfixture.NewPersistentGitHubPublisher(filepath.Join(c.String("assets-uri"), "local-plugin-marketplaces"))
-				if err != nil {
-					return fmt.Errorf("create local plugin publisher: %w", err)
-				}
-				pluginsGitHub = &plugins.GitHubConfig{
-					Client:         localPublisher,
-					Org:            "local-fixture",
-					InstallationID: 1,
-				}
+			if localPublisher != nil {
 				logger.InfoContext(ctx, "GitHub publishing for plugins: using local fixture publisher")
 			}
 			posthogClient := posthog.New(ctx, logger, c.String("posthog-api-key"), c.String("posthog-endpoint"), c.String("posthog-personal-api-key"))

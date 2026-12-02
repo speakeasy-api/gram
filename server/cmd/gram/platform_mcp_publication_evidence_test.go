@@ -36,6 +36,29 @@ func TestPlatformMCPPublicationEvidenceRefusesPublisherAsReader(t *testing.T) {
 
 func TestPlatformMCPGetPluginUsesAuthorizedPublicationEvidence(t *testing.T) {
 	t.Parallel()
+	evidence := platformMCPPublicationEvidenceFor(t, true)
+	require.False(t, evidence.Unavailable)
+	require.False(t, evidence.NotConfigured)
+	require.Equal(t, new(false), evidence.Fresh)
+	require.True(t, evidence.AwaitingManualSync)
+}
+
+// The hosted marketplace refuses a connection without a verified repository
+// binding, so its packages are neither fresh nor installable.
+func TestPlatformMCPGetPluginReportsUnboundRepositoryAsStale(t *testing.T) {
+	t.Parallel()
+	evidence := platformMCPPublicationEvidenceFor(t, false)
+	require.False(t, evidence.Unavailable)
+	require.False(t, evidence.NotConfigured)
+	require.Equal(t, new(false), evidence.Fresh)
+	require.False(t, evidence.AwaitingManualSync)
+}
+
+// platformMCPPublicationEvidenceFor reads Platform MCP publication evidence for
+// a paused plugin in a project with a recorded publication, with or without a
+// repository binding.
+func platformMCPPublicationEvidenceFor(t *testing.T, bound bool) *platformmcp.PluginPublicationEvidence {
+	t.Helper()
 	ctx := t.Context()
 	infra, cleanup, err := testenv.Launch(ctx, testenv.LaunchOptions{Postgres: true})
 	require.NoError(t, err)
@@ -51,6 +74,9 @@ func TestPlatformMCPGetPluginUsesAuthorizedPublicationEvidence(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pluginsrepo.New(pool).UpsertGitHubConnection(ctx, pluginsrepo.UpsertGitHubConnectionParams{ProjectID: project.ID, InstallationID: 1, RepoOwner: "fixture", RepoName: "fixture"})
 	require.NoError(t, err)
+	if bound {
+		require.NoError(t, pluginsrepo.New(pool).InsertPluginRepositoryBinding(ctx, pluginsrepo.InsertPluginRepositoryBindingParams{ProjectID: project.ID, RepositoryID: 1, RepoOwner: "fixture", RepoName: "fixture", InstallationID: 1}))
+	}
 	ctx = contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{ActiveOrganizationID: organizationID, ProjectID: &project.ID})
 	ctx = contextvalues.SetActingSurface(ctx, contextvalues.ActingSurfacePlatformMCP)
 	ctx = authz.GrantsToContext(ctx, []authz.Grant{{PrincipalUrn: "role:admin", Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, organizationID)}})
@@ -64,8 +90,5 @@ func TestPlatformMCPGetPluginUsesAuthorizedPublicationEvidence(t *testing.T) {
 	output, err := inventory.GetPlugin(ctx, platformmcp.Principal{OrganizationID: organizationID, ConnectionID: uuid.NewString(), Generation: uuid.NewString()}, platformmcp.GetPluginInput{ProjectID: project.ID.String(), Plugin: plugin.Slug})
 	require.NoError(t, err)
 	require.NotNil(t, output.PublicationEvidence)
-	require.False(t, output.PublicationEvidence.Unavailable)
-	require.False(t, output.PublicationEvidence.NotConfigured)
-	require.Equal(t, new(false), output.PublicationEvidence.Fresh)
-	require.True(t, output.PublicationEvidence.AwaitingManualSync)
+	return output.PublicationEvidence
 }

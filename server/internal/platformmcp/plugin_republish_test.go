@@ -95,6 +95,7 @@ func TestRepublishPluginRequiresConfirmation(t *testing.T) {
 	_, err = service.RepublishPlugin(ctx, principal, RepublishPluginInput{ProjectID: project.ID.String(), Plugin: "support-tools", IdempotencyKey: "unconfirmed"})
 	refusal := requireRepublishRefusal(t, err, "confirmation_required")
 	require.Contains(t, refusal.Message, "every plugin in the project")
+	require.Contains(t, refusal.Message, "same inputs and idempotency_key")
 	require.Empty(t, signaler.recorded())
 	requireNoOperationReceipt(t, ctx, conn, principal, project, operationRepublishPlugin, "unconfirmed")
 }
@@ -120,6 +121,40 @@ func TestRepublishPluginRefusesWhenPublishingIsNotConfigured(t *testing.T) {
 	requireNoOperationReceipt(t, ctx, conn, principal, project, operationRepublishPlugin, "not-configured")
 }
 
+func TestRepublishPluginRequiresVerifiedBindingForLegacyRepository(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_republish_unbound")
+	require.NoError(t, err)
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	seedPlugin(t, ctx, conn, principal.OrganizationID, project.ID, "Support Tools", "support-tools")
+	seedMarketplaceConnection(t, ctx, conn, project.ID, nil)
+	signaler := &recordingPluginPublishSignaler{}
+	service := testPluginTargets(conn).WithPublicationEvidence(staleEvidence("support-tools", new(false))).
+		WithRepublish(plugindelivery.PublicationRequests{Enabled: true}, signaler, testOperationBudget())
+	input := RepublishPluginInput{ProjectID: project.ID.String(), Plugin: "support-tools", Confirmed: true, IdempotencyKey: "migration"}
+	baseline, err := testrepo.New(conn).CountPublishOutboxRows(ctx)
+	require.NoError(t, err)
+
+	_, err = service.RepublishPlugin(ctx, principal, input)
+	refusal := requireRepublishRefusal(t, err, "binding_migration_required")
+	require.ErrorIs(t, err, ErrPluginRepublishBindingMigrationRequired)
+	require.Contains(t, refusal.Message, "Ask Speakeasy staff")
+	require.Contains(t, refusal.Message, "retry after they confirm the migration")
+	require.Empty(t, signaler.recorded())
+	requireNoOperationReceipt(t, ctx, conn, principal, project, operationRepublishPlugin, input.IdempotencyKey)
+	count, err := testrepo.New(conn).CountPublishOutboxRows(ctx)
+	require.NoError(t, err)
+	require.Equal(t, baseline, count)
+
+	seedMarketplaceBinding(t, ctx, conn, project.ID)
+	got, err := service.RepublishPlugin(ctx, principal, input)
+	require.NoError(t, err)
+	require.Equal(t, PluginRepublishEnqueued, got.Outcome)
+	require.False(t, got.Receipt.Replayed)
+}
+
 func TestRepublishPluginReportsAlreadyCurrentWithoutRequestingAPublish(t *testing.T) {
 	t.Parallel()
 
@@ -129,6 +164,7 @@ func TestRepublishPluginReportsAlreadyCurrentWithoutRequestingAPublish(t *testin
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	plugin := seedPlugin(t, ctx, conn, principal.OrganizationID, project.ID, "Support Tools", "support-tools")
 	seedMarketplaceConnection(t, ctx, conn, project.ID, nil)
+	seedMarketplaceBinding(t, ctx, conn, project.ID)
 	signaler := &recordingPluginPublishSignaler{}
 	service := testPluginTargets(conn).WithPublicationEvidence(staleEvidence("support-tools", new(true))).
 		WithRepublish(plugindelivery.PublicationRequests{Enabled: true}, signaler, testOperationBudget())
@@ -159,7 +195,10 @@ func TestRepublishPluginSignalsTheProjectWhenEmissionIsDisabled(t *testing.T) {
 	signaler := &recordingPluginPublishSignaler{}
 	service := testPluginTargets(conn).WithPublicationEvidence(staleEvidence("support-tools", new(false))).
 		WithRepublish(plugindelivery.PublicationRequests{Enabled: false}, signaler, testOperationBudget())
-	input := RepublishPluginInput{ProjectID: project.ID.String(), Plugin: "Support Tools", Confirmed: true, IdempotencyKey: "signal"}
+	input := RepublishPluginInput{ProjectID: project.ID.String(), Plugin: "Support Tools", IdempotencyKey: "signal"}
+	_, err = service.RepublishPlugin(ctx, principal, input)
+	_ = requireRepublishRefusal(t, err, "confirmation_required")
+	input.Confirmed = true
 
 	got, err := service.RepublishPlugin(ctx, principal, input)
 	require.NoError(t, err)
@@ -187,6 +226,17 @@ func TestRepublishPluginSignalsTheProjectWhenEmissionIsDisabled(t *testing.T) {
 	require.Equal(t, PluginRepublishEnqueued, spent.Outcome)
 	require.Equal(t, pluginRepublishSignalSkippedNote, spent.Note)
 	require.Len(t, signaler.recorded(), 2, "a replay over a spent allowance must not signal again")
+
+	// Simulate a pre-migration receipt for a project now known to have a legacy repository.
+	service.republishBudget = testOperationBudget()
+	seedMarketplaceConnection(t, ctx, conn, project.ID, nil)
+	legacy, err := service.RepublishPlugin(ctx, principal, input)
+	require.NoError(t, err)
+	require.True(t, legacy.Receipt.Replayed)
+	require.Equal(t, got.Receipt.ID, legacy.Receipt.ID)
+	require.Equal(t, got.Outcome, legacy.Outcome)
+	require.Contains(t, legacy.Note, "repository binding needs migration")
+	require.Len(t, signaler.recorded(), 2, "a legacy receipt must not signal again")
 }
 
 func TestRepublishPluginEnqueuesADurableRequestForAConnectedMarketplace(t *testing.T) {
@@ -198,6 +248,7 @@ func TestRepublishPluginEnqueuesADurableRequestForAConnectedMarketplace(t *testi
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	seedPlugin(t, ctx, conn, principal.OrganizationID, project.ID, "Support Tools", "support-tools")
 	seedMarketplaceConnection(t, ctx, conn, project.ID, nil)
+	seedMarketplaceBinding(t, ctx, conn, project.ID)
 	signaler := &recordingPluginPublishSignaler{}
 	service := testPluginTargets(conn).WithPublicationEvidence(staleEvidence("support-tools", nil)).
 		WithRepublish(plugindelivery.PublicationRequests{Enabled: true}, signaler, testOperationBudget())
@@ -284,7 +335,13 @@ func TestComposedRepublishPluginToolDeclaresAnExternalAdminIdempotentWrite(t *te
 
 	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, plugins, nil, CatalogDescriptor{})
 	requireRepublishPluginDeclaration(t, registrar)
-	require.Equal(t, republishPluginDescription, descriptorByName(t, registrar, operationRepublishPlugin).Description)
+	descriptor := descriptorByName(t, registrar, operationRepublishPlugin)
+	require.Equal(t, republishPluginDescription, descriptor.Description)
+	var schema struct {
+		Required []string `json:"required"`
+	}
+	require.NoError(t, json.Unmarshal(descriptor.InputSchema, &schema))
+	require.Contains(t, schema.Required, "idempotency_key")
 }
 
 // Plugin reads composed without a publish path keep republish_plugin listed
@@ -313,4 +370,11 @@ func seedMarketplaceConnection(t *testing.T, ctx context.Context, conn *pgxpool.
 		PublishedMcpFingerprints: publishedFingerprints, PublishedHooksVersion: pgtype.Text{}, PublishedHooksConfig: nil,
 	})
 	require.NoError(t, err)
+}
+
+func seedMarketplaceBinding(t *testing.T, ctx context.Context, conn *pgxpool.Pool, projectID uuid.UUID) {
+	t.Helper()
+	require.NoError(t, pluginsrepo.New(conn).InsertPluginRepositoryBinding(ctx, pluginsrepo.InsertPluginRepositoryBindingParams{
+		ProjectID: projectID, InstallationID: 1, RepositoryID: 1, RepoOwner: "example-owner", RepoName: "example-marketplace",
+	}))
 }
