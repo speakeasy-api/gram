@@ -290,6 +290,7 @@ export function TokenEndpointAuthMethodField({
   hideNone = false,
   disabled = false,
   unsupported = false,
+  fullWidth = false,
 }: {
   value: CreateRemoteSessionClientFormTokenEndpointAuthMethod | "";
   onChange: (
@@ -305,6 +306,7 @@ export function TokenEndpointAuthMethodField({
   hideNone?: boolean;
   disabled?: boolean;
   unsupported?: boolean;
+  fullWidth?: boolean;
 }): JSX.Element {
   if (unsupported) {
     return (
@@ -330,7 +332,7 @@ export function TokenEndpointAuthMethodField({
         }
         disabled={disabled}
       >
-        <SelectTrigger>
+        <SelectTrigger className={fullWidth ? "w-full" : undefined}>
           <SelectValue placeholder="client_secret_basic (default)" />
         </SelectTrigger>
         <SelectContent>
@@ -458,6 +460,7 @@ export function ClientCredentialsFields({
   clientSecretPlaceholder = "••••••••",
   showHeading = true,
   callbackURL,
+  clientSecretHint,
   onClientIdChange,
   onClientSecretChange,
   onTokenEndpointAuthMethodChange,
@@ -476,12 +479,15 @@ export function ClientCredentialsFields({
   // callbackURL is the redirect URI of an existing client, or null when it
   // registered none. Omit it for a client not yet created.
   callbackURL?: string | null;
+  /** Shown under the client secret input and read with it. */
+  clientSecretHint?: ReactNode;
   onClientIdChange: (value: string) => void;
   onClientSecretChange: (value: string) => void;
   onTokenEndpointAuthMethodChange: (
     value: CreateRemoteSessionClientFormTokenEndpointAuthMethod | "",
   ) => void;
 }): JSX.Element {
+  const secretHintId = useId();
   return (
     <Stack gap={4} className={showHeading ? "border-t pt-6" : undefined}>
       {showHeading && (
@@ -503,6 +509,7 @@ export function ClientCredentialsFields({
         <Label className="text-muted-foreground text-xs">Client ID</Label>
         {clientIdEditable ? (
           <Input
+            className="font-mono"
             value={clientId}
             onChange={onClientIdChange}
             placeholder="client_abc123"
@@ -530,7 +537,13 @@ export function ClientCredentialsFields({
             value={clientSecret}
             onChange={onClientSecretChange}
             placeholder={clientSecretPlaceholder}
+            aria-describedby={clientSecretHint ? secretHintId : undefined}
           />
+          {clientSecretHint ? (
+            <Text muted small id={secretHintId}>
+              {clientSecretHint}
+            </Text>
+          ) : null}
         </Stack>
       )}
 
@@ -539,6 +552,7 @@ export function ClientCredentialsFields({
         onChange={onTokenEndpointAuthMethodChange}
         allowPrivateKeyJwt={allowPrivateKeyJwt}
         unsupported={unsupportedAuthMethod}
+        fullWidth
       />
     </Stack>
   );

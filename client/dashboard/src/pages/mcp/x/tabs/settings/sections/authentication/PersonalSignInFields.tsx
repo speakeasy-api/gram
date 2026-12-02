@@ -228,7 +228,8 @@ export function PersonalSignInFields({
     copiedScopes.join("\n") === f.scope.join("\n");
   const scopesField = (
     <ScopesField
-      showEverySelected={copiedNoteShown}
+      // Every scope stays shown while this sign-in's scopes are edited.
+      showEverySelected={!!f.starting && copiedScopes.length > 0}
       value={f.scope}
       onValueChange={f.setScope}
       options={[...f.scopeOptions, ...copiedScopes]}
@@ -244,11 +245,8 @@ export function PersonalSignInFields({
               <span className="text-foreground font-normal">
                 Check the scopes.
               </span>{" "}
-              Copied from{" "}
-              <span className="text-foreground font-normal">
-                {pickedRow.title}
-              </span>
-              . Remove any this server does not need and add any it does.
+              Copied from {pickedRow.title}. Remove any this server does not
+              need and add any it does.
             </span>
           </p>
         ) : undefined
@@ -334,13 +332,13 @@ export function PersonalSignInFields({
                 }}
               >
                 <div ref={clientSettingsRef}>
-                  <CollapsibleTrigger className="focus-visible:ring-ring flex w-full items-start justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none [&[data-state=open]>svg]:rotate-90">
+                  <CollapsibleTrigger className="focus-visible:ring-ring flex w-full items-start justify-between gap-3 pr-4 text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none [&[data-state=open]>svg]:rotate-90">
                     <span className="min-w-0">
-                      <span className="block text-sm font-medium">
+                      <span className="block text-sm leading-none font-medium">
                         Client settings
                       </span>
-                      {summary ? (
-                        <span className="text-muted-foreground mt-0.5 block text-xs leading-4 break-words">
+                      {summary && !clientSettingsOpen ? (
+                        <span className="text-muted-foreground mt-1 block text-xs leading-4 text-pretty break-words">
                           {summary.lead}
                           {summary.clientId !== null ? (
                             <ClientIdHint
@@ -349,7 +347,17 @@ export function PersonalSignInFields({
                               className="align-bottom"
                             />
                           ) : null}
-                          {summary.rest}
+                          {summary.details.map((detail, i) => (
+                            <span key={detail}>
+                              {summary.clientId !== null || i > 0 ? ", " : ""}
+                              <span className="whitespace-nowrap">
+                                {detail}
+                              </span>
+                            </span>
+                          ))}
+                          {summary.audience
+                            ? `, audience ${summary.audience}`
+                            : null}
                         </span>
                       ) : null}
                     </span>

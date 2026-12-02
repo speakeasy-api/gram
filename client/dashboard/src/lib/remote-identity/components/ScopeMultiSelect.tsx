@@ -43,7 +43,7 @@ export function ScopeMultiSelect({
       placeholder={placeholder}
       emptyIndicator="Type a scope to add it."
       // Scopes are case-sensitive, so the badge must not uppercase them.
-      badgeClassName="normal-case tracking-normal"
+      badgeClassName="m-0.5 normal-case tracking-normal"
       maxCount={maxCount}
       overflowAsText
       disabled={disabled}

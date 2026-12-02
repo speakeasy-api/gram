@@ -330,7 +330,7 @@ export function AddCredentialSheet({
     <Sheet open onOpenChange={(open) => (open ? onOpenChange(true) : close())}>
       <SheetContent
         side="right"
-        className="flex w-[560px] flex-col sm:max-w-[560px]"
+        className="flex w-[560px] flex-col gap-0 sm:max-w-[560px]"
       >
         <SheetHeader className="border-b">
           <SheetTitle>Add a credential</SheetTitle>
@@ -340,7 +340,7 @@ export function AddCredentialSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4 pb-6">
           <RadioGroup
             value={choice}
             onValueChange={(next) => choose(next as Choice)}

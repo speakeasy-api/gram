@@ -1313,6 +1313,25 @@ describe("AddCredentialSheet", () => {
       });
     });
 
+    it("keeps every copied scope shown while they are edited", () => {
+      setup();
+      const many = Array.from({ length: 12 }, (_, i) => `scope-${i + 1}`);
+      mocks.registrations = [{ ...existingSignIn, scope: many }];
+      renderSheet();
+      startFromExisting();
+      const removers = () =>
+        screen.getAllByRole("button", {
+          name: /^Remove scope-\d+ from selection$/,
+        });
+      expect(removers()).toHaveLength(12);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove scope-3 from selection" }),
+      );
+      expect(screen.queryByText(/Check the scopes/)).toBeNull();
+      expect(removers()).toHaveLength(11);
+      expect(screen.queryByText(/more$/)).toBeNull();
+    });
+
     it("adds a typed scope after the copied ones", async () => {
       setup();
       renderSheet();

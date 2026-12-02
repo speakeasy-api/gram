@@ -211,12 +211,25 @@ export function clientSettingsSummary({
   sameRegistration: boolean;
   authMethod: string;
   audience: string;
-}): { lead: string; clientId: string | null; rest: string; text: string } {
+}): {
+  lead: string;
+  clientId: string | null;
+  /** Short phrases after the client ID, each kept on one line. */
+  details: string[];
+  audience: string | null;
+  text: string;
+} {
   const lead = `Copied from ${from}: `;
-  const tail = audience.trim() ? `, audience ${audience.trim()}` : "";
+  const aud = audience.trim() || null;
+  const tail = aud ? `, audience ${aud}` : "";
   if (hosted) {
-    const rest = `new hosted client ID${tail}`;
-    return { lead, clientId: null, rest, text: lead + rest };
+    return {
+      lead,
+      clientId: null,
+      details: ["new hosted client ID"],
+      audience: aud,
+      text: `${lead}new hosted client ID${tail}`,
+    };
   }
   // Plain words for the auth method; a method that sends no secret drops the
   // secret part, and the default with the stored secret says nothing more.
@@ -236,12 +249,12 @@ export function clientSettingsSummary({
             ? [secret]
             : [secret, "secret in auth header"];
   const shortId = startOfClientId(clientId.trim());
-  const rest = `, ${parts.join(", ")}${tail}`;
   return {
     lead: `${lead}client ID `,
     clientId: shortId,
-    rest,
-    text: `${lead}client ID ${shortId}${rest}`,
+    details: parts,
+    audience: aud,
+    text: `${lead}client ID ${shortId}, ${parts.join(", ")}${tail}`,
   };
 }
 
