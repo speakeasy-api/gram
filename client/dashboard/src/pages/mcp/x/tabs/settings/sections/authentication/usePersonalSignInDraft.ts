@@ -101,6 +101,9 @@ type PersonalSignInFieldsState = {
   setScope: (value: string[]) => void;
   /** What the authorization server advertises, to pick scopes from. */
   scopeOptions: string[];
+  /** The client ID is still the starting one's, so its secret is copied. */
+  sameRegistration: boolean;
+  problemInClientSettings: boolean;
   audience: string;
   setAudience: (value: string) => void;
 };
@@ -239,10 +242,14 @@ export function usePersonalSignInDraft({
     !!starting && !startsFromDocument && clientId.trim() === starting.clientId;
 
   let problem: string | null = null;
+  // Whether the problem is in a field "New from existing" can tuck away.
+  let problemInClientSettings = false;
   if (source === "existing") {
     if (!starting) problem = "Choose the sign-in to start from.";
-    else if (!startsFromDocument && !clientId.trim())
+    else if (!startsFromDocument && !clientId.trim()) {
       problem = "Enter the client ID.";
+      problemInClientSettings = true;
+    }
   } else if (!issuer && !pendingIssuer) {
     problem =
       !issuerId && detection.isFetching
@@ -266,6 +273,7 @@ export function usePersonalSignInDraft({
     !sameRegistration
   ) {
     problem = "Enter the client secret, or choose an auth method without one.";
+    problemInClientSettings = source === "existing";
   }
 
   const signature = JSON.stringify([
@@ -461,6 +469,8 @@ export function usePersonalSignInDraft({
       setAuthMethod,
       scope,
       setScope,
+      sameRegistration,
+      problemInClientSettings,
       scopeOptions:
         (source === "existing"
           ? startingChoice?.issuer?.scopesSupported

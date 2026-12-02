@@ -191,6 +191,49 @@ export function scopeListLayout(scopes: readonly string[]): ScopeListLayout {
 }
 
 /**
+ * The collapsed "Client settings" line in "New from existing", from the
+ * values in the form, so it changes when they are edited. The client ID is
+ * returned on its own to be shown shortened.
+ */
+export function clientSettingsSummary({
+  from,
+  hosted,
+  clientId,
+  secretEntered,
+  sameRegistration,
+  authMethod,
+  audience,
+}: {
+  from: string;
+  hosted: boolean;
+  clientId: string;
+  secretEntered: boolean;
+  sameRegistration: boolean;
+  authMethod: string;
+  audience: string;
+}): { lead: string; clientId: string | null; rest: string; text: string } {
+  const lead = `Copied from ${from}: `;
+  const tail = audience.trim() ? `, audience ${audience.trim()}` : "";
+  if (hosted) {
+    const rest = `new hosted client ID${tail}`;
+    return { lead, clientId: null, rest, text: lead + rest };
+  }
+  const secret = secretEntered
+    ? "new secret entered"
+    : sameRegistration
+      ? "stored secret"
+      : "no secret";
+  const shortId = startOfClientId(clientId.trim());
+  const rest = `, ${secret}, ${authMethod || "client_secret_basic (default)"}${tail}`;
+  return {
+    lead: `${lead}client ID `,
+    clientId: shortId,
+    rest,
+    text: `${lead}client ID ${shortId}${rest}`,
+  };
+}
+
+/**
  * A plain match for the "Copy from" search: a row stays when every word of
  * the query appears in its searchable text. Fuzzy scoring over client IDs and
  * server lists kept unrelated rows.

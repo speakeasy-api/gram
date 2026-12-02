@@ -3,6 +3,7 @@ import type { AuthClient } from "@gram/client/models/components/authclient.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
 import { describe, expect, it } from "vitest";
 import {
+  clientSettingsSummary,
   matchesEveryWord,
   scopeCountLabel,
   scopeListLayout,
@@ -231,5 +232,55 @@ describe("scopeListLayout", () => {
       rows: 12,
       more: 0,
     });
+  });
+});
+
+describe("clientSettingsSummary", () => {
+  const base = {
+    from: "Calendar team",
+    hosted: false,
+    clientId: "481920375516-k2v9qc7m0aplnx4e8rjt5ws1dyb3hfgu.apps.example.test",
+    secretEntered: false,
+    sameRegistration: true,
+    authMethod: "client_secret_post",
+    audience: "",
+  };
+
+  it("names the copied client, its secret and auth method", () => {
+    expect(clientSettingsSummary(base).text).toBe(
+      "Copied from Calendar team: client ID 481920375516-k2v9qc7m0ap…, stored secret, client_secret_post",
+    );
+  });
+
+  it("adds the audience only when one is set", () => {
+    expect(
+      clientSettingsSummary({ ...base, audience: " https://api.example.com " })
+        .text,
+    ).toBe(
+      "Copied from Calendar team: client ID 481920375516-k2v9qc7m0ap…, stored secret, client_secret_post, audience https://api.example.com",
+    );
+  });
+
+  it("follows edits", () => {
+    expect(
+      clientSettingsSummary({
+        ...base,
+        clientId: "other-app",
+        secretEntered: true,
+        sameRegistration: false,
+        authMethod: "",
+      }).text,
+    ).toBe(
+      "Copied from Calendar team: client ID other-app, new secret entered, client_secret_basic (default)",
+    );
+    expect(
+      clientSettingsSummary({ ...base, sameRegistration: false }).text,
+    ).toContain(", no secret,");
+  });
+
+  it("says a hosted client gets a new client ID", () => {
+    expect(clientSettingsSummary({ ...base, hosted: true }).text).toBe(
+      "Copied from Calendar team: new hosted client ID",
+    );
   });
 });

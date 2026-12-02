@@ -1026,6 +1026,15 @@ describe("AddCredentialSheet", () => {
     };
     const add = () =>
       fireEvent.click(screen.getByRole("button", { name: "Add credential" }));
+    const clientSettings = () =>
+      screen.getByRole("button", { name: /^Client settings/ });
+    const expandClientSettings = () => fireEvent.click(clientSettings());
+    // What the header shows, without the full client ID read to screen readers.
+    const clientSettingsText = () => {
+      const header = clientSettings().cloneNode(true) as HTMLElement;
+      header.querySelectorAll(".sr-only").forEach((node) => node.remove());
+      return header.textContent;
+    };
 
     it("leaves a personal sign-in out of the credentials to share, and keeps the rest", async () => {
       mocks.clientPages = [
@@ -1081,6 +1090,7 @@ describe("AddCredentialSheet", () => {
       setup();
       renderSheet();
       startFromExisting();
+      expandClientSettings();
 
       expect(
         (screen.getByPlaceholderText("client_abc123") as HTMLInputElement)
@@ -1146,6 +1156,7 @@ describe("AddCredentialSheet", () => {
       setup();
       renderSheet();
       startFromExisting();
+      expandClientSettings();
       fireEvent.change(screen.getByPlaceholderText("client_abc123"), {
         target: { value: "another-app" },
       });
@@ -1158,7 +1169,7 @@ describe("AddCredentialSheet", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Remove write from selection" }),
       );
-      expect(screen.queryByText(/Copied from/)).toBeNull();
+      expect(screen.queryByText("Check the scopes")).toBeNull();
       expect(screen.getByText(/no secret is copied/)).toBeTruthy();
 
       add();
@@ -1188,13 +1199,115 @@ describe("AddCredentialSheet", () => {
 
       const scopes = screen.getByRole("combobox", { name: "Scopes" });
       const copyNote = screen.getByText(/independent copy of its settings/);
-      const clientId = screen.getByPlaceholderText("client_abc123");
-      const audience = screen.getByPlaceholderText("https://api.example.com");
       const follows = (a: Element, b: Element) =>
         !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
       expect(follows(copyNote, scopes)).toBe(true);
-      expect(follows(scopes, clientId)).toBe(true);
-      expect(follows(clientId, audience)).toBe(true);
+      expect(follows(scopes, clientSettings())).toBe(true);
+    });
+
+    describe("client settings", () => {
+      it("are collapsed after a pick, summarized from the copied values", () => {
+        setup();
+        renderSheet();
+        startFromExisting();
+        const header = clientSettings();
+        expect(header.getAttribute("aria-expanded")).toBe("false");
+        expect(clientSettingsText()).toContain(
+          "Copied from Linear: client ID linear-app, stored secret, client_secret_post, audience https://api.linear.app",
+        );
+        expect(screen.queryByPlaceholderText("client_abc123")).toBeNull();
+        expect(
+          screen.queryByPlaceholderText("https://api.example.com"),
+        ).toBeNull();
+      });
+
+      it("show every copied field when expanded", () => {
+        setup();
+        mocks.registrations = [
+          { ...existingSignIn, callbackUrl: "https://example.test/callback" },
+        ];
+        renderSheet();
+        startFromExisting();
+        expandClientSettings();
+        expect(clientSettings().getAttribute("aria-expanded")).toBe("true");
+        expect(screen.getByText("Redirect URI")).toBeTruthy();
+        expect(screen.getByText("https://example.test/callback")).toBeTruthy();
+        expect(screen.getByPlaceholderText("client_abc123")).toBeTruthy();
+        expect(screen.getByText("Client secret")).toBeTruthy();
+        expect(screen.getByText("Token Endpoint Auth Method")).toBeTruthy();
+        expect(
+          (
+            screen.getByPlaceholderText(
+              "https://api.example.com",
+            ) as HTMLInputElement
+          ).value,
+        ).toBe("https://api.linear.app");
+      });
+
+      it("keep an edit after collapsing, and send it", async () => {
+        setup();
+        renderSheet();
+        startFromExisting();
+        expandClientSettings();
+        fireEvent.change(screen.getByPlaceholderText("client_abc123"), {
+          target: { value: "another-app" },
+        });
+        fireEvent.change(
+          screen.getByPlaceholderText("Secret for this client ID"),
+          { target: { value: "typed-secret" } },
+        );
+        expandClientSettings();
+        expect(clientSettings().getAttribute("aria-expanded")).toBe("false");
+        expect(clientSettingsText()).toContain(
+          "client ID another-app, new secret entered, client_secret_post",
+        );
+
+        add();
+        await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+        expect(mocks.createSignIn).toHaveBeenCalledWith({
+          createRemoteSessionClientForm: expect.objectContaining({
+            clientId: "another-app",
+            clientSecret: "typed-secret",
+          }),
+        });
+      });
+
+      it("stay open while a field inside has a problem", () => {
+        setup();
+        renderSheet();
+        startFromExisting();
+        expandClientSettings();
+        fireEvent.change(screen.getByPlaceholderText("client_abc123"), {
+          target: { value: "" },
+        });
+        expandClientSettings();
+        expect(clientSettings().getAttribute("aria-expanded")).toBe("true");
+        expect(screen.getByPlaceholderText("client_abc123")).toBeTruthy();
+        expect(screen.getByText("Enter the client ID.")).toBeTruthy();
+      });
+
+      it("collapse again when another sign-in is picked", () => {
+        setup();
+        mocks.registrations = [
+          existingSignIn,
+          { ...existingSignIn, id: "second-sign-in", clientId: "second-app" },
+        ];
+        renderSheet();
+        fireEvent.click(
+          screen.getByRole("radio", { name: /^Each person's own account/ }),
+        );
+        fireEvent.click(
+          screen.getByRole("radio", { name: /^New from existing/ }),
+        );
+        fireEvent.click(screen.getByLabelText("Copy from (required)"));
+        fireEvent.click(screen.getAllByRole("option", { name: /Linear/ })[0]!);
+        expandClientSettings();
+        expect(clientSettings().getAttribute("aria-expanded")).toBe("true");
+        fireEvent.click(screen.getByLabelText("Copy from (required)"));
+        fireEvent.click(screen.getAllByRole("option", { name: /Linear/ })[1]!);
+        expect(clientSettings().getAttribute("aria-expanded")).toBe("false");
+        expect(clientSettingsText()).toContain("client ID second-app");
+      });
     });
 
     it("adds a typed scope after the copied ones", async () => {
@@ -1316,6 +1429,7 @@ describe("AddCredentialSheet", () => {
       setup();
       renderSheet();
       startFromExisting();
+      expandClientSettings();
       const submit = () =>
         screen.getByRole("button", { name: "Add credential" });
       expect(submit().hasAttribute("disabled")).toBe(false);
@@ -1385,6 +1499,9 @@ describe("AddCredentialSheet", () => {
       fireEvent.change(screen.getByPlaceholderText("client_abc123"), {
         target: { value: "gh-app" },
       });
+      expect(
+        screen.queryByRole("button", { name: /^Client settings/ }),
+      ).toBeNull();
       fireEvent.click(screen.getByText("Discovered at sign-in"));
       fireEvent.click(screen.getByRole("option", { name: /read:user/ }));
       add();
