@@ -210,11 +210,11 @@ func (s *Service) GetRole(ctx context.Context, payload *gen.GetRolePayload) (*ge
 }
 
 func (s *Service) CreateRole(ctx context.Context, payload *gen.CreateRolePayload) (*gen.Role, error) {
-	ac, workosOrgID, err := s.roleOrgContext(ctx)
+	ac, workosOrgID, err := s.adminMutationOrgContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 
@@ -235,11 +235,11 @@ func (s *Service) CreateRole(ctx context.Context, payload *gen.CreateRolePayload
 }
 
 func (s *Service) UpdateRole(ctx context.Context, payload *gen.UpdateRolePayload) (*gen.Role, error) {
-	ac, workosOrgID, err := s.roleOrgContext(ctx)
+	ac, workosOrgID, err := s.adminMutationOrgContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
@@ -261,11 +261,11 @@ func (s *Service) UpdateRole(ctx context.Context, payload *gen.UpdateRolePayload
 }
 
 func (s *Service) DeleteRole(ctx context.Context, payload *gen.DeleteRolePayload) error {
-	ac, workosOrgID, err := s.roleOrgContext(ctx)
+	ac, workosOrgID, err := s.adminMutationOrgContext(ctx)
 	if err != nil {
 		return err
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
@@ -533,11 +533,11 @@ func (s *Service) ListGrants(ctx context.Context, _ *gen.ListGrantsPayload) (*ge
 // intentionally stricter than member listing: it only mutates access for users
 // Speakeasy knows are connected to the local organization.
 func (s *Service) UpdateMemberRoles(ctx context.Context, payload *gen.UpdateMemberRolesPayload) (*gen.AccessMember, error) {
-	ac, _, err := s.roleOrgContext(ctx)
+	ac, _, err := s.adminMutationOrgContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	if len(payload.RoleIds) == 0 {
@@ -619,6 +619,23 @@ func (s *Service) isImpersonatingUnlinkedOrg(ctx context.Context) bool {
 	}
 
 	return !org.WorkosID.Valid || org.WorkosID.String == ""
+}
+
+// adminMutationOrgContext is roleOrgContext for a handler that changes how the
+// organization is administered. It refuses a legacy API key before checking the
+// WorkOS link, so the key gets the same 403 whether or not the organization is
+// linked. Sessions and principal API keys keep the existing order: the WorkOS
+// link first, then the handler's RequireOrgAdminMutation.
+func (s *Service) adminMutationOrgContext(ctx context.Context) (*contextvalues.AuthContext, string, error) {
+	ac, err := s.authContext(ctx)
+	if err != nil {
+		return nil, "", oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
+	}
+	if err := s.authz.RefuseLegacyAPIKey(ctx, ac.ActiveOrganizationID); err != nil {
+		return nil, "", err
+	}
+
+	return s.roleOrgContext(ctx)
 }
 
 func (s *Service) roleOrgContext(ctx context.Context) (*contextvalues.AuthContext, string, error) {
@@ -1397,7 +1414,7 @@ func (s *Service) ResolveChallenge(ctx context.Context, payload *gen.ResolveChal
 	if !ok || authCtx == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(

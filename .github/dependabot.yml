@@ -8,7 +8,7 @@ updates:
   - package-ecosystem: "github-actions"
     directories:
       - "/"
-      - "/.github/workflows/composite/build-push"
+      - "/.github/workflows/composite/build-image"
     schedule:
       interval: "weekly"
     cooldown:

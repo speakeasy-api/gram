@@ -132,7 +132,7 @@ func (s *Service) UpdateDirectoryReviewSettings(ctx context.Context, payload *ge
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
@@ -199,11 +199,11 @@ func directoryReviewEmailsEnabled(ctx context.Context, reviews *reviewrepo.Queri
 // ResolveDirectoryReviewItem records an admin's decision on one pending item,
 // and for an approval writes the source's mappings in the same transaction.
 func (s *Service) ResolveDirectoryReviewItem(ctx context.Context, payload *gen.ResolveDirectoryReviewItemPayload) (*gen.ResolveDirectoryReviewItemResult, error) {
-	ac, workosOrgID, err := s.roleOrgContext(ctx)
+	ac, workosOrgID, err := s.adminMutationOrgContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.RequireOrgAdminMutation(ctx, ac.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
