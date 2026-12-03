@@ -5,6 +5,7 @@
 package deviceprofiles
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -92,10 +93,18 @@ const maxConfigurationBodyBytes = 64 << 10 // 64 KiB
 
 // ParseConfiguration decodes and validates a stored or submitted
 // configuration body of the given type, for a profile at layer.
+//
+// The size limit applies to the compact JSON form, so a body measures the
+// same when submitted and when read back from jsonb, which adds spaces.
 func ParseConfiguration(typ ConfigurationType, layer Layer, body []byte) (Configuration, error) {
-	if len(body) > maxConfigurationBodyBytes {
-		return nil, invalidf(string(typ), "configuration is %d bytes; the limit is %d", len(body), maxConfigurationBodyBytes)
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, body); err != nil {
+		return nil, invalidf(string(typ), "must be valid JSON: %v", err)
 	}
+	if compact.Len() > maxConfigurationBodyBytes {
+		return nil, invalidf(string(typ), "configuration is %d bytes; the limit is %d", compact.Len(), maxConfigurationBodyBytes)
+	}
+	body = compact.Bytes()
 
 	switch typ {
 	case ConfigurationTypeInferenceEndpoint:

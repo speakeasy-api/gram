@@ -89,6 +89,8 @@ func TestHardCodedConfigRejects(t *testing.T) {
 		{name: "reserved model in lowercase", body: `{"env":{"anthropic_model":"x"}}`, field: "env.anthropic_model", message: "Inference endpoint"},
 		{name: "API key", body: `{"env":{"ANTHROPIC_API_KEY":"sk"}}`, field: "env.ANTHROPIC_API_KEY", message: "credential"},
 		{name: "Claude Code OAuth token", body: `{"env":{"CLAUDE_CODE_OAUTH_TOKEN":""}}`, field: "env.CLAUDE_CODE_OAUTH_TOKEN", message: "credential"},
+		{name: "Foundry API key", body: `{"env":{"ANTHROPIC_FOUNDRY_API_KEY":""}}`, field: "env.ANTHROPIC_FOUNDRY_API_KEY", message: "credential"},
+		{name: "Bedrock fast-model region", body: `{"env":{"ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION":"us-west-2"}}`, field: "env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION", message: "Inference endpoint"},
 		{name: "per-model Vertex region", body: `{"env":{"VERTEX_REGION_CLAUDE_3_5_HAIKU":"us-east5"}}`, field: "env.VERTEX_REGION_CLAUDE_3_5_HAIKU", message: "Inference endpoint"},
 		{name: "AWS secret", body: `{"env":{"AWS_SECRET_ACCESS_KEY":"s"}}`, field: "env.AWS_SECRET_ACCESS_KEY", message: "credential"},
 		{name: "NODE_OPTIONS", body: `{"env":{"NODE_OPTIONS":"--require x"}}`, field: "env.NODE_OPTIONS", message: "refuses"},
@@ -121,6 +123,22 @@ func TestParseConfigurationRejectsOversizedBody(t *testing.T) {
 	body := `{"permissions":{"deny":["` + strings.Repeat("a", 70_000) + `"]}}`
 	_, err := deviceprofiles.ParseConfiguration(deviceprofiles.ConfigurationTypeHardCodedConfig, deviceprofiles.LayerUser, []byte(body))
 	requireValidationError(t, err, "hard_coded_config", "")
+}
+
+func TestParseConfigurationMeasuresCompactJSON(t *testing.T) {
+	t.Parallel()
+
+	// Just under the limit compact; over it with the spaces jsonb adds.
+	compact := `{"permissions":{"allow":[` + strings.Repeat(`"Read(*)",`, 5999) + `"Read(*)"]}}`
+	spaced := strings.NewReplacer(",", ", ", ":", ": ").Replace(compact)
+	require.Greater(t, len(spaced), 64<<10)
+	for _, body := range []string{compact, spaced} {
+		_, err := deviceprofiles.ParseConfiguration(deviceprofiles.ConfigurationTypeHardCodedConfig, deviceprofiles.LayerUser, []byte(body))
+		require.NoError(t, err)
+	}
+
+	_, err := deviceprofiles.ParseConfiguration(deviceprofiles.ConfigurationTypeHardCodedConfig, deviceprofiles.LayerUser, []byte(`{"env":`))
+	requireValidationError(t, err, "hard_coded_config", "valid JSON")
 }
 
 func TestParseHarnessAndLayer(t *testing.T) {
@@ -185,6 +203,7 @@ func TestHardCodedConfigManagedLayerRejects(t *testing.T) {
 		{name: "lowercase allow-listed name", body: `{"env":{"disable_telemetry":"1"}}`, field: "env.disable_telemetry", message: "managed settings do not accept"},
 		{name: "reserved variable still points at the endpoint", body: `{"env":{"AWS_REGION":"us-east-1"}}`, field: "env.AWS_REGION", message: "Inference endpoint"},
 		{name: "per-model Vertex region", body: `{"env":{"VERTEX_REGION_CLAUDE_3_5_HAIKU":"us-east5"}}`, field: "env.VERTEX_REGION_CLAUDE_3_5_HAIKU", message: "Inference endpoint"},
+		{name: "Bedrock fast-model region", body: `{"env":{"ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION":"us-west-2"}}`, field: "env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION", message: "Inference endpoint"},
 		{name: "bypassPermissions", body: `{"permissions":{"defaultMode":"bypassPermissions"}}`, field: "permissions.defaultMode", message: "bypassPermissions"},
 		{name: "disableBypassPermissionsMode other value", body: `{"permissions":{"disableBypassPermissionsMode":"enable"}}`, field: "permissions.disableBypassPermissionsMode", message: "disable"},
 		{name: "unknown permissions key", body: `{"permissions":{"defaultMode":"plan","extra":true}}`, field: "permissions.extra", message: "accept only"},

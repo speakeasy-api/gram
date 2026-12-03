@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -67,6 +68,7 @@ var ReservedEnv = []string{
 	envVertexProjectID,
 	envModel,
 	envSmallFastModel,
+	"ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION",
 	"ANTHROPIC_DEFAULT_HAIKU_MODEL",
 	"ANTHROPIC_DEFAULT_SONNET_MODEL",
 	"ANTHROPIC_DEFAULT_OPUS_MODEL",
@@ -93,6 +95,10 @@ const (
 	// Cloud locations are under 30 characters; the patterns alone would admit
 	// a value longer than the device helper writes.
 	maxRegionLength = 64
+
+	// maxPort is the highest TCP port. url.Parse accepts larger numbers, but
+	// Claude Code's URL parser refuses them.
+	maxPort = 65535
 )
 
 var (
@@ -260,6 +266,11 @@ func validateBaseURL(raw string) error {
 	}
 	if parsed.Scheme != "https" || parsed.Hostname() == "" {
 		return invalidf("base_url", "must be an https URL with a host")
+	}
+	if port := parsed.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > maxPort {
+			return invalidf("base_url", "port must be between 1 and %d", maxPort)
+		}
 	}
 	if parsed.User != nil {
 		return invalidf("base_url", "must not contain credentials; devices authenticate with their own sign-in")

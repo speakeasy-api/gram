@@ -109,6 +109,7 @@ func TestInferenceEndpointRejects(t *testing.T) {
 		{name: "vertex with aws profile", body: `{"provider":"vertex","region":"us-east5","vertex_project_id":"acme-ai-prod","aws_profile":"p"}`, field: "aws_profile"},
 		{name: "gateway without URL", body: `{"provider":"gateway"}`, field: "base_url"},
 		{name: "gateway with region", body: `{"provider":"gateway","base_url":"https://a.example.com","region":"us-east-1"}`, field: "region"},
+		{name: "URL port out of range", body: `{"provider":"gateway","base_url":"https://example.com:65536"}`, field: "base_url"},
 		{name: "URL without a hostname", body: `{"provider":"gateway","base_url":"https://:443"}`, field: "base_url"},
 		{name: "http URL", body: `{"provider":"gateway","base_url":"http://a.example.com"}`, field: "base_url"},
 		{name: "URL with credentials", body: `{"provider":"gateway","base_url":"https://user:pw@a.example.com"}`, field: "base_url"},

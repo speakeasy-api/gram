@@ -11,8 +11,9 @@ import (
 // outside its allow-lists. The lists below mirror the helper's
 // (core/managed/claude_settings.go in the device agent repository) so admins
 // see a refusal when they save a profile instead of on every device. Keep
-// them identical, except that the per-model Vertex AI region family the
-// helper admits is refused here because the inference endpoint reserves it:
+// them identical, except that variables the inference endpoint reserves
+// (ReservedEnv, ReservedEnvPrefixes) are refused even where the helper
+// admits them:
 // a name the helper does not know fails on the device, and adding one needs
 // a helper release.
 
