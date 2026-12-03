@@ -149,10 +149,6 @@ type ParentChallenge struct {
 	// Resource is the RFC 8707 resource indicator sent on the authorize
 	// redirect and code exchange. Empty omits the parameter.
 	Resource string
-	// AutoRefresh is the subject's consent-screen auto-refresh choice for the
-	// session this leg will mint. Nil means "no explicit choice" — the
-	// callback falls back to the client capability's default.
-	AutoRefresh *bool
 	// Authority carries only provider-neutral mint-time request authority. It
 	// never contains advisory network identity or provider credentials.
 	Authority networkingress.Authority
@@ -214,12 +210,8 @@ type RemoteLoginState struct {
 	// Empty for every other login, including states minted before it existed.
 	ConsentURL string `json:"consent_url,omitempty"`
 	// ConsentServer is the gateway server page the callback returns to.
-	ConsentServer string `json:"consent_server,omitempty"`
-	// AutoRefresh is the subject's consent-screen auto-refresh choice. Nil
-	// (including in-flight states minted before this field) defers to the
-	// client capability's default at persist time.
-	AutoRefresh *bool                    `json:"auto_refresh,omitempty"`
-	Authority   networkingress.Authority `json:"authority,omitzero"`
+	ConsentServer string                   `json:"consent_server,omitempty"`
+	Authority     networkingress.Authority `json:"authority,omitzero"`
 	// Scopes is the requested set, recorded on the session when the response omits scope (RFC 6749 §5.1).
 	Scopes []string `json:"scopes,omitempty"`
 	// OmitResource keeps Resource off the wire while still recording it on the session.
@@ -274,7 +266,6 @@ func (s RemoteLoginState) parent() ParentChallenge {
 		MetaMcpServerID:     s.MetaMcpServerID,
 		// Carried so the retry leg's row names the member. Its scopes come from the first leg.
 		ResourceMcpServerID: s.ResourceMcpServerID,
-		AutoRefresh:         s.AutoRefresh,
 		Authority:           s.Authority,
 		BrowserCookieID:     s.BrowserCookieID,
 		BrowserHash:         s.BrowserHash,
@@ -1366,11 +1357,9 @@ const (
 )
 
 // RemoteSessionState is the consent renderer's per-client view of a stored
-// remote_session: its usability plus the subject's stored auto-refresh
-// preference.
+// remote_session.
 type RemoteSessionState struct {
-	Status      RemoteSessionStatus
-	AutoRefresh bool
+	Status RemoteSessionStatus
 	// AccessExpiresAt is the upstream-reported deadline for the current access
 	// token. RefreshExpiresAt is the refresh token's own deadline — an idle
 	// timeout that using the session postpones. AuthorizationExpiresAt is the
@@ -1534,7 +1523,6 @@ func (m *ChallengeManager) remoteSessionStates(ctx context.Context, rows []remot
 		label := RemoteSessionAccountLabel(row.UpstreamEmail.String, row.UpstreamDisplayName.String, row.UpstreamSubject.String, row.IdentitySource.String, row.Enrichment)
 		statuses[row.RemoteSessionClientID] = RemoteSessionState{
 			Status:                 status,
-			AutoRefresh:            row.AutoRefresh,
 			AccessExpiresAt:        accessExpiresAt,
 			RefreshExpiresAt:       refreshExpiresAt,
 			AuthorizationExpiresAt: authorizationExpiresAt,
@@ -1660,24 +1648,6 @@ func (m *ChallengeManager) DisconnectRemoteSession(ctx context.Context, subject 
 	}
 
 	return int64(len(disconnected)), nil
-}
-
-// SetRemoteSessionAutoRefresh records the subject's consent-screen
-// auto-refresh choice for one client. Returns rows affected; zero means no
-// active session exists for the binding (e.g. disconnected in another tab).
-func (m *ChallengeManager) SetRemoteSessionAutoRefresh(ctx context.Context, subject urn.SessionSubject, projectID uuid.UUID, organizationID string, userSessionIssuerID uuid.UUID, clientID uuid.UUID, enabled bool) (int64, error) {
-	n, err := remotesessions_repo.New(m.db).SetRemoteSessionAutoRefresh(ctx, remotesessions_repo.SetRemoteSessionAutoRefreshParams{
-		AutoRefresh:           enabled,
-		SubjectUrn:            subject,
-		RemoteSessionClientID: clientID,
-		UserSessionIssuerID:   userSessionIssuerID,
-		ProjectID:             projectID,
-		OrganizationID:        organizationID,
-	})
-	if err != nil {
-		return 0, fmt.Errorf("set remote session auto refresh: %w", err)
-	}
-	return n, nil
 }
 
 // BuildAuthorizationUrl mints a RemoteLoginState (with PKCE S256) for the
@@ -1862,7 +1832,6 @@ func (m *ChallengeManager) mintAuthorization(
 		FinalRedirectURI:      parent.FinalRedirectURI,
 		ConsentURL:            parent.ConsentURL,
 		ConsentServer:         parent.ConsentServer,
-		AutoRefresh:           parent.AutoRefresh,
 		Authority:             parent.Authority,
 		Scopes:                scopes,
 		OmitResource:          omitResource,
@@ -2341,13 +2310,6 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	if scopes == nil {
 		scopes = []string{}
 	}
-	// Only the visible consent control opts a new session into scheduled
-	// keepalive. On reconnect, UpsertRemoteSessionGrant preserves the stored choice.
-	autoRefresh := false
-	if state.AutoRefresh != nil {
-		autoRefresh = *state.AutoRefresh
-	}
-
 	// Recheck subject permission after the exchange, before taking database
 	// locks. The exact typed binding or hosted placement is then locked through
 	// grant commit below.
@@ -2503,7 +2465,6 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 		RefreshExpiresAt:    conv.PtrToPGTimestamptz(refreshExpires),
 		Scopes:              scopes,
 		Resource:            conv.ToPGTextEmpty(state.Resource),
-		AutoRefresh:         autoRefresh,
 		UpstreamSubject:     identityCols.Subject,
 		UpstreamEmail:       identityCols.Email,
 		UpstreamDisplayName: identityCols.DisplayName,

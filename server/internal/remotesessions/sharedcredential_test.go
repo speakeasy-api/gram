@@ -29,7 +29,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/selectionbackfill"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
@@ -115,36 +114,6 @@ func TestDisconnectRemoteSession_UnboundIssuerFailsClosed(t *testing.T) {
 
 	calls, _, _ := spy.snapshot()
 	require.Zero(t, calls, "nothing was disconnected, so nothing may be revoked upstream")
-}
-
-func TestSetAuthClientRemoteSessionAutoRefresh_UpdatesSameSubjectSharedGrant(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	fx := seedRevocableSession(t, ctx, ti, "shared-autorefresh", "", "s3cret", true)
-
-	n, err := newDisconnectChallengeManager(t, ti).SetAuthClientRemoteSessionAutoRefresh(ctx, fx.subject, fx.projectID, fx.organizationID, fx.clientID, true)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), n, "a tenant-authorized preference updates the shared credential")
-
-	session, err := repo.New(ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{
-		SubjectUrn:            fx.subject,
-		RemoteSessionClientID: fx.clientID,
-	})
-	require.NoError(t, err)
-	require.True(t, session.AutoRefresh)
-}
-
-func TestSetRemoteSessionAutoRefresh_UnboundIssuerNoOp(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	fx := seedRevocableSession(t, ctx, ti, "shared-autorefresh-unbound", "", "s3cret", true)
-	unbound := createUserSessionIssuer(t, ctx, ti.conn, "usi-x-shared-autorefresh-unbound")
-
-	n, err := newDisconnectChallengeManager(t, ti).SetRemoteSessionAutoRefresh(ctx, fx.subject, fx.projectID, fx.organizationID, unbound, fx.clientID, true)
-	require.NoError(t, err)
-	require.Zero(t, n, "an unbound issuer must not be able to flip the credential's preference")
 }
 
 // newRefreshTokenUpstream stands up a fake authorization server whose token
@@ -259,7 +228,7 @@ func TestRefreshRemoteSession_OrgLevelClientBindingAuthorizes(t *testing.T) {
 
 	// The re-scoped lifecycle queries carry the same org arm: a write through
 	// the org-level client must land.
-	n, err := mgr.SetRemoteSessionAutoRefresh(ctx, subject, *authCtx.ProjectID, authCtx.ActiveOrganizationID, usi, clientID, true)
+	n, err := mgr.DisconnectRemoteSession(ctx, subject, *authCtx.ProjectID, authCtx.ActiveOrganizationID, usi, clientID)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), n, "the lifecycle queries' org-level client arm must match the shared credential")
 }
@@ -280,11 +249,7 @@ func TestSharedCredentialLifecycle_WrongProjectRejected(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, statuses, fx.clientID, "a foreign project must not see the credential's status")
 
-	n, err := mgr.SetRemoteSessionAutoRefresh(ctx, fx.subject, foreignProject, fx.organizationID, fx.userIssuerID, fx.clientID, true)
-	require.NoError(t, err)
-	require.Zero(t, n, "a foreign project must not flip the credential's preference")
-
-	n, err = mgr.DisconnectRemoteSession(ctx, fx.subject, foreignProject, fx.organizationID, fx.userIssuerID, fx.clientID)
+	n, err := mgr.DisconnectRemoteSession(ctx, fx.subject, foreignProject, fx.organizationID, fx.userIssuerID, fx.clientID)
 	require.NoError(t, err)
 	require.Zero(t, n, "a foreign project must not disconnect the credential")
 
@@ -532,7 +497,6 @@ func TestRefreshSweep_SiblingIssuerKeepsCredentialEligible(t *testing.T) {
 	sibling := bindSiblingIssuer(t, ctx, ti, clientUUID, "shared-sweep-usi-b")
 	seedSweepOffer(t, ctx, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID, sibling, clientUUID, "shared-sweep-offer")
 	seedGramSession(t, ctx, ti, subject, sibling, "shared-sweep-b", 24*time.Hour)
-	enableOrgAutoRefreshFeature(t, ctx, ti, authCtx.ActiveOrganizationID, productfeatures.FeatureRemoteSessionAutoRefresh)
 
 	window := newSweepWindow()
 	q := repo.New(ti.conn)
@@ -585,7 +549,6 @@ func TestRefreshSweep_ForeignProjectSignInWithoutOfferNotEligible(t *testing.T) 
 	otherProject := createProject(t, ctx, ti.conn, "shared-sweep-xten-other")
 	foreign := createUserSessionIssuerInProject(t, ctx, ti.conn, otherProject, "shared-sweep-xten-usi-b")
 	seedGramSession(t, ctx, ti, subject, foreign, "shared-sweep-xten-b", 24*time.Hour)
-	enableOrgAutoRefreshFeature(t, ctx, ti, authCtx.ActiveOrganizationID, productfeatures.FeatureRemoteSessionAutoRefresh)
 
 	window := newSweepWindow()
 	rows, err := repo.New(ti.conn).ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
@@ -627,7 +590,6 @@ func TestRefreshSweep_NoLiveBoundIssuerSessionNotEligible(t *testing.T) {
 		ProjectID: conv.ToNullUUID(*authCtx.ProjectID),
 		UpdatedAt: conv.ToPGTimestamptz(time.Now().Add(-25 * time.Hour)),
 	}))
-	enableOrgAutoRefreshFeature(t, ctx, ti, authCtx.ActiveOrganizationID, productfeatures.FeatureRemoteSessionAutoRefresh)
 
 	window := newSweepWindow()
 	rows, err := repo.New(ti.conn).ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())

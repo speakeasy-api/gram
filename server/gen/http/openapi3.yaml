@@ -67702,89 +67702,6 @@ paths:
             tags:
                 - features
             x-speakeasy-name-override: set
-    /rpc/productFeatures.setRemoteSessionAutoRefreshPolicy:
-        post:
-            description: Set the organization policy for automatic remote-session refresh.
-            operationId: setRemoteSessionAutoRefreshPolicy
-            parameters:
-                - allowEmptyValue: true
-                  description: Session header
-                  in: header
-                  name: Gram-Session
-                  schema:
-                    description: Session header
-                    type: string
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/SetRemoteSessionAutoRefreshPolicyRequestBody'
-                required: true
-            responses:
-                "200":
-                    description: OK response.
-                "400":
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Error'
-                    description: 'bad_request: request is invalid'
-                "401":
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Error'
-                    description: 'unauthorized: unauthorized access'
-                "403":
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Error'
-                    description: 'forbidden: permission denied'
-                "404":
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Error'
-                    description: 'not_found: resource not found'
-                "409":
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Error'
-                    description: 'conflict: resource already exists'
-                "415":
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Error'
-                    description: 'unsupported_media: unsupported media type'
-                "422":
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Error'
-                    description: 'invalid: request contains one or more invalidation fields'
-                "500":
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Error'
-                    description: 'unexpected: an unexpected error occurred'
-                "502":
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Error'
-                    description: 'gateway_error: an unexpected error occurred'
-            security:
-                - session_header_Gram-Session: []
-            summary: setRemoteSessionAutoRefreshPolicy features
-            tags:
-                - features
-            x-speakeasy-name-override: setRemoteSessionAutoRefreshPolicy
-            x-speakeasy-react-hook:
-                name: SetRemoteSessionAutoRefreshPolicy
     /rpc/projects.create:
         post:
             description: Create a new project.
@@ -131805,10 +131722,10 @@ components:
                     description: Whether the organization can use the Speakeasy Platform MCP capability
                 remote_session_auto_refresh_enabled:
                     type: boolean
-                    description: Whether consent screens expose automatic remote-session refresh for the organization
+                    description: Deprecated compatibility field for already-open clients; always false. Automatic connection refresh is always on and has no setting.
                 remote_session_auto_refresh_enforced_enabled:
                     type: boolean
-                    description: 'Whether automatic remote-session refresh is enforced as the organization default: forced on for every user, shown locked on consent screens, and applied by the keepalive regardless of per-session preference'
+                    description: Deprecated compatibility field for already-open clients; always true. Automatic connection refresh is always on and has no setting.
                 scim_enabled:
                     type: boolean
                     description: Whether SCIM/directory sync setup is enabled for the organization
@@ -138871,8 +138788,6 @@ components:
                         - ai_platform_push_integrations
                         - platform_mcp
                         - customer_managed_encryption_keys
-                        - remote_session_auto_refresh
-                        - remote_session_auto_refresh_enforced
                         - session_portability
                         - network_ingress
                         - signals_intelligence
@@ -138999,8 +138914,6 @@ components:
                         - ai_platform_push_integrations
                         - platform_mcp
                         - customer_managed_encryption_keys
-                        - remote_session_auto_refresh
-                        - remote_session_auto_refresh_enforced
                         - session_portability
                         - network_ingress
                         - signals_intelligence
@@ -139043,22 +138956,6 @@ components:
                 - id
                 - updated_at
                 - published
-        SetRemoteSessionAutoRefreshPolicyRequestBody:
-            type: object
-            properties:
-                organization_id:
-                    type: string
-                    description: Organization whose automatic remote-session refresh policy to update.
-                policy:
-                    type: string
-                    description: Organization policy for automatic remote-session refresh
-                    enum:
-                        - disabled
-                        - user_controlled
-                        - enforced
-            required:
-                - organization_id
-                - policy
         SetResourceAudienceEntry:
             type: object
             properties:
@@ -149102,7 +148999,7 @@ components:
                     format: date-time
                 auto_refresh:
                     type: boolean
-                    description: Whether the subject opted this connection into automated keepalive.
+                    description: Deprecated compatibility field for already-open clients; always true. Automatic connection refresh is always on and has no setting.
                 has_refresh_token:
                     type: boolean
                     description: Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is insufficient because an upstream may issue a non-expiring refresh token.

@@ -363,7 +363,6 @@ func (s *Service) HandleConnectionRecovery(w http.ResponseWriter, r *http.Reques
 		ConsentURL:          "",
 		ConsentServer:       "",
 		Resource:            resource,
-		AutoRefresh:         nil,
 		Authority:           networkingress.Authority{Surface: "", BaseURL: "", OrganizationID: "", NetworkIngressID: uuid.Nil, NamespaceKind: "", CustomDomainID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}},
 		BrowserCookieID:     "",
 		BrowserHash:         "",

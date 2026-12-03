@@ -9,7 +9,6 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/features"
 	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
@@ -351,87 +350,12 @@ func TestFeature_RequiresPlatformAdmin(t *testing.T) {
 		productfeatures.FeatureAIPlatformPushIntegrations,
 		productfeatures.FeatureCustomerManagedEncryptionKeys,
 		productfeatures.FeatureSessionPortability,
-		productfeatures.FeatureRemoteSessionAutoRefresh,
-		productfeatures.FeatureRemoteSessionAutoRefreshEnforced,
 	}
 	for _, feature := range staffOnly {
 		require.Truef(t, feature.RequiresPlatformAdmin(), "feature %s must require platform admin", feature)
 	}
 
 	require.True(t, productfeatures.Feature("some_future_feature").RequiresPlatformAdmin(), "unknown features must fail closed")
-}
-
-func TestProductFeaturesService_SetRemoteSessionAutoRefreshPolicy(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestProductFeaturesService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-	require.NotNil(t, authCtx)
-
-	q := repo.New(ti.conn)
-	requirePolicy := func(visible, enforced bool) {
-		t.Helper()
-
-		visibleEnabled, err := q.IsFeatureEnabled(ctx, repo.IsFeatureEnabledParams{
-			OrganizationID: authCtx.ActiveOrganizationID,
-			FeatureName:    string(productfeatures.FeatureRemoteSessionAutoRefresh),
-		})
-		require.NoError(t, err)
-		require.Equal(t, visible, visibleEnabled)
-
-		enforcedEnabled, err := q.IsFeatureEnabled(ctx, repo.IsFeatureEnabledParams{
-			OrganizationID: authCtx.ActiveOrganizationID,
-			FeatureName:    string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced),
-		})
-		require.NoError(t, err)
-		require.Equal(t, enforced, enforcedEnabled)
-	}
-
-	err := ti.service.SetRemoteSessionAutoRefreshPolicy(ctx, &gen.SetRemoteSessionAutoRefreshPolicyPayload{
-		OrganizationID: requestedOrganizationID(ctx),
-		Policy:         "user_controlled",
-		SessionToken:   nil,
-	})
-	require.NoError(t, err)
-	requirePolicy(true, false)
-
-	err = ti.service.SetRemoteSessionAutoRefreshPolicy(ctx, &gen.SetRemoteSessionAutoRefreshPolicyPayload{
-		OrganizationID: requestedOrganizationID(ctx),
-		Policy:         "enforced",
-		SessionToken:   nil,
-	})
-	require.NoError(t, err)
-	requirePolicy(false, true)
-
-	err = ti.service.SetRemoteSessionAutoRefreshPolicy(ctx, &gen.SetRemoteSessionAutoRefreshPolicyPayload{
-		OrganizationID: requestedOrganizationID(ctx),
-		Policy:         "disabled",
-		SessionToken:   nil,
-	})
-	require.NoError(t, err)
-	requirePolicy(false, false)
-}
-
-func TestProductFeaturesService_SetRemoteSessionAutoRefreshPolicyRequiresOrgAdmin(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestProductFeaturesService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-	require.NotNil(t, authCtx)
-	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeOrgRead, authCtx.ActiveOrganizationID))
-
-	err := ti.service.SetRemoteSessionAutoRefreshPolicy(ctx, &gen.SetRemoteSessionAutoRefreshPolicyPayload{
-		OrganizationID: requestedOrganizationID(ctx),
-		Policy:         "enforced",
-		SessionToken:   nil,
-	})
-	require.Error(t, err)
-
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
 }
 
 func TestProductFeaturesClient_IsFeatureEnabled(t *testing.T) {
@@ -635,7 +559,7 @@ func TestProductFeaturesClient_SkillsAlwaysEnabled(t *testing.T) {
 
 func TestProductFeaturesService_RejectsRetiredRolloutFlags(t *testing.T) {
 	t.Parallel()
-	for _, feature := range []string{"automatic-role-distribution", "provider_setup"} {
+	for _, feature := range []string{"automatic-role-distribution", "provider_setup", "remote_session_auto_refresh", "remote_session_auto_refresh_enforced"} {
 		for _, staff := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/staff=%v", feature, staff), func(t *testing.T) {
 				t.Parallel()
@@ -659,7 +583,7 @@ func TestProductFeaturesService_RejectsRetiredRolloutFlags(t *testing.T) {
 func TestMutatorRejectsRetiredRolloutFlags(t *testing.T) {
 	t.Parallel()
 	mutator := productfeatures.NewMutator(nil, nil)
-	for _, feature := range []string{"automatic-role-distribution", "provider_setup"} {
+	for _, feature := range []string{"automatic-role-distribution", "provider_setup", "remote_session_auto_refresh", "remote_session_auto_refresh_enforced"} {
 		for _, enabled := range []bool{false, true} {
 			changed, err := mutator.ApplyFeatureChangeTx(t.Context(), nil, "org_retired_flag", productfeatures.Feature(feature), enabled, productfeatures.MutationActor{})
 			require.False(t, changed)

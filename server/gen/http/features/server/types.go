@@ -26,15 +26,6 @@ type SetProductFeatureRequestBody struct {
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty" xml:"enabled,omitempty"`
 }
 
-// SetRemoteSessionAutoRefreshPolicyRequestBody is the type of the "features"
-// service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP request body.
-type SetRemoteSessionAutoRefreshPolicyRequestBody struct {
-	// Organization whose automatic remote-session refresh policy to update.
-	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
-	// Organization policy for automatic remote-session refresh
-	Policy *string `form:"policy,omitempty" json:"policy,omitempty" xml:"policy,omitempty"`
-}
-
 // GetProductFeaturesResponseBody is the type of the "features" service
 // "getProductFeatures" endpoint HTTP response body.
 type GetProductFeaturesResponseBody struct {
@@ -71,12 +62,11 @@ type GetProductFeaturesResponseBody struct {
 	// Whether the organization can manage the external credentials and cloud KMS
 	// keys backing customer-managed encryption
 	CustomerManagedEncryptionKeysEnabled bool `form:"customer_managed_encryption_keys_enabled" json:"customer_managed_encryption_keys_enabled" xml:"customer_managed_encryption_keys_enabled"`
-	// Whether consent screens expose automatic remote-session refresh for the
-	// organization
+	// Deprecated compatibility field for already-open clients; always false.
+	// Automatic connection refresh is always on and has no setting.
 	RemoteSessionAutoRefreshEnabled bool `form:"remote_session_auto_refresh_enabled" json:"remote_session_auto_refresh_enabled" xml:"remote_session_auto_refresh_enabled"`
-	// Whether automatic remote-session refresh is enforced as the organization
-	// default: forced on for every user, shown locked on consent screens, and
-	// applied by the keepalive regardless of per-session preference
+	// Deprecated compatibility field for already-open clients; always true.
+	// Automatic connection refresh is always on and has no setting.
 	RemoteSessionAutoRefreshEnforcedEnabled bool `form:"remote_session_auto_refresh_enforced_enabled" json:"remote_session_auto_refresh_enforced_enabled" xml:"remote_session_auto_refresh_enforced_enabled"`
 	// Whether agent session portability is enabled for the organization: session
 	// sharing links, move reporting with lineage, and picker title enrichment via
@@ -483,196 +473,6 @@ type SetProductFeatureGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
-// SetRemoteSessionAutoRefreshPolicyUnauthorizedResponseBody is the type of the
-// "features" service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP
-// response body for the "unauthorized" error.
-type SetRemoteSessionAutoRefreshPolicyUnauthorizedResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// SetRemoteSessionAutoRefreshPolicyForbiddenResponseBody is the type of the
-// "features" service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP
-// response body for the "forbidden" error.
-type SetRemoteSessionAutoRefreshPolicyForbiddenResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// SetRemoteSessionAutoRefreshPolicyBadRequestResponseBody is the type of the
-// "features" service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP
-// response body for the "bad_request" error.
-type SetRemoteSessionAutoRefreshPolicyBadRequestResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// SetRemoteSessionAutoRefreshPolicyNotFoundResponseBody is the type of the
-// "features" service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP
-// response body for the "not_found" error.
-type SetRemoteSessionAutoRefreshPolicyNotFoundResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// SetRemoteSessionAutoRefreshPolicyConflictResponseBody is the type of the
-// "features" service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP
-// response body for the "conflict" error.
-type SetRemoteSessionAutoRefreshPolicyConflictResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// SetRemoteSessionAutoRefreshPolicyUnsupportedMediaResponseBody is the type of
-// the "features" service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP
-// response body for the "unsupported_media" error.
-type SetRemoteSessionAutoRefreshPolicyUnsupportedMediaResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// SetRemoteSessionAutoRefreshPolicyInvalidResponseBody is the type of the
-// "features" service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP
-// response body for the "invalid" error.
-type SetRemoteSessionAutoRefreshPolicyInvalidResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// SetRemoteSessionAutoRefreshPolicyInvariantViolationResponseBody is the type
-// of the "features" service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP
-// response body for the "invariant_violation" error.
-type SetRemoteSessionAutoRefreshPolicyInvariantViolationResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// SetRemoteSessionAutoRefreshPolicyUnexpectedResponseBody is the type of the
-// "features" service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP
-// response body for the "unexpected" error.
-type SetRemoteSessionAutoRefreshPolicyUnexpectedResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// SetRemoteSessionAutoRefreshPolicyGatewayErrorResponseBody is the type of the
-// "features" service "setRemoteSessionAutoRefreshPolicy" endpoint HTTP
-// response body for the "gateway_error" error.
-type SetRemoteSessionAutoRefreshPolicyGatewayErrorResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
 // NewGetProductFeaturesResponseBody builds the HTTP response body from the
 // result of the "getProductFeatures" endpoint of the "features" service.
 func NewGetProductFeaturesResponseBody(res *featuresviews.ProductFeaturesView) *GetProductFeaturesResponseBody {
@@ -999,156 +799,6 @@ func NewSetProductFeatureGatewayErrorResponseBody(res *goa.ServiceError) *SetPro
 	return body
 }
 
-// NewSetRemoteSessionAutoRefreshPolicyUnauthorizedResponseBody builds the HTTP
-// response body from the result of the "setRemoteSessionAutoRefreshPolicy"
-// endpoint of the "features" service.
-func NewSetRemoteSessionAutoRefreshPolicyUnauthorizedResponseBody(res *goa.ServiceError) *SetRemoteSessionAutoRefreshPolicyUnauthorizedResponseBody {
-	body := &SetRemoteSessionAutoRefreshPolicyUnauthorizedResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewSetRemoteSessionAutoRefreshPolicyForbiddenResponseBody builds the HTTP
-// response body from the result of the "setRemoteSessionAutoRefreshPolicy"
-// endpoint of the "features" service.
-func NewSetRemoteSessionAutoRefreshPolicyForbiddenResponseBody(res *goa.ServiceError) *SetRemoteSessionAutoRefreshPolicyForbiddenResponseBody {
-	body := &SetRemoteSessionAutoRefreshPolicyForbiddenResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewSetRemoteSessionAutoRefreshPolicyBadRequestResponseBody builds the HTTP
-// response body from the result of the "setRemoteSessionAutoRefreshPolicy"
-// endpoint of the "features" service.
-func NewSetRemoteSessionAutoRefreshPolicyBadRequestResponseBody(res *goa.ServiceError) *SetRemoteSessionAutoRefreshPolicyBadRequestResponseBody {
-	body := &SetRemoteSessionAutoRefreshPolicyBadRequestResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewSetRemoteSessionAutoRefreshPolicyNotFoundResponseBody builds the HTTP
-// response body from the result of the "setRemoteSessionAutoRefreshPolicy"
-// endpoint of the "features" service.
-func NewSetRemoteSessionAutoRefreshPolicyNotFoundResponseBody(res *goa.ServiceError) *SetRemoteSessionAutoRefreshPolicyNotFoundResponseBody {
-	body := &SetRemoteSessionAutoRefreshPolicyNotFoundResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewSetRemoteSessionAutoRefreshPolicyConflictResponseBody builds the HTTP
-// response body from the result of the "setRemoteSessionAutoRefreshPolicy"
-// endpoint of the "features" service.
-func NewSetRemoteSessionAutoRefreshPolicyConflictResponseBody(res *goa.ServiceError) *SetRemoteSessionAutoRefreshPolicyConflictResponseBody {
-	body := &SetRemoteSessionAutoRefreshPolicyConflictResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewSetRemoteSessionAutoRefreshPolicyUnsupportedMediaResponseBody builds the
-// HTTP response body from the result of the
-// "setRemoteSessionAutoRefreshPolicy" endpoint of the "features" service.
-func NewSetRemoteSessionAutoRefreshPolicyUnsupportedMediaResponseBody(res *goa.ServiceError) *SetRemoteSessionAutoRefreshPolicyUnsupportedMediaResponseBody {
-	body := &SetRemoteSessionAutoRefreshPolicyUnsupportedMediaResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewSetRemoteSessionAutoRefreshPolicyInvalidResponseBody builds the HTTP
-// response body from the result of the "setRemoteSessionAutoRefreshPolicy"
-// endpoint of the "features" service.
-func NewSetRemoteSessionAutoRefreshPolicyInvalidResponseBody(res *goa.ServiceError) *SetRemoteSessionAutoRefreshPolicyInvalidResponseBody {
-	body := &SetRemoteSessionAutoRefreshPolicyInvalidResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewSetRemoteSessionAutoRefreshPolicyInvariantViolationResponseBody builds
-// the HTTP response body from the result of the
-// "setRemoteSessionAutoRefreshPolicy" endpoint of the "features" service.
-func NewSetRemoteSessionAutoRefreshPolicyInvariantViolationResponseBody(res *goa.ServiceError) *SetRemoteSessionAutoRefreshPolicyInvariantViolationResponseBody {
-	body := &SetRemoteSessionAutoRefreshPolicyInvariantViolationResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewSetRemoteSessionAutoRefreshPolicyUnexpectedResponseBody builds the HTTP
-// response body from the result of the "setRemoteSessionAutoRefreshPolicy"
-// endpoint of the "features" service.
-func NewSetRemoteSessionAutoRefreshPolicyUnexpectedResponseBody(res *goa.ServiceError) *SetRemoteSessionAutoRefreshPolicyUnexpectedResponseBody {
-	body := &SetRemoteSessionAutoRefreshPolicyUnexpectedResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewSetRemoteSessionAutoRefreshPolicyGatewayErrorResponseBody builds the HTTP
-// response body from the result of the "setRemoteSessionAutoRefreshPolicy"
-// endpoint of the "features" service.
-func NewSetRemoteSessionAutoRefreshPolicyGatewayErrorResponseBody(res *goa.ServiceError) *SetRemoteSessionAutoRefreshPolicyGatewayErrorResponseBody {
-	body := &SetRemoteSessionAutoRefreshPolicyGatewayErrorResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
 // NewGetProductFeaturesPayload builds a features service getProductFeatures
 // endpoint payload.
 func NewGetProductFeaturesPayload(organizationID string, sessionToken *string) *features.GetProductFeaturesPayload {
@@ -1172,18 +822,6 @@ func NewSetProductFeaturePayload(body *SetProductFeatureRequestBody, sessionToke
 	return v
 }
 
-// NewSetRemoteSessionAutoRefreshPolicyPayload builds a features service
-// setRemoteSessionAutoRefreshPolicy endpoint payload.
-func NewSetRemoteSessionAutoRefreshPolicyPayload(body *SetRemoteSessionAutoRefreshPolicyRequestBody, sessionToken *string) *features.SetRemoteSessionAutoRefreshPolicyPayload {
-	v := &features.SetRemoteSessionAutoRefreshPolicyPayload{
-		OrganizationID: *body.OrganizationID,
-		Policy:         *body.Policy,
-	}
-	v.SessionToken = sessionToken
-
-	return v
-}
-
 // ValidateSetProductFeatureRequestBody runs the validations defined on
 // SetProductFeatureRequestBody
 func ValidateSetProductFeatureRequestBody(body *SetProductFeatureRequestBody) (err error) {
@@ -1197,30 +835,13 @@ func ValidateSetProductFeatureRequestBody(body *SetProductFeatureRequestBody) (e
 		err = goa.MergeErrors(err, goa.MissingFieldError("enabled", "body"))
 	}
 	if body.FeatureName != nil {
-		if !(*body.FeatureName == "logs" || *body.FeatureName == "tool_io_logs" || *body.FeatureName == "session_capture" || *body.FeatureName == "authz_challenge_logging" || *body.FeatureName == "sso" || *body.FeatureName == "scim" || *body.FeatureName == "hooks_browser_login" || *body.FeatureName == "hooks_fail_open" || *body.FeatureName == "skills" || *body.FeatureName == "skill_capture_metadata_only" || *body.FeatureName == "ai_platform_push_integrations" || *body.FeatureName == "platform_mcp" || *body.FeatureName == "customer_managed_encryption_keys" || *body.FeatureName == "remote_session_auto_refresh" || *body.FeatureName == "remote_session_auto_refresh_enforced" || *body.FeatureName == "session_portability" || *body.FeatureName == "network_ingress" || *body.FeatureName == "signals_intelligence" || *body.FeatureName == "organization_gateway_disabled" || *body.FeatureName == "code_mode") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.feature_name", *body.FeatureName, []any{"logs", "tool_io_logs", "session_capture", "authz_challenge_logging", "sso", "scim", "hooks_browser_login", "hooks_fail_open", "skills", "skill_capture_metadata_only", "ai_platform_push_integrations", "platform_mcp", "customer_managed_encryption_keys", "remote_session_auto_refresh", "remote_session_auto_refresh_enforced", "session_portability", "network_ingress", "signals_intelligence", "organization_gateway_disabled", "code_mode"}))
+		if !(*body.FeatureName == "logs" || *body.FeatureName == "tool_io_logs" || *body.FeatureName == "session_capture" || *body.FeatureName == "authz_challenge_logging" || *body.FeatureName == "sso" || *body.FeatureName == "scim" || *body.FeatureName == "hooks_browser_login" || *body.FeatureName == "hooks_fail_open" || *body.FeatureName == "skills" || *body.FeatureName == "skill_capture_metadata_only" || *body.FeatureName == "ai_platform_push_integrations" || *body.FeatureName == "platform_mcp" || *body.FeatureName == "customer_managed_encryption_keys" || *body.FeatureName == "session_portability" || *body.FeatureName == "network_ingress" || *body.FeatureName == "signals_intelligence" || *body.FeatureName == "organization_gateway_disabled" || *body.FeatureName == "code_mode") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.feature_name", *body.FeatureName, []any{"logs", "tool_io_logs", "session_capture", "authz_challenge_logging", "sso", "scim", "hooks_browser_login", "hooks_fail_open", "skills", "skill_capture_metadata_only", "ai_platform_push_integrations", "platform_mcp", "customer_managed_encryption_keys", "session_portability", "network_ingress", "signals_intelligence", "organization_gateway_disabled", "code_mode"}))
 		}
 	}
 	if body.FeatureName != nil {
 		if utf8.RuneCountInString(*body.FeatureName) > 60 {
 			err = goa.MergeErrors(err, goa.InvalidLengthError("body.feature_name", *body.FeatureName, utf8.RuneCountInString(*body.FeatureName), 60, false))
-		}
-	}
-	return
-}
-
-// ValidateSetRemoteSessionAutoRefreshPolicyRequestBody runs the validations
-// defined on SetRemoteSessionAutoRefreshPolicyRequestBody
-func ValidateSetRemoteSessionAutoRefreshPolicyRequestBody(body *SetRemoteSessionAutoRefreshPolicyRequestBody) (err error) {
-	if body.OrganizationID == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
-	}
-	if body.Policy == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("policy", "body"))
-	}
-	if body.Policy != nil {
-		if !(*body.Policy == "disabled" || *body.Policy == "user_controlled" || *body.Policy == "enforced") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.policy", *body.Policy, []any{"disabled", "user_controlled", "enforced"}))
 		}
 	}
 	return

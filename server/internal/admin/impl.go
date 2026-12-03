@@ -379,9 +379,9 @@ func productFeaturesResult(snapshot productfeatures.ProductFeaturesSnapshot) *ge
 		HooksBrowserLoginEnabled: snapshot.HooksBrowserLoginEnabled, HooksFailOpenEnabled: snapshot.HooksFailOpenEnabled,
 		CustomModelKeysEnabled: false, SkillsEnabled: snapshot.SkillsEnabled, SkillCaptureMetadataOnly: snapshot.SkillCaptureMetadataOnly,
 		AiPlatformPushIntegrationsEnabled: snapshot.AiPlatformPushIntegrationsEnabled, PlatformMcpEnabled: snapshot.PlatformMcpEnabled,
-		CustomerManagedEncryptionKeysEnabled: snapshot.CustomerManagedEncryptionKeysEnabled, RemoteSessionAutoRefreshEnabled: snapshot.RemoteSessionAutoRefreshEnabled,
-		RemoteSessionAutoRefreshEnforcedEnabled: snapshot.RemoteSessionAutoRefreshEnforcedEnabled,
-		NetworkIngressEnabled:                   snapshot.NetworkIngressEnabled, SessionPortabilityEnabled: snapshot.SessionPortabilityEnabled,
+		CustomerManagedEncryptionKeysEnabled: snapshot.CustomerManagedEncryptionKeysEnabled,
+		RemoteSessionAutoRefreshEnabled:      false, RemoteSessionAutoRefreshEnforcedEnabled: true,
+		NetworkIngressEnabled: snapshot.NetworkIngressEnabled, SessionPortabilityEnabled: snapshot.SessionPortabilityEnabled,
 		SignalsIntelligenceEnabled: snapshot.SignalsIntelligenceEnabled, OrganizationGatewayDisabled: snapshot.OrganizationGatewayDisabled,
 		CodeModeEnabled: snapshot.CodeModeEnabled, DeviceAgent: snapshot.DeviceAgent,
 		// Deployment-wide settings, not part of an organization's features.
@@ -423,12 +423,7 @@ func (s *Service) SetOrganizationFeature(ctx context.Context, payload *gen.SetOr
 	mutator := productfeatures.NewMutator(s.productFeatures, s.audit)
 	feature := productfeatures.Feature(payload.FeatureName)
 	mutationActor := productfeatures.MutationActor{Principal: actor, DisplayName: displayName, Slug: nil}
-	if feature == productfeatures.FeatureRemoteSessionAutoRefresh {
-		err = mutator.SetRemoteSessionAutoRefreshEnabled(ctx, organizationID, payload.Enabled, mutationActor)
-	} else {
-		err = mutator.SetFeature(ctx, organizationID, feature, payload.Enabled, mutationActor)
-	}
-	if err != nil {
+	if err := mutator.SetFeature(ctx, organizationID, feature, payload.Enabled, mutationActor); err != nil {
 		return nil, fmt.Errorf("set organization feature: %w", err)
 	}
 	return productFeaturesResult(s.productFeatures.Snapshot(ctx, organizationID)), nil

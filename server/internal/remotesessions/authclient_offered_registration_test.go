@@ -312,10 +312,6 @@ func TestAuthClientRemoteSessionActions_StayInTheTenant(t *testing.T) {
 		require.NoError(t, err, why)
 		require.Zero(t, n, why)
 
-		n, err = mgr.SetAuthClientRemoteSessionAutoRefresh(ctx, subject, projectID, fx.organizationID, fx.clientID, true)
-		require.NoError(t, err, why)
-		require.Zero(t, n, why)
-
 		_, err = mgr.RefreshAuthClientRemoteSession(ctx, remotesessions.RefreshAttribution{}, subject, projectID, fx.organizationID, fx.clientID)
 		require.ErrorIs(t, err, remotesessions.ErrRemoteSessionNotRefreshable, why)
 	}
@@ -325,12 +321,11 @@ func TestAuthClientRemoteSessionActions_StayInTheTenant(t *testing.T) {
 	_, err := mgr.DisconnectAuthClientRemoteSession(ctx, fx.subject, uuid.Nil, fx.organizationID, fx.clientID)
 	require.ErrorIs(t, err, remotesessions.ErrInvalidAuthorizationRequest, "a request naming no project is refused rather than matching nothing")
 
-	session, err := repo.New(ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: fx.subject, RemoteSessionClientID: fx.clientID})
+	_, err = repo.New(ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: fx.subject, RemoteSessionClientID: fx.clientID})
 	require.NoError(t, err, "the grant is untouched")
-	require.False(t, session.AutoRefresh)
 }
 
-// A manual refresh and the auto-refresh choice reach a registration a server
+// A manual refresh reaches a registration a server
 // offers through the offer alone.
 func TestRefreshAuthClientRemoteSession_RefreshesWithoutASignInLink(t *testing.T) {
 	t.Parallel()
@@ -357,13 +352,6 @@ func TestRefreshAuthClientRemoteSession_RefreshesWithoutASignInLink(t *testing.T
 	plain, err := testenv.NewEncryptionClient(t).Decrypt(stored.AccessTokenEncrypted.String)
 	require.NoError(t, err)
 	require.Equal(t, "offered-refreshed-access", plain, "the rotated token is persisted on the grant")
-
-	n, err := mgr.SetAuthClientRemoteSessionAutoRefresh(ctx, subject, projectID, organizationID, registration, true)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), n)
-	statuses, err := mgr.AuthClientRemoteSessionStatuses(ctx, subject, projectID, organizationID, []uuid.UUID{registration})
-	require.NoError(t, err)
-	require.True(t, statuses[registration].AutoRefresh)
 }
 
 // A registration whose provider has been retired is out of the tenant's reach,
@@ -380,13 +368,8 @@ func TestAuthClientRemoteSessionActions_RefuseARetiredIssuer(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, n)
 
-	n, err = mgr.SetAuthClientRemoteSessionAutoRefresh(ctx, fx.subject, fx.projectID, fx.organizationID, fx.clientID, true)
-	require.NoError(t, err)
-	require.Zero(t, n)
-
-	session, err := repo.New(ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: fx.subject, RemoteSessionClientID: fx.clientID})
+	_, err = repo.New(ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: fx.subject, RemoteSessionClientID: fx.clientID})
 	require.NoError(t, err, "the grant is untouched")
-	require.False(t, session.AutoRefresh)
 }
 
 // Inventory always uses typed offers and never follows foreign sign-in links.

@@ -24,7 +24,7 @@ func (s *Service) consentDirectPreviewAuth(ctx context.Context, endpoint *Resolv
 		// let token resolution report why this credential cannot preview.
 		selected = id
 	} else {
-		cards, err := s.buildRemoteSessionCards(ctx, endpoint, state, s.resolveAutoRefreshPolicy(ctx, endpoint.OrganizationID))
+		cards, err := s.buildRemoteSessionCards(ctx, endpoint, state)
 		if err != nil {
 			return nil, fmt.Errorf("build consent connection cards: %w", err)
 		}

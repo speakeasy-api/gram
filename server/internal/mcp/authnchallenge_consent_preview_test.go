@@ -52,14 +52,11 @@ func TestConsentPagePreview(t *testing.T) {
 	}
 
 	connectedCard := remoteSessionCard{
-		ClientID:           "client-datadog",
-		IssuerSlug:         "datadog",
-		IssuerDisplay:      "mcp.datadoghq.com",
-		Connected:          true,
-		CanRefresh:         true,
-		RefreshExpiresAt:   "2026-09-05T18:00:00Z",
-		RefreshExpiresIn:   "31 days",
-		AutoRefreshChecked: true,
+		ClientID:      "client-datadog",
+		IssuerSlug:    "datadog",
+		IssuerDisplay: "mcp.datadoghq.com",
+		Connected:     true,
+		CanRefresh:    true,
 	}
 	expiredCard := remoteSessionCard{
 		ClientID:      "client-jira",
@@ -75,13 +72,12 @@ func TestConsentPagePreview(t *testing.T) {
 
 	chainedCard := func(check, message string) remoteSessionCard {
 		return remoteSessionCard{
-			ClientID:           "client-supabase",
-			IssuerSlug:         "supabase",
-			IssuerDisplay:      "Supabase",
-			Chained:            true,
-			ChainCheck:         check,
-			ChainMessage:       message,
-			AutoRefreshChecked: true,
+			ClientID:      "client-supabase",
+			IssuerSlug:    "supabase",
+			IssuerDisplay: "Supabase",
+			Chained:       true,
+			ChainCheck:    check,
+			ChainMessage:  message,
 		}
 	}
 
@@ -98,9 +94,6 @@ func TestConsentPagePreview(t *testing.T) {
 				d.ConnectedCardCount++
 			}
 		}
-		d.AutoRefreshPolicy = autoRefreshUserControlled
-		d.AutoRefreshOn = true
-		d.AutoRefreshHasSessions = true
 		return d
 	}
 
@@ -151,17 +144,6 @@ func TestConsentPagePreview(t *testing.T) {
 			d := withIsland(withCards(base, connectedCard))
 			d.ClientIDOrigin = "claude.ai"
 			d.LoopbackRedirectWarning = true
-			return d
-		}()},
-		{"auto-refresh-enforced", func() consentTemplateData {
-			d := withCards(base, connectedCard)
-			d.AutoRefreshPolicy = autoRefreshEnforced
-			return d
-		}()},
-		{"auto-refresh-disabled", func() consentTemplateData {
-			d := withCards(base, connectedCard)
-			d.AutoRefreshPolicy = autoRefreshDisabled
-			d.AutoRefreshOn = false
 			return d
 		}()},
 		{"first-party-incomplete", func() consentTemplateData {

@@ -15,15 +15,12 @@ import (
 )
 
 // writableFeatures is the reviewed allowlist for this write, mapped to the
-// side effects returned with each change. Remote-session auto-refresh uses
-// the policy setter only while enforcement is off, so its companion flag is
-// never changed. Additional features require their own side-effect review
+// side effects returned with each change. Additional features require their own side-effect review
 // before joining this list.
 var writableFeatures = map[productfeatures.Feature]string{ //nolint:exhaustive // Only reviewed features are writable.
-	productfeatures.FeatureSSO:                      "Enables or disables creation of WorkOS SSO setup portal links. Does not create or remove SSO connections, change existing SSO login behaviour, or change the WorkOS-managed SSO connection status. Does not return portal links or change account type, billing or trials. Updates the feature cache and records a tenant audit event when state changes.",
-	productfeatures.FeatureSCIM:                     "Enables or disables creation of WorkOS directory-sync setup portal links. Does not create or remove directories, stop existing directory sync, or change directory-managed membership, roles or the WorkOS-managed SCIM connection status. Does not return portal links or change account type, billing or trials. Updates the feature cache and records a tenant audit event when state changes.",
-	productfeatures.FeatureLogs:                     "Updates the organisation's logs entitlement and its feature cache; records a tenant audit event when state changes.",
-	productfeatures.FeatureRemoteSessionAutoRefresh: "Shows or hides the Auto refresh opt-in on consent screens and allows or stops automatic refresh of eligible sessions whose stored preference is on. Stored per-session choices are unchanged. Requires enforced refresh to remain off; enforcement is not changed. Updates feature caches and records a tenant audit event when state changes.",
+	productfeatures.FeatureSSO:  "Enables or disables creation of WorkOS SSO setup portal links. Does not create or remove SSO connections, change existing SSO login behaviour, or change the WorkOS-managed SSO connection status. Does not return portal links or change account type, billing or trials. Updates the feature cache and records a tenant audit event when state changes.",
+	productfeatures.FeatureSCIM: "Enables or disables creation of WorkOS directory-sync setup portal links. Does not create or remove directories, stop existing directory sync, or change directory-managed membership, roles or the WorkOS-managed SCIM connection status. Does not return portal links or change account type, billing or trials. Updates the feature cache and records a tenant audit event when state changes.",
+	productfeatures.FeatureLogs: "Updates the organisation's logs entitlement and its feature cache; records a tenant audit event when state changes.",
 }
 
 func writableFeature(name string) (productfeatures.Feature, bool) {
@@ -35,7 +32,7 @@ func writableFeature(name string) (productfeatures.Feature, bool) {
 // FeatureInput is one exact feature change.
 type FeatureInput struct {
 	OrganizationID string `json:"organization_id" jsonschema:"Exact canonical organization ID from find_organizations, not a slug"`
-	Feature        string `json:"feature" jsonschema:"Feature to change: logs, remote_session_auto_refresh, sso, or scim; sso/scim change setup portal entitlements only, not existing connections; remote_session_auto_refresh requires enforced refresh to be off"`
+	Feature        string `json:"feature" jsonschema:"Feature to change: logs, sso, or scim; sso/scim change setup portal entitlements only, not existing connections"`
 	Enabled        bool   `json:"enabled" jsonschema:"Desired enabled state"`
 }
 
@@ -44,8 +41,6 @@ type featureState struct {
 	Name           string
 	Slug           string
 	Enabled        bool
-	// AutoRefreshEnforced is the companion policy, read only for auto-refresh.
-	AutoRefreshEnforced *bool
 }
 
 type featureReceipt struct {
@@ -81,15 +76,7 @@ func (f *featureWriter) readState(ctx context.Context, tx pgx.Tx, organizationID
 	if err != nil {
 		return featureState{}, fmt.Errorf("read feature state: %w", err)
 	}
-	state := featureState{OrganizationID: id, Name: org.Name, Slug: org.Slug, Enabled: enabled, AutoRefreshEnforced: nil}
-	if feature == productfeatures.FeatureRemoteSessionAutoRefresh {
-		enforced, err := featurerepo.New(tx).IsFeatureEnabled(ctx, featurerepo.IsFeatureEnabledParams{OrganizationID: organizationID, FeatureName: string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced)})
-		if err != nil {
-			return featureState{}, fmt.Errorf("read remote session refresh enforcement: %w", err)
-		}
-		state.AutoRefreshEnforced = new(enforced)
-	}
-	return state, nil
+	return featureState{OrganizationID: id, Name: org.Name, Slug: org.Slug, Enabled: enabled}, nil
 }
 
 // apply makes the change under the feature cache locks, which also cover the
@@ -101,7 +88,7 @@ func (f *featureWriter) apply(ctx context.Context, input FeatureInput) (featureR
 	}
 	feature, ok := writableFeature(input.Feature)
 	if !ok {
-		return featureReceipt{}, errors.New("only logs, remote_session_auto_refresh, sso, and scim are available for this write")
+		return featureReceipt{}, errors.New("only logs, sso, and scim are available for this write")
 	}
 	if err := checkWriteTarget(input.OrganizationID); err != nil {
 		return featureReceipt{}, err
@@ -115,9 +102,6 @@ func (f *featureWriter) apply(ctx context.Context, input FeatureInput) (featureR
 		state, err := f.readState(ctx, tx, input.OrganizationID, feature)
 		if err != nil {
 			return featureReceipt{}, err
-		}
-		if state.AutoRefreshEnforced != nil && *state.AutoRefreshEnforced {
-			return featureReceipt{}, errors.New("remote session auto-refresh is enforced; this tool cannot change enforcement")
 		}
 		ctx, principal, name := staffMutation(ctx, authority)
 		actor := productfeatures.MutationActor{Principal: principal, DisplayName: name}
@@ -135,5 +119,5 @@ func (f *featureWriter) apply(ctx context.Context, input FeatureInput) (featureR
 }
 
 func (f *featureWriter) register(server *mcp.Server) {
-	addWriteTool(server, &mcp.Tool{Name: string(OperationSetOrganizationFeature), Title: "Set Organization Feature", Description: "Make an exact, single-organization change to logs, remote_session_auto_refresh, sso, or scim. SSO and SCIM changes affect setup portal entitlements only, not existing identity-provider connections, login, directory sync, membership or roles; no portal links are returned. Remote-session auto-refresh changes require enforcement to be off and leave stored per-session choices unchanged; they cannot change enforcement. No other features are supported."}, f.apply)
+	addWriteTool(server, &mcp.Tool{Name: string(OperationSetOrganizationFeature), Title: "Set Organization Feature", Description: "Make an exact, single-organization change to logs, sso, or scim. SSO and SCIM changes affect setup portal entitlements only, not existing identity-provider connections, login, directory sync, membership or roles; no portal links are returned. No other features are supported."}, f.apply)
 }

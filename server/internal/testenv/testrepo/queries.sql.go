@@ -1569,18 +1569,6 @@ func (q *Queries) DirectoryReviewAttributeOptedOutFixture(ctx context.Context, a
 	return exists, err
 }
 
-const disableAttachmentRefreshFeatureFixture = `-- name: DisableAttachmentRefreshFeatureFixture :execrows
-UPDATE organization_features SET deleted_at = now() WHERE organization_id = $1 AND feature_name = 'remote_session_auto_refresh'
-`
-
-func (q *Queries) DisableAttachmentRefreshFeatureFixture(ctx context.Context, organizationID string) (int64, error) {
-	result, err := q.db.Exec(ctx, disableAttachmentRefreshFeatureFixture, organizationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const disableAttachmentSourceRefreshFixture = `-- name: DisableAttachmentSourceRefreshFixture :execrows
 UPDATE remote_sessions SET auto_refresh = false WHERE id = $1
 `

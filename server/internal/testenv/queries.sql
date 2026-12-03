@@ -1338,9 +1338,6 @@ UPDATE projects SET deleted_at = now() WHERE id = $1;
 -- name: DisableAttachmentSourceRefreshFixture :execrows
 UPDATE remote_sessions SET auto_refresh = false WHERE id = $1;
 
--- name: DisableAttachmentRefreshFeatureFixture :execrows
-UPDATE organization_features SET deleted_at = now() WHERE organization_id = $1 AND feature_name = 'remote_session_auto_refresh';
-
 -- name: SetAttachmentSourceIdentityFixture :execrows
 UPDATE remote_sessions SET upstream_email = $2, upstream_display_name = $3, identity_source = $4
  WHERE id = $1 AND user_session_issuer_id = $5;

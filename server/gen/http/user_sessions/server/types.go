@@ -908,7 +908,8 @@ type UserSessionUpstreamResponseBody struct {
 	// Whether a refresh grant is held. Gates 'refresh now'; refresh_expires_at is
 	// insufficient because an upstream may issue a non-expiring refresh token.
 	HasRefreshToken bool `form:"has_refresh_token" json:"has_refresh_token" xml:"has_refresh_token"`
-	// Whether the subject opted this connection into automated keepalive.
+	// Deprecated compatibility field for already-open clients; always true.
+	// Automatic connection refresh is always on and has no setting.
 	AutoRefresh bool `form:"auto_refresh" json:"auto_refresh" xml:"auto_refresh"`
 	// When this upstream token was last spent on a proxied call. Same five-minute
 	// resolution as the inbound leg, so the two are directly comparable.

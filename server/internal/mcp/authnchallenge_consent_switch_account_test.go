@@ -859,7 +859,7 @@ func TestSessionForSignIn_ScopedToPersonAndOrganization(t *testing.T) {
 }
 
 // unknownConsentAction is the refusal main gives an action it doesn't know, switch_account included.
-const unknownConsentAction = `action must be "connect", "refresh", "validate", "disconnect", "set_auto_refresh", "retry_delegation", or "identity_chaining_check"`
+const unknownConsentAction = `action must be "connect", "refresh", "validate", "disconnect", "retry_delegation", or "identity_chaining_check"`
 
 func setAccountSwitch(fx *switchFixture, enabled bool) {
 	fx.ti.features.SetFlag(feature.FlagMCPConsentAccountSwitch, fx.orgID, enabled)

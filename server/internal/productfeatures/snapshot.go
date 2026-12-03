@@ -8,27 +8,25 @@ import (
 
 // ProductFeaturesSnapshot is the complete product-feature state for an organization.
 type ProductFeaturesSnapshot struct {
-	LogsEnabled                             bool
-	ToolIoLogsEnabled                       bool
-	SessionCaptureEnabled                   bool
-	AuthzChallengeLoggingEnabled            bool
-	SsoEnabled                              bool
-	ScimEnabled                             bool
-	HooksBrowserLoginEnabled                bool
-	HooksFailOpenEnabled                    bool
-	SkillsEnabled                           bool
-	SkillCaptureMetadataOnly                bool
-	AiPlatformPushIntegrationsEnabled       bool
-	PlatformMcpEnabled                      bool
-	CustomerManagedEncryptionKeysEnabled    bool
-	RemoteSessionAutoRefreshEnabled         bool
-	RemoteSessionAutoRefreshEnforcedEnabled bool
-	SessionPortabilityEnabled               bool
-	NetworkIngressEnabled                   bool
-	SignalsIntelligenceEnabled              bool
-	OrganizationGatewayDisabled             bool
-	CodeModeEnabled                         bool
-	DeviceAgent                             bool
+	LogsEnabled                          bool
+	ToolIoLogsEnabled                    bool
+	SessionCaptureEnabled                bool
+	AuthzChallengeLoggingEnabled         bool
+	SsoEnabled                           bool
+	ScimEnabled                          bool
+	HooksBrowserLoginEnabled             bool
+	HooksFailOpenEnabled                 bool
+	SkillsEnabled                        bool
+	SkillCaptureMetadataOnly             bool
+	AiPlatformPushIntegrationsEnabled    bool
+	PlatformMcpEnabled                   bool
+	CustomerManagedEncryptionKeysEnabled bool
+	SessionPortabilityEnabled            bool
+	NetworkIngressEnabled                bool
+	SignalsIntelligenceEnabled           bool
+	OrganizationGatewayDisabled          bool
+	CodeModeEnabled                      bool
+	DeviceAgent                          bool
 }
 
 // Snapshot returns the complete product-feature state for an organization.
@@ -87,27 +85,25 @@ func (c *Client) snapshot(ctx context.Context, organizationID string, strict boo
 	}
 
 	snapshot := ProductFeaturesSnapshot{
-		LogsEnabled:                             isEnabled(FeatureLogs),
-		ToolIoLogsEnabled:                       isEnabled(FeatureToolIOLogs),
-		SessionCaptureEnabled:                   isEnabled(FeatureSessionCapture),
-		AuthzChallengeLoggingEnabled:            isEnabled(FeatureAuthzChallengeLogging),
-		SsoEnabled:                              isEnabled(FeatureSSO),
-		ScimEnabled:                             isEnabled(FeatureSCIM),
-		HooksBrowserLoginEnabled:                isEnabled(FeatureHooksBrowserLogin),
-		HooksFailOpenEnabled:                    isEnabled(FeatureHooksFailOpen),
-		SkillsEnabled:                           true,
-		SkillCaptureMetadataOnly:                isEnabled(FeatureSkillCaptureMetadataOnly),
-		AiPlatformPushIntegrationsEnabled:       isEnabled(FeatureAIPlatformPushIntegrations),
-		PlatformMcpEnabled:                      isEnabled(FeaturePlatformMCP),
-		CustomerManagedEncryptionKeysEnabled:    isEnabled(FeatureCustomerManagedEncryptionKeys),
-		RemoteSessionAutoRefreshEnabled:         isEnabled(FeatureRemoteSessionAutoRefresh),
-		RemoteSessionAutoRefreshEnforcedEnabled: isEnabled(FeatureRemoteSessionAutoRefreshEnforced),
-		SessionPortabilityEnabled:               isEnabled(FeatureSessionPortability),
-		NetworkIngressEnabled:                   isEnabled(FeatureNetworkIngress),
-		SignalsIntelligenceEnabled:              isEnabled(FeatureSignalsIntelligence),
-		OrganizationGatewayDisabled:             isEnabled(FeatureOrganizationGatewayDisabled),
-		CodeModeEnabled:                         isEnabled(FeatureCodeMode),
-		DeviceAgent:                             deviceAgent,
+		LogsEnabled:                          isEnabled(FeatureLogs),
+		ToolIoLogsEnabled:                    isEnabled(FeatureToolIOLogs),
+		SessionCaptureEnabled:                isEnabled(FeatureSessionCapture),
+		AuthzChallengeLoggingEnabled:         isEnabled(FeatureAuthzChallengeLogging),
+		SsoEnabled:                           isEnabled(FeatureSSO),
+		ScimEnabled:                          isEnabled(FeatureSCIM),
+		HooksBrowserLoginEnabled:             isEnabled(FeatureHooksBrowserLogin),
+		HooksFailOpenEnabled:                 isEnabled(FeatureHooksFailOpen),
+		SkillsEnabled:                        true,
+		SkillCaptureMetadataOnly:             isEnabled(FeatureSkillCaptureMetadataOnly),
+		AiPlatformPushIntegrationsEnabled:    isEnabled(FeatureAIPlatformPushIntegrations),
+		PlatformMcpEnabled:                   isEnabled(FeaturePlatformMCP),
+		CustomerManagedEncryptionKeysEnabled: isEnabled(FeatureCustomerManagedEncryptionKeys),
+		SessionPortabilityEnabled:            isEnabled(FeatureSessionPortability),
+		NetworkIngressEnabled:                isEnabled(FeatureNetworkIngress),
+		SignalsIntelligenceEnabled:           isEnabled(FeatureSignalsIntelligence),
+		OrganizationGatewayDisabled:          isEnabled(FeatureOrganizationGatewayDisabled),
+		CodeModeEnabled:                      isEnabled(FeatureCodeMode),
+		DeviceAgent:                          deviceAgent,
 	}
 	if readErr != nil {
 		return ProductFeaturesSnapshot{}, readErr

@@ -47,7 +47,7 @@ const FEATURES: ProductFeatures = {
   organizationGatewayDisabled: false,
   platformMcpEnabled: true,
   remoteSessionAutoRefreshEnabled: false,
-  remoteSessionAutoRefreshEnforcedEnabled: false,
+  remoteSessionAutoRefreshEnforcedEnabled: true,
   scimEnabled: false,
   sessionCaptureEnabled: false,
   sessionPortabilityEnabled: false,
@@ -72,7 +72,7 @@ const FEATURES_RESPONSE = {
   organization_gateway_disabled: false,
   platform_mcp_enabled: true,
   remote_session_auto_refresh_enabled: false,
-  remote_session_auto_refresh_enforced_enabled: false,
+  remote_session_auto_refresh_enforced_enabled: true,
   scim_enabled: false,
   session_capture_enabled: false,
   session_portability_enabled: false,
@@ -115,11 +115,6 @@ const TOGGLE_FEATURES = [
     label: "Tailscale private access",
   },
   {
-    featureName: "remote_session_auto_refresh",
-    enabledKey: "remoteSessionAutoRefreshEnabled",
-    label: "Automatic Remote Session Refresh",
-  },
-  {
     featureName: "session_portability",
     enabledKey: "sessionPortabilityEnabled",
     label: "Session Portability",
@@ -147,7 +142,6 @@ const OMITTED_FEATURES = {
   hooks_fail_open: "omitted",
   skills: "omitted",
   skill_capture_metadata_only: "omitted",
-  remote_session_auto_refresh_enforced: "omitted",
   organization_gateway_disabled: "omitted",
 } as const satisfies Record<Exclude<FeatureName, ToggleFeatureName>, "omitted">;
 

@@ -387,7 +387,7 @@ type ClaimDueRemoteSessionRecheckCandidatesRow struct {
 
 // Idle re-check (AIM-261): grants with no refresh token or expiry are presented to their upstream on a slow cadence, since the refresh sweep never touches them.
 // Due once the verdict (or, before any, the grant) is older than the interval and no claim lease is live; last_refresh_attempt_at is the lease.
-// Routability, not the auto-refresh opt-in, is the population: a bound issuer entitled to the client (project client under its own or an org-tier issuer of its org; org client under either), with a live Speakeasy session or an exact attachment for the subject. Reach comes from a live offer or exact attachment.
+// Routability is the population: a bound issuer entitled to the client (project client under its own or an org-tier issuer of its org; org client under either), with a live Speakeasy session or an exact attachment for the subject. Reach comes from a live offer or exact attachment.
 // Rejected and inactive grants stay in the population while their offer/session or attachment is live.
 // Every organization the grant is eligible under comes back, so the probe can try each one's endpoints; excluded_hosts skips issuer hosts this pass already found rate limited.
 func (q *Queries) ClaimDueRemoteSessionRecheckCandidates(ctx context.Context, arg ClaimDueRemoteSessionRecheckCandidatesParams) ([]ClaimDueRemoteSessionRecheckCandidatesRow, error) {
@@ -425,7 +425,7 @@ const claimDueRemoteSessionRefreshCandidates = `-- name: ClaimDueRemoteSessionRe
 
 WITH due AS (
   -- A live typed offer plus a live subject session, or a live attachment
-  -- to this exact row, can keep the grant alive under its organization policy.
+  -- to this exact row, can keep the grant alive.
   -- The source issuer records consent provenance; another live issuer in the
   -- same scope can still present a typed offer.
   SELECT s.id, s.updated_at, elig.organization_id, i.token_endpoint
@@ -530,8 +530,8 @@ WITH due AS (
       -- tenancy rule the interactive surfaces apply (its project's own
       -- clients, org-level clients of its organization, or clients from the
       -- tenantless global catalog), so a binding row that ever crossed
-      -- tenants cannot put this credential under a foreign organization's
-      -- refresh policy. An organization-tier issuer can also reach clients
+      -- tenants cannot keep this credential alive for a foreign organization.
+      -- An organization-tier issuer can also reach clients
       -- owned by a live project in its organization.
       AND (
         (c.project_id IS NOT NULL AND (c.project_id = usi.project_id OR (usi.project_id IS NULL AND cp.organization_id = usi.organization_id)))
@@ -551,22 +551,9 @@ WITH due AS (
             AND gs.deleted IS FALSE
             AND gs.refresh_expires_at > $1::timestamptz
       ))
-      AND (
-        EXISTS (
-          SELECT 1 FROM organization_features AS orgf
-          WHERE orgf.organization_id = COALESCE(p.organization_id, usi.organization_id)
-            AND orgf.feature_name = 'remote_session_auto_refresh_enforced'
-            AND orgf.deleted IS FALSE
-        )
-        OR (
-          s.auto_refresh IS TRUE
-          AND EXISTS (
-            SELECT 1 FROM organization_features AS orgf
-            WHERE orgf.organization_id = COALESCE(p.organization_id, usi.organization_id)
-              AND orgf.feature_name = 'remote_session_auto_refresh'
-              AND orgf.deleted IS FALSE
-          )
-        )
+      AND EXISTS (
+        SELECT 1 FROM organization_metadata AS o
+        WHERE o.id = COALESCE(p.organization_id, usi.organization_id) AND o.disabled_at IS NULL
       )
     ORDER BY usi.id
     LIMIT 1
@@ -615,18 +602,8 @@ type ClaimDueRemoteSessionRefreshCandidatesRow struct {
 // any network call, so failed sessions rotate out for 24 hours instead of
 // pinning the oldest batch.
 //
-// Eligibility is the organization's automatic-refresh policy applied to the
-// session's own preference, so the policy the dashboard shows is the policy the
-// keepalive runs:
-//
-//   - remote_session_auto_refresh_enforced -> every eligible session, whatever
-//     its stored preference.
-//   - remote_session_auto_refresh -> subjects choose, so auto_refresh decides.
-//   - neither -> refresh is off for the organization, and a preference left
-//     over from an earlier policy does not resurrect it.
-//
-// Preferences are read, never rewritten, so restoring the opt-in policy
-// restores each subject's original choice.
+// Automatic refresh is always on: every otherwise eligible session qualifies,
+// whatever its stored auto_refresh preference or organization features.
 //
 // A live typed offer reaches the offering server's sign-in and the sign-in
 // recorded on the grant. Each requires a live subject session. The source
@@ -4075,22 +4052,9 @@ CROSS JOIN LATERAL (
             AND gs.deleted IS FALSE
             AND gs.refresh_expires_at > $2::timestamptz
       ))
-      AND (
-        EXISTS (
-          SELECT 1 FROM organization_features AS orgf
-          WHERE orgf.organization_id = COALESCE(p.organization_id, usi.organization_id)
-            AND orgf.feature_name = 'remote_session_auto_refresh_enforced'
-            AND orgf.deleted IS FALSE
-        )
-        OR (
-          s.auto_refresh IS TRUE
-          AND EXISTS (
-            SELECT 1 FROM organization_features AS orgf
-            WHERE orgf.organization_id = COALESCE(p.organization_id, usi.organization_id)
-              AND orgf.feature_name = 'remote_session_auto_refresh'
-              AND orgf.deleted IS FALSE
-          )
-        )
+      AND EXISTS (
+        SELECT 1 FROM organization_metadata AS o
+        WHERE o.id = COALESCE(p.organization_id, usi.organization_id) AND o.disabled_at IS NULL
       )
   ) AS eligible_reach
   LEFT JOIN mcp_server_remote_session_clients AS association
@@ -12234,7 +12198,6 @@ func (q *Queries) ListRemoteSessionIssuersByProjectID(ctx context.Context, arg L
 const listRemoteSessionStatusesForSubject = `-- name: ListRemoteSessionStatusesForSubject :many
 SELECT
   s.remote_session_client_id,
-  s.auto_refresh,
   s.resource,
   s.scopes,
   s.access_expires_at,
@@ -12331,7 +12294,6 @@ type ListRemoteSessionStatusesForSubjectParams struct {
 
 type ListRemoteSessionStatusesForSubjectRow struct {
 	RemoteSessionClientID    uuid.UUID
-	AutoRefresh              bool
 	Resource                 pgtype.Text
 	Scopes                   []string
 	AccessExpiresAt          pgtype.Timestamptz
@@ -12410,7 +12372,6 @@ func (q *Queries) ListRemoteSessionStatusesForSubject(ctx context.Context, arg L
 		var i ListRemoteSessionStatusesForSubjectRow
 		if err := rows.Scan(
 			&i.RemoteSessionClientID,
-			&i.AutoRefresh,
 			&i.Resource,
 			&i.Scopes,
 			&i.AccessExpiresAt,
@@ -12447,7 +12408,6 @@ func (q *Queries) ListRemoteSessionStatusesForSubject(ctx context.Context, arg L
 const listRemoteSessionStatusesInTenant = `-- name: ListRemoteSessionStatusesInTenant :many
 SELECT
   s.remote_session_client_id,
-  s.auto_refresh,
   s.resource,
   s.scopes,
   s.access_expires_at,
@@ -12502,7 +12462,6 @@ type ListRemoteSessionStatusesInTenantParams struct {
 
 type ListRemoteSessionStatusesInTenantRow struct {
 	RemoteSessionClientID    uuid.UUID
-	AutoRefresh              bool
 	Resource                 pgtype.Text
 	Scopes                   []string
 	AccessExpiresAt          pgtype.Timestamptz
@@ -12549,7 +12508,6 @@ func (q *Queries) ListRemoteSessionStatusesInTenant(ctx context.Context, arg Lis
 		var i ListRemoteSessionStatusesInTenantRow
 		if err := rows.Scan(
 			&i.RemoteSessionClientID,
-			&i.AutoRefresh,
 			&i.Resource,
 			&i.Scopes,
 			&i.AccessExpiresAt,
@@ -16320,99 +16278,6 @@ func (q *Queries) SetRemoteSessionAccessExpiresAt(ctx context.Context, arg SetRe
 	return err
 }
 
-const setRemoteSessionAutoRefresh = `-- name: SetRemoteSessionAutoRefresh :execrows
-UPDATE remote_sessions AS s
-SET auto_refresh = $1
-FROM remote_session_clients AS c, user_session_issuers AS usi
-WHERE s.subject_urn = $2
-  AND s.remote_session_client_id = $3
-  AND c.id = s.remote_session_client_id
-  AND usi.id = $4
-  AND s.user_session_issuer_id = usi.id
-  AND (usi.project_id = $5::uuid OR (usi.project_id IS NULL AND usi.organization_id = $6::text))
-  AND (c.project_id = $5::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $6::text)))
-  AND c.deleted IS FALSE
-  AND usi.deleted IS FALSE
-  AND s.deleted IS FALSE
-`
-
-type SetRemoteSessionAutoRefreshParams struct {
-	AutoRefresh           bool
-	SubjectUrn            urn.SessionSubject
-	RemoteSessionClientID uuid.UUID
-	UserSessionIssuerID   uuid.UUID
-	ProjectID             uuid.UUID
-	OrganizationID        string
-}
-
-// Records the subject's preference without changing the refresh CAS version.
-// An untyped surface can control its exact source grant only. Cross-issuer
-// shared grants require tenant-scoped typed authorization at the caller.
-func (q *Queries) SetRemoteSessionAutoRefresh(ctx context.Context, arg SetRemoteSessionAutoRefreshParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setRemoteSessionAutoRefresh,
-		arg.AutoRefresh,
-		arg.SubjectUrn,
-		arg.RemoteSessionClientID,
-		arg.UserSessionIssuerID,
-		arg.ProjectID,
-		arg.OrganizationID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const setRemoteSessionAutoRefreshInTenant = `-- name: SetRemoteSessionAutoRefreshInTenant :execrows
-UPDATE remote_sessions AS s
-SET auto_refresh = $1
-FROM remote_session_clients AS c,
-     remote_session_issuers AS i,
-     user_session_issuers AS u
-     LEFT JOIN projects AS up ON up.id = u.project_id,
-     projects AS p
-WHERE s.subject_urn = $2
-  AND s.remote_session_client_id = $3
-  AND c.id = s.remote_session_client_id
-  AND i.id = c.remote_session_issuer_id
-  AND i.deleted IS FALSE
-  AND u.id = s.user_session_issuer_id
-  AND p.id = $4::uuid
-  AND p.organization_id = $5::text
-  AND p.deleted IS FALSE
-  AND (c.project_id = p.id OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = p.organization_id)))
-  AND (i.project_id = p.id OR (i.project_id IS NULL AND (i.organization_id IS NULL OR i.organization_id = p.organization_id)))
-  AND (up.organization_id = p.organization_id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
-  AND c.deleted IS FALSE
-  AND s.deleted IS FALSE
-`
-
-type SetRemoteSessionAutoRefreshInTenantParams struct {
-	AutoRefresh           bool
-	SubjectUrn            urn.SessionSubject
-	RemoteSessionClientID uuid.UUID
-	ProjectID             uuid.UUID
-	OrganizationID        string
-}
-
-// SetRemoteSessionAutoRefresh for a registration a server offers through an
-// auth client, scoped as SoftDeleteRemoteSessionBySubjectAndClientInTenant.
-// Does not touch updated_at, which is the refresh CAS token and keepalive
-// clock.
-func (q *Queries) SetRemoteSessionAutoRefreshInTenant(ctx context.Context, arg SetRemoteSessionAutoRefreshInTenantParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setRemoteSessionAutoRefreshInTenant,
-		arg.AutoRefresh,
-		arg.SubjectUrn,
-		arg.RemoteSessionClientID,
-		arg.ProjectID,
-		arg.OrganizationID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const setRemoteSessionClientJsonWebKeySet = `-- name: SetRemoteSessionClientJsonWebKeySet :one
 UPDATE remote_session_clients
 SET
@@ -19474,12 +19339,13 @@ VALUES (
     $6,
     $7,
     $8,
+    -- auto_refresh is no longer read; new rows get TRUE until it is dropped.
+    TRUE,
     $9,
     $10,
     $11,
     $12,
-    $13,
-    $14
+    $13
 )
 ON CONFLICT (subject_urn, remote_session_client_id) WHERE deleted IS FALSE
 DO UPDATE SET
@@ -19514,7 +19380,6 @@ type UpsertRemoteSessionGrantParams struct {
 	RefreshExpiresAt       pgtype.Timestamptz
 	Scopes                 []string
 	Resource               pgtype.Text
-	AutoRefresh            bool
 	UpstreamSubject        pgtype.Text
 	UpstreamEmail          pgtype.Text
 	UpstreamDisplayName    pgtype.Text
@@ -19547,7 +19412,6 @@ func (q *Queries) UpsertRemoteSessionGrant(ctx context.Context, arg UpsertRemote
 		arg.RefreshExpiresAt,
 		arg.Scopes,
 		arg.Resource,
-		arg.AutoRefresh,
 		arg.UpstreamSubject,
 		arg.UpstreamEmail,
 		arg.UpstreamDisplayName,

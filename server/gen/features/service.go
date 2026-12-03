@@ -24,8 +24,6 @@ type Service interface {
 	// administrator; organization admins can set only the org-settable operational
 	// toggles.
 	SetProductFeature(context.Context, *SetProductFeaturePayload) (err error)
-	// Set the organization policy for automatic remote-session refresh.
-	SetRemoteSessionAutoRefreshPolicy(context.Context, *SetRemoteSessionAutoRefreshPolicyPayload) (err error)
 }
 
 // Auther defines the authorization functions to be implemented by the service.
@@ -48,7 +46,7 @@ const ServiceName = "features"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [3]string{"getProductFeatures", "setProductFeature", "setRemoteSessionAutoRefreshPolicy"}
+var MethodNames = [2]string{"getProductFeatures", "setProductFeature"}
 
 // GetProductFeaturesPayload is the payload type of the features service
 // getProductFeatures method.
@@ -96,12 +94,11 @@ type ProductFeatures struct {
 	// Whether the organization can manage the external credentials and cloud KMS
 	// keys backing customer-managed encryption
 	CustomerManagedEncryptionKeysEnabled bool
-	// Whether consent screens expose automatic remote-session refresh for the
-	// organization
+	// Deprecated compatibility field for already-open clients; always false.
+	// Automatic connection refresh is always on and has no setting.
 	RemoteSessionAutoRefreshEnabled bool
-	// Whether automatic remote-session refresh is enforced as the organization
-	// default: forced on for every user, shown locked on consent screens, and
-	// applied by the keepalive regardless of per-session preference
+	// Deprecated compatibility field for already-open clients; always true.
+	// Automatic connection refresh is always on and has no setting.
 	RemoteSessionAutoRefreshEnforcedEnabled bool
 	// Whether agent session portability is enabled for the organization: session
 	// sharing links, move reporting with lineage, and picker title enrichment via
@@ -144,16 +141,6 @@ type SetProductFeaturePayload struct {
 	FeatureName ProductFeatureName
 	// Whether the feature should be enabled
 	Enabled      bool
-	SessionToken *string
-}
-
-// SetRemoteSessionAutoRefreshPolicyPayload is the payload type of the features
-// service setRemoteSessionAutoRefreshPolicy method.
-type SetRemoteSessionAutoRefreshPolicyPayload struct {
-	// Organization whose automatic remote-session refresh policy to update.
-	OrganizationID string
-	// Organization policy for automatic remote-session refresh
-	Policy       string
 	SessionToken *string
 }
 

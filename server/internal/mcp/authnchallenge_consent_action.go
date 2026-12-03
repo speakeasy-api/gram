@@ -164,8 +164,7 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 
 	// The posted client_id is only a lookup key; the acted-on client is
 	// re-resolved through the endpoint's current bindings so a crafted form
-	// cannot reach a client this MCP server is not bound to. The page-level
-	// set_auto_refresh action targets every bound client and posts none.
+	// cannot reach a client this MCP server is not bound to.
 	resolveClient := func() (*remotesessions.Client, error) {
 		clientID, perr := uuid.Parse(r.PostForm.Get("client_id"))
 		if perr != nil {
@@ -188,12 +187,6 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 		backURL += "&server=" + url.QueryEscape(focusServer)
 	}
 
-	// Auto refresh is only the subject's choice while the organization lets
-	// them choose. Under either managed policy the posted value is ignored, so
-	// a crafted form can neither disable a required connection nor opt into
-	// refresh the organization disabled.
-	autoRefreshPolicy := s.resolveAutoRefreshPolicy(ctx, endpoint.OrganizationID)
-
 	switch r.PostForm.Get("action") {
 	case "connect":
 		if focusServer != "" && endpoint.MetaMcpServerID.Valid {
@@ -209,19 +202,7 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 		if cerr != nil {
 			return cerr
 		}
-		// Only a user-controlled policy authors a stored preference. Managed
-		// policies leave it unset so remote_sessions.auto_refresh stays purely
-		// user-originated: the keepalive applies the policy at query time, so
-		// persisting a forced value would buy nothing and would overwrite the
-		// choice a subject made before the organization took over.
-		var autoRefresh *bool
-		if autoRefreshPolicy == autoRefreshUserControlled {
-			if _, posted := r.PostForm["auto_refresh"]; posted {
-				v := r.PostForm.Get("auto_refresh") == "on"
-				autoRefresh = &v
-			}
-		}
-		challengeURL, hop, berr := s.buildRemoteConnectURL(r, logger, endpoint, challengeState, *client, bound, autoRefresh, focusServer)
+		challengeURL, hop, berr := s.buildRemoteConnectURL(r, logger, endpoint, challengeState, *client, bound, focusServer)
 		if berr != nil {
 			return berr
 		}
@@ -343,33 +324,12 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 		return nil
 
 	case "set_auto_refresh":
-		// Page-level "Auto refresh": persist the choice for every bound client.
-		// Clients without a matching grant update zero rows. Without a typed
-		// offer, a grant issued on a different sign-in does not match. Managed policies ignore this action:
-		// their effective value comes from organization policy, while the stored
-		// user preference remains intact if the organization later restores
-		// user-controlled refresh.
-		if autoRefreshPolicy != autoRefreshUserControlled {
-			http.Redirect(w, r, backURL, http.StatusSeeOther)
-			return nil
-		}
-		enabled := r.PostForm.Get("auto_refresh") == "on"
-		for i := range clients {
-			var serr error
-			if projectID, ok := offered[clients[i].ID]; ok {
-				_, serr = s.remoteChallengeMgr.SetAuthClientRemoteSessionAutoRefresh(ctx, subject, projectID, endpoint.OrganizationID, clients[i].ID, enabled)
-			} else {
-				_, serr = s.remoteChallengeMgr.SetRemoteSessionAutoRefresh(ctx, subject, endpoint.clientProjectID(clients[i]), endpoint.OrganizationID, endpoint.UserSessionIssuerID, clients[i].ID, enabled)
-			}
-			if serr != nil {
-				return oops.E(oops.CodeUnexpected, serr, "set remote session auto refresh").LogError(ctx, logger)
-			}
-		}
+		// Posted only by pages rendered before auto refresh became always on.
 		http.Redirect(w, r, backURL, http.StatusSeeOther)
 		return nil
 
 	default:
-		return oops.E(oops.CodeBadRequest, nil, `action must be "connect", "refresh", "validate", "disconnect", "set_auto_refresh", "retry_delegation", or "identity_chaining_check"`).LogError(ctx, logger)
+		return oops.E(oops.CodeBadRequest, nil, `action must be "connect", "refresh", "validate", "disconnect", "retry_delegation", or "identity_chaining_check"`).LogError(ctx, logger)
 	}
 }
 
@@ -430,7 +390,6 @@ func (s *Service) buildRemoteConnectURL(
 	challengeState AuthnChallengeState,
 	client remotesessions.Client,
 	bound []remotesessions.Client,
-	autoRefresh *bool,
 	focusServer string,
 ) (string, bool, error) {
 	ctx := r.Context()
@@ -559,7 +518,6 @@ func (s *Service) buildRemoteConnectURL(
 		ConsentURL:          consentURL,
 		ConsentServer:       focusServer,
 		Resource:            clientResource,
-		AutoRefresh:         autoRefresh,
 		Authority:           challengeState.Endpoint.Authority,
 		BrowserCookieID:     "",
 		BrowserHash:         "",

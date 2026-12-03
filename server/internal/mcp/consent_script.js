@@ -8,8 +8,7 @@
 //      while the first request is still pending sends the user to an authn
 //      challenge that has already been consumed, producing "authn challenge
 //      state not found or expired" (AIS-103).
-//   2. Fan the page-level auto-refresh choice out to every card.
-//   3. Check identity-chained cards' exchanges in the background.
+//   2. Check identity-chained cards' exchanges in the background.
 //
 // Connect deliberately stays a full-page form POST. Running it in a popup kept
 // the page's state through the provider round trip, but handed the provider a
@@ -811,28 +810,6 @@
       var short = option && option.getAttribute("data-short-label");
       if (short) {
         sessionDurationLabel.textContent = short;
-      }
-    });
-  }
-
-  // Auto refresh: the page-level combobox drives every provider at once. A
-  // change syncs each card's hidden auto_refresh input (so a subsequent
-  // Connect carries the choice) and, when a stored session exists to update,
-  // posts the hidden form to persist it immediately.
-  var autoRefresh = document.querySelector("select[data-auto-refresh-select]");
-  if (autoRefresh) {
-    autoRefresh.addEventListener("change", function () {
-      var value = autoRefresh.value === "on" ? "on" : "off";
-      var inputs = document.querySelectorAll("input[data-auto-refresh-input]");
-      Array.prototype.forEach.call(inputs, function (input) {
-        input.value = value;
-      });
-      var refreshForm = document.getElementById("auto-refresh-form");
-      if (
-        refreshForm &&
-        refreshForm.hasAttribute("data-auto-refresh-persist")
-      ) {
-        refreshForm.submit();
       }
     });
   }

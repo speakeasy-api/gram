@@ -51,7 +51,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/urls"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -247,21 +246,6 @@ type consentTemplateData struct {
 	// maximum, preselecting the maximum. Empty hides the picker (first-party
 	// pages, or a lookup failure — the mint then falls back to the maximum).
 	SessionDurationOptions []sessionDurationOption
-	// AutoRefreshPolicy controls how the row renders whenever
-	// RemoteSessionCards is non-empty: editable for user-controlled refresh,
-	// otherwise read-only with the organization's effective value.
-	AutoRefreshPolicy autoRefreshPolicy
-
-	// AutoRefreshOn is the row's current value: forced off when the
-	// organization disabled refresh, forced on when it requires refresh, and
-	// otherwise on only when every card's stored preference is on. Changing an
-	// editable value applies to all providers at once.
-	AutoRefreshOn bool
-
-	// AutoRefreshHasSessions marks that at least one remote_session row exists
-	// (connected or expired), so a change can be persisted immediately rather
-	// than only riding the next connect.
-	AutoRefreshHasSessions bool
 	// ShowToolsIsland renders the "Tool access" React island mount on every
 	// non-first-party client-grant page. The island hydrates the picker from
 	// ConsentToolsURL and owns enabling the approve button, which the
@@ -322,7 +306,7 @@ type sessionDurationOption struct {
 }
 
 // remoteSessionCard is the per-remote view rendered by the {{range}} block
-// in the consent template. Connect/Disconnect/auto-refresh are POST actions
+// in the consent template. Connect/Disconnect are POST actions
 // against the non-consuming consent action endpoint, so no upstream
 // authorize URL is prebuilt here.
 //
@@ -381,20 +365,12 @@ type remoteSessionCard struct {
 	// Access expiry describes the current credential. Refresh expiry is kept
 	// separate because a renewable one-hour access token is not a connection
 	// with "no expiry." Empty values mean the provider omitted that lifetime.
-	AccessExpiresAt  string
-	AccessExpiresIn  string
-	RefreshExpiresAt string
-	RefreshExpiresIn string
+	AccessExpiresAt string
+	AccessExpiresIn string
 	// AuthorizationExpiresAt is the absolute end of the grant, which no amount
-	// of background refreshing extends — unlike the refresh idle timeout above,
-	// which is exactly what auto refresh prevents. The page states the two
-	// differently for that reason.
+	// of background refreshing extends.
 	AuthorizationExpiresAt string
 	AuthorizationExpiresIn string
-	// AutoRefreshChecked is the effective auto-refresh value for this card:
-	// the stored preference when the organization lets subjects choose,
-	// otherwise the organization's own policy value.
-	AutoRefreshChecked bool
 
 	// ConnectedAs is upstream-supplied text, rendered escaped as a secondary line.
 	ConnectedAs string
@@ -461,7 +437,6 @@ type cardPanel struct {
 	ShowAccountContext   bool
 	ShowToken            bool
 	ShowValidationReason bool
-	ShowLapse            bool
 	ShowAutoRefresh      bool
 	ShowAccessEnd        bool
 
@@ -482,7 +457,6 @@ func (c remoteSessionCard) Panel() cardPanel {
 		ShowAccountContext:   false,
 		ShowToken:            false,
 		ShowValidationReason: false,
-		ShowLapse:            false,
 		ShowAutoRefresh:      false,
 		ShowAccessEnd:        false,
 		ShowLinks:            c.IssuerDocumentationURL != "" || c.IssuerPolicyURL != "" || c.IssuerTosURL != "",
@@ -492,61 +466,11 @@ func (c remoteSessionCard) Panel() cardPanel {
 	if p.GrantLive {
 		p.ShowToken = c.TokenActive
 		p.ShowValidationReason = c.Unverified && c.ValidationReason != ""
-		// Auto refresh is what defeats the idle lapse, so the two lines are exclusive.
-		p.ShowLapse = c.RefreshExpiresIn != "" && !c.AutoRefreshChecked
-		p.ShowAutoRefresh = c.AutoRefreshChecked
+		p.ShowAutoRefresh = c.CanRefresh
 		p.ShowAccessEnd = c.AuthorizationExpiresIn != ""
 	}
-	p.ShowDetails = p.ShowIdentity || p.ShowAccountContext || p.ShowToken || p.ShowValidationReason || p.ShowLapse || p.ShowAutoRefresh || p.ShowAccessEnd || p.ShowLinks
+	p.ShowDetails = p.ShowIdentity || p.ShowAccountContext || p.ShowToken || p.ShowValidationReason || p.ShowAutoRefresh || p.ShowAccessEnd || p.ShowLinks
 	return p
-}
-
-// autoRefreshPolicy is an organization's policy for automatic remote-session
-// refresh, resolved from the two product features that back it.
-type autoRefreshPolicy int
-
-const (
-	// autoRefreshDisabled keeps every connection manual. The consent page
-	// shows the state read-only so the subject knows idle connections will
-	// lapse, and the keepalive skips the organization even for sessions whose
-	// stored preference is on.
-	autoRefreshDisabled autoRefreshPolicy = iota
-
-	// autoRefreshUserControlled exposes the opt-in and lets each subject
-	// choose per connection. This is the only policy under which a posted
-	// form value is trusted.
-	autoRefreshUserControlled
-
-	// autoRefreshEnforced pins refresh on for every subject: the consent row
-	// is read-only and the keepalive ignores stored preferences.
-	autoRefreshEnforced
-)
-
-// IsUserControlled reports whether subjects may change auto refresh.
-func (p autoRefreshPolicy) IsUserControlled() bool {
-	return p == autoRefreshUserControlled
-}
-
-// IsEnforced reports whether the organization requires auto refresh.
-func (p autoRefreshPolicy) IsEnforced() bool {
-	return p == autoRefreshEnforced
-}
-
-// resolveAutoRefreshPolicy reports the organization's automatic-refresh policy.
-// Enforcement wins over the opt-in so an organization that turns on both still
-// gets the stricter behavior, and an unavailable feature checker degrades to
-// disabled rather than silently refreshing connections.
-func (s *Service) resolveAutoRefreshPolicy(ctx context.Context, organizationID string) autoRefreshPolicy {
-	if s.platformFeatureChecker == nil {
-		return autoRefreshDisabled
-	}
-	if s.platformFeatureChecker(ctx, organizationID, string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced)) {
-		return autoRefreshEnforced
-	}
-	if s.platformFeatureChecker(ctx, organizationID, string(productfeatures.FeatureRemoteSessionAutoRefresh)) {
-		return autoRefreshUserControlled
-	}
-	return autoRefreshDisabled
 }
 
 // HandleConsent serves the GET (consent UI) and POST (Give Access /
@@ -721,8 +645,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		return err
 	}
 
-	autoRefreshPolicy := s.resolveAutoRefreshPolicy(ctx, endpoint.OrganizationID)
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState, autoRefreshPolicy)
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "build remote session cards").LogError(ctx, logger)
@@ -829,21 +752,12 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	}
 
 	connectedCardCount := 0
-	autoRefreshHasSessions := false
-	// Every card already carries the organization's policy applied to its own
-	// stored preference, so the page value is on only when none of them is off.
-	everyCardAutoRefreshes := true
 	for _, c := range cards {
 		// The page's count: a chained service counts once its exchange works. consentCardsApprovable decides approval.
 		if (c.Connected && !c.connectionDown()) || c.ChainCheck == chainCheckConnected {
 			connectedCardCount++
 		}
-		if c.Connected || c.Expired || c.Unroutable {
-			autoRefreshHasSessions = true
-		}
-		everyCardAutoRefreshes = everyCardAutoRefreshes && c.AutoRefreshChecked
 	}
-	autoRefreshOn := len(cards) > 0 && everyCardAutoRefreshes
 	// Gateway capture below decides whether any member can be approved.
 	consentEnabled := gateway != nil || consentCardsApprovable(cards)
 	if upstreamAuth != nil {
@@ -1160,9 +1074,6 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		LoopbackRedirectWarning: loopbackRedirectWarning,
 		AutoClose:               !challengeState.CodeReconnect.catalogPending() && shouldAutoCloseFirstParty(challengeState.FirstParty, cards),
 		SessionDurationOptions:  durationOptions,
-		AutoRefreshPolicy:       autoRefreshPolicy,
-		AutoRefreshOn:           autoRefreshOn,
-		AutoRefreshHasSessions:  autoRefreshHasSessions,
 		ShowToolsIsland:         showToolsIsland,
 		GatewayInventory:        gatewayInventory,
 		ShowDiscoveryMode:       showDiscoveryMode,
@@ -1600,7 +1511,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	}
 
 	// Revalidate the picked typed option before consuming the challenge.
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, pickState, s.resolveAutoRefreshPolicy(ctx, endpoint.OrganizationID))
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, pickState)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnavailable, err, "build remote session cards").LogError(ctx, logger)
@@ -2266,7 +2177,6 @@ func (s *Service) buildRemoteSessionCards(
 	ctx context.Context,
 	endpoint *ResolvedMcpEndpoint,
 	challengeState AuthnChallengeState,
-	policy autoRefreshPolicy,
 ) ([]remoteSessionCard, error) {
 	clients, typed, err := s.listEndpointClientsAndRegistrations(ctx, endpoint, challengeState)
 	if err != nil {
@@ -2327,31 +2237,11 @@ func (s *Service) buildRemoteSessionCards(
 	for _, c := range clients {
 		state, hasSession := statuses[c.ID]
 		unroutable := hasSession && state.Status == remotesessions.RemoteSessionActive && routing.unroutable(c, state.Resource)
-		var checked bool
-		switch policy {
-		case autoRefreshEnforced:
-			checked = true
-		case autoRefreshUserControlled:
-			// A new connection defaults on; an existing one keeps the choice
-			// the subject already made.
-			checked = true
-			if hasSession {
-				checked = state.AutoRefresh
-			}
-		case autoRefreshDisabled:
-			checked = false
-		}
 		accessExpiresAt := ""
 		accessExpiresIn := ""
 		if state.AccessExpiresAt != nil {
 			accessExpiresAt = state.AccessExpiresAt.UTC().Format(time.RFC3339)
 			accessExpiresIn = formatTimeRemaining(renderedAt, *state.AccessExpiresAt)
-		}
-		refreshExpiresAt := ""
-		refreshExpiresIn := ""
-		if state.RefreshExpiresAt != nil {
-			refreshExpiresAt = state.RefreshExpiresAt.UTC().Format(time.RFC3339)
-			refreshExpiresIn = formatTimeRemaining(renderedAt, *state.RefreshExpiresAt)
 		}
 		authorizationExpiresAt := ""
 		authorizationExpiresIn := ""
@@ -2436,11 +2326,8 @@ func (s *Service) buildRemoteSessionCards(
 			AttachmentReconnect:    false,
 			AccessExpiresAt:        accessExpiresAt,
 			AccessExpiresIn:        accessExpiresIn,
-			RefreshExpiresAt:       refreshExpiresAt,
-			RefreshExpiresIn:       refreshExpiresIn,
 			AuthorizationExpiresAt: authorizationExpiresAt,
 			AuthorizationExpiresIn: authorizationExpiresIn,
-			AutoRefreshChecked:     checked,
 			ConnectedAs:            state.ConnectedAs,
 			AccountChips:           state.AccountChips,
 			IdentityCaveat:         state.IdentityCaveat,
@@ -2570,10 +2457,7 @@ func (s *Service) maybeAutoConnect(
 	}
 	challengeState = claimed
 
-	// autoRefresh is nil: the subject has not been shown the control yet, so
-	// there is no choice to record. The page's own Connect action is what
-	// authors a stored preference.
-	challengeURL, hop, err := s.buildRemoteConnectURL(r, logger, endpoint, challengeState, *client, bound, nil, focusServer)
+	challengeURL, hop, err := s.buildRemoteConnectURL(r, logger, endpoint, challengeState, *client, bound, focusServer)
 	if err != nil {
 		// Already logged. Render the page so the user can connect manually
 		// rather than seeing an error for a step they did not take.

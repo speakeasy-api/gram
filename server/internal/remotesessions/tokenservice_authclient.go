@@ -267,26 +267,6 @@ func (m *ChallengeManager) RefreshAuthClientRemoteSession(ctx context.Context, a
 	return m.refresher.RefreshNow(ctx, session, "", remotesessionmetrics.RefreshTriggerManual, attribution)
 }
 
-// SetAuthClientRemoteSessionAutoRefresh is SetRemoteSessionAutoRefresh for a
-// registration a server offers through an auth client. Returns rows affected;
-// zero means the subject holds no grant for it within the tenant.
-func (m *ChallengeManager) SetAuthClientRemoteSessionAutoRefresh(ctx context.Context, subject urn.SessionSubject, projectID uuid.UUID, organizationID string, registrationID uuid.UUID, enabled bool) (int64, error) {
-	if projectID == uuid.Nil || organizationID == "" || registrationID == uuid.Nil || subject.IsZero() {
-		return 0, ErrInvalidAuthorizationRequest
-	}
-	n, err := remotesessions_repo.New(m.db).SetRemoteSessionAutoRefreshInTenant(ctx, remotesessions_repo.SetRemoteSessionAutoRefreshInTenantParams{
-		AutoRefresh:           enabled,
-		SubjectUrn:            subject,
-		RemoteSessionClientID: registrationID,
-		ProjectID:             projectID,
-		OrganizationID:        organizationID,
-	})
-	if err != nil {
-		return 0, fmt.Errorf("set remote session auto refresh in tenant: %w", err)
-	}
-	return n, nil
-}
-
 // attachedCaller reports whether the caller resolves through an agent
 // attachment, deciding the credential source in resolveCallerUpstreamToken's
 // order: workloads and principal credentials use the user's own session.

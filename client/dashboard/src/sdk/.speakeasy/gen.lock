@@ -343,7 +343,6 @@ trackedFiles:
   src/funcs/externalReceiveWorkOSWebhook.ts: {}
   src/funcs/featuresGet.ts: {}
   src/funcs/featuresSet.ts: {}
-  src/funcs/featuresSetRemoteSessionAutoRefreshPolicy.ts: {}
   src/funcs/gatewaySessionsList.ts: {}
   src/funcs/gatewaySessionsListFacets.ts: {}
   src/funcs/hiddenMcpServersHide.ts: {}
@@ -2062,7 +2061,6 @@ trackedFiles:
   src/models/components/setpluginassignmentsresponsebody.ts: {}
   src/models/components/setproductfeaturerequestbody.ts: {}
   src/models/components/setprojectlogoresult.ts: {}
-  src/models/components/setremotesessionautorefreshpolicyrequestbody.ts: {}
   src/models/components/setresourceaudienceentry.ts: {}
   src/models/components/setresourceaudienceform.ts: {}
   src/models/components/setrootmcpendpointrequestbody.ts: {}
@@ -3161,7 +3159,6 @@ trackedFiles:
   src/models/operations/setproductfeature.ts: {}
   src/models/operations/setprojectlogo.ts: {}
   src/models/operations/setremotemcpserverscopepin.ts: {}
-  src/models/operations/setremotesessionautorefreshpolicy.ts: {}
   src/models/operations/setresourceaudience.ts: {}
   src/models/operations/setrootmcpendpoint.ts: {}
   src/models/operations/setshadowmcpofficialserver.ts: {}
@@ -4337,7 +4334,6 @@ trackedFiles:
   src/react-query/setPluginAssignments.ts: {}
   src/react-query/setProjectLogo.ts: {}
   src/react-query/setRemoteMcpServerScopePin.ts: {}
-  src/react-query/setRemoteSessionAutoRefreshPolicy.ts: {}
   src/react-query/setResourceAudience.ts: {}
   src/react-query/setRootMcpEndpoint.ts: {}
   src/react-query/setShadowMCPOfficialServer.ts: {}

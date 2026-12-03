@@ -21,7 +21,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
-	featurerepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
@@ -149,21 +148,11 @@ func TestSetOrganizationFeature_SkillsAndRefreshSemantics(t *testing.T) {
 	result = setAdminOrganizationFeature(t, handler, sessionID, orgID, productfeatures.FeatureSkills, true)
 	require.True(t, result.SkillsEnabled)
 
-	_, err := featurerepo.New(conn).EnableFeature(ctx, featurerepo.EnableFeatureParams{
-		OrganizationID: orgID, FeatureName: string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced),
-	})
-	require.NoError(t, err)
-	svc.productFeatures.UpdateFeatureCache(ctx, orgID, productfeatures.FeatureRemoteSessionAutoRefreshEnforced, true)
-
-	result = setAdminOrganizationFeature(t, handler, sessionID, orgID, productfeatures.FeatureRemoteSessionAutoRefresh, true)
-	require.True(t, result.RemoteSessionAutoRefreshEnabled)
-	require.False(t, result.RemoteSessionAutoRefreshEnforcedEnabled)
-	result = setAdminOrganizationFeature(t, handler, sessionID, orgID, productfeatures.FeatureRemoteSessionAutoRefresh, false)
 	require.False(t, result.RemoteSessionAutoRefreshEnabled)
-	require.False(t, result.RemoteSessionAutoRefreshEnforcedEnabled)
+	require.True(t, result.RemoteSessionAutoRefreshEnforcedEnabled)
 }
 
-func TestSetOrganizationFeature_RejectsDirectEnforcementMutation(t *testing.T) {
+func TestSetOrganizationFeature_RejectsRetiredRemoteSessionRefreshFeatures(t *testing.T) {
 	t.Parallel()
 
 	ctx, svc, conn := newTestAdminService(t)
@@ -178,16 +167,17 @@ func TestSetOrganizationFeature_RejectsDirectEnforcementMutation(t *testing.T) {
 	handler := SessionMiddleware(mux)
 	sessionID := makeAdminFeatureSession(t, ctx, svc, "operator@example.com")
 	enabled := true
-	feature := string(productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
-	body, err := json.Marshal(adminserver.SetOrganizationFeatureRequestBody{
-		OrganizationID: &orgID, FeatureName: &feature, Enabled: &enabled,
-	})
-	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/admin/organization.features", bytes.NewReader(body))
-	req.AddCookie(&http.Cookie{Name: constants.AdminSessionCookie, Value: sessionID})
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	for _, feature := range []string{"remote_session_auto_refresh", "remote_session_auto_refresh_enforced"} {
+		body, err := json.Marshal(adminserver.SetOrganizationFeatureRequestBody{
+			OrganizationID: &orgID, FeatureName: &feature, Enabled: &enabled,
+		})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/admin/organization.features", bytes.NewReader(body))
+		req.AddCookie(&http.Cookie{Name: constants.AdminSessionCookie, Value: sessionID})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusBadRequest, rec.Code, feature)
+	}
 }
 
 func TestSetOrganizationFeature_RecordsAdminActor(t *testing.T) {

@@ -27,8 +27,6 @@ type OrganizationFeatures struct {
 	AIPlatformPushIntegrationsEnabled    bool   `json:"ai_platform_push_integrations_enabled"`
 	PlatformMCPEnabled                   bool   `json:"platform_mcp_enabled"`
 	CustomerManagedEncryptionKeysEnabled bool   `json:"customer_managed_encryption_keys_enabled"`
-	RemoteSessionAutoRefreshEnabled      bool   `json:"remote_session_auto_refresh_enabled"`
-	RemoteSessionAutoRefreshEnforced     bool   `json:"remote_session_auto_refresh_enforced_enabled"`
 	SessionPortabilityEnabled            bool   `json:"session_portability_enabled"`
 	NetworkIngressEnabled                bool   `json:"network_ingress_enabled"`
 	OrganizationGatewayDisabled          bool   `json:"organization_gateway_disabled"`
@@ -70,8 +68,6 @@ func registerConfigurationTools(server *mcp.Server, organizations OrganizationRe
 			SkillsEnabled:        features.SkillsEnabled, SkillCaptureMetadataOnly: features.SkillCaptureMetadataOnly,
 			AIPlatformPushIntegrationsEnabled: features.AiPlatformPushIntegrationsEnabled, PlatformMCPEnabled: features.PlatformMcpEnabled,
 			CustomerManagedEncryptionKeysEnabled: features.CustomerManagedEncryptionKeysEnabled,
-			RemoteSessionAutoRefreshEnabled:      features.RemoteSessionAutoRefreshEnabled,
-			RemoteSessionAutoRefreshEnforced:     features.RemoteSessionAutoRefreshEnforcedEnabled,
 			SessionPortabilityEnabled:            features.SessionPortabilityEnabled,
 			NetworkIngressEnabled:                features.NetworkIngressEnabled,
 			OrganizationGatewayDisabled:          features.OrganizationGatewayDisabled,

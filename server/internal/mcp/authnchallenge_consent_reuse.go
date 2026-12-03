@@ -150,7 +150,7 @@ func (s *Service) beginConsentApproval(ctx context.Context, endpoint *ResolvedMc
 	inventoryHash := consentInventoryFingerprint(inventory)
 	remoteHash := ""
 	if inventoryHash != "" {
-		cards, cardErr := s.buildRemoteSessionCards(ctx, endpoint, state, s.resolveAutoRefreshPolicy(ctx, endpoint.OrganizationID))
+		cards, cardErr := s.buildRemoteSessionCards(ctx, endpoint, state)
 		if cardErr == nil {
 			remoteHash = consentRemoteFingerprint(endpoint, cards)
 		}

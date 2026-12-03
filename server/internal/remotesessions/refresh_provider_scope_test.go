@@ -11,7 +11,6 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -68,7 +67,6 @@ func TestRefreshSweepProviderScope(t *testing.T) {
 					offerRegistration(t, ctx, ti.conn, organization, projectID, serverID, clientID)
 					enforceUpstreamAuth(t, ctx, ti.conn, organization)
 					o := offeredRegistration{ti: ti, projectID: projectID, organization: organization, signIn: signIn, registration: clientID, subject: urn.NewUserSubject("provider-scope-subject")}
-					enableOrgAutoRefreshFeature(t, ctx, ti, organization, productfeatures.FeatureRemoteSessionAutoRefresh)
 					sessionID := o.grant(t, ctx, signIn, true, true)
 					seedGramSession(t, ctx, ti, o.subject, signIn, "provider-scope", 24*time.Hour)
 					window := newSweepWindow()

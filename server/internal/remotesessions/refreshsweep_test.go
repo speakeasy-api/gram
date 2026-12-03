@@ -10,9 +10,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
+	agentrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	productfeaturesrepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -67,23 +67,6 @@ func seedGramSession(
 		RefreshExpiresAt:    conv.ToPGTimestamptz(time.Now().Add(refreshExpiresIn)),
 		ExpiresAt:           conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
 		SignInID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-	})
-	require.NoError(t, err)
-}
-
-// enableOrgAutoRefreshFeature turns on one of the organization features that
-// back the automatic-refresh policy the sweep queries evaluate.
-func enableOrgAutoRefreshFeature(
-	t *testing.T,
-	ctx context.Context,
-	ti *testInstance,
-	org string,
-	feature productfeatures.Feature,
-) {
-	t.Helper()
-	_, err := productfeaturesrepo.New(ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{
-		OrganizationID: org,
-		FeatureName:    string(feature),
 	})
 	require.NoError(t, err)
 }
@@ -155,7 +138,6 @@ func TestRefreshSweep_DueSessionDiscoveredAndRechecked(t *testing.T) {
 
 	ctx, ti := newTestService(t)
 	sessionID, org := seedSweepSession(t, ctx, ti, "sweep-due", true, true, 25*time.Hour, true)
-	enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefresh)
 	window := newSweepWindow()
 	q := repo.New(ti.conn)
 
@@ -176,7 +158,7 @@ func TestRefreshSweep_DueSessionDiscoveredAndRechecked(t *testing.T) {
 	require.Empty(t, rows, "a claimed failure must rotate out until the next keepalive window")
 }
 
-func TestRefreshSweep_RequiresDueOptedInRenewableSession(t *testing.T) {
+func TestRefreshSweep_RequiresDueRenewableSession(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -189,7 +171,6 @@ func TestRefreshSweep_RequiresDueOptedInRenewableSession(t *testing.T) {
 	}{
 		{name: "fresh", slug: "fresh", withRefreshToken: true, autoRefresh: true, updatedAgo: 23 * time.Hour, withGramSession: true},
 		{name: "no refresh grant", slug: "no-refresh", autoRefresh: true, updatedAgo: 25 * time.Hour, withGramSession: true},
-		{name: "opted out", slug: "opted-out", withRefreshToken: true, updatedAgo: 25 * time.Hour, withGramSession: true},
 		{name: "no live Speakeasy session", slug: "no-gram", withRefreshToken: true, autoRefresh: true, updatedAgo: 25 * time.Hour},
 	}
 
@@ -197,7 +178,7 @@ func TestRefreshSweep_RequiresDueOptedInRenewableSession(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ctx, ti := newTestService(t)
-			sessionID, org := seedSweepSession(
+			sessionID, _ := seedSweepSession(
 				t,
 				ctx,
 				ti,
@@ -207,9 +188,6 @@ func TestRefreshSweep_RequiresDueOptedInRenewableSession(t *testing.T) {
 				tt.updatedAgo,
 				tt.withGramSession,
 			)
-			// The organization lets subjects choose, so each case is skipped
-			// for the reason it names rather than for the policy.
-			enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefresh)
 
 			rows, err := repo.New(ti.conn).ClaimDueRemoteSessionRefreshCandidates(ctx, newSweepWindow().claimParams())
 			require.NoError(t, err)
@@ -220,134 +198,51 @@ func TestRefreshSweep_RequiresDueOptedInRenewableSession(t *testing.T) {
 	}
 }
 
-func TestRefreshSweep_RequiredOrgClaimsOptedOutSession(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	// An opted-out session (auto_refresh = false) that would normally be
-	// skipped by the keepalive.
-	sessionID, org := seedSweepSession(t, ctx, ti, "sweep-required", true, false, 25*time.Hour, true)
-
-	q := repo.New(ti.conn)
-	window := newSweepWindow()
-
-	// Baseline: while subjects choose, an opted-out session is not claimed.
-	enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefresh)
-	rows, err := q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
-	require.NoError(t, err)
-	for _, row := range rows {
-		require.NotEqual(t, sessionID, row.ID)
-	}
-
-	// Requiring refresh org-wide makes every eligible session due regardless of
-	// its persisted per-session preference.
-	enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefreshEnforced)
-
-	rows, err = q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
-	require.NoError(t, err)
-	var claimed bool
-	for _, row := range rows {
-		if row.ID == sessionID {
-			claimed = true
-			require.Equal(t, org, row.OrganizationID)
-		}
-	}
-	require.True(t, claimed, "an organization requiring refresh must claim the opted-out session")
-
-	// The authoritative re-check applies the same policy.
-	candidate, err := q.GetDueRemoteSessionRefreshCandidate(ctx, window.candidateParams(sessionID, org))
-	require.NoError(t, err)
-	require.Equal(t, sessionID, candidate.RemoteSession.ID)
-	require.False(t, candidate.RemoteSession.AutoRefresh, "the per-session preference is untouched; the policy is applied at query time")
-}
-
-func TestRefreshSweep_DisabledOrgSkipsOptedInSession(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	// A session that opted in while the organization still offered the choice.
-	sessionID, org := seedSweepSession(t, ctx, ti, "sweep-disabled", true, true, 25*time.Hour, true)
-
-	q := repo.New(ti.conn)
-	window := newSweepWindow()
-
-	// With refresh disabled for the organization, a preference left over from
-	// an earlier policy must not keep renewing the connection — otherwise the
-	// consent page would report "Off" while the keepalive kept working.
-	rows, err := q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
-	require.NoError(t, err)
-	for _, row := range rows {
-		require.NotEqual(t, sessionID, row.ID)
-	}
-
-	_, err = q.GetDueRemoteSessionRefreshCandidate(ctx, window.candidateParams(sessionID, org))
-	require.ErrorIs(t, err, pgx.ErrNoRows)
-
-	// Restoring the opt-in policy restores the subject's own choice, because
-	// the preference was read rather than rewritten.
-	enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefresh)
-
-	rows, err = q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
-	require.NoError(t, err)
-	var claimed bool
-	for _, row := range rows {
-		if row.ID == sessionID {
-			claimed = true
-		}
-	}
-	require.True(t, claimed, "restoring the opt-in policy must honor the stored preference again")
-}
-
-// TestRefreshSweep_ClaimAndRecheckAgreeOnPolicy pins the claim sweep and the
-// authoritative pre-refresh re-check to the same eligibility rule. Both queries
-// spell out the organization-policy predicate separately, so a change applied to
-// only one of them would let the re-check disagree with the claim and silently
-// skip (or refresh) sessions. Every policy branch is exercised from both sides.
-func TestRefreshSweep_ClaimAndRecheckAgreeOnPolicy(t *testing.T) {
+// TestRefreshSweep_ClaimsEverySessionWhateverItsPreference pins the claim
+// sweep and the pre-refresh re-check to the same rule: automatic refresh is
+// always on, so neither the stored preference nor leftover feature rows from
+// the retired policy setting change eligibility.
+func TestRefreshSweep_ClaimsEverySessionWhateverItsPreference(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
 		slug string
-		// features is the organization policy: empty means refresh is disabled.
-		features []productfeatures.Feature
-		// autoRefresh is the subject's stored preference.
-		autoRefresh bool
-		wantDue     bool
+		// leftoverFeatures are rows written by the retired policy setting.
+		leftoverFeatures []string
+		autoRefresh      bool
 	}{
-		{slug: "agree-disabled-opted-in", features: nil, autoRefresh: true, wantDue: false},
-		{slug: "agree-user-opted-in", features: []productfeatures.Feature{productfeatures.FeatureRemoteSessionAutoRefresh}, autoRefresh: true, wantDue: true},
-		{slug: "agree-user-opted-out", features: []productfeatures.Feature{productfeatures.FeatureRemoteSessionAutoRefresh}, autoRefresh: false, wantDue: false},
-		{slug: "agree-required-opted-out", features: []productfeatures.Feature{productfeatures.FeatureRemoteSessionAutoRefreshEnforced}, autoRefresh: false, wantDue: true},
+		{slug: "always-no-features-opted-out", autoRefresh: false},
+		{slug: "always-no-features-opted-in", autoRefresh: true},
+		{slug: "always-leftover-user-opted-out", leftoverFeatures: []string{"remote_session_auto_refresh"}, autoRefresh: false},
+		{slug: "always-leftover-enforced-opted-out", leftoverFeatures: []string{"remote_session_auto_refresh_enforced"}, autoRefresh: false},
 	}
 
 	for _, tt := range cases {
 		ctx, ti := newTestService(t)
 		sessionID, org := seedSweepSession(t, ctx, ti, "sweep-"+tt.slug, true, tt.autoRefresh, 25*time.Hour, true)
-		for _, feature := range tt.features {
-			enableOrgAutoRefreshFeature(t, ctx, ti, org, feature)
+		for _, feature := range tt.leftoverFeatures {
+			_, err := productfeaturesrepo.New(ti.conn).EnableFeature(ctx, productfeaturesrepo.EnableFeatureParams{OrganizationID: org, FeatureName: feature})
+			require.NoError(t, err)
 		}
 
 		q := repo.New(ti.conn)
 		window := newSweepWindow()
 
 		// The re-check runs first because claiming stamps the attempt clock.
-		_, recheckErr := q.GetDueRemoteSessionRefreshCandidate(ctx, window.candidateParams(sessionID, org))
-		if recheckErr != nil {
-			require.ErrorIs(t, recheckErr, pgx.ErrNoRows, tt.slug)
-		}
-		recheckDue := recheckErr == nil
+		candidate, err := q.GetDueRemoteSessionRefreshCandidate(ctx, window.candidateParams(sessionID, org))
+		require.NoError(t, err, tt.slug)
+		require.Equal(t, tt.autoRefresh, candidate.RemoteSession.AutoRefresh, "the stored preference is left as it was")
 
 		rows, err := q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
 		require.NoError(t, err, tt.slug)
-		claimDue := false
+		claimed := false
 		for _, row := range rows {
 			if row.ID == sessionID {
-				claimDue = true
+				claimed = true
+				require.Equal(t, org, row.OrganizationID)
 			}
 		}
-
-		require.Equal(t, tt.wantDue, recheckDue, "re-check eligibility for %s", tt.slug)
-		require.Equal(t, recheckDue, claimDue, "claim sweep and re-check must agree for %s", tt.slug)
+		require.True(t, claimed, "claim sweep must take %s", tt.slug)
 	}
 }
 
@@ -355,8 +250,7 @@ func TestRefreshSweep_CandidateRejectsWrongOrganization(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestService(t)
-	sessionID, org := seedSweepSession(t, ctx, ti, "sweep-wrong-org", true, true, 25*time.Hour, true)
-	enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefresh)
+	sessionID, _ := seedSweepSession(t, ctx, ti, "sweep-wrong-org", true, true, 25*time.Hour, true)
 
 	_, err := repo.New(ti.conn).GetDueRemoteSessionRefreshCandidate(
 		ctx,
@@ -372,8 +266,7 @@ func TestRefreshSweep_ExpiredGramSessionSkipped(t *testing.T) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 
-	sessionID, org := seedSweepSession(t, ctx, ti, "sweep-expired-gram", true, true, 25*time.Hour, false)
-	enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefresh)
+	sessionID, _ := seedSweepSession(t, ctx, ti, "sweep-expired-gram", true, true, 25*time.Hour, false)
 	session, err := repo.New(ti.conn).GetRemoteSessionByID(ctx, repo.GetRemoteSessionByIDParams{
 		ID:        sessionID,
 		ProjectID: *authCtx.ProjectID,
@@ -400,9 +293,8 @@ func TestRefreshSweep_ClaimAdvancesPastOldestSession(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestService(t)
-	firstID, org := seedSweepSession(t, ctx, ti, "sweep-rotate-first", true, true, 26*time.Hour, true)
+	firstID, _ := seedSweepSession(t, ctx, ti, "sweep-rotate-first", true, true, 26*time.Hour, true)
 	secondID, _ := seedSweepSession(t, ctx, ti, "sweep-rotate-second", true, true, 25*time.Hour, true)
-	enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefresh)
 	window := newSweepWindow()
 	params := window.claimParams()
 	params.LimitValue = 1
@@ -477,7 +369,6 @@ func TestRefreshSweep_FindsGrantAfterMintingIssuerSoftDeleted(t *testing.T) {
 	require.True(t, ok)
 
 	sessionID, issuerA, _, org := seedSweepSharedGrant(t, ctx, ti, "sweep-v2-deleted-a", true)
-	enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefresh)
 	err := testrepo.New(ti.conn).ForceSoftDeleteUserSessionIssuer(ctx, testrepo.ForceSoftDeleteUserSessionIssuerParams{
 		ID:        issuerA,
 		ProjectID: *authCtx.ProjectID,
@@ -505,8 +396,7 @@ func TestRefreshSweep_SkipsWhenLiveBindingHasNoGramSession(t *testing.T) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 
-	sessionID, issuerA, _, org := seedSweepSharedGrant(t, ctx, ti, "sweep-v2-session-on-a", false)
-	enableOrgAutoRefreshFeature(t, ctx, ti, org, productfeatures.FeatureRemoteSessionAutoRefresh)
+	sessionID, issuerA, _, _ := seedSweepSharedGrant(t, ctx, ti, "sweep-v2-session-on-a", false)
 	err := testrepo.New(ti.conn).ForceSoftDeleteUserSessionIssuer(ctx, testrepo.ForceSoftDeleteUserSessionIssuerParams{
 		ID:        issuerA,
 		ProjectID: *authCtx.ProjectID,
@@ -518,4 +408,64 @@ func TestRefreshSweep_SkipsWhenLiveBindingHasNoGramSession(t *testing.T) {
 	for _, row := range rows {
 		require.NotEqual(t, sessionID, row.ID)
 	}
+}
+
+// A disabled organization's grants are never refreshed, whichever path reaches
+// them; the same grant is claimed while the organization is enabled.
+func TestRefreshSweep_SkipsDisabledOrganization(t *testing.T) {
+	t.Parallel()
+
+	t.Run("attachment", func(t *testing.T) {
+		t.Parallel()
+		ctx, ti := newTestService(t)
+		auth, ok := contextvalues.GetAuthContext(ctx)
+		require.True(t, ok)
+		q := repo.New(ti.conn)
+		fixtures := testrepo.New(ti.conn)
+		agent, err := agentrepo.New(ti.conn).CreateAgent(ctx, agentrepo.CreateAgentParams{OrganizationID: auth.ActiveOrganizationID, OwnerUserID: auth.UserID, Name: "Keepalive agent"})
+		require.NoError(t, err)
+		issuer := createRemoteIssuer(t, ctx, ti, "disabled-org-provider", "")
+		config := createUserSessionIssuer(t, ctx, ti.conn, "disabled-org-runtime")
+		source := createUserSessionIssuer(t, ctx, ti.conn, "disabled-org-source")
+		client := createRemoteClient(t, ctx, ti, issuer, config.String(), "disabled-org-client")
+		session := insertRemoteSession(t, ctx, ti.conn, urn.NewUserSubject(auth.UserID), source.String(), client)
+		_, err = q.AttachPrincipalRemoteSessionBinding(ctx, repo.AttachPrincipalRemoteSessionBindingParams{ProjectID: *auth.ProjectID, OrganizationID: auth.ActiveOrganizationID, PrincipalID: agent.ID, UserSessionIssuerID: config, RemoteSessionID: session.ID, SubjectUrn: session.SubjectUrn.String()})
+		require.NoError(t, err)
+		_, err = fixtures.EnableAttachmentSourceRefreshFixture(ctx, testrepo.EnableAttachmentSourceRefreshFixtureParams{ID: session.ID, UpdatedAt: conv.ToPGTimestamptz(time.Now().Add(-25 * time.Hour))})
+		require.NoError(t, err)
+
+		window := newSweepWindow()
+		requireAttachmentRefreshReach(t, ctx, q, window, session.ID, auth.ActiveOrganizationID, true)
+		_, err = fixtures.ClearAttachmentRefreshClaimFixture(ctx, session.ID)
+		require.NoError(t, err)
+
+		require.NoError(t, fixtures.DisableDelegationOrganizationFixture(ctx, auth.ActiveOrganizationID))
+		requireAttachmentRefreshReach(t, ctx, q, window, session.ID, auth.ActiveOrganizationID, false)
+	})
+
+	t.Run("offered registration", func(t *testing.T) {
+		t.Parallel()
+		ctx, o := seedOfferedRegistration(t, "sweep-disabled-org", "https://issuer.example.com/sweep-disabled-org")
+		sessionID := o.grant(t, ctx, o.signIn, true, true)
+		seedGramSession(t, ctx, o.ti, o.subject, o.signIn, "sweep-disabled-org", 24*time.Hour)
+		q := repo.New(o.ti.conn)
+		fixtures := testrepo.New(o.ti.conn)
+		window := newSweepWindow()
+
+		_, err := q.GetDueRemoteSessionRefreshCandidate(ctx, window.candidateParams(sessionID, o.organization))
+		require.NoError(t, err)
+		rows, err := q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, sessionID, rows[0].ID)
+		_, err = fixtures.ClearAttachmentRefreshClaimFixture(ctx, sessionID)
+		require.NoError(t, err)
+
+		require.NoError(t, fixtures.DisableDelegationOrganizationFixture(ctx, o.organization))
+		rows, err = q.ClaimDueRemoteSessionRefreshCandidates(ctx, window.claimParams())
+		require.NoError(t, err)
+		require.Empty(t, rows)
+		_, err = q.GetDueRemoteSessionRefreshCandidate(ctx, window.candidateParams(sessionID, o.organization))
+		require.ErrorIs(t, err, pgx.ErrNoRows, "the claim and its re-check agree")
+	})
 }

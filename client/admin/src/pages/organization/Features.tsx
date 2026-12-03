@@ -83,13 +83,6 @@ const PRODUCT_FEATURES = {
     description:
       "Allows this organization to connect Tailscale and configure private MCP access where the deployment's private ingress runtime and reconciler are enabled.",
   },
-  remote_session_auto_refresh: {
-    kind: "toggle",
-    enabledKey: "remoteSessionAutoRefreshEnabled",
-    label: "Automatic Remote Session Refresh",
-    description:
-      "Shows the Auto refresh opt-in on remote-session consent screens.",
-  },
   session_portability: {
     kind: "toggle",
     enabledKey: "sessionPortabilityEnabled",
@@ -150,11 +143,6 @@ const PRODUCT_FEATURES = {
   skill_capture_metadata_only: {
     kind: "omitted",
     where: "Dashboard Skills settings",
-  },
-  // reason: managed in dashboard remote session settings
-  remote_session_auto_refresh_enforced: {
-    kind: "omitted",
-    where: "Dashboard remote session settings",
   },
   // reason: managed in dashboard Gateway settings
   organization_gateway_disabled: {

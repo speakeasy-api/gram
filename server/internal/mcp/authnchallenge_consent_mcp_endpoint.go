@@ -602,7 +602,7 @@ func consentInventoryDeferred(cards []remoteSessionCard, hasPrefill bool) bool {
 // transport's "not connected" answer, so only the conflict the page treats
 // as deferred is logged as expected. Any lookup fault reads as not deferred.
 func (s *Service) consentTransportDeferred(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState) bool {
-	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState, s.resolveAutoRefreshPolicy(ctx, endpoint.OrganizationID))
+	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState)
 	if err != nil {
 		logger.WarnContext(ctx, "build consent cards for inventory deferral", attr.SlogError(err))
 		return false
