@@ -55,7 +55,7 @@ export type SendEnterpriseAdminOnboardingEmailMutationError =
  * sendEnterpriseAdminOnboardingEmail organizations
  *
  * @remarks
- * Send the enterprise admin onboarding email to one or more recipients. The email links each recipient to the wizard for the active organization. Used by the Platform Admin onboarding tools.
+ * Send the enterprise admin onboarding email to one or more recipients. The email links each recipient to the wizard for the active organization. Requires a signed-in platform administrator session; recipients are bounded, validated, deduplicated, and suppressed on repeat delivery per organization and recipient.
  */
 export function useSendEnterpriseAdminOnboardingEmailMutation(
   options?: MutationHookOptions<

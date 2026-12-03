@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"unicode/utf8"
 
 	organizations "github.com/speakeasy-api/gram/server/gen/organizations"
 	goa "goa.design/goa/v3/pkg"
@@ -305,7 +306,7 @@ func BuildSendEnterpriseAdminOnboardingEmailPayload(organizationsSendEnterpriseA
 	{
 		err = json.Unmarshal([]byte(organizationsSendEnterpriseAdminOnboardingEmailBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"recipients\": [\n         \"alice@example.com\",\n         \"alice@example.com\"\n      ]\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"recipients\": [\n         \"admin@example.com\"\n      ]\n   }'")
 		}
 		if body.Recipients == nil {
 			err = goa.MergeErrors(err, goa.MissingFieldError("recipients", "body"))
@@ -313,8 +314,14 @@ func BuildSendEnterpriseAdminOnboardingEmailPayload(organizationsSendEnterpriseA
 		if len(body.Recipients) < 1 {
 			err = goa.MergeErrors(err, goa.InvalidLengthError("body.recipients", body.Recipients, len(body.Recipients), 1, true))
 		}
+		if len(body.Recipients) > 25 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.recipients", body.Recipients, len(body.Recipients), 25, false))
+		}
 		for _, e := range body.Recipients {
 			err = goa.MergeErrors(err, goa.ValidateFormat("body.recipients[*]", e, goa.FormatEmail))
+			if utf8.RuneCountInString(e) > 320 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.recipients[*]", e, utf8.RuneCountInString(e), 320, false))
+			}
 		}
 		if err != nil {
 			return nil, err

@@ -63127,7 +63127,7 @@ paths:
                 name: RevokeOrganizationMemberSignIns
     /rpc/organizations.sendEnterpriseAdminOnboardingEmail:
         post:
-            description: Send the enterprise admin onboarding email to one or more recipients. The email links each recipient to the wizard for the active organization. Used by the Platform Admin onboarding tools.
+            description: Send the enterprise admin onboarding email to one or more recipients. The email links each recipient to the wizard for the active organization. Requires a signed-in platform administrator session; recipients are bounded, validated, deduplicated, and suppressed on repeat delivery per organization and recipient.
             operationId: sendEnterpriseAdminOnboardingEmail
             parameters:
                 - allowEmptyValue: true
@@ -137613,9 +137613,14 @@ components:
                     type: array
                     items:
                         type: string
+                        example: admin@example.com
                         format: email
+                        maxLength: 320
                     description: Recipient email addresses.
+                    example:
+                        - admin@example.com
                     minItems: 1
+                    maxItems: 25
             required:
                 - recipients
         SendEnterpriseAdminOnboardingEmailResult:

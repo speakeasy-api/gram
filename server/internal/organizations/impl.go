@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
@@ -40,6 +42,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/billing"
+	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -68,6 +71,43 @@ import (
 
 const (
 	defaultInviteExpiryDays = 7
+
+	// enterpriseAdminOnboardingCachePrefix scopes idempotency markers for
+	// enterprise admin onboarding emails in Redis.
+	enterpriseAdminOnboardingCachePrefix = "enterprise-admin-onboarding:sent:"
+
+	// enterpriseAdminOnboardingIdempotencyTTL suppresses duplicate onboarding
+	// emails to the same recipient for the same organization for 24 hours,
+	// matching the provider idempotency window.
+	enterpriseAdminOnboardingIdempotencyTTL = 24 * time.Hour
+
+	// enterpriseAdminOnboardingCacheTimeout bounds detached Redis cleanup or
+	// completion-marker writes after an email send completes or fails.
+	enterpriseAdminOnboardingCacheTimeout = 10 * time.Second
+
+	// maxOnboardingDeliveryClaimAttempts allows one immediate retry when a
+	// concurrent pending send releases its reservation between SetIfAbsent and Get.
+	maxOnboardingDeliveryClaimAttempts = 2
+
+	// maxEmailMailboxBytes enforces the RFC 5321 254-octet bare mailbox limit
+	// (256-octet forward path minus enclosing angle brackets).
+	maxEmailMailboxBytes = 254
+
+	// maxEmailLocalPartBytes enforces the RFC 5321 64-octet mailbox local-part limit.
+	maxEmailLocalPartBytes = 64
+
+	// maxEmailDomainBytes enforces the RFC 5321 255-octet mailbox domain limit.
+	maxEmailDomainBytes = 255
+
+	// maxEmailDomainLabelBytes enforces the RFC 1035 63-octet DNS label limit.
+	maxEmailDomainLabelBytes = 63
+)
+
+type onboardingDeliveryState string
+
+const (
+	onboardingDeliveryStatePending onboardingDeliveryState = "pending"
+	onboardingDeliveryStateSent    onboardingDeliveryState = "sent"
 )
 
 // OrganizationProvider is the WorkOS surface the organizations service uses.
@@ -124,6 +164,7 @@ type Service struct {
 	db                *pgxpool.Pool
 	auth              *auth.Auth
 	authz             *authz.Engine
+	cache             cache.Cache
 	sessions          *sessions.Manager
 	orgs              OrganizationProvider
 	invite            InviteIdentityProvider
@@ -145,7 +186,7 @@ var _ gen.Service = (*Service)(nil)
 
 var _ gen.Auther = (*Service)(nil)
 
-func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, sessionMgr *sessions.Manager, orgs OrganizationProvider, invite InviteIdentityProvider, features orgFeatureChecker, hooks HookEventReader, authzEngine *authz.Engine, emailService EmailSender, trialNotifier trialemails.Notifier, trialBundleSeeder auth.EnterpriseTrialBundleSeeder, posthog onboardingTelemetry, growthEmitter *growthsignals.Emitter, siteURL string, orgHosts *orghost.Resolver, auditLogger *audit.Logger, svix *svix.Svix) *Service {
+func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, cacheStore cache.Cache, sessionMgr *sessions.Manager, orgs OrganizationProvider, invite InviteIdentityProvider, features orgFeatureChecker, hooks HookEventReader, authzEngine *authz.Engine, emailService EmailSender, trialNotifier trialemails.Notifier, trialBundleSeeder auth.EnterpriseTrialBundleSeeder, posthog onboardingTelemetry, growthEmitter *growthsignals.Emitter, siteURL string, orgHosts *orghost.Resolver, auditLogger *audit.Logger, svix *svix.Svix) *Service {
 	logger = logger.With(attr.SlogComponent("organizations"))
 	if trialNotifier == nil {
 		trialNotifier = trialemails.NoopNotifier{}
@@ -157,6 +198,7 @@ func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pg
 		db:                db,
 		auth:              auth.New(logger, db, sessionMgr, authzEngine),
 		authz:             authzEngine,
+		cache:             cacheStore,
 		sessions:          sessionMgr,
 		orgs:              orgs,
 		invite:            invite,
@@ -1266,37 +1308,83 @@ func (s *Service) writeSetupCallbackError(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payload *gen.SendEnterpriseAdminOnboardingEmailPayload) (*gen.SendEnterpriseAdminOnboardingEmailResult, error) {
-	ac, err := s.authContext(ctx)
+	ac, logger, err := auth.RequirePlatformAdmin(ctx, s.logger)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
+		return nil, err
 	}
+	if err := requireEnterpriseAdminOnboardingSession(ctx, ac, logger); err != nil {
+		return nil, err
+	}
+	if ac.ActiveOrganizationID == "" {
+		return nil, oops.E(oops.CodeBadRequest, nil, "active organization is required").LogWarn(ctx, logger)
+	}
+	if ac.ActiveOrganizationID == constants.DemoOrganizationID {
+		return nil, oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email is not available for the demo organization").LogWarn(ctx, logger)
+	}
+	logger = logger.With(attr.SlogOrganizationID(ac.ActiveOrganizationID))
 
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
+	recipients, validationErr := normalizeEnterpriseAdminOnboardingRecipients(payload.Recipients)
+	if validationErr != nil {
+		return nil, validationErr.LogWarn(ctx, logger)
+	}
+
 	if s.email == nil {
-		return nil, oops.E(oops.CodeUnexpected, nil, "email service not configured").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, nil, "email service not configured").LogError(ctx, logger)
+	}
+	conditionalCache, ok := s.cache.(cache.ConditionalCache)
+	if !ok {
+		return nil, oops.E(oops.CodeUnexpected, nil, "onboarding email idempotency cache not configured").LogError(ctx, logger)
 	}
 
 	org, err := orgrepo.New(s.db).GetOrganizationMetadata(ctx, ac.ActiveOrganizationID)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "failed to read organization details").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "failed to read organization details").LogError(ctx, logger)
 	}
 
 	setupLink := fmt.Sprintf("%s/%s/setup", strings.TrimRight(s.orgHosts.SiteURL(org.DefaultHost).String(), "/"), org.Slug)
+	if check, ok := s.email.(interface{ Enabled() bool }); ok && !check.Enabled() {
+		return &gen.SendEnterpriseAdminOnboardingEmailResult{
+			SentCount: 0,
+			SetupLink: setupLink,
+		}, nil
+	}
 
 	tmpl := email.EnterpriseAdminOnboarding{SetupLink: setupLink}
 
 	sent := 0
-	for _, recipient := range payload.Recipients {
-		recipient = strings.TrimSpace(recipient)
-		if recipient == "" {
+	for _, recipient := range recipients {
+		idempotencyKey := email.RecipientIdempotencyKey(recipient, "enterprise-admin-onboarding", ac.ActiveOrganizationID)
+		cacheKey := enterpriseAdminOnboardingCachePrefix + idempotencyKey
+
+		claimed, err := s.claimOnboardingDelivery(ctx, conditionalCache, cacheKey, recipient, logger)
+		if err != nil {
+			return nil, err
+		}
+		if !claimed {
 			continue
 		}
-		if err := s.email.Send(ctx, recipient, tmpl); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "failed to send onboarding email to %s", recipient).LogError(ctx, s.logger)
+
+		if err := s.email.SendIdempotent(ctx, recipient, idempotencyKey, tmpl); err != nil {
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), enterpriseAdminOnboardingCacheTimeout)
+			deleteErr := s.cache.Delete(releaseCtx, cacheKey)
+			cancel()
+			if deleteErr != nil {
+				logger.WarnContext(ctx, "release onboarding email reservation after send error", attr.SlogError(deleteErr))
+			}
+			return nil, oops.E(oops.CodeUnexpected, err, "failed to send onboarding email to %s", recipient).LogError(ctx, logger)
 		}
+
+		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), enterpriseAdminOnboardingCacheTimeout)
+		setErr := s.cache.Set(persistCtx, cacheKey, string(onboardingDeliveryStateSent), enterpriseAdminOnboardingIdempotencyTTL)
+		cancel()
+		if setErr != nil {
+			logger.WarnContext(ctx, "mark onboarding email delivery completed", attr.SlogError(setErr))
+		}
+
 		sent++
 	}
 
@@ -1304,6 +1392,122 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 		SentCount: sent,
 		SetupLink: setupLink,
 	}, nil
+}
+
+// claimOnboardingDelivery reserves cacheKey for the full 24-hour idempotency
+// window before dispatch so a post-send cache failure cannot shorten repeat
+// suppression. Returns (true, nil) when this caller owns delivery, (false, nil)
+// when delivery is already confirmed, and Conflict when another send for this
+// recipient is in flight.
+func (s *Service) claimOnboardingDelivery(ctx context.Context, conditionalCache cache.ConditionalCache, cacheKey, recipient string, logger *slog.Logger) (bool, error) {
+	for range maxOnboardingDeliveryClaimAttempts {
+		won, err := conditionalCache.SetIfAbsent(ctx, cacheKey, string(onboardingDeliveryStatePending), enterpriseAdminOnboardingIdempotencyTTL)
+		if err != nil {
+			return false, oops.E(oops.CodeUnexpected, err, "reserve onboarding email delivery").LogError(ctx, logger)
+		}
+		if won {
+			return true, nil
+		}
+
+		var state string
+		getErr := s.cache.Get(ctx, cacheKey, &state)
+		if errors.Is(getErr, redisCache.ErrCacheMiss) {
+			continue
+		}
+		if getErr != nil {
+			return false, oops.E(oops.CodeUnexpected, getErr, "check onboarding email delivery state").LogError(ctx, logger)
+		}
+
+		if onboardingDeliveryState(state) == onboardingDeliveryStateSent {
+			return false, nil
+		}
+		return false, oops.E(oops.CodeConflict, nil, "onboarding email delivery for %s is already in progress; retry shortly", recipient).LogWarn(ctx, logger)
+	}
+	return false, oops.E(oops.CodeConflict, nil, "onboarding email delivery for %s is already in progress; retry shortly", recipient).LogWarn(ctx, logger)
+}
+
+// requireEnterpriseAdminOnboardingSession requires a signed-in Speakeasy
+// session (including a validated support session started by a platform admin)
+// and refuses API keys, alternate credentials, and legacy user impersonation.
+func requireEnterpriseAdminOnboardingSession(ctx context.Context, ac *contextvalues.AuthContext, logger *slog.Logger) error {
+	if _, byKey := contextvalues.APIKeyAuthorization(ctx); byKey || ac.APIKeyID != "" || ac.APIKeyName != "" || len(ac.APIKeyScopes) != 0 || ac.OrgWidePluginHooksKey {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email requires a signed-in platform admin session").LogWarn(ctx, logger)
+	}
+	if _, ok := contextvalues.GetAssistantPrincipal(ctx); ok {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email requires a signed-in platform admin session").LogWarn(ctx, logger)
+	}
+	if _, ok := contextvalues.GetOAuthClientID(ctx); ok {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email requires a signed-in platform admin session").LogWarn(ctx, logger)
+	}
+	if _, ok := contextvalues.GetActingSurface(ctx); ok {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email requires a signed-in platform admin session").LogWarn(ctx, logger)
+	}
+	if contextvalues.IsLegacyImpersonatedSession(ctx) {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email is not available while impersonating a user").LogWarn(ctx, logger)
+	}
+	if (!contextvalues.HasValidatedGramSession(ctx) && !contextvalues.IsSupportSession(ctx)) || ac.SessionID == nil || *ac.SessionID == "" {
+		return oops.E(oops.CodeForbidden, nil, "enterprise admin onboarding email requires a signed-in platform admin session").LogWarn(ctx, logger)
+	}
+	return nil
+}
+
+// normalizeEnterpriseAdminOnboardingRecipients enforces the recipient batch
+// cap, validates every address before any delivery occurs, normalizes casing
+// and surrounding whitespace, and deduplicates while preserving order.
+func normalizeEnterpriseAdminOnboardingRecipients(raw []string) ([]string, *oops.ShareableError) {
+	if len(raw) == 0 {
+		return nil, oops.E(oops.CodeBadRequest, nil, "at least one recipient is required")
+	}
+	if len(raw) > constants.MaxEnterpriseAdminOnboardingRecipients {
+		return nil, oops.E(oops.CodeBadRequest, nil, "at most %d recipients are allowed per request", constants.MaxEnterpriseAdminOnboardingRecipients)
+	}
+
+	seen := make(map[string]struct{}, len(raw))
+	recipients := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		normalized := conv.NormalizeEmail(entry)
+		if !isValidOnboardingRecipientEmail(normalized) {
+			return nil, oops.E(oops.CodeBadRequest, nil, "each recipient must be a valid email address")
+		}
+		if _, dup := seen[normalized]; dup {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		recipients = append(recipients, normalized)
+	}
+
+	if len(recipients) == 0 {
+		return nil, oops.E(oops.CodeBadRequest, nil, "at least one recipient is required")
+	}
+	return recipients, nil
+}
+
+// isValidOnboardingRecipientEmail applies one rule: the trimmed, lowercased
+// input parses with net/mail.ParseAddress as a bare address with no display
+// name or comments (parsed.Address == normalized), has a dot-separated domain,
+// and fits within the SMTP length limits (254-byte mailbox, 64-byte local
+// part, 255-byte domain, and non-empty labels of at most 63 bytes).
+func isValidOnboardingRecipientEmail(normalized string) bool {
+	if normalized == "" || len(normalized) > maxEmailMailboxBytes || strings.ContainsAny(normalized, "\r\n") {
+		return false
+	}
+	parsed, err := mail.ParseAddress(normalized)
+	if err != nil || parsed.Name != "" || parsed.Address != normalized {
+		return false
+	}
+	local, domain, ok := strings.Cut(normalized, "@")
+	if !ok || len(local) == 0 || len(local) > maxEmailLocalPartBytes {
+		return false
+	}
+	if len(domain) == 0 || len(domain) > maxEmailDomainBytes || !strings.Contains(domain, ".") {
+		return false
+	}
+	for label := range strings.SplitSeq(domain, ".") {
+		if len(label) == 0 || len(label) > maxEmailDomainLabelBytes {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Service) GenerateWorkOSAdminPortalLink(ctx context.Context, payload *gen.GenerateWorkOSAdminPortalLinkPayload) (res *gen.GenerateWorkOSAdminPortalLinkResult, err error) {
