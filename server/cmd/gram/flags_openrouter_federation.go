@@ -1,9 +1,12 @@
 package gram
 
 import (
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/urfave/cli/v2"
@@ -18,6 +21,8 @@ const (
 	openRouterFederationInferencePolicyFlag    = "openrouter-federation-inference-policy-id"
 	openRouterFederationInternalPolicyFlag     = "openrouter-federation-internal-inference-policy-id"
 	openRouterFederationManagementReadPolicyID = "openrouter-federation-management-read-policy-id"
+	openRouterFederationInferenceKeyHashFlag   = "openrouter-federation-inference-key-hash"
+	openRouterFederationInternalKeyHashFlag    = "openrouter-federation-internal-inference-key-hash"
 )
 
 // openRouterFederationFlags configures OpenRouter workload identity
@@ -45,6 +50,16 @@ func openRouterFederationFlags() []cli.Flag {
 			Name:    openRouterFederationManagementReadPolicyID,
 			Usage:   "OpenRouter federation policy id for read-only management requests (key usage and spend). The policy must target a read-only management key.",
 			EnvVars: []string{"OPENROUTER_FEDERATION_MANAGEMENT_READ_POLICY_ID"},
+		},
+		&cli.StringFlag{
+			Name:    openRouterFederationInferenceKeyHashFlag,
+			Usage:   "Hash of the shared OpenRouter key the customer-facing inference policy targets. Optional; when set, the daily spend job checks the usage ledger's federated chat usage against OpenRouter's spend for that key. The key must serve only this partition: the ledger holds one partition's usage, and OpenRouter reports the key's spend across every partition using it.",
+			EnvVars: []string{"OPENROUTER_FEDERATION_INFERENCE_KEY_HASH"},
+		},
+		&cli.StringFlag{
+			Name:    openRouterFederationInternalKeyHashFlag,
+			Usage:   "Hash of the shared OpenRouter key the platform-initiated inference policy targets. Optional; when set, the daily spend job checks the usage ledger's federated internal usage against OpenRouter's spend for that key. The key must serve only this partition: the ledger holds one partition's usage, and OpenRouter reports the key's spend across every partition using it.",
+			EnvVars: []string{"OPENROUTER_FEDERATION_INTERNAL_INFERENCE_KEY_HASH"},
 		},
 	}
 }
@@ -82,5 +97,26 @@ func newOpenRouterFederation(c *cli.Context, logger *slog.Logger, guardianPolicy
 		return nil, fmt.Errorf("configure OpenRouter federation: %w", err)
 	}
 
-	return openrouter.WithFederation(source), nil
+	sharedKeyHashes := map[openrouter.KeyType]string{
+		openrouter.KeyTypeChat:     strings.TrimSpace(c.String(openRouterFederationInferenceKeyHashFlag)),
+		openrouter.KeyTypeInternal: strings.TrimSpace(c.String(openRouterFederationInternalKeyHashFlag)),
+	}
+	for keyType, hash := range sharedKeyHashes {
+		if hash == "" {
+			continue
+		}
+		if _, err := hex.DecodeString(hash); err != nil || len(hash) != 64 {
+			return nil, fmt.Errorf("configure OpenRouter federation: the shared %s key hash must be 64 hexadecimal characters", keyType)
+		}
+	}
+	// Each key type is compared against its own shared key; one key named for
+	// both would be compared against each key type's share of its spend.
+	if chat, internal := sharedKeyHashes[openrouter.KeyTypeChat], sharedKeyHashes[openrouter.KeyTypeInternal]; chat != "" && strings.EqualFold(chat, internal) {
+		return nil, errors.New("configure OpenRouter federation: the chat and internal shared key hashes name the same key")
+	}
+
+	return func(o *openrouter.OpenRouter) {
+		openrouter.WithFederation(source)(o)
+		openrouter.WithSharedKeyHashes(sharedKeyHashes)(o)
+	}, nil
 }

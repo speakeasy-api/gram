@@ -36,6 +36,11 @@ func (m *mockOpenRouterSpendClient) GetDailySpend(
 	return result, args.Error(1)
 }
 
+func (m *mockOpenRouterSpendClient) SharedKeyHash(keyType openrouter.KeyType) (string, bool) {
+	args := m.Called(keyType)
+	return args.String(0), args.Bool(1)
+}
+
 func setupOpenRouterDailySpendTest(t *testing.T, dbName string) (*pgxpool.Pool, string) {
 	t.Helper()
 

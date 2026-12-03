@@ -1268,3 +1268,17 @@ WHERE candidates.indexed IS NULL
 -- workflows cannot remain at the front and starve the rest of the backlog.
 ORDER BY hashtextextended(candidates.id::text, @rotation_seed), candidates.id
 LIMIT @scan_limit;
+
+-- name: GetOpenRouterUsageLedgerFirstDay :one
+-- The first UTC day the usage ledger recorded anything. That day is partial,
+-- so comparisons against OpenRouter's spend start the day after.
+SELECT day FROM openrouter_usage_ledger ORDER BY day LIMIT 1;
+
+-- name: SumFederatedOpenRouterUsage :many
+-- For one UTC day, what the usage ledger metered for traffic sent with
+-- federated access tokens, per key type, across every organization.
+SELECT l.key_type, SUM(l.cost_usd)::text AS metered_usd
+FROM openrouter_usage_ledger AS l
+WHERE l.day = @day::date AND l.credential = 'federated'
+GROUP BY l.key_type
+ORDER BY key_type;

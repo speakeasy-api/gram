@@ -432,6 +432,11 @@ type OpenRouter struct {
 	// provisioning key for management reads.
 	federation *federation.Source
 
+	// sharedKeyHashes holds, per key type, the hash of the shared key its
+	// federated access tokens act as. OpenRouter reports that key's spend by
+	// hash, which is what the usage ledger is checked against.
+	sharedKeyHashes map[KeyType]string
+
 	// inferenceURL is the partition's Endpoints.Inference outside of tests.
 	inferenceURL string
 
@@ -469,6 +474,19 @@ func WithAIProviderKeys(keys *aiproviderkeys.Keys) Option {
 func WithFederation(source *federation.Source) Option {
 	return func(openRouter *OpenRouter) {
 		openRouter.federation = source
+	}
+}
+
+// WithSharedKeyHashes names, per key type, the hash of the shared key that
+// federated access tokens of that type act as. Empty hashes are ignored.
+func WithSharedKeyHashes(hashes map[KeyType]string) Option {
+	return func(openRouter *OpenRouter) {
+		openRouter.sharedKeyHashes = make(map[KeyType]string, len(hashes))
+		for keyType, hash := range hashes {
+			if hash != "" {
+				openRouter.sharedKeyHashes[keyType.OrDefault()] = hash
+			}
+		}
 	}
 }
 
@@ -516,6 +534,7 @@ func New(logger *slog.Logger, tracerProvider trace.TracerProvider, guardianPolic
 		keys:            nil,
 		staffOrg:        staffOrg,
 		federation:      federation.Disabled(),
+		sharedKeyHashes: nil,
 		inferenceURL:    endpoints.Inference,
 		managementURL:   endpoints.Management,
 	}

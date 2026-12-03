@@ -42,11 +42,20 @@ func TestCollectOpenRouterDailySpendWorkflowCollectsLastFourCompletedUTCDays(t *
 		},
 		activity.RegisterOptions{Name: "SettleStripeInvoiceAllocations"},
 	)
+	var compared activities.CompareOpenRouterUsageLedgerArgs
+	env.RegisterActivityWithOptions(
+		func(_ context.Context, args activities.CompareOpenRouterUsageLedgerArgs) (activities.CompareOpenRouterUsageLedgerResult, error) {
+			compared = args
+			return activities.CompareOpenRouterUsageLedgerResult{Skipped: false, Comparisons: nil}, nil
+		},
+		activity.RegisterOptions{Name: "CompareOpenRouterUsageLedger"},
+	)
 
 	env.ExecuteWorkflow(CollectOpenRouterDailySpendWorkflow)
 
 	require.True(t, env.IsWorkflowCompleted())
 	require.NoError(t, env.GetWorkflowError())
+	require.Equal(t, time.Date(2026, time.August, 11, 0, 0, 0, 0, time.UTC), compared.Day, "the comparison checks the oldest, final day")
 	require.Equal(t, time.Date(2026, time.August, 11, 0, 0, 0, 0, time.UTC), received.StartDay)
 	require.Equal(t, time.Date(2026, time.August, 15, 0, 0, 0, 0, time.UTC), received.EndDay)
 	require.Equal(t, time.Date(2026, time.August, 15, 6, 30, 0, 0, time.UTC), settled.Now)
@@ -78,15 +87,55 @@ func TestCollectOpenRouterDailySpendWorkflowPropagatesFailureAfterRetries(t *tes
 		},
 		activity.RegisterOptions{Name: "SettleStripeInvoiceAllocations"},
 	)
+	var comparisons atomic.Int32
+	env.RegisterActivityWithOptions(
+		func(context.Context, activities.CompareOpenRouterUsageLedgerArgs) (activities.CompareOpenRouterUsageLedgerResult, error) {
+			comparisons.Add(1)
+			return activities.CompareOpenRouterUsageLedgerResult{Skipped: false, Comparisons: nil}, nil
+		},
+		activity.RegisterOptions{Name: "CompareOpenRouterUsageLedger"},
+	)
 
 	env.ExecuteWorkflow(CollectOpenRouterDailySpendWorkflow)
 
 	require.True(t, env.IsWorkflowCompleted())
+	require.Zero(t, comparisons.Load(), "a failed collection leaves no fresh spend to compare against")
 	require.ErrorContains(t, env.GetWorkflowError(), "collect openrouter daily spend")
 	require.EqualValues(t, openRouterDailySpendActivityMaxAttempts, attempts.Load())
 	require.EqualValues(t, 1, settlementAttempts.Load(), "failed collection must still deliver existing allocations")
 	require.True(t, settled.RestrictOpenRouterToReadyOrganizations)
 	require.Empty(t, settled.OpenRouterReadyOrganizationIDs)
+}
+
+func TestCollectOpenRouterDailySpendWorkflowSucceedsWhenUsageComparisonFails(t *testing.T) {
+	t.Parallel()
+
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	env.RegisterActivityWithOptions(
+		func(context.Context, activities.CollectOpenRouterDailySpendArgs) (activities.CollectOpenRouterDailySpendResult, error) {
+			return activities.CollectOpenRouterDailySpendResult{ReadyOrganizationIDs: nil, BillableKeyPolicyFingerprint: ""}, nil
+		},
+		activity.RegisterOptions{Name: "CollectOpenRouterDailySpend"},
+	)
+	env.RegisterActivityWithOptions(
+		func(context.Context, activities.SettleStripeInvoiceAllocationsArgs) error { return nil },
+		activity.RegisterOptions{Name: "SettleStripeInvoiceAllocations"},
+	)
+	var comparisons atomic.Int32
+	env.RegisterActivityWithOptions(
+		func(context.Context, activities.CompareOpenRouterUsageLedgerArgs) (activities.CompareOpenRouterUsageLedgerResult, error) {
+			comparisons.Add(1)
+			return activities.CompareOpenRouterUsageLedgerResult{}, errors.New("database unavailable")
+		},
+		activity.RegisterOptions{Name: "CompareOpenRouterUsageLedger"},
+	)
+
+	env.ExecuteWorkflow(CollectOpenRouterDailySpendWorkflow)
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError(), "the usage comparison only reports")
+	require.EqualValues(t, openRouterUsageComparisonActivityMaxAttempts, comparisons.Load())
 }
 
 func TestOpenRouterDailySpendScheduleOptions(t *testing.T) {

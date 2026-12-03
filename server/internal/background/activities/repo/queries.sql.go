@@ -878,6 +878,19 @@ func (q *Queries) GetOpenRouterInferenceKeyLimit(ctx context.Context, arg GetOpe
 	return monthly_credits, err
 }
 
+const getOpenRouterUsageLedgerFirstDay = `-- name: GetOpenRouterUsageLedgerFirstDay :one
+SELECT day FROM openrouter_usage_ledger ORDER BY day LIMIT 1
+`
+
+// The first UTC day the usage ledger recorded anything. That day is partial,
+// so comparisons against OpenRouter's spend start the day after.
+func (q *Queries) GetOpenRouterUsageLedgerFirstDay(ctx context.Context) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, getOpenRouterUsageLedgerFirstDay)
+	var day pgtype.Date
+	err := row.Scan(&day)
+	return day, err
+}
+
 const getPaygOpenRouterChatKeyProjection = `-- name: GetPaygOpenRouterChatKeyProjection :one
 SELECT
     organization_metadata.gram_account_type
@@ -2403,6 +2416,41 @@ type SetPaygOpenRouterChatKeyProjectionFixtureParams struct {
 func (q *Queries) SetPaygOpenRouterChatKeyProjectionFixture(ctx context.Context, arg SetPaygOpenRouterChatKeyProjectionFixtureParams) error {
 	_, err := q.db.Exec(ctx, setPaygOpenRouterChatKeyProjectionFixture, arg.StripeSubscriptionID, arg.GramAccountType, arg.OrganizationID)
 	return err
+}
+
+const sumFederatedOpenRouterUsage = `-- name: SumFederatedOpenRouterUsage :many
+SELECT l.key_type, SUM(l.cost_usd)::text AS metered_usd
+FROM openrouter_usage_ledger AS l
+WHERE l.day = $1::date AND l.credential = 'federated'
+GROUP BY l.key_type
+ORDER BY key_type
+`
+
+type SumFederatedOpenRouterUsageRow struct {
+	KeyType    string
+	MeteredUsd string
+}
+
+// For one UTC day, what the usage ledger metered for traffic sent with
+// federated access tokens, per key type, across every organization.
+func (q *Queries) SumFederatedOpenRouterUsage(ctx context.Context, day pgtype.Date) ([]SumFederatedOpenRouterUsageRow, error) {
+	rows, err := q.db.Query(ctx, sumFederatedOpenRouterUsage, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SumFederatedOpenRouterUsageRow
+	for rows.Next() {
+		var i SumFederatedOpenRouterUsageRow
+		if err := rows.Scan(&i.KeyType, &i.MeteredUsd); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const unassignPositiveStripeInvoiceAllocation = `-- name: UnassignPositiveStripeInvoiceAllocation :execrows
