@@ -11486,7 +11486,7 @@ examples:
           limit: 50
       responses:
         "200":
-          application/json: {"approvals": [{"arguments_preview": {"key": "<value>", "key1": "<value>"}, "can_decide": true, "created_at": "2025-04-09T06:59:58.786Z", "id": "cf84dec6-1caf-4ead-a706-901afac3a0d9", "policy_id": "8cda6792-3e6a-4123-b801-bf9f7427f55b", "policy_name": "<value>", "policy_version": 324146, "requester_urn": "<value>", "status": "pending", "surface": "<value>", "tool_name": "<value>", "updated_at": "2024-03-16T10:32:00.165Z"}]}
+          application/json: {"approvals": [{"arguments_preview": {"key": "<value>", "key1": "<value>"}, "can_decide": true, "content_withheld": false, "created_at": "2025-04-09T06:59:58.786Z", "id": "cf84dec6-1caf-4ead-a706-901afac3a0d9", "policy_id": "8cda6792-3e6a-4123-b801-bf9f7427f55b", "policy_name": "<value>", "policy_version": 324146, "requester_urn": "<value>", "status": "pending", "surface": "<value>", "tool_name": "<value>", "updated_at": "2024-03-16T10:32:00.165Z"}]}
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":

@@ -37,6 +37,11 @@ type approvalViewer struct {
 	// may decide.
 	hasSession bool
 
+	// contentVisible is true when RBAC is enforced for the caller and the
+	// session may read sensitive content. Otherwise the call's arguments and
+	// the agent's stated reason are withheld, and the caller cannot decide.
+	contentVisible bool
+
 	principals []string
 
 	// policies holds the project's require_approval policies.
@@ -75,7 +80,11 @@ func (v approvalViewer) visiblePolicyIDs() []uuid.UUID {
 }
 
 func (s *Service) approvalViewer(ctx context.Context, authCtx *contextvalues.AuthContext) (approvalViewer, error) {
-	isAdmin, err := s.enforcedOrgAdmin(ctx, authCtx.ActiveOrganizationID)
+	enforced, err := s.rbacEnforced(ctx)
+	if err != nil {
+		return approvalViewer{}, err
+	}
+	isAdmin, err := s.enforcedOrgAdmin(ctx, enforced, authCtx.ActiveOrganizationID)
 	if err != nil {
 		return approvalViewer{}, err
 	}
@@ -97,23 +106,20 @@ func (s *Service) approvalViewer(ctx context.Context, authCtx *contextvalues.Aut
 		policies[row.ID] = policycore.Project(row, nil)
 	}
 	return approvalViewer{
-		userID:      authCtx.UserID,
-		isAdmin:     isAdmin,
-		hasSession:  authCtx.SessionID != nil && authCtx.UserID != "",
-		principals:  principals,
-		policies:    policies,
-		policyNames: policyNames,
+		userID:         authCtx.UserID,
+		isAdmin:        isAdmin,
+		hasSession:     authCtx.SessionID != nil && authCtx.UserID != "",
+		contentVisible: enforced && authz.CheckSensitiveContentAccess(ctx) == nil,
+		principals:     principals,
+		policies:       policies,
+		policyNames:    policyNames,
 	}, nil
 }
 
 // enforcedOrgAdmin reports whether RBAC checked the caller's org admin grant.
 // Decide answers true when RBAC is not enforced at all, as for a legacy API
 // key, and that must not widen what the caller sees.
-func (s *Service) enforcedOrgAdmin(ctx context.Context, organizationID string) (bool, error) {
-	enforced, err := s.rbacEnforced(ctx)
-	if err != nil {
-		return false, err
-	}
+func (s *Service) enforcedOrgAdmin(ctx context.Context, enforced bool, organizationID string) (bool, error) {
 	if !enforced {
 		return false, nil
 	}
@@ -221,6 +227,11 @@ func (s *Service) DecideRiskPolicyApproval(ctx context.Context, payload *gen.Dec
 	if err != nil {
 		return nil, err
 	}
+	// A decision covers the call's arguments, so only a caller who can read
+	// them decides.
+	if !viewer.contentVisible {
+		return nil, oops.E(oops.CodeForbidden, nil, "approval requests can only be decided by a caller who can read the call's arguments")
+	}
 
 	decided, err := s.approvals.Decide(ctx, approval.DecideInput{
 		OrganizationID:     authCtx.ActiveOrganizationID,
@@ -253,12 +264,16 @@ func (s *Service) riskPolicyApprovalView(viewer approvalViewer, row approvalrepo
 	if name, ok := viewer.policyNames[row.RiskPolicyID]; ok {
 		policyName = name
 	}
-	// Keep numbers as stored, so approvers see the exact value the call used.
 	preview := map[string]any{}
-	decoder := json.NewDecoder(bytes.NewReader(row.ArgumentsPreview))
-	decoder.UseNumber()
-	if err := decoder.Decode(&preview); err != nil {
-		preview = map[string]any{}
+	var reason *string
+	if viewer.contentVisible {
+		// Keep numbers as stored, so approvers see the exact value the call used.
+		decoder := json.NewDecoder(bytes.NewReader(row.ArgumentsPreview))
+		decoder.UseNumber()
+		if err := decoder.Decode(&preview); err != nil {
+			preview = map[string]any{}
+		}
+		reason = conv.FromPGText[string](row.Reason)
 	}
 	return &gen.RiskPolicyApproval{
 		ID:               row.ID.String(),
@@ -272,13 +287,14 @@ func (s *Service) riskPolicyApprovalView(viewer approvalViewer, row approvalrepo
 		ChatID:           nullUUIDString(row.ChatID),
 		ToolName:         row.ToolName,
 		ArgumentsPreview: preview,
-		Reason:           conv.FromPGText[string](row.Reason),
+		Reason:           reason,
 		RequestedScope:   emptyToNil(approval.ScopeKind(row.RequestedScope)),
 		GrantedScope:     emptyToNil(approval.ScopeKind(row.GrantedScope)),
 		DecidedByUrn:     conv.FromPGText[string](row.DecidedByUrn),
 		DecidedVia:       conv.FromPGText[string](row.DecidedVia),
 		DecisionNote:     conv.FromPGText[string](row.DecisionNote),
-		CanDecide:        viewer.hasSession && status == approval.StatusPending && viewer.canApprove(row.RiskPolicyID) && !viewer.isRequester(row),
+		CanDecide:        viewer.hasSession && viewer.contentVisible && status == approval.StatusPending && viewer.canApprove(row.RiskPolicyID) && !viewer.isRequester(row),
+		ContentWithheld:  new(!viewer.contentVisible),
 		RequestedAt:      timestampString(row.RequestedAt),
 		DecidedAt:        timestampString(row.DecidedAt),
 		ExpiresAt:        timestampString(row.ExpiresAt),

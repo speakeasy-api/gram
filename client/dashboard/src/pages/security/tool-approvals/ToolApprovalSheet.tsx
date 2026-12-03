@@ -184,10 +184,16 @@ function ToolApprovalDetails({
             </Badge>
           </DetailRow>
           <DetailRow label="Reason">
-            {approval.reason ?? (
+            {approval.contentWithheld ? (
               <Text small muted>
-                The agent has not requested approval yet.
+                Withheld in this session.
               </Text>
+            ) : (
+              (approval.reason ?? (
+                <Text small muted>
+                  The agent has not requested approval yet.
+                </Text>
+              ))
             )}
           </DetailRow>
           <DetailRow label="Covers">One retry of this exact call</DetailRow>
@@ -213,11 +219,21 @@ function ToolApprovalDetails({
           <Text variant="small" className="font-medium">
             Arguments
           </Text>
-          <ArgumentsCard args={approval.argumentsPreview} />
-          <Text small muted>
-            Long values are shortened. The retry must send exactly these
-            arguments.
-          </Text>
+          {approval.contentWithheld ? (
+            <section className="border-border border p-3">
+              <Text small muted>
+                The call's arguments are withheld in this session.
+              </Text>
+            </section>
+          ) : (
+            <>
+              <ArgumentsCard args={approval.argumentsPreview} />
+              <Text small muted>
+                Long values are shortened. The retry must send exactly these
+                arguments.
+              </Text>
+            </>
+          )}
         </section>
         {approval.canDecide ? (
           <section className="space-y-2">

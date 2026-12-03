@@ -2965,10 +2965,19 @@ func (s *Service) TestDetectionRule(ctx context.Context, payload *gen.TestDetect
 }
 
 // EvaluatePromptGuardrail replays an inline guardrail without persisting findings.
+// The judge reads every in-scope message and its rationale can quote them, so
+// the caller needs an enforced org admin grant, read access to the chat (see
+// requireChatRead) and sensitive content access.
 func (s *Service) EvaluatePromptGuardrail(ctx context.Context, payload *gen.EvaluatePromptGuardrailPayload) (*gen.PromptGuardrailEvalResult, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
+	}
+	if err := authz.CheckSensitiveContentAccess(ctx); err != nil {
+		return nil, fmt.Errorf("authorize guardrail evaluation: %w", err)
+	}
+	if err := s.requireRBACEnforced(ctx); err != nil {
+		return nil, err
 	}
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
@@ -2981,6 +2990,9 @@ func (s *Service) EvaluatePromptGuardrail(ctx context.Context, payload *gen.Eval
 	chatID, err := uuid.Parse(payload.ChatID)
 	if err != nil {
 		return nil, oops.E(oops.CodeInvalid, err, "invalid chat_id")
+	}
+	if err := s.requireChatRead(ctx, authCtx, chatID); err != nil {
+		return nil, err
 	}
 	projectID := *authCtx.ProjectID
 

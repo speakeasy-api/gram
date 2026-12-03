@@ -47,6 +47,7 @@ function approval(
     argumentsPreview: { channel: "C1", text: "Deploy finished" },
     reason: "Tell the team the deploy finished.",
     canDecide: true,
+    contentWithheld: false,
     createdAt: new Date("2026-10-19T10:00:00Z"),
     updatedAt: new Date("2026-10-19T10:00:00Z"),
     ...overrides,
@@ -139,6 +140,30 @@ describe("ToolApprovalSheet", () => {
 
     expect(screen.queryByRole("button", { name: "Approve once" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Deny" })).toBeNull();
+  });
+
+  it("says when the arguments and reason are withheld", () => {
+    render(
+      <ToolApprovalSheet
+        approval={approval({
+          argumentsPreview: {},
+          reason: undefined,
+          canDecide: false,
+          contentWithheld: true,
+        })}
+        members={[]}
+        onOpenChange={vi.fn<(open: boolean) => void>()}
+      />,
+    );
+
+    expect(screen.getByText("Withheld in this session.")).toBeTruthy();
+    expect(
+      screen.getByText("The call's arguments are withheld in this session."),
+    ).toBeTruthy();
+    expect(screen.queryByText("This call has no arguments.")).toBeNull();
+    expect(
+      screen.queryByText("The agent has not requested approval yet."),
+    ).toBeNull();
   });
 });
 

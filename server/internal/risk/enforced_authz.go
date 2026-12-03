@@ -30,7 +30,7 @@ func (s *Service) requireRBACEnforced(ctx context.Context) error {
 		return err
 	}
 	if !enforced {
-		return oops.E(oops.CodeForbidden, nil, "revealing risk result content requires an enforced RBAC grant")
+		return oops.E(oops.CodeForbidden, nil, "reading risk content requires an enforced RBAC grant")
 	}
 	return nil
 }

@@ -87,6 +87,7 @@ func TestApprovalRequestsListGetAndDecide(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"channel":"C1","text":"Deploy finished"}`, string(preview))
 	require.True(t, got.CanDecide)
+	require.False(t, *got.ContentWithheld)
 
 	fetched, err := ti.service.GetRiskPolicyApproval(ctx, &gen.GetRiskPolicyApprovalPayload{ID: got.ID})
 	require.NoError(t, err)
