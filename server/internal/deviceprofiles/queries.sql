@@ -151,3 +151,13 @@ FROM device_agent_profile_rules
 WHERE organization_id = @organization_id
   AND deleted IS FALSE
 GROUP BY profile_id;
+
+-- name: LockProfile :one
+-- The live profile, locked for the rest of the transaction. Saves and
+-- deletes take it before reading or changing the profile's configurations.
+SELECT *
+FROM device_agent_profiles
+WHERE organization_id = @organization_id
+  AND id = @id
+  AND deleted IS FALSE
+FOR UPDATE;

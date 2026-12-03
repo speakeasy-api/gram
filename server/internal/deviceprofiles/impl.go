@@ -281,12 +281,14 @@ func (s *Service) UpdateProfile(ctx context.Context, payload *gen.UpdateProfileP
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 	queries := repo.New(dbtx)
 
-	before, err := queries.GetProfile(ctx, repo.GetProfileParams{OrganizationID: organizationID, ID: profileID})
+	// Locking the profile row first serializes saves and deletes of one
+	// profile, so the before snapshot is the version this save replaces.
+	before, err := queries.LockProfile(ctx, repo.LockProfileParams{OrganizationID: organizationID, ID: profileID})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil, oops.C(oops.CodeNotFound)
 	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "get device profile").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock device profile").LogError(ctx, s.logger)
 	}
 	beforeConfigurations, err := loadConfigurations(ctx, dbtx, organizationID, []uuid.UUID{profileID})
 	if err != nil {
@@ -359,12 +361,14 @@ func (s *Service) DeleteProfile(ctx context.Context, payload *gen.DeleteProfileP
 		return oops.E(oops.CodeUnexpected, err, "lock device profile rules").LogError(ctx, s.logger)
 	}
 
-	before, err := queries.GetProfile(ctx, repo.GetProfileParams{OrganizationID: organizationID, ID: profileID})
+	// Then the profile row, as a save does, before reading or changing its
+	// configurations.
+	before, err := queries.LockProfile(ctx, repo.LockProfileParams{OrganizationID: organizationID, ID: profileID})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return oops.C(oops.CodeNotFound)
 	case err != nil:
-		return oops.E(oops.CodeUnexpected, err, "get device profile").LogError(ctx, s.logger)
+		return oops.E(oops.CodeUnexpected, err, "lock device profile").LogError(ctx, s.logger)
 	}
 	ruleCount, err := queries.CountRulesForProfile(ctx, repo.CountRulesForProfileParams{OrganizationID: organizationID, ProfileID: profileID})
 	if err != nil {
@@ -450,6 +454,9 @@ func (s *Service) ReplaceRules(ctx context.Context, payload *gen.ReplaceRulesPay
 	}
 	inputs := make([]ruleInput, 0, len(payload.Rules))
 	for i, rule := range payload.Rules {
+		if rule == nil {
+			return nil, oops.E(oops.CodeBadRequest, nil, "rule %d: an entry is empty", i+1).LogInfo(ctx, s.logger)
+		}
 		principalURN, err := assignments.NormalizeAudience(ctx, dbtx, organizationID, strings.TrimSpace(rule.PrincipalUrn))
 		switch {
 		case errors.Is(err, assignments.ErrInvalid):
@@ -550,19 +557,22 @@ func (s *Service) CheckPerson(ctx context.Context, payload *gen.CheckPersonPaylo
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 	// Shows another person's audiences and settings, so it needs admin.
+	// Legacy API keys skip grant checks, so they are refused outright.
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
+	}
+	if authz.IsLegacyAPIKey(ctx) {
+		return nil, oops.E(oops.CodeForbidden, nil, "checking a person's device settings needs a signed-in admin or a principal API key").LogWarn(ctx, s.logger)
 	}
 	organizationID := authCtx.ActiveOrganizationID
 	email := conv.NormalizeEmail(payload.Email)
 	result := &gen.CheckDeviceProfilePersonResult{Email: email, Resolutions: []*gen.DeviceProfileResolution{}}
 
-	principals, err := plugins.ResolveDeliveryPrincipals(ctx, s.db, organizationID, email, "")
-	switch {
-	case errors.Is(err, plugins.ErrDeliveryUserBlocked):
-		// A blocked person's devices receive nothing.
-		return result, nil
-	case err != nil:
+	// The preview shows the organization's policy for the address. It does
+	// not consult the platform-wide block list, which is staff state that
+	// tenant admins do not see; delivery still applies it.
+	principals, err := plugins.ResolveAudiencePrincipals(ctx, s.db, organizationID, email)
+	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "resolve person principals").LogError(ctx, s.logger)
 	}
 
@@ -612,4 +622,26 @@ func createConfigurations(ctx context.Context, queries *repo.Queries, organizati
 		}
 	}
 	return nil
+}
+
+// loadConfigurations returns the stored configurations of the given profiles,
+// grouped by profile. They are parsed in buildProfile, where the profile's
+// layer is known.
+func loadConfigurations(ctx context.Context, db repo.DBTX, organizationID string, profileIDs []uuid.UUID) (map[uuid.UUID][]repo.DeviceAgentProfileConfiguration, error) {
+	out := map[uuid.UUID][]repo.DeviceAgentProfileConfiguration{}
+	if len(profileIDs) == 0 {
+		return out, nil
+	}
+
+	rows, err := repo.New(db).ListProfileConfigurations(ctx, repo.ListProfileConfigurationsParams{
+		OrganizationID: organizationID,
+		ProfileIds:     profileIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list device profile configurations: %w", err)
+	}
+	for _, row := range rows {
+		out[row.ProfileID] = append(out[row.ProfileID], row)
+	}
+	return out, nil
 }

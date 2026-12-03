@@ -485,6 +485,39 @@ func (q *Queries) LockOrganizationRules(ctx context.Context, organizationID stri
 	return err
 }
 
+const lockProfile = `-- name: LockProfile :one
+SELECT id, organization_id, name, layer, harnesses, created_at, updated_at, deleted_at, deleted
+FROM device_agent_profiles
+WHERE organization_id = $1
+  AND id = $2
+  AND deleted IS FALSE
+FOR UPDATE
+`
+
+type LockProfileParams struct {
+	OrganizationID string
+	ID             uuid.UUID
+}
+
+// The live profile, locked for the rest of the transaction. Saves and
+// deletes take it before reading or changing the profile's configurations.
+func (q *Queries) LockProfile(ctx context.Context, arg LockProfileParams) (DeviceAgentProfile, error) {
+	row := q.db.QueryRow(ctx, lockProfile, arg.OrganizationID, arg.ID)
+	var i DeviceAgentProfile
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.Layer,
+		&i.Harnesses,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
 const updateProfile = `-- name: UpdateProfile :one
 UPDATE device_agent_profiles
 SET name = $1,

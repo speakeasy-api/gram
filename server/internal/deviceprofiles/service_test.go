@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
@@ -15,10 +16,13 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deviceprofiles"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
+	"github.com/speakeasy-api/gram/server/internal/userblock"
+	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
 
 type testService struct {
@@ -290,6 +294,7 @@ func TestReplaceRulesRejects(t *testing.T) {
 		{name: "not a URN", rule: &gen.DeviceProfileRuleInput{PrincipalUrn: "everyone", ProfileID: created.ID}},
 		{name: "unknown profile", rule: &gen.DeviceProfileRuleInput{PrincipalUrn: "*", ProfileID: "0193f0a0-0000-7000-8000-000000000000"}},
 		{name: "bad profile id", rule: &gen.DeviceProfileRuleInput{PrincipalUrn: "*", ProfileID: "nope"}},
+		{name: "null entry", rule: nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -386,4 +391,52 @@ func TestWritersAndCheckPersonNeedOrgAdmin(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeForbidden)
 	_, err = ts.service.CheckPerson(reader, &gen.CheckPersonPayload{ApikeyToken: nil, SessionToken: nil, Email: ts.email})
 	requireOopsCode(t, err, oops.CodeForbidden)
+}
+
+// A legacy API key carries no grants, so the authorization engine lets it
+// through; every write and the person check refuse it outright.
+func TestLegacyAPIKeysAreRefused(t *testing.T) {
+	t.Parallel()
+
+	ctx, ts := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	keyed := *authCtx
+	keyed.APIKeyID = uuid.NewString()
+	keyed.APIKeyScopes = []string{"producer"}
+	keyed.SessionID = nil
+	legacy := contextvalues.WithLegacyAPIKeyAuthorization(ctx, &keyed)
+
+	_, err := ts.service.CheckPerson(legacy, &gen.CheckPersonPayload{ApikeyToken: nil, SessionToken: nil, Email: ts.email})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	_, err = ts.service.CreateProfile(legacy, bedrockPayload("Bedrock"))
+	requireOopsCode(t, err, oops.CodeForbidden)
+	_, err = ts.service.ReplaceRules(legacy, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, Rules: []*gen.DeviceProfileRuleInput{}})
+	requireOopsCode(t, err, oops.CodeForbidden)
+}
+
+// The person check previews the organization's policy and does not reveal
+// whether staff blocked the address from the platform.
+func TestCheckPersonIgnoresPlatformBlocks(t *testing.T) {
+	t.Parallel()
+
+	ctx, ts := newTestService(t)
+	bedrock, err := ts.service.CreateProfile(ctx, bedrockPayload("Bedrock"))
+	require.NoError(t, err)
+	_, err = ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, Rules: []*gen.DeviceProfileRuleInput{
+		{PrincipalUrn: "*", ProfileID: bedrock.ID},
+	}})
+	require.NoError(t, err)
+
+	users := usersrepo.New(ts.conn)
+	_, err = users.UpsertUser(ctx, usersrepo.UpsertUserParams{ID: "blocked-outsider", Email: "outsider@example.com", DisplayName: "Outsider", PhotoUrl: conv.ToPGTextEmpty(""), Admin: false})
+	require.NoError(t, err)
+	open, err := ts.service.CheckPerson(ctx, &gen.CheckPersonPayload{ApikeyToken: nil, SessionToken: nil, Email: "outsider@example.com"})
+	require.NoError(t, err)
+
+	require.NoError(t, users.SetUserBlacklisted(ctx, usersrepo.SetUserBlacklistedParams{Blacklisted: true, ID: "blocked-outsider"}))
+	userblock.Forget(ts.conn)
+	blocked, err := ts.service.CheckPerson(ctx, &gen.CheckPersonPayload{ApikeyToken: nil, SessionToken: nil, Email: "outsider@example.com"})
+	require.NoError(t, err)
+	require.Equal(t, open, blocked)
 }
