@@ -110,9 +110,9 @@ func (s *Service) approvalViewer(ctx context.Context, authCtx *contextvalues.Aut
 // Decide answers true when RBAC is not enforced at all, as for a legacy API
 // key, and that must not widen what the caller sees.
 func (s *Service) enforcedOrgAdmin(ctx context.Context, organizationID string) (bool, error) {
-	enforced, err := s.authz.ShouldEnforce(ctx)
+	enforced, err := s.rbacEnforced(ctx)
 	if err != nil {
-		return false, oops.E(oops.CodeUnexpected, err, "check admin access").LogError(ctx, s.logger)
+		return false, err
 	}
 	if !enforced {
 		return false, nil

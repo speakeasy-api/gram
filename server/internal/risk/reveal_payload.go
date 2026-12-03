@@ -30,6 +30,9 @@ func (s *Service) RevealRiskResultPayload(ctx context.Context, payload *gen.Reve
 	if err := authz.CheckSensitiveContentAccess(ctx); err != nil {
 		return nil, fmt.Errorf("authorize risk payload reveal: %w", err)
 	}
+	if err := s.requireRBACEnforced(ctx); err != nil {
+		return nil, err
+	}
 	projectID := *authCtx.ProjectID
 
 	id, err := uuid.Parse(payload.ID)

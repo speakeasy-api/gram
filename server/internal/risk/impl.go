@@ -1562,6 +1562,9 @@ func (s *Service) UnmaskRiskResult(ctx context.Context, payload *gen.UnmaskRiskR
 	if err := authz.CheckSensitiveContentAccess(ctx); err != nil {
 		return nil, fmt.Errorf("authorize risk match reveal: %w", err)
 	}
+	if err := s.requireRBACEnforced(ctx); err != nil {
+		return nil, err
+	}
 
 	id, err := uuid.Parse(payload.ID)
 	if err != nil {
