@@ -345,13 +345,14 @@ JOIN device_agent_profiles p
   AND p.id = r.profile_id
   AND p.deleted IS FALSE
 WHERE r.organization_id = $1
-  AND ($2::text[] IS NULL OR r.principal_urn = ANY($2::text[]))
+  AND ($2::boolean OR r.principal_urn = ANY($3::text[]))
   AND r.deleted IS FALSE
 ORDER BY r.position
 `
 
 type ListRuleProfilesParams struct {
 	OrganizationID string
+	AllRules       bool
 	PrincipalUrns  []string
 }
 
@@ -367,11 +368,12 @@ type ListRuleProfilesRow struct {
 }
 
 // The organization's live rules, top first, each with its live profile and
-// that profile's live configurations. With principal_urns, only rules whose
-// audience is one of them. One statement, so the rules, profiles and
-// configurations all come from the same snapshot.
+// that profile's live configurations: every rule when all_rules is true,
+// otherwise only rules whose audience is one of principal_urns. One
+// statement, so the rules, profiles and configurations all come from the
+// same snapshot.
 func (q *Queries) ListRuleProfiles(ctx context.Context, arg ListRuleProfilesParams) ([]ListRuleProfilesRow, error) {
-	rows, err := q.db.Query(ctx, listRuleProfiles, arg.OrganizationID, arg.PrincipalUrns)
+	rows, err := q.db.Query(ctx, listRuleProfiles, arg.OrganizationID, arg.AllRules, arg.PrincipalUrns)
 	if err != nil {
 		return nil, err
 	}
@@ -443,7 +445,9 @@ UPDATE device_agent_profiles
 SET name = $1,
     layer = $2,
     harnesses = $3::text[],
-    updated_at = clock_timestamp()
+    -- Never earlier than the last save, even if the clock moves back, so a
+    -- profile's updated_at only ever increases.
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
 WHERE organization_id = $4
   AND id = $5
   AND deleted IS FALSE

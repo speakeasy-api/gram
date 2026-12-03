@@ -22,7 +22,9 @@ UPDATE device_agent_profiles
 SET name = @name,
     layer = @layer,
     harnesses = @harnesses::text[],
-    updated_at = clock_timestamp()
+    -- Never earlier than the last save, even if the clock moves back, so a
+    -- profile's updated_at only ever increases.
+    updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
 WHERE organization_id = @organization_id
   AND id = @id
   AND deleted IS FALSE
@@ -108,9 +110,10 @@ RETURNING *;
 
 -- name: ListRuleProfiles :many
 -- The organization's live rules, top first, each with its live profile and
--- that profile's live configurations. With principal_urns, only rules whose
--- audience is one of them. One statement, so the rules, profiles and
--- configurations all come from the same snapshot.
+-- that profile's live configurations: every rule when all_rules is true,
+-- otherwise only rules whose audience is one of principal_urns. One
+-- statement, so the rules, profiles and configurations all come from the
+-- same snapshot.
 SELECT
   r.id AS rule_id,
   r.position,
@@ -132,6 +135,6 @@ JOIN device_agent_profiles p
   AND p.id = r.profile_id
   AND p.deleted IS FALSE
 WHERE r.organization_id = @organization_id
-  AND (sqlc.narg(principal_urns)::text[] IS NULL OR r.principal_urn = ANY(sqlc.narg(principal_urns)::text[]))
+  AND (@all_rules::boolean OR r.principal_urn = ANY(@principal_urns::text[]))
   AND r.deleted IS FALSE
 ORDER BY r.position;
