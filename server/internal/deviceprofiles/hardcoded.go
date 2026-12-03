@@ -39,6 +39,13 @@ var credentialEnv = []string{
 	"AWS_SESSION_TOKEN",
 	"AWS_BEARER_TOKEN_BEDROCK",
 	"GOOGLE_APPLICATION_CREDENTIALS",
+	// ANTHROPIC_CUSTOM_HEADERS adds headers to every model request, which is
+	// how gateways usually take an API key.
+	"ANTHROPIC_CUSTOM_HEADERS",
+	// The AWS file locations would point devices at credentials or profiles
+	// the admin chose instead of the device's own sign-in.
+	"AWS_SHARED_CREDENTIALS_FILE",
+	"AWS_CONFIG_FILE",
 }
 
 // deviceRefusedEnv are environment variables the device helper never writes
@@ -141,6 +148,9 @@ func ParseHardCodedConfig(body []byte, layer Layer) (*HardCodedConfig, error) {
 		if err := json.Unmarshal(raw, &config.Permissions); err != nil || config.Permissions == nil {
 			return nil, invalidf(settingsPermissions, "must be a JSON object")
 		}
+		if err := refuseNUL(settingsPermissions, config.Permissions); err != nil {
+			return nil, err
+		}
 		if layer == LayerManaged {
 			if err := validateManagedPermissions(config.Permissions); err != nil {
 				return nil, err
@@ -195,4 +205,32 @@ func (c HardCodedConfig) Render(harness Harness) (Settings, error) {
 		settings[settingsPermissions] = c.Permissions
 	}
 	return settings, nil
+}
+
+// refuseNUL refuses a U+0000 anywhere in value's keys or strings. Postgres
+// jsonb cannot store it, so such a body would pass validation and then fail
+// to save.
+func refuseNUL(field string, value any) error {
+	switch v := value.(type) {
+	case string:
+		if strings.ContainsRune(v, 0) {
+			return invalidf(field, "contains a NUL character")
+		}
+	case []any:
+		for i, item := range v {
+			if err := refuseNUL(fmt.Sprintf("%s[%d]", field, i), item); err != nil {
+				return err
+			}
+		}
+	case map[string]any:
+		for _, key := range slices.Sorted(maps.Keys(v)) {
+			if strings.ContainsRune(key, 0) {
+				return invalidf(field, "has a key that contains a NUL character")
+			}
+			if err := refuseNUL(field+"."+key, v[key]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

@@ -75,6 +75,13 @@ var ReservedEnv = []string{
 	envBaseURL,
 	envBedrockBaseURL,
 	envVertexBaseURL,
+	// The subagent model would route subagent requests to a model the
+	// endpoint did not choose.
+	"CLAUDE_CODE_SUBAGENT_MODEL",
+	// The AWS SDK and Google Cloud libraries also read these, so a hard coded
+	// config could otherwise redirect requests to another region or project.
+	"AWS_DEFAULT_REGION",
+	"GOOGLE_CLOUD_PROJECT",
 }
 
 // ReservedEnvPrefixes are the variable families only the inference endpoint
@@ -165,8 +172,29 @@ type InferenceModels struct {
 
 var _ Configuration = (*InferenceEndpoint)(nil)
 
+// inferenceEndpointMembers and inferenceModelsMembers are the exact JSON
+// member names of InferenceEndpoint and InferenceModels.
+var (
+	inferenceEndpointMembers = []string{"provider", "region", "aws_profile", "vertex_project_id", "models", "base_url"}
+	inferenceModelsMembers   = []string{"main", "fast"}
+)
+
 // ParseInferenceEndpoint decodes and validates an inference endpoint body.
 func ParseInferenceEndpoint(body []byte) (*InferenceEndpoint, error) {
+	// Go's struct decoding matches names case-insensitively and merges
+	// repeated objects, while jsonb keeps only the last of a repeated key. So
+	// member names must be exact and unique, or the saved body could mean
+	// something other than what was validated.
+	members, err := decodeExactObject(string(ConfigurationTypeInferenceEndpoint), "", body, inferenceEndpointMembers)
+	if err != nil {
+		return nil, err
+	}
+	if models, ok := members["models"]; ok && !bytes.Equal(models, []byte("null")) {
+		if _, err := decodeExactObject("models", "models.", models, inferenceModelsMembers); err != nil {
+			return nil, err
+		}
+	}
+
 	var endpoint InferenceEndpoint
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
@@ -275,7 +303,9 @@ func validateBaseURL(raw string) error {
 	if parsed.User != nil {
 		return invalidf("base_url", "must not contain credentials; devices authenticate with their own sign-in")
 	}
-	if parsed.RawQuery != "" || parsed.Fragment != "" {
+	// Checked on the raw string: url.Parse drops an empty "?" or "#", which
+	// would still reach devices.
+	if strings.ContainsAny(raw, "?#") || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
 		return invalidf("base_url", "must not have a query or fragment")
 	}
 	return nil

@@ -91,7 +91,13 @@ func TestInferenceEndpointRejects(t *testing.T) {
 		field string
 	}{
 		{name: "not an object", body: `[]`, field: "inference_endpoint"},
-		{name: "unknown field", body: `{"provider":"bedrock","region":"us-east-1","api_key":"x"}`, field: "inference_endpoint"},
+		{name: "unknown field", body: `{"provider":"bedrock","region":"us-east-1","api_key":"x"}`, field: "api_key"},
+		{name: "field name in another case", body: `{"Provider":"bedrock","region":"us-east-1"}`, field: "Provider"},
+		{name: "repeated field", body: `{"provider":"gateway","base_url":"https://a.example.com","base_url":"https://b.example.com"}`, field: "base_url"},
+		{name: "repeated models objects", body: `{"provider":"gateway","base_url":"https://a.example.com","models":{"main":"a"},"models":{"fast":"b"}}`, field: "models"},
+		{name: "model name in another case", body: `{"provider":"gateway","base_url":"https://a.example.com","models":{"Main":"a"}}`, field: "models.Main"},
+		{name: "repeated model", body: `{"provider":"gateway","base_url":"https://a.example.com","models":{"main":"a","main":"b"}}`, field: "models.main"},
+		{name: "models not an object", body: `{"provider":"gateway","base_url":"https://a.example.com","models":[]}`, field: "models"},
 		{name: "trailing data", body: `{"provider":"gateway","base_url":"https://a.example.com"} {}`, field: "inference_endpoint"},
 		{name: "trailing bracket", body: `{"provider":"gateway","base_url":"https://a.example.com"}]`, field: "inference_endpoint"},
 		{name: "trailing brace", body: `{"provider":"gateway","base_url":"https://a.example.com"}}`, field: "inference_endpoint"},
@@ -114,6 +120,8 @@ func TestInferenceEndpointRejects(t *testing.T) {
 		{name: "http URL", body: `{"provider":"gateway","base_url":"http://a.example.com"}`, field: "base_url"},
 		{name: "URL with credentials", body: `{"provider":"gateway","base_url":"https://user:pw@a.example.com"}`, field: "base_url"},
 		{name: "URL with query", body: `{"provider":"gateway","base_url":"https://a.example.com/?key=x"}`, field: "base_url"},
+		{name: "URL with empty query", body: `{"provider":"gateway","base_url":"https://a.example.com/?"}`, field: "base_url"},
+		{name: "URL with empty fragment", body: `{"provider":"gateway","base_url":"https://a.example.com/#"}`, field: "base_url"},
 		{name: "model with whitespace", body: `{"provider":"gateway","base_url":"https://a.example.com","models":{"main":"claude sonnet"}}`, field: "models.main"},
 		{name: "fast model with shell syntax", body: `{"provider":"gateway","base_url":"https://a.example.com","models":{"fast":"$(id)"}}`, field: "models.fast"},
 	}
