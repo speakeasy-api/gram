@@ -115,3 +115,29 @@ func TestFlagVariantLocal(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, variant)
 }
+
+func TestEvaluateFlagLocal(t *testing.T) {
+	t.Parallel()
+
+	provider := &feature.InMemory{}
+	provider.SetFlag(testFeatureFlag, "on", true)
+	provider.SetFlag(testFeatureFlag, "off", false)
+
+	for distinctID, want := range map[string]feature.Evaluation{
+		"on":    feature.EvaluationEnabled,
+		"off":   feature.EvaluationDisabled,
+		"unset": feature.EvaluationDisabled,
+	} {
+		result, err := feature.EvaluateFlagLocal(t.Context(), provider, testFeatureFlag, distinctID, nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, want, result, distinctID)
+	}
+
+	result, err := feature.EvaluateFlagLocal(t.Context(), nil, testFeatureFlag, "organization", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, feature.EvaluationDisabled, result, "no provider configured is off")
+
+	result, err = feature.EvaluateFlagLocal(t.Context(), legacyProvider{}, testFeatureFlag, "organization", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, feature.EvaluationIndeterminate, result, "a legacy false cannot be told from undecided")
+}

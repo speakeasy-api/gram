@@ -189,6 +189,13 @@ type EvaluationProvider interface {
 	EvaluateFlag(ctx context.Context, flag Flag, distinctID string, groups map[string]string) (Evaluation, error)
 }
 
+// LocalEvaluationProvider is implemented by providers that can tell, from
+// cached definitions alone, an explicit flag result from one they cannot
+// decide. Like IsFlagEnabledLocal it never calls out, so it suits hot paths.
+type LocalEvaluationProvider interface {
+	EvaluateFlagLocal(ctx context.Context, flag Flag, distinctID string, groups, personProperties map[string]string) (Evaluation, error)
+}
+
 // DefinitionsFreshness is implemented by providers that evaluate flags from
 // periodically refreshed definitions. A provider that keeps serving cached
 // definitions through an outage reports their age here, so callers can stop
@@ -212,6 +219,41 @@ func EvaluateFlag(ctx context.Context, provider Provider, flag Flag, distinctID 
 		return evaluation, nil
 	}
 	return EvaluationIndeterminate, nil
+}
+
+// EvaluateFlagLocal evaluates flag from locally cached definitions only. It
+// returns EvaluationIndeterminate when the definitions cannot decide, so
+// callers that must not mistake "unknown" for "off" can tell the two apart.
+// A nil provider is off. For providers without local evaluation results, a
+// legacy false is indeterminate, because it cannot be told from undecided.
+func EvaluateFlagLocal(ctx context.Context, provider Provider, flag Flag, distinctID string, groups, personProperties map[string]string) (Evaluation, error) {
+	if provider == nil {
+		return EvaluationDisabled, nil
+	}
+	if evaluator, ok := provider.(LocalEvaluationProvider); ok {
+		evaluation, err := evaluator.EvaluateFlagLocal(ctx, flag, distinctID, groups, personProperties)
+		if err != nil {
+			return EvaluationIndeterminate, fmt.Errorf("locally evaluate feature flag %q: %w", flag, err)
+		}
+		return evaluation, nil
+	}
+	enabled, err := provider.IsFlagEnabledLocal(ctx, flag, distinctID, groups, personProperties)
+	if err != nil {
+		return EvaluationIndeterminate, fmt.Errorf("locally evaluate feature flag %q: %w", flag, err)
+	}
+	if enabled {
+		return EvaluationEnabled, nil
+	}
+	return EvaluationIndeterminate, nil
+}
+
+// EvaluateFlagLocal reads an unset in-memory flag as disabled: in-memory
+// flags are the whole definition, so there is nothing left to decide.
+func (imp *InMemory) EvaluateFlagLocal(_ context.Context, flag Flag, distinctID string, _, _ map[string]string) (Evaluation, error) {
+	if enabled, _ := imp.loadFlag(flag, distinctID); enabled {
+		return EvaluationEnabled, nil
+	}
+	return EvaluationDisabled, nil
 }
 
 // FlagDefinitionsConfirmedAt reports the in-memory flags as always current.

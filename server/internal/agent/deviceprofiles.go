@@ -5,14 +5,20 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	gen "github.com/speakeasy-api/gram/server/gen/agent"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/deviceprofiles"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
+
+// errUndecidedDeviceProfilesFlag fails a poll whose flag the cached
+// definitions cannot decide.
+var errUndecidedDeviceProfilesFlag = errors.New("device config profiles flag cannot be decided from cached definitions")
 
 // attachDeviceProfiles fills tool_config and managed_tool_config from the
 // device config profiles whose rules match the polling person, when the
@@ -21,11 +27,13 @@ import (
 // Trouble loading the profiles fails the poll rather than leaving either
 // field out: the device keeps its cached policy when a poll fails, but
 // removes the settings it wrote when a successful poll omits them. For the
-// same reason a flag evaluation error fails the poll when the person has
-// settings to lose; with none, the poll goes on as if the flag were off.
+// same reason a flag that errors or cannot be decided from the cached
+// definitions (not loaded yet, missing, inconclusive) fails the poll when
+// the person has settings to lose; with none, the poll goes on as if the
+// flag were off.
 func (s *Service) attachDeviceProfiles(ctx context.Context, authCtx *contextvalues.AuthContext, principals []string, result *gen.GetPluginsResult) error {
-	enabled, flagErr := s.deviceProfilesEnabled(ctx, authCtx)
-	if flagErr == nil && !enabled {
+	evaluation, flagErr := feature.EvaluateFlagLocal(ctx, s.features, feature.FlagDeviceConfigProfiles, authCtx.ActiveOrganizationID, feature.OrgProjectGroups(authCtx.OrganizationSlug, ""), nil)
+	if flagErr == nil && evaluation == feature.EvaluationDisabled {
 		return nil
 	}
 
@@ -33,11 +41,16 @@ func (s *Service) attachDeviceProfiles(ctx context.Context, authCtx *contextvalu
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "error resolving device config profiles").LogError(ctx, s.logger)
 	}
-	if flagErr != nil {
+	if flagErr != nil || evaluation != feature.EvaluationEnabled {
 		if len(configs.User) == 0 && len(configs.Managed) == 0 {
 			return nil
 		}
-		return oops.E(oops.CodeUnexpected, flagErr, "error evaluating the device config profiles flag").LogError(ctx, s.logger)
+		if flagErr != nil {
+			return oops.E(oops.CodeUnexpected, flagErr, "error evaluating the device config profiles flag").LogError(ctx, s.logger)
+		}
+		// Expected briefly after a restart, before flag definitions load, so
+		// a warning rather than an error.
+		return oops.E(oops.CodeUnexpected, errUndecidedDeviceProfilesFlag, "device config profiles flag is undecided").LogWarn(ctx, s.logger, attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
 	}
 	if err := attachToolConfig(result, configs.User); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "error encoding device config profiles").LogError(ctx, s.logger)
@@ -46,21 +59,6 @@ func (s *Service) attachDeviceProfiles(ctx context.Context, authCtx *contextvalu
 		return oops.E(oops.CodeUnexpected, err, "error encoding managed device config profiles").LogError(ctx, s.logger)
 	}
 	return nil
-}
-
-// deviceProfilesEnabled evaluates FlagDeviceConfigProfiles from locally cached
-// flag definitions only, because every device poll asks. A missing flag or
-// an undecidable condition reads as off.
-func (s *Service) deviceProfilesEnabled(ctx context.Context, authCtx *contextvalues.AuthContext) (bool, error) {
-	if s.features == nil {
-		return false, nil
-	}
-	groups := feature.OrgProjectGroups(authCtx.OrganizationSlug, "")
-	enabled, err := s.features.IsFlagEnabledLocal(ctx, feature.FlagDeviceConfigProfiles, authCtx.ActiveOrganizationID, groups, nil)
-	if err != nil {
-		return false, fmt.Errorf("evaluate device config profiles flag: %w", err)
-	}
-	return enabled, nil
 }
 
 // attachToolConfig sets tool_config and folds it into the policy etag. An

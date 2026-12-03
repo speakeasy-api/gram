@@ -66,10 +66,10 @@ const (
 	// agent.getPlugins fills tool_config and managed_tool_config from the
 	// profiles whose rules match the polling person. Evaluated server-side on
 	// every person poll with local evaluation only; targeted by PostHog
-	// organization group (org slug). An absent, disabled or undecidable flag
-	// sends neither field. An evaluation error fails the poll when the person
-	// has settings to lose, so devices keep them. Removed once device config
-	// profiles are GA.
+	// organization group (org slug). A disabled flag sends neither field. A
+	// flag that errors, is missing from the cached definitions or cannot be
+	// decided from them fails the poll when the person has settings to lose,
+	// so devices keep them. Removed once device config profiles are GA.
 	FlagDeviceConfigProfiles Flag = "device-config-profiles"
 
 	// FlagPlatformMCPRiskMutations is the exact-project kill switch for risk

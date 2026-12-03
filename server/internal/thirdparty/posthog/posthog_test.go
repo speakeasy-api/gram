@@ -117,6 +117,61 @@ func TestPosthogFlagVariantNilProvider(t *testing.T) {
 	require.Empty(t, variant)
 }
 
+func TestPosthogEvaluateFlagLocal(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		result          *posthoggo.FeatureFlagResult
+		err             error
+		localEvaluation bool
+		want            feature.Evaluation
+		wantCalled      bool
+		isErr           bool
+	}{
+		{name: "enabled", localEvaluation: true, result: &posthoggo.FeatureFlagResult{Enabled: true}, want: feature.EvaluationEnabled, wantCalled: true},
+		{name: "disabled", localEvaluation: true, result: &posthoggo.FeatureFlagResult{Enabled: false}, want: feature.EvaluationDisabled, wantCalled: true},
+		{name: "nil result", localEvaluation: true, want: feature.EvaluationDisabled, wantCalled: true},
+		{name: "missing", localEvaluation: true, err: fmt.Errorf("lookup: %w", posthoggo.ErrFlagNotFound), want: feature.EvaluationIndeterminate, wantCalled: true},
+		{name: "inconclusive", localEvaluation: true, err: &posthoggo.InconclusiveMatchError{}, want: feature.EvaluationIndeterminate, wantCalled: true},
+		{name: "provider failure", localEvaluation: true, err: errors.New("unavailable"), want: feature.EvaluationIndeterminate, wantCalled: true, isErr: true},
+		{name: "remote only", localEvaluation: false, result: &posthoggo.FeatureFlagResult{Enabled: true}, want: feature.EvaluationDisabled, wantCalled: false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := &evaluationClient{result: test.result, err: test.err}
+			provider := &Posthog{
+				client:          client,
+				localEvaluation: test.localEvaluation,
+				logger:          slog.New(slog.DiscardHandler), //nolint:forbidigo // importing testenv would create an import cycle through thirdparty/posthog
+			}
+
+			got, err := provider.EvaluateFlagLocal(t.Context(), testFeatureFlag, "organization-id", map[string]string{"organization": "organization-slug"}, nil)
+
+			if test.isErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, test.want, got)
+			require.Equal(t, test.wantCalled, client.called)
+			if test.wantCalled {
+				require.True(t, client.payload.OnlyEvaluateLocally)
+				require.False(t, *client.payload.SendFeatureFlagEvents)
+				require.Equal(t, posthoggo.Groups{"organization": "organization-slug"}, client.payload.Groups)
+			}
+		})
+	}
+
+	var nilProvider *Posthog
+	evaluation, err := nilProvider.EvaluateFlagLocal(t.Context(), testFeatureFlag, "organization-id", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, feature.EvaluationDisabled, evaluation)
+}
+
 func TestPosthogFlagVariantLocal(t *testing.T) {
 	t.Parallel()
 

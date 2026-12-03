@@ -202,22 +202,47 @@ func (*erroringFlags) IsFlagEnabledLocal(context.Context, feature.Flag, string, 
 	return false, errors.New("flag definitions unavailable")
 }
 
+func (*erroringFlags) EvaluateFlagLocal(context.Context, feature.Flag, string, map[string]string, map[string]string) (feature.Evaluation, error) {
+	return feature.EvaluationIndeterminate, errors.New("flag definitions unavailable")
+}
+
+// undecidedFlags cannot decide any flag from its cached definitions, as
+// PostHog reports before its definitions load or for a missing flag.
+type undecidedFlags struct{ feature.InMemory }
+
+func (*undecidedFlags) IsFlagEnabledLocal(context.Context, feature.Flag, string, map[string]string, map[string]string) (bool, error) {
+	return false, nil
+}
+
+func (*undecidedFlags) EvaluateFlagLocal(context.Context, feature.Flag, string, map[string]string, map[string]string) (feature.Evaluation, error) {
+	return feature.EvaluationIndeterminate, nil
+}
+
 func TestGetPlugins_FlagErrorKeepsDevicesSettings(t *testing.T) {
 	t.Parallel()
-	ctx, ti := newTestAgentService(t)
-	publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
-	ti.service.WithFeatures(&erroringFlags{})
 
-	before, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
-	require.NoError(t, err, "with no profiles there is nothing to lose, so the poll goes on")
-	require.Nil(t, before.ToolConfig)
-	require.Nil(t, before.ManagedToolConfig)
+	for name, flags := range map[string]feature.Provider{
+		"evaluation error": &erroringFlags{},
+		"undecided flag":   &undecidedFlags{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestAgentService(t)
+			publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
+			ti.service.WithFeatures(flags)
 
-	seedDeviceProfiles(t, ctx, ti, mockidp.MockUserEmail)
+			before, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
+			require.NoError(t, err, "with no profiles there is nothing to lose, so the poll goes on")
+			require.Nil(t, before.ToolConfig)
+			require.Nil(t, before.ManagedToolConfig)
 
-	res, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
-	require.Nil(t, res, "no successful response that omits the settings")
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr, "a failed poll keeps the settings devices already applied")
-	require.Equal(t, oops.CodeUnexpected, oopsErr.Code, "the poll fails with a server error, never a 200 without managed_tool_config")
+			seedDeviceProfiles(t, ctx, ti, mockidp.MockUserEmail)
+
+			res, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
+			require.Nil(t, res, "no successful response that omits the settings")
+			var oopsErr *oops.ShareableError
+			require.ErrorAs(t, err, &oopsErr, "a failed poll keeps the settings devices already applied")
+			require.Equal(t, oops.CodeUnexpected, oopsErr.Code, "the poll fails with a server error, never a 200 without managed_tool_config")
+		})
+	}
 }
