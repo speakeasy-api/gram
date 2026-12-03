@@ -277,6 +277,55 @@ func (q *Queries) GetOpenRouterAPIKey(ctx context.Context, arg GetOpenRouterAPIK
 	return i, err
 }
 
+const getOpenRouterUsageDaily = `-- name: GetOpenRouterUsageDaily :one
+SELECT organization_id, key_type, day, cost_usd, generation_count, created_at, updated_at FROM openrouter_usage_daily
+WHERE organization_id = $1
+  AND key_type = $2
+  AND day = $3
+`
+
+type GetOpenRouterUsageDailyParams struct {
+	OrganizationID string
+	KeyType        string
+	Day            pgtype.Date
+}
+
+func (q *Queries) GetOpenRouterUsageDaily(ctx context.Context, arg GetOpenRouterUsageDailyParams) (OpenrouterUsageDaily, error) {
+	row := q.db.QueryRow(ctx, getOpenRouterUsageDaily, arg.OrganizationID, arg.KeyType, arg.Day)
+	var i OpenrouterUsageDaily
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.KeyType,
+		&i.Day,
+		&i.CostUsd,
+		&i.GenerationCount,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getOpenRouterUsageLedgerEntry = `-- name: GetOpenRouterUsageLedgerEntry :one
+SELECT id, organization_id, key_type, credential, api, usage_source, day, cost_usd, created_at FROM openrouter_usage_ledger WHERE id = $1
+`
+
+func (q *Queries) GetOpenRouterUsageLedgerEntry(ctx context.Context, id string) (OpenrouterUsageLedger, error) {
+	row := q.db.QueryRow(ctx, getOpenRouterUsageLedgerEntry, id)
+	var i OpenrouterUsageLedger
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.KeyType,
+		&i.Credential,
+		&i.Api,
+		&i.UsageSource,
+		&i.Day,
+		&i.CostUsd,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const lockOpenRouterKeyProvisioning = `-- name: LockOpenRouterKeyProvisioning :exec
 SELECT pg_advisory_xact_lock(hashtext('openrouter_key:' || $1::text || ':' || $2::text))
 `
@@ -389,6 +438,69 @@ func (q *Queries) PrepareAPIKeyPolicy(ctx context.Context, arg PrepareAPIKeyPoli
 		&i.AfterDisableCauses,
 	)
 	return i, err
+}
+
+const recordOpenRouterUsage = `-- name: RecordOpenRouterUsage :execrows
+WITH inserted AS (
+  INSERT INTO openrouter_usage_ledger (
+      id
+    , organization_id
+    , key_type
+    , credential
+    , api
+    , usage_source
+    , day
+    , cost_usd
+  ) VALUES (
+      $1::text
+    , $2::text
+    , $3::text
+    , $4::text
+    , $5::text
+    , $6::text
+    , $7::date
+    , $8::numeric
+  )
+  ON CONFLICT (id) DO NOTHING
+  RETURNING organization_id, key_type, day, cost_usd
+)
+INSERT INTO openrouter_usage_daily (organization_id, key_type, day, cost_usd, generation_count)
+SELECT organization_id, key_type, day, cost_usd, 1 FROM inserted
+ON CONFLICT (organization_id, key_type, day) DO UPDATE SET
+    cost_usd = openrouter_usage_daily.cost_usd + EXCLUDED.cost_usd
+  , generation_count = openrouter_usage_daily.generation_count + 1
+  , updated_at = clock_timestamp()
+`
+
+type RecordOpenRouterUsageParams struct {
+	ID             string
+	OrganizationID string
+	KeyType        string
+	Credential     string
+	Api            string
+	UsageSource    pgtype.Text
+	Day            pgtype.Date
+	CostUsd        pgtype.Numeric
+}
+
+// Records one platform-billed generation and adds it to its organization's
+// daily total in the same statement. A generation already recorded affects no
+// rows, so a retried or duplicated record is not counted twice.
+func (q *Queries) RecordOpenRouterUsage(ctx context.Context, arg RecordOpenRouterUsageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordOpenRouterUsage,
+		arg.ID,
+		arg.OrganizationID,
+		arg.KeyType,
+		arg.Credential,
+		arg.Api,
+		arg.UsageSource,
+		arg.Day,
+		arg.CostUsd,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const releaseOpenRouterKeyBillingLock = `-- name: ReleaseOpenRouterKeyBillingLock :one

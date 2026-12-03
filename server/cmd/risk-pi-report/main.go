@@ -340,3 +340,9 @@ func firstEnv(keys ...string) string {
 	}
 	return ""
 }
+
+// RecordUsage discards the record: benchmarks bill to a developer key and
+// keep no usage ledger.
+func (*devProvisioner) RecordUsage(context.Context, openrouter.UsageRecord) error {
+	return nil
+}

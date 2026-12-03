@@ -457,3 +457,7 @@ func requireOopsCode(t *testing.T, err error, code oops.Code) {
 	require.ErrorAs(t, err, &oopsErr)
 	require.Equal(t, code, oopsErr.Code)
 }
+
+func (*stubProvisioner) RecordUsage(context.Context, openrouter.UsageRecord) error {
+	return nil
+}

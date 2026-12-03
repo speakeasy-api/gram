@@ -603,3 +603,7 @@ func TestRefreshOpenRouterInternalKeyHoldsBillingLockAcrossUpstreamPatch(t *test
 	require.NoError(t, probe.Rollback(t.Context()))
 	provisioner.AssertExpectations(t)
 }
+
+func (*mockPaygChatKeyProvisioner) RecordUsage(context.Context, openrouter.UsageRecord) error {
+	return nil
+}

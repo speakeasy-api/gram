@@ -580,3 +580,9 @@ func trunc(s string, n int) string {
 	}
 	return s[:n-1] + "…"
 }
+
+// RecordUsage discards the record: benchmarks bill to a developer key and
+// keep no usage ledger.
+func (*devProvisioner) RecordUsage(context.Context, openrouter.UsageRecord) error {
+	return nil
+}

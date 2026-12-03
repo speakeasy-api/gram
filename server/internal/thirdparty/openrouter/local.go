@@ -114,3 +114,9 @@ func (o *Development) GetModelUsage(ctx context.Context, generationID string, or
 func (o *Development) GetDailySpend(ctx context.Context, keyHash string, startDay, endDay time.Time) (DailySpendResult, error) {
 	return DailySpendResult{Days: nil, Source: DailySpendSourceAnalytics}, nil
 }
+
+// RecordUsage discards the record: local development has no usage ledger to
+// enforce limits against.
+func (o *Development) RecordUsage(ctx context.Context, record UsageRecord) error {
+	return nil
+}
