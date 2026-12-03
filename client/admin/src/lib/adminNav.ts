@@ -27,6 +27,7 @@ import {
   MessageSquareIcon,
   FlaskConicalIcon,
   RocketIcon,
+  BotIcon,
   PowerIcon,
 } from "lucide-react";
 
@@ -73,6 +74,13 @@ export const ADMIN_NAV_GROUPS = [
         label: "MCP Registry",
         keywords: "catalog mcp servers",
         icon: McpIcon,
+      },
+      {
+        to: "/ai-clients/products",
+        label: "AI clients",
+        keywords:
+          "ai client catalog products shadow ai cimd documents signatures vendors",
+        icon: BotIcon,
       },
       {
         to: "/integration-coverage",

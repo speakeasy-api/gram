@@ -44,6 +44,7 @@ import { useOnUnmount } from "@/hooks/useOnUnmount";
 import { statusCode } from "@/lib/adminAuth";
 import {
   adminListCustomDomainsQuery,
+  aiProductsListQuery,
   organizationQuery,
   organizationsListQuery,
   pluginRepositoryMigrationsSearchQuery,
@@ -54,9 +55,11 @@ import {
   type AdminOrganization,
 } from "@/lib/gramAdminApi";
 import { LEAVES_THE_APP } from "@/lib/impersonation";
+import {
+  capQuery,
+  SEARCH_DEBOUNCE_MS,
+} from "@/pages/ai-clients/aiProductsSearch";
 import { useOpenOrganization } from "@/pages/organizations/useOpenOrganization";
-
-const SEARCH_DEBOUNCE_MS = 200;
 
 // Enough to recognise the record among its near-namesakes, few enough that the
 // list does not scroll. An operator who needs the rest wants the table, and the
@@ -294,6 +297,32 @@ export function CommandPalette(): JSX.Element {
         .slice(0, RESULT_LIMIT) ?? [])
     : [];
 
+  // The whole list, deleted products included, is fetched once and matched
+  // here by name or id.
+  const productList = useQuery({
+    ...aiProductsListQuery({ includeDeleted: true }),
+    enabled: open && searching,
+    retry: false,
+  });
+  // A cut-short list can miss the product, so the server searches instead.
+  const searchProducts = productList.data?.truncated === true;
+  const productSearch = useQuery({
+    ...aiProductsListQuery({ query: capQuery(query), includeDeleted: true }),
+    enabled: open && searchProducts && query.length > 0,
+    retry: false,
+  });
+  const productsQuery = searchProducts ? productSearch : productList;
+  const productsSettled = !searchProducts || settled;
+  // While the next term waits on the debounce, the previous term's rows are hidden.
+  const productResults =
+    searching && productsSettled
+      ? (productsQuery.data?.products
+          .filter((product) =>
+            matches(trimmed, `${product.displayName} ${product.id}`),
+          )
+          .slice(0, RESULT_LIMIT) ?? [])
+      : [];
+
   const lowered = trimmed.toLowerCase();
   const navItems = ADMIN_NAV.filter((item) =>
     matches(lowered, `${item.label} ${item.keywords}`),
@@ -331,7 +360,7 @@ export function CommandPalette(): JSX.Element {
         onClick={() => changeOpen(true)}
         // Named for what it opens rather than what it is. The shortcut is on
         // the button as an attribute too, so it is announced and not only drawn.
-        aria-label="Search organizations, custom domains, plugin repositories, and pages"
+        aria-label="Search organizations, custom domains, AI clients, plugin repositories, and pages"
         aria-keyshortcuts={shortcut.announced}
         // Square and iconic where the bar is narrow, an input-shaped box where
         // there is room for one. Never hidden outright: the shortcut is the
@@ -357,8 +386,8 @@ export function CommandPalette(): JSX.Element {
           <DialogHeader className="sr-only">
             <DialogTitle>Command palette</DialogTitle>
             <DialogDescription>
-              Search organizations, custom domains, or plugin repositories, or
-              jump to a page
+              Search organizations, custom domains, AI clients, or plugin
+              repositories, or jump to a page
             </DialogDescription>
           </DialogHeader>
 
@@ -371,7 +400,7 @@ export function CommandPalette(): JSX.Element {
             <CommandInput
               value={term}
               onValueChange={changeTerm}
-              placeholder="Search organizations, custom domains, or plugin repositories, or jump to a page..."
+              placeholder="Search organizations, custom domains, AI clients, or plugin repositories, or jump to a page..."
             />
             <CommandList>
               {searchState !== "idle" && (
@@ -488,6 +517,49 @@ export function CommandPalette(): JSX.Element {
                       No custom domains match.
                     </p>
                   )}
+                </CommandGroup>
+              )}
+
+              {searching && (
+                <CommandGroup heading="AI clients">
+                  {productResults.map((product) => (
+                    <CommandItem
+                      key={product.id}
+                      value={`ai-product:${product.id}`}
+                      onSelect={() => {
+                        changeOpen(false);
+                        void navigate({
+                          to: "/ai-clients/products/$productId",
+                          params: { productId: product.id },
+                        });
+                      }}
+                    >
+                      <BotIcon />
+                      <span className="truncate">{product.displayName}</span>
+                      <span className="text-muted-foreground ml-auto truncate pl-2 text-xs">
+                        {product.deleted
+                          ? `Deleted · ${product.id}`
+                          : product.id}
+                      </span>
+                    </CommandItem>
+                  ))}
+                  {productsQuery.isError && productsSettled && (
+                    <p className="text-muted-foreground px-2 py-3 text-sm">
+                      Could not search AI clients.
+                    </p>
+                  )}
+                  {(productsQuery.isPending || !productsSettled) && (
+                    <p className="text-muted-foreground px-2 py-3 text-sm">
+                      Searching AI clients...
+                    </p>
+                  )}
+                  {productsQuery.isSuccess &&
+                    productsSettled &&
+                    productResults.length === 0 && (
+                      <p className="text-muted-foreground px-2 py-3 text-sm">
+                        No AI clients match.
+                      </p>
+                    )}
                 </CommandGroup>
               )}
 

@@ -24,6 +24,7 @@ type Mounted = Awaited<ReturnType<typeof renderRouteTree>>;
 
 const mocks = vi.hoisted(() => ({
   listCustomDomains: vi.fn(),
+  listAIProducts: vi.fn(),
   listPluginRepositoryMigrations: vi.fn(),
   getSession: vi.fn(),
   listUsers: vi
@@ -73,6 +74,11 @@ vi.mock("@/lib/adminQueries", async (importOriginal) => {
       queryOptions({
         queryKey: ["customDomains", request],
         queryFn: () => mocks.listCustomDomains(request),
+      }),
+    aiProductsListQuery: (request = {}) =>
+      queryOptions({
+        queryKey: ["aiProducts", request],
+        queryFn: () => mocks.listAIProducts(request),
       }),
   };
 });
@@ -192,6 +198,8 @@ async function renderWithSubmitCaptured(): Promise<void> {
 beforeEach(() => {
   mocks.listCustomDomains.mockReset();
   mocks.listCustomDomains.mockResolvedValue({ customDomains: [] });
+  mocks.listAIProducts.mockReset();
+  mocks.listAIProducts.mockResolvedValue({ products: [], truncated: false });
   mocks.listPluginRepositoryMigrations.mockReset();
   mocks.listPluginRepositoryMigrations.mockResolvedValue({ items: [] });
   submitted = [];
@@ -298,7 +306,7 @@ describe("CommandPalette", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Search organizations, custom domains, plugin repositories, and pages",
+        name: "Search organizations, custom domains, AI clients, plugin repositories, and pages",
       }),
     );
 
@@ -802,6 +810,160 @@ describe("custom domain search", () => {
     pressTheShortcut();
     type(ORG.name);
     await within(palette()).findByText("Could not search custom domains.");
+    expect(
+      await within(palette()).findByRole("option", {
+        name: new RegExp(`^${ORG.name}`),
+      }),
+    ).toBeTruthy();
+  });
+});
+
+describe("AI client search", () => {
+  it("waits until the palette opens and a search is entered", async () => {
+    await renderWithSubmitCaptured();
+    pressTheShortcut();
+    await screen.findByRole("dialog");
+    expect(mocks.listAIProducts).not.toHaveBeenCalled();
+    type("example");
+    await waitFor(() =>
+      expect(mocks.listAIProducts).toHaveBeenCalledWith({
+        includeDeleted: true,
+      }),
+    );
+  });
+
+  it("matches a product by id beyond the display limit and opens it", async () => {
+    mocks.listAIProducts.mockResolvedValue({
+      products: [
+        ...Array.from({ length: 20 }, (_, i) => ({
+          id: `other-tool-${i}`,
+          displayName: `Other Tool ${i}`,
+          vendorKey: "other",
+          documentCount: 0,
+          deleted: false,
+          updatedAt: new Date("2026-02-01T00:00:00Z"),
+        })),
+        {
+          id: "example-cli",
+          displayName: "Example CLI",
+          vendorKey: "example",
+          documentCount: 1,
+          deleted: true,
+          updatedAt: new Date("2026-02-01T00:00:00Z"),
+        },
+      ],
+      truncated: false,
+    });
+    await renderWithSubmitCaptured();
+    pressTheShortcut();
+    type("EXAMPLE-CLI");
+    const option = await within(palette()).findByRole("option", {
+      name: /Example CLI/,
+    });
+    expect(option.textContent).toContain("Deleted · example-cli");
+    fireEvent.click(option);
+    await waitFor(() =>
+      expect(router?.state.location.pathname).toBe(
+        "/ai-clients/products/example-cli",
+      ),
+    );
+  });
+
+  it("searches on the server when the product list is cut short", async () => {
+    const product = (id: string, displayName: string) => ({
+      id,
+      displayName,
+      vendorKey: "example",
+      documentCount: 0,
+      deleted: true,
+      updatedAt: new Date("2026-02-01T00:00:00Z"),
+    });
+    mocks.listAIProducts.mockImplementation(
+      async (request: { query?: string }) =>
+        request.query === undefined
+          ? { products: [product("other-tool", "Other Tool")], truncated: true }
+          : { products: [product("late-cli", "Late CLI")], truncated: false },
+    );
+    await renderWithSubmitCaptured();
+    pressTheShortcut();
+    type("late-cli");
+    const option = await within(palette()).findByRole("option", {
+      name: /Late CLI/,
+    });
+    expect(mocks.listAIProducts).toHaveBeenCalledWith({
+      query: "late-cli",
+      includeDeleted: true,
+    });
+    fireEvent.click(option);
+    await waitFor(() =>
+      expect(router?.state.location.pathname).toBe(
+        "/ai-clients/products/late-cli",
+      ),
+    );
+  });
+
+  it("hides the previous search's products while the next term settles", async () => {
+    const product = (id: string, displayName: string) => ({
+      id,
+      displayName,
+      vendorKey: "example",
+      documentCount: 0,
+      deleted: false,
+      updatedAt: new Date("2026-02-01T00:00:00Z"),
+    });
+    mocks.listAIProducts.mockImplementation(
+      async (request: { query?: string }) =>
+        request.query === undefined
+          ? { products: [], truncated: true }
+          : request.query === "late-cli"
+            ? { products: [product("late-cli", "Late CLI")], truncated: false }
+            : {
+                products: [
+                  product("late", "Late"),
+                  product("late-cli", "Late CLI"),
+                ],
+                truncated: false,
+              },
+    );
+    await renderWithSubmitCaptured();
+    pressTheShortcut();
+    type("late-cli");
+    await within(palette()).findByRole("option", { name: /Late CLI/ });
+    type("late");
+    expect(
+      within(palette()).queryByRole("option", { name: /Late CLI/ }),
+    ).toBeNull();
+    within(palette()).getByText("Searching AI clients...");
+    await within(palette()).findByRole("option", { name: /^Late\b(?! CLI)/ });
+  });
+
+  it("hides the previous search's error while the next term settles", async () => {
+    mocks.listAIProducts.mockImplementation(
+      async (request: { query?: string }) => {
+        if (request.query === undefined) {
+          return { products: [], truncated: true };
+        }
+        throw new Error("unavailable");
+      },
+    );
+    await renderWithSubmitCaptured();
+    pressTheShortcut();
+    type("late-cli");
+    await within(palette()).findByText("Could not search AI clients.");
+    type("late");
+    expect(
+      within(palette()).queryByText("Could not search AI clients."),
+    ).toBeNull();
+    within(palette()).getByText("Searching AI clients...");
+    await within(palette()).findByText("Could not search AI clients.");
+  });
+
+  it("isolates a failed product search from organization results", async () => {
+    mocks.listAIProducts.mockRejectedValue(new Error("unavailable"));
+    await renderWithSubmitCaptured();
+    pressTheShortcut();
+    type(ORG.name);
+    await within(palette()).findByText("Could not search AI clients.");
     expect(
       await within(palette()).findByRole("option", {
         name: new RegExp(`^${ORG.name}`),
