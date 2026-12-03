@@ -584,6 +584,7 @@ linters:
         - "(*github.com/speakeasy-api/gram/server/internal/authz.Engine).Require("
         - "(*github.com/speakeasy-api/gram/server/internal/authz.Engine).RequireOrgAdminMutation("
         - "(*github.com/speakeasy-api/gram/server/internal/authz.Engine).RefuseLegacyAPIKey("
+        - "github.com/speakeasy-api/gram/server/internal/authz.RefuseImpersonatedSession("
         - "(*github.com/speakeasy-api/gram/server/internal/authz.Engine).Decide("
         - "(*github.com/speakeasy-api/gram/server/internal/authz.Engine).ShouldEnforce("
         - "github.com/speakeasy-api/gram/server/internal/authz.GrantsForRole("

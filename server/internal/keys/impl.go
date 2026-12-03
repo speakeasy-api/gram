@@ -100,6 +100,11 @@ func (s *Service) CreateKey(ctx context.Context, payload *gen.CreateKeyPayload) 
 	if !ok || authCtx == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
+	// API keys persist beyond a time-limited support session, and RBAC cannot
+	// gate this because support sessions hold every scope.
+	if err := authz.RefuseImpersonatedSession(ctx, "API key creation"); err != nil {
+		return nil, err
+	}
 	// Plugin distribution reserves plugins- names and LiteLLM instance minting
 	// reserves litellm- names; both prefixes act as provenance discriminators
 	// during ingestion, so reserving the namespaces prevents user-created keys

@@ -1311,6 +1311,12 @@ func (s *Service) GenerateWorkOSAdminPortalLink(ctx context.Context, payload *ge
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
+	// Admin portal links configure identity-provider settings that persist
+	// beyond a support session, and RBAC cannot gate this because support
+	// sessions hold every scope.
+	if err := authz.RefuseImpersonatedSession(ctx, "admin portal setup"); err != nil {
+		return nil, err
+	}
 
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err

@@ -165,29 +165,17 @@ func (s *Service) Authorize(ctx context.Context, payload *gen.AuthorizePayload) 
 		return nil, oops.E(oops.CodeUnauthorized, nil, "session has no resolved email").LogError(ctx, s.logger)
 	}
 
-	// Enrollment is refused under any form of impersonation: it would bind a
-	// device to the impersonated org's policies and transcript reporting.
-	// RBAC cannot gate this — impersonating admins hold every scope.
-
-	// Platform-admin support session (the same predicate chat uses to protect
-	// transcripts). It is already scoped to the active org, so a support
-	// session opened against a different org does not block an admin from
-	// enrolling into their own.
-	if contextvalues.IsSupportSession(ctx) {
-		return nil, oops.E(oops.CodeForbidden, nil, "device enrollment is not available while impersonating an organization").LogError(ctx, s.logger)
+	// Enrollment is refused under any form of impersonation: it binds a
+	// device to the active organization's policies and transcript reporting.
+	// RBAC cannot gate this because support sessions hold every scope.
+	if err := authz.RefuseImpersonatedSession(ctx, "device enrollment"); err != nil {
+		return nil, err
 	}
 
-	// WorkOS user impersonation, recorded on the session. Authorize only runs
-	// under the Session scheme, so a missing session id is a broken context.
+	// Authorize only runs under the Session scheme, so a missing session id is
+	// a broken context.
 	if authCtx.SessionID == nil || *authCtx.SessionID == "" {
 		return nil, oops.E(oops.CodeUnauthorized, nil, "session has no id").LogError(ctx, s.logger)
-	}
-	session, err := s.sessions.GetSession(ctx, *authCtx.SessionID)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "load session").LogError(ctx, s.logger)
-	}
-	if session.ImpersonatorEmail != "" {
-		return nil, oops.E(oops.CodeForbidden, nil, "device enrollment is not available while impersonating a user").LogError(ctx, s.logger)
 	}
 
 	// Backstop: the user must be a real member of the active org. Session
