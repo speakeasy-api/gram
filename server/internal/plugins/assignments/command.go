@@ -168,33 +168,8 @@ func Replace(ctx context.Context, tx pgx.Tx, logger *audit.Logger, plugin plugin
 		if _, alreadyAssigned := existingCanonical[principal.URN]; alreadyAssigned {
 			continue
 		}
-		switch principal.kind {
-		case principalStandard:
-			continue
-		case principalDirectoryGroup:
-			groupID, parseErr := directory.ParseGroupPrincipal(principal.URN)
-			if parseErr != nil {
-				return Result{}, fmt.Errorf("%w: directory group", ErrInvalid)
-			}
-			exists, existsErr := directoryService.GroupExists(ctx, input.OrganizationID, groupID)
-			if existsErr != nil {
-				return Result{}, fmt.Errorf("validate directory group assignment: %w", existsErr)
-			}
-			if !exists {
-				return Result{}, fmt.Errorf("%w: directory group", ErrInvalid)
-			}
-		case principalDirectoryAttribute:
-			attribute, parseErr := directory.ParseAttributePrincipal(principal.URN)
-			if parseErr != nil {
-				return Result{}, fmt.Errorf("%w: directory attribute", ErrInvalid)
-			}
-			exists, existsErr := directoryService.AttributeValueExists(ctx, input.OrganizationID, attribute)
-			if existsErr != nil {
-				return Result{}, fmt.Errorf("validate directory attribute assignment: %w", existsErr)
-			}
-			if !exists {
-				return Result{}, fmt.Errorf("%w: directory attribute", ErrInvalid)
-			}
+		if err := requireAudienceExists(ctx, directoryService, input.OrganizationID, principal); err != nil {
+			return Result{}, err
 		}
 	}
 
@@ -378,6 +353,53 @@ func normalizePrincipal(ctx context.Context, db pluginsrepo.DBTX, organizationID
 		}
 		return normalizedPrincipal{kind: principalStandard, URN: principal.String()}, nil
 	}
+}
+
+// NormalizeAudience validates an audience principal URN the way plugin
+// assignments do and returns its canonical form. Roles, directory groups and
+// directory attribute values must exist in the organization; agent, system,
+// workload and API key principals are refused. Failures wrap ErrInvalid.
+func NormalizeAudience(ctx context.Context, db pluginsrepo.DBTX, organizationID, raw string) (string, error) {
+	principal, err := normalizePrincipal(ctx, db, organizationID, raw)
+	if err != nil {
+		return "", err
+	}
+	if err := requireAudienceExists(ctx, directory.NewService(db), organizationID, principal); err != nil {
+		return "", err
+	}
+	return principal.URN, nil
+}
+
+func requireAudienceExists(ctx context.Context, directoryService *directory.Service, organizationID string, principal normalizedPrincipal) error {
+	switch principal.kind {
+	case principalStandard:
+		return nil
+	case principalDirectoryGroup:
+		groupID, err := directory.ParseGroupPrincipal(principal.URN)
+		if err != nil {
+			return fmt.Errorf("%w: directory group", ErrInvalid)
+		}
+		exists, err := directoryService.GroupExists(ctx, organizationID, groupID)
+		if err != nil {
+			return fmt.Errorf("validate directory group assignment: %w", err)
+		}
+		if !exists {
+			return fmt.Errorf("%w: directory group", ErrInvalid)
+		}
+	case principalDirectoryAttribute:
+		attribute, err := directory.ParseAttributePrincipal(principal.URN)
+		if err != nil {
+			return fmt.Errorf("%w: directory attribute", ErrInvalid)
+		}
+		exists, err := directoryService.AttributeValueExists(ctx, organizationID, attribute)
+		if err != nil {
+			return fmt.Errorf("validate directory attribute assignment: %w", err)
+		}
+		if !exists {
+			return fmt.Errorf("%w: directory attribute", ErrInvalid)
+		}
+	}
+	return nil
 }
 
 func canonicalPrincipal(value string) string {

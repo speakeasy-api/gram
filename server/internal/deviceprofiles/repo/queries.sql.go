@@ -11,6 +11,40 @@ import (
 	"github.com/google/uuid"
 )
 
+const countRulesByProfile = `-- name: CountRulesByProfile :many
+SELECT profile_id, COUNT(*) AS rule_count
+FROM device_agent_profile_rules
+WHERE organization_id = $1
+  AND deleted IS FALSE
+GROUP BY profile_id
+`
+
+type CountRulesByProfileRow struct {
+	ProfileID uuid.UUID
+	RuleCount int64
+}
+
+// How many live rules apply each of the organization's profiles.
+func (q *Queries) CountRulesByProfile(ctx context.Context, organizationID string) ([]CountRulesByProfileRow, error) {
+	rows, err := q.db.Query(ctx, countRulesByProfile, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountRulesByProfileRow
+	for rows.Next() {
+		var i CountRulesByProfileRow
+		if err := rows.Scan(&i.ProfileID, &i.RuleCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countRulesForProfile = `-- name: CountRulesForProfile :one
 SELECT COUNT(*)
 FROM device_agent_profile_rules
@@ -438,6 +472,17 @@ func (q *Queries) ListRules(ctx context.Context, organizationID string) ([]Devic
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockOrganizationRules = `-- name: LockOrganizationRules :exec
+SELECT pg_advisory_xact_lock(hashtextextended('device_agent_profile_rules:' || $1::text, 0))
+`
+
+// Serializes writes to an organization's rule list and the profile deletes
+// that must see it, for the rest of the transaction.
+func (q *Queries) LockOrganizationRules(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, lockOrganizationRules, organizationID)
+	return err
 }
 
 const updateProfile = `-- name: UpdateProfile :one

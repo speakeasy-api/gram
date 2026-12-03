@@ -39,6 +39,7 @@ import (
 	dataexportsc "github.com/speakeasy-api/gram/server/gen/http/data_exports/client"
 	deploymentsc "github.com/speakeasy-api/gram/server/gen/http/deployments/client"
 	deviceintegrationsc "github.com/speakeasy-api/gram/server/gen/http/device_integrations/client"
+	deviceprofilesc "github.com/speakeasy-api/gram/server/gen/http/device_profiles/client"
 	domainsc "github.com/speakeasy-api/gram/server/gen/http/domains/client"
 	environmentsc "github.com/speakeasy-api/gram/server/gen/http/environments/client"
 	externalc "github.com/speakeasy-api/gram/server/gen/http/external/client"
@@ -142,6 +143,7 @@ func UsageCommands() []string {
 		"data-exports (list-destinations|list-for-org|create-destination|update-destination|delete-destination|list-routes|create-route|update-route|delete-route|test-route)",
 		"deployments (get-deployment|get-latest-deployment|get-active-deployment|create-deployment|evolve|redeploy|list-deployments|get-deployment-logs|evaluate-open-ap-iv3|get-deployment-evaluation)",
 		"device-integrations (list-providers|get-config|upsert-config|delete-config|test-connection|list-schedules|set-schedule-enabled|retry-schedule|list-managed-devices|get-coverage|list-fleet-devices|get-fleet-coverage)",
+		"device-profiles (list-profiles|get-profile|create-profile|update-profile|delete-profile|list-rules|replace-rules|check-person)",
 		"domains (get-domain|list-domains|create-domain|update-domain|set-root-mcp-endpoint|list-root-mcp-servers|reconcile-domain|check-health|delete-domain|list-mcp-endpoints)",
 		"environments (create-environment|list-environments|update-environment|clone-environment|delete-environment|set-source-environment-link|delete-source-environment-link|get-source-environment|set-toolset-environment-link|delete-toolset-environment-link|get-toolset-environment)",
 		"external-credentials (create-aws-iam-credential|update-aws-iam-credential|create-gcp-iam-credential|update-gcp-iam-credential|list-external-credentials|list-aws-iam-credentials|list-gcp-iam-credentials|get-aws-iam-credential|get-gcp-iam-credential|verify-gcp-iam-credential|get-gcp-setup-info|delete-aws-iam-credential|delete-gcp-iam-credential)",
@@ -1313,6 +1315,46 @@ func ParseEndpoint(
 		deviceIntegrationsGetFleetCoverageProviderFlag     = deviceIntegrationsGetFleetCoverageFlags.String("provider", "", "")
 		deviceIntegrationsGetFleetCoverageApikeyTokenFlag  = deviceIntegrationsGetFleetCoverageFlags.String("apikey-token", "", "")
 		deviceIntegrationsGetFleetCoverageSessionTokenFlag = deviceIntegrationsGetFleetCoverageFlags.String("session-token", "", "")
+
+		deviceProfilesFlags = flag.NewFlagSet("device-profiles", flag.ContinueOnError)
+
+		deviceProfilesListProfilesFlags            = flag.NewFlagSet("list-profiles", flag.ExitOnError)
+		deviceProfilesListProfilesApikeyTokenFlag  = deviceProfilesListProfilesFlags.String("apikey-token", "", "")
+		deviceProfilesListProfilesSessionTokenFlag = deviceProfilesListProfilesFlags.String("session-token", "", "")
+
+		deviceProfilesGetProfileFlags            = flag.NewFlagSet("get-profile", flag.ExitOnError)
+		deviceProfilesGetProfileIDFlag           = deviceProfilesGetProfileFlags.String("id", "REQUIRED", "")
+		deviceProfilesGetProfileApikeyTokenFlag  = deviceProfilesGetProfileFlags.String("apikey-token", "", "")
+		deviceProfilesGetProfileSessionTokenFlag = deviceProfilesGetProfileFlags.String("session-token", "", "")
+
+		deviceProfilesCreateProfileFlags            = flag.NewFlagSet("create-profile", flag.ExitOnError)
+		deviceProfilesCreateProfileBodyFlag         = deviceProfilesCreateProfileFlags.String("body", "REQUIRED", "")
+		deviceProfilesCreateProfileApikeyTokenFlag  = deviceProfilesCreateProfileFlags.String("apikey-token", "", "")
+		deviceProfilesCreateProfileSessionTokenFlag = deviceProfilesCreateProfileFlags.String("session-token", "", "")
+
+		deviceProfilesUpdateProfileFlags            = flag.NewFlagSet("update-profile", flag.ExitOnError)
+		deviceProfilesUpdateProfileBodyFlag         = deviceProfilesUpdateProfileFlags.String("body", "REQUIRED", "")
+		deviceProfilesUpdateProfileApikeyTokenFlag  = deviceProfilesUpdateProfileFlags.String("apikey-token", "", "")
+		deviceProfilesUpdateProfileSessionTokenFlag = deviceProfilesUpdateProfileFlags.String("session-token", "", "")
+
+		deviceProfilesDeleteProfileFlags            = flag.NewFlagSet("delete-profile", flag.ExitOnError)
+		deviceProfilesDeleteProfileIDFlag           = deviceProfilesDeleteProfileFlags.String("id", "REQUIRED", "")
+		deviceProfilesDeleteProfileApikeyTokenFlag  = deviceProfilesDeleteProfileFlags.String("apikey-token", "", "")
+		deviceProfilesDeleteProfileSessionTokenFlag = deviceProfilesDeleteProfileFlags.String("session-token", "", "")
+
+		deviceProfilesListRulesFlags            = flag.NewFlagSet("list-rules", flag.ExitOnError)
+		deviceProfilesListRulesApikeyTokenFlag  = deviceProfilesListRulesFlags.String("apikey-token", "", "")
+		deviceProfilesListRulesSessionTokenFlag = deviceProfilesListRulesFlags.String("session-token", "", "")
+
+		deviceProfilesReplaceRulesFlags            = flag.NewFlagSet("replace-rules", flag.ExitOnError)
+		deviceProfilesReplaceRulesBodyFlag         = deviceProfilesReplaceRulesFlags.String("body", "REQUIRED", "")
+		deviceProfilesReplaceRulesApikeyTokenFlag  = deviceProfilesReplaceRulesFlags.String("apikey-token", "", "")
+		deviceProfilesReplaceRulesSessionTokenFlag = deviceProfilesReplaceRulesFlags.String("session-token", "", "")
+
+		deviceProfilesCheckPersonFlags            = flag.NewFlagSet("check-person", flag.ExitOnError)
+		deviceProfilesCheckPersonEmailFlag        = deviceProfilesCheckPersonFlags.String("email", "REQUIRED", "")
+		deviceProfilesCheckPersonApikeyTokenFlag  = deviceProfilesCheckPersonFlags.String("apikey-token", "", "")
+		deviceProfilesCheckPersonSessionTokenFlag = deviceProfilesCheckPersonFlags.String("session-token", "", "")
 
 		domainsFlags = flag.NewFlagSet("domains", flag.ContinueOnError)
 
@@ -6067,6 +6109,16 @@ func ParseEndpoint(
 	deviceIntegrationsListFleetDevicesFlags.Usage = deviceIntegrationsListFleetDevicesUsage
 	deviceIntegrationsGetFleetCoverageFlags.Usage = deviceIntegrationsGetFleetCoverageUsage
 
+	deviceProfilesFlags.Usage = deviceProfilesUsage
+	deviceProfilesListProfilesFlags.Usage = deviceProfilesListProfilesUsage
+	deviceProfilesGetProfileFlags.Usage = deviceProfilesGetProfileUsage
+	deviceProfilesCreateProfileFlags.Usage = deviceProfilesCreateProfileUsage
+	deviceProfilesUpdateProfileFlags.Usage = deviceProfilesUpdateProfileUsage
+	deviceProfilesDeleteProfileFlags.Usage = deviceProfilesDeleteProfileUsage
+	deviceProfilesListRulesFlags.Usage = deviceProfilesListRulesUsage
+	deviceProfilesReplaceRulesFlags.Usage = deviceProfilesReplaceRulesUsage
+	deviceProfilesCheckPersonFlags.Usage = deviceProfilesCheckPersonUsage
+
 	domainsFlags.Usage = domainsUsage
 	domainsGetDomainFlags.Usage = domainsGetDomainUsage
 	domainsListDomainsFlags.Usage = domainsListDomainsUsage
@@ -7125,6 +7177,8 @@ func ParseEndpoint(
 			svcf = deploymentsFlags
 		case "device-integrations":
 			svcf = deviceIntegrationsFlags
+		case "device-profiles":
+			svcf = deviceProfilesFlags
 		case "domains":
 			svcf = domainsFlags
 		case "environments":
@@ -7947,6 +8001,34 @@ func ParseEndpoint(
 
 			case "get-fleet-coverage":
 				epf = deviceIntegrationsGetFleetCoverageFlags
+
+			}
+
+		case "device-profiles":
+			switch epn {
+			case "list-profiles":
+				epf = deviceProfilesListProfilesFlags
+
+			case "get-profile":
+				epf = deviceProfilesGetProfileFlags
+
+			case "create-profile":
+				epf = deviceProfilesCreateProfileFlags
+
+			case "update-profile":
+				epf = deviceProfilesUpdateProfileFlags
+
+			case "delete-profile":
+				epf = deviceProfilesDeleteProfileFlags
+
+			case "list-rules":
+				epf = deviceProfilesListRulesFlags
+
+			case "replace-rules":
+				epf = deviceProfilesReplaceRulesFlags
+
+			case "check-person":
+				epf = deviceProfilesCheckPersonFlags
 
 			}
 
@@ -11491,6 +11573,34 @@ func ParseEndpoint(
 			case "get-fleet-coverage":
 				endpoint = c.GetFleetCoverage()
 				data, err = deviceintegrationsc.BuildGetFleetCoveragePayload(*deviceIntegrationsGetFleetCoverageProviderFlag, *deviceIntegrationsGetFleetCoverageApikeyTokenFlag, *deviceIntegrationsGetFleetCoverageSessionTokenFlag)
+			}
+		case "device-profiles":
+			c := deviceprofilesc.NewClient(scheme, host, doer, enc, dec, restore)
+			switch epn {
+			case "list-profiles":
+				endpoint = c.ListProfiles()
+				data, err = deviceprofilesc.BuildListProfilesPayload(*deviceProfilesListProfilesApikeyTokenFlag, *deviceProfilesListProfilesSessionTokenFlag)
+			case "get-profile":
+				endpoint = c.GetProfile()
+				data, err = deviceprofilesc.BuildGetProfilePayload(*deviceProfilesGetProfileIDFlag, *deviceProfilesGetProfileApikeyTokenFlag, *deviceProfilesGetProfileSessionTokenFlag)
+			case "create-profile":
+				endpoint = c.CreateProfile()
+				data, err = deviceprofilesc.BuildCreateProfilePayload(*deviceProfilesCreateProfileBodyFlag, *deviceProfilesCreateProfileApikeyTokenFlag, *deviceProfilesCreateProfileSessionTokenFlag)
+			case "update-profile":
+				endpoint = c.UpdateProfile()
+				data, err = deviceprofilesc.BuildUpdateProfilePayload(*deviceProfilesUpdateProfileBodyFlag, *deviceProfilesUpdateProfileApikeyTokenFlag, *deviceProfilesUpdateProfileSessionTokenFlag)
+			case "delete-profile":
+				endpoint = c.DeleteProfile()
+				data, err = deviceprofilesc.BuildDeleteProfilePayload(*deviceProfilesDeleteProfileIDFlag, *deviceProfilesDeleteProfileApikeyTokenFlag, *deviceProfilesDeleteProfileSessionTokenFlag)
+			case "list-rules":
+				endpoint = c.ListRules()
+				data, err = deviceprofilesc.BuildListRulesPayload(*deviceProfilesListRulesApikeyTokenFlag, *deviceProfilesListRulesSessionTokenFlag)
+			case "replace-rules":
+				endpoint = c.ReplaceRules()
+				data, err = deviceprofilesc.BuildReplaceRulesPayload(*deviceProfilesReplaceRulesBodyFlag, *deviceProfilesReplaceRulesApikeyTokenFlag, *deviceProfilesReplaceRulesSessionTokenFlag)
+			case "check-person":
+				endpoint = c.CheckPerson()
+				data, err = deviceprofilesc.BuildCheckPersonPayload(*deviceProfilesCheckPersonEmailFlag, *deviceProfilesCheckPersonApikeyTokenFlag, *deviceProfilesCheckPersonSessionTokenFlag)
 			}
 		case "domains":
 			c := domainsc.NewClient(scheme, host, doer, enc, dec, restore)
@@ -19110,6 +19220,196 @@ func deviceIntegrationsGetFleetCoverageUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-integrations get-fleet-coverage --provider \"abc123\" --apikey-token \"abc123\" --session-token \"abc123\"")
+}
+
+// deviceProfilesUsage displays the usage of the device-profiles command and
+// its subcommands.
+func deviceProfilesUsage() {
+	fmt.Fprintln(os.Stderr, `Manage device config profiles: what each harness gets on managed devices, and the ordered rules that assign profiles to audiences.`)
+	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] device-profiles COMMAND [flags]\n\n", os.Args[0])
+	fmt.Fprintln(os.Stderr, "COMMAND:")
+	fmt.Fprintln(os.Stderr, `    list-profiles: List the organization's device profiles. Requires org:read.`)
+	fmt.Fprintln(os.Stderr, `    get-profile: Get one device profile. Requires org:read.`)
+	fmt.Fprintln(os.Stderr, `    create-profile: Create a device profile. Requires org:admin.`)
+	fmt.Fprintln(os.Stderr, `    update-profile: Replace a device profile's name, layer, harnesses and configurations. Requires org:admin.`)
+	fmt.Fprintln(os.Stderr, `    delete-profile: Delete a device profile. Refused while any rule applies it. Requires org:admin.`)
+	fmt.Fprintln(os.Stderr, `    list-rules: List the organization's device profile rules, top first, with warnings. Requires org:read.`)
+	fmt.Fprintln(os.Stderr, `    replace-rules: Replace the organization's whole rule list. Rules apply top first: a higher rule's top-level setting replaces a lower rule's, and env is combined per variable. Reorder by sending the list in its new order. Requires org:admin.`)
+	fmt.Fprintln(os.Stderr, `    check-person: Show the settings a person's devices receive for each harness and layer, where each value comes from, and which matching rules contribute nothing. Requires org:admin.`)
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Additional help:")
+	fmt.Fprintf(os.Stderr, "    %s device-profiles COMMAND --help\n", os.Args[0])
+}
+func deviceProfilesListProfilesUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] device-profiles list-profiles", os.Args[0])
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `List the organization's device profiles. Requires org:read.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles list-profiles --apikey-token \"abc123\" --session-token \"abc123\"")
+}
+
+func deviceProfilesGetProfileUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] device-profiles get-profile", os.Args[0])
+	fmt.Fprint(os.Stderr, " -id STRING")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Get one device profile. Requires org:read.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles get-profile --id \"550e8400-e29b-41d4-a716-446655440000\" --apikey-token \"abc123\" --session-token \"abc123\"")
+}
+
+func deviceProfilesCreateProfileUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] device-profiles create-profile", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Create a device profile. Requires org:admin.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles create-profile --body '{\n      \"configurations\": [\n         {\n            \"body\": {\n               \"abc123\": \"abc123\"\n            },\n            \"type\": \"hard_coded_config\"\n         }\n      ],\n      \"harnesses\": [\n         \"abc123\"\n      ],\n      \"layer\": \"managed\",\n      \"name\": \"abc123\"\n   }' --apikey-token \"abc123\" --session-token \"abc123\"")
+}
+
+func deviceProfilesUpdateProfileUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] device-profiles update-profile", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Replace a device profile's name, layer, harnesses and configurations. Requires org:admin.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles update-profile --body '{\n      \"configurations\": [\n         {\n            \"body\": {\n               \"abc123\": \"abc123\"\n            },\n            \"type\": \"hard_coded_config\"\n         }\n      ],\n      \"harnesses\": [\n         \"abc123\"\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"layer\": \"managed\",\n      \"name\": \"abc123\"\n   }' --apikey-token \"abc123\" --session-token \"abc123\"")
+}
+
+func deviceProfilesDeleteProfileUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] device-profiles delete-profile", os.Args[0])
+	fmt.Fprint(os.Stderr, " -id STRING")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Delete a device profile. Refused while any rule applies it. Requires org:admin.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles delete-profile --id \"550e8400-e29b-41d4-a716-446655440000\" --apikey-token \"abc123\" --session-token \"abc123\"")
+}
+
+func deviceProfilesListRulesUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] device-profiles list-rules", os.Args[0])
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `List the organization's device profile rules, top first, with warnings. Requires org:read.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles list-rules --apikey-token \"abc123\" --session-token \"abc123\"")
+}
+
+func deviceProfilesReplaceRulesUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] device-profiles replace-rules", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Replace the organization's whole rule list. Rules apply top first: a higher rule's top-level setting replaces a lower rule's, and env is combined per variable. Reorder by sending the list in its new order. Requires org:admin.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles replace-rules --body '{\n      \"rules\": [\n         {\n            \"principal_urn\": \"abc123\",\n            \"profile_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n         }\n      ]\n   }' --apikey-token \"abc123\" --session-token \"abc123\"")
+}
+
+func deviceProfilesCheckPersonUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] device-profiles check-person", os.Args[0])
+	fmt.Fprint(os.Stderr, " -email STRING")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Show the settings a person's devices receive for each harness and layer, where each value comes from, and which matching rules contribute nothing. Requires org:admin.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -email STRING: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles check-person --email \"alice@example.com\" --apikey-token \"abc123\" --session-token \"abc123\"")
 }
 
 // domainsUsage displays the usage of the domains command and its subcommands.

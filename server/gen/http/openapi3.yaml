@@ -37797,6 +37797,759 @@ paths:
             x-speakeasy-name-override: upsertConfig
             x-speakeasy-react-hook:
                 name: UpsertDeviceIntegrationConfig
+    /rpc/deviceProfiles.checkPerson:
+        get:
+            description: Show the settings a person's devices receive for each harness and layer, where each value comes from, and which matching rules contribute nothing. Requires org:admin.
+            operationId: checkDeviceProfilePerson
+            parameters:
+                - allowEmptyValue: true
+                  description: The person's email address.
+                  in: query
+                  name: email
+                  required: true
+                  schema:
+                    description: The person's email address.
+                    format: email
+                    type: string
+                - allowEmptyValue: true
+                  description: API Key header
+                  in: header
+                  name: Gram-Key
+                  schema:
+                    description: API Key header
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/CheckDeviceProfilePersonResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - apikey_header_Gram-Key: []
+                - session_header_Gram-Session: []
+            summary: checkPerson deviceProfiles
+            tags:
+                - deviceProfiles
+            x-speakeasy-name-override: checkPerson
+            x-speakeasy-react-hook:
+                name: DeviceProfilePersonCheck
+    /rpc/deviceProfiles.createProfile:
+        post:
+            description: Create a device profile. Requires org:admin.
+            operationId: createDeviceProfile
+            parameters:
+                - allowEmptyValue: true
+                  description: API Key header
+                  in: header
+                  name: Gram-Key
+                  schema:
+                    description: API Key header
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateProfileRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/DeviceProfile'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - apikey_header_Gram-Key: []
+                - session_header_Gram-Session: []
+            summary: createProfile deviceProfiles
+            tags:
+                - deviceProfiles
+            x-speakeasy-name-override: createProfile
+            x-speakeasy-react-hook:
+                name: CreateDeviceProfile
+    /rpc/deviceProfiles.deleteProfile:
+        delete:
+            description: Delete a device profile. Refused while any rule applies it. Requires org:admin.
+            operationId: deleteDeviceProfile
+            parameters:
+                - allowEmptyValue: true
+                  description: Profile ID.
+                  in: query
+                  name: id
+                  required: true
+                  schema:
+                    description: Profile ID.
+                    format: uuid
+                    type: string
+                - allowEmptyValue: true
+                  description: API Key header
+                  in: header
+                  name: Gram-Key
+                  schema:
+                    description: API Key header
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "204":
+                    description: No Content response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - apikey_header_Gram-Key: []
+                - session_header_Gram-Session: []
+            summary: deleteProfile deviceProfiles
+            tags:
+                - deviceProfiles
+            x-speakeasy-name-override: deleteProfile
+            x-speakeasy-react-hook:
+                name: DeleteDeviceProfile
+    /rpc/deviceProfiles.getProfile:
+        get:
+            description: Get one device profile. Requires org:read.
+            operationId: getDeviceProfile
+            parameters:
+                - allowEmptyValue: true
+                  description: Profile ID.
+                  in: query
+                  name: id
+                  required: true
+                  schema:
+                    description: Profile ID.
+                    format: uuid
+                    type: string
+                - allowEmptyValue: true
+                  description: API Key header
+                  in: header
+                  name: Gram-Key
+                  schema:
+                    description: API Key header
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/DeviceProfile'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - apikey_header_Gram-Key: []
+                - session_header_Gram-Session: []
+            summary: getProfile deviceProfiles
+            tags:
+                - deviceProfiles
+            x-speakeasy-name-override: getProfile
+            x-speakeasy-react-hook:
+                name: DeviceProfile
+    /rpc/deviceProfiles.listProfiles:
+        get:
+            description: List the organization's device profiles. Requires org:read.
+            operationId: listDeviceProfiles
+            parameters:
+                - allowEmptyValue: true
+                  description: API Key header
+                  in: header
+                  name: Gram-Key
+                  schema:
+                    description: API Key header
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListDeviceProfilesResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - apikey_header_Gram-Key: []
+                - session_header_Gram-Session: []
+            summary: listProfiles deviceProfiles
+            tags:
+                - deviceProfiles
+            x-speakeasy-name-override: listProfiles
+            x-speakeasy-react-hook:
+                name: DeviceProfiles
+    /rpc/deviceProfiles.listRules:
+        get:
+            description: List the organization's device profile rules, top first, with warnings. Requires org:read.
+            operationId: listDeviceProfileRules
+            parameters:
+                - allowEmptyValue: true
+                  description: API Key header
+                  in: header
+                  name: Gram-Key
+                  schema:
+                    description: API Key header
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/DeviceProfileRulesResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - apikey_header_Gram-Key: []
+                - session_header_Gram-Session: []
+            summary: listRules deviceProfiles
+            tags:
+                - deviceProfiles
+            x-speakeasy-name-override: listRules
+            x-speakeasy-react-hook:
+                name: DeviceProfileRules
+    /rpc/deviceProfiles.replaceRules:
+        post:
+            description: 'Replace the organization''s whole rule list. Rules apply top first: a higher rule''s top-level setting replaces a lower rule''s, and env is combined per variable. Reorder by sending the list in its new order. Requires org:admin.'
+            operationId: replaceDeviceProfileRules
+            parameters:
+                - allowEmptyValue: true
+                  description: API Key header
+                  in: header
+                  name: Gram-Key
+                  schema:
+                    description: API Key header
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ReplaceRulesRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/DeviceProfileRulesResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - apikey_header_Gram-Key: []
+                - session_header_Gram-Session: []
+            summary: replaceRules deviceProfiles
+            tags:
+                - deviceProfiles
+            x-speakeasy-name-override: replaceRules
+            x-speakeasy-react-hook:
+                name: ReplaceDeviceProfileRules
+    /rpc/deviceProfiles.updateProfile:
+        post:
+            description: Replace a device profile's name, layer, harnesses and configurations. Requires org:admin.
+            operationId: updateDeviceProfile
+            parameters:
+                - allowEmptyValue: true
+                  description: API Key header
+                  in: header
+                  name: Gram-Key
+                  schema:
+                    description: API Key header
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UpdateProfileRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/DeviceProfile'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - apikey_header_Gram-Key: []
+                - session_header_Gram-Session: []
+            summary: updateProfile deviceProfiles
+            tags:
+                - deviceProfiles
+            x-speakeasy-name-override: updateProfile
+            x-speakeasy-react-hook:
+                name: UpdateDeviceProfile
     /rpc/domain.checkHealth:
         post:
             description: Check the routing and certificate health of the organization's custom domain
@@ -111783,6 +112536,20 @@ components:
                     description: One answer per requested grant, in request order.
             required:
                 - results
+        CheckDeviceProfilePersonResult:
+            type: object
+            properties:
+                email:
+                    type: string
+                    description: The person checked.
+                resolutions:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DeviceProfileResolution'
+                    description: Resolved settings for each harness and layer that a matching rule configures.
+            required:
+                - email
+                - resolutions
         CimdClientPreset:
             type: object
             properties:
@@ -114200,6 +114967,33 @@ components:
             required:
                 - url
                 - token
+        CreateProfileRequestBody:
+            type: object
+            properties:
+                configurations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DeviceProfileConfiguration'
+                    description: Typed configurations, at most one of each type.
+                harnesses:
+                    type: array
+                    items:
+                        type: string
+                    description: 'Harnesses the profile configures. Supported: claude_code.'
+                layer:
+                    type: string
+                    description: Where devices write the settings.
+                    enum:
+                        - user
+                        - managed
+                name:
+                    type: string
+                    description: Admin-facing name, unique in the organization.
+            required:
+                - name
+                - layer
+                - harnesses
+                - configurations
         CreateProjectForm:
             type: object
             properties:
@@ -116553,6 +117347,213 @@ components:
             description: Outcome of probing the provider with the stored credentials.
             required:
                 - ok
+        DeviceProfile:
+            type: object
+            properties:
+                configurations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DeviceProfileConfiguration'
+                    description: The profile's typed configurations.
+                created_at:
+                    type: string
+                    format: date-time
+                harnesses:
+                    type: array
+                    items:
+                        type: string
+                    description: Harnesses the profile configures.
+                id:
+                    type: string
+                    description: Profile ID.
+                    format: uuid
+                layer:
+                    type: string
+                    description: 'Where devices write the settings: user (the harness''s user settings) or managed (its managed settings, which people cannot override).'
+                    enum:
+                        - user
+                        - managed
+                name:
+                    type: string
+                    description: Admin-facing name, unique in the organization.
+                rule_count:
+                    type: integer
+                    description: How many rules apply this profile.
+                    format: int64
+                updated_at:
+                    type: string
+                    format: date-time
+            description: A named bundle of harness settings that rules assign to audiences.
+            required:
+                - id
+                - name
+                - layer
+                - harnesses
+                - configurations
+                - rule_count
+                - created_at
+                - updated_at
+        DeviceProfileConfiguration:
+            type: object
+            properties:
+                body:
+                    type: object
+                    description: 'The configuration. inference_endpoint: provider (bedrock, vertex or gateway), region, aws_profile, vertex_project_id, models {main, fast} and base_url. hard_coded_config: Claude Code settings limited to the env and permissions keys; keys that run commands, credential variables and the variables an inference endpoint manages are refused.'
+                    additionalProperties: true
+                type:
+                    type: string
+                    description: Configuration type.
+                    enum:
+                        - inference_endpoint
+                        - hard_coded_config
+            description: One typed configuration of a device profile. A profile holds at most one configuration of each type.
+            required:
+                - type
+                - body
+        DeviceProfileResolution:
+            type: object
+            properties:
+                harness:
+                    type: string
+                    description: Harness the settings are for.
+                layer:
+                    type: string
+                    description: Settings layer.
+                    enum:
+                        - user
+                        - managed
+                overridden_rules:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DeviceProfileValueSource'
+                    description: Rules that match this person but whose every value higher rules override.
+                provenance:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DeviceProfileValueSource'
+                    description: Where each resolved value came from, by pointer.
+                settings:
+                    type: object
+                    description: The merged settings, as the device receives them.
+                    additionalProperties: true
+            description: The settings one harness receives at one layer.
+            required:
+                - harness
+                - layer
+                - settings
+                - provenance
+                - overridden_rules
+        DeviceProfileRule:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Rule ID.
+                    format: uuid
+                position:
+                    type: integer
+                    description: Place in the list, from 0 at the top. Higher rules win.
+                    format: int64
+                principal_urn:
+                    type: string
+                    description: Audience the rule matches.
+                profile_id:
+                    type: string
+                    description: Profile the rule applies.
+                    format: uuid
+                profile_name:
+                    type: string
+                    description: That profile's name.
+            description: One rule in the organization's ordered list.
+            required:
+                - id
+                - position
+                - principal_urn
+                - profile_id
+                - profile_name
+        DeviceProfileRuleInput:
+            type: object
+            properties:
+                principal_urn:
+                    type: string
+                    description: 'Audience, in plugin assignment form: email:<address>, user:<id>, role:<urn>, a directory group or attribute, or * for everyone.'
+                profile_id:
+                    type: string
+                    description: Profile the audience receives.
+                    format: uuid
+            description: 'One rule to save: the profile an audience receives.'
+            required:
+                - principal_urn
+                - profile_id
+        DeviceProfileRuleWarning:
+            type: object
+            properties:
+                kind:
+                    type: string
+                    description: 'Kind of problem. rule_contributes_nothing: higher rules override every value the rule sets for everyone it matches.'
+                    enum:
+                        - rule_contributes_nothing
+                message:
+                    type: string
+                    description: What is wrong, for the admin.
+                position:
+                    type: integer
+                    description: That rule's place in the list.
+                    format: int64
+                rule_id:
+                    type: string
+                    description: Rule the warning is about.
+                    format: uuid
+            description: A problem with a rule. Warnings never block a save.
+            required:
+                - kind
+                - rule_id
+                - position
+                - message
+        DeviceProfileRulesResult:
+            type: object
+            properties:
+                rules:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DeviceProfileRule'
+                    description: The organization's rules, top first.
+                warnings:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DeviceProfileRuleWarning'
+                    description: Problems with the list.
+            required:
+                - rules
+                - warnings
+        DeviceProfileValueSource:
+            type: object
+            properties:
+                pointer:
+                    type: string
+                    description: 'JSON Pointer of the value: /env/<NAME> for an environment variable, /<key> for any other top-level key. Omitted when the source describes a whole rule.'
+                position:
+                    type: integer
+                    description: The rule's place in the list.
+                    format: int64
+                principal_urn:
+                    type: string
+                    description: The rule's audience.
+                profile_id:
+                    type: string
+                    format: uuid
+                profile_name:
+                    type: string
+                rule_id:
+                    type: string
+                    format: uuid
+            description: The rule and profile that set a resolved value.
+            required:
+                - rule_id
+                - position
+                - principal_urn
+                - profile_id
+                - profile_name
         DimensionValuesRequestBody:
             type: object
             properties:
@@ -124170,6 +125171,16 @@ components:
                 - organization_id
                 - provider
                 - schedules
+        ListDeviceProfilesResult:
+            type: object
+            properties:
+                profiles:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DeviceProfile'
+                    description: The organization's profiles, by name.
+            required:
+                - profiles
         ListDirectoryPeopleResult:
             type: object
             properties:
@@ -132976,6 +133987,16 @@ components:
             required:
                 - id
                 - client_secret
+        ReplaceRulesRequestBody:
+            type: object
+            properties:
+                rules:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DeviceProfileRuleInput'
+                    description: The new list, top first.
+            required:
+                - rules
         ReportAIScanRequestBody:
             type: object
             properties:
@@ -145894,6 +146915,38 @@ components:
                 - id
                 - plugin_id
                 - display_name
+        UpdateProfileRequestBody:
+            type: object
+            properties:
+                configurations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DeviceProfileConfiguration'
+                    description: Typed configurations, at most one of each type.
+                harnesses:
+                    type: array
+                    items:
+                        type: string
+                    description: 'Harnesses the profile configures. Supported: claude_code.'
+                id:
+                    type: string
+                    description: Profile ID.
+                    format: uuid
+                layer:
+                    type: string
+                    description: Where devices write the settings.
+                    enum:
+                        - user
+                        - managed
+                name:
+                    type: string
+                    description: Admin-facing name, unique in the organization.
+            required:
+                - id
+                - name
+                - layer
+                - harnesses
+                - configurations
         UpdateProjectForm:
             type: object
             properties:
@@ -149213,6 +150266,8 @@ tags:
       description: Manages deployments of tools from upstream sources.
     - name: deviceIntegrations
       description: 'Manage organization-level device integrations: MDM inventory sources and compliance evidence sinks.'
+    - name: deviceProfiles
+      description: 'Manage device config profiles: what each harness gets on managed devices, and the ordered rules that assign profiles to audiences.'
     - name: domains
       description: Manage custom domains for gram.
     - name: environments
