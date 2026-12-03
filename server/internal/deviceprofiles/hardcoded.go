@@ -46,6 +46,12 @@ var credentialEnv = []string{
 	// the admin chose instead of the device's own sign-in.
 	"AWS_SHARED_CREDENTIALS_FILE",
 	"AWS_CONFIG_FILE",
+	// The OTLP exporter headers usually carry the telemetry collector's
+	// API key.
+	"OTEL_EXPORTER_OTLP_HEADERS",
+	"OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+	"OTEL_EXPORTER_OTLP_METRICS_HEADERS",
+	"OTEL_EXPORTER_OTLP_LOGS_HEADERS",
 }
 
 // deviceRefusedEnv are environment variables the device helper never writes
@@ -211,26 +217,42 @@ func (c HardCodedConfig) Render(harness Harness) (Settings, error) {
 // jsonb cannot store it, so such a body would pass validation and then fail
 // to save.
 func refuseNUL(field string, value any) error {
+	segments, inKey, found := findNUL(value)
+	if !found {
+		return nil
+	}
+	// findNUL returns the path innermost first, so it is only built when
+	// there is an error to report.
+	slices.Reverse(segments)
+	field += strings.Join(segments, "")
+	if inKey {
+		return invalidf(field, "has a key that contains a NUL character")
+	}
+	return invalidf(field, "contains a NUL character")
+}
+
+// findNUL reports whether value holds a U+0000, and where: the path segments
+// to it, innermost first, and whether it is in an object key (the path then
+// leads to that object).
+func findNUL(value any) (segments []string, inKey bool, found bool) {
 	switch v := value.(type) {
 	case string:
-		if strings.ContainsRune(v, 0) {
-			return invalidf(field, "contains a NUL character")
-		}
+		return nil, false, strings.ContainsRune(v, 0)
 	case []any:
 		for i, item := range v {
-			if err := refuseNUL(fmt.Sprintf("%s[%d]", field, i), item); err != nil {
-				return err
+			if segments, inKey, found := findNUL(item); found {
+				return append(segments, fmt.Sprintf("[%d]", i)), inKey, true
 			}
 		}
 	case map[string]any:
 		for _, key := range slices.Sorted(maps.Keys(v)) {
 			if strings.ContainsRune(key, 0) {
-				return invalidf(field, "has a key that contains a NUL character")
+				return nil, true, true
 			}
-			if err := refuseNUL(field+"."+key, v[key]); err != nil {
-				return err
+			if segments, inKey, found := findNUL(v[key]); found {
+				return append(segments, "."+key), inKey, true
 			}
 		}
 	}
-	return nil
+	return nil, false, false
 }
