@@ -37,6 +37,8 @@ const (
 	subjectTypeAIToolDecision                   subjectType = "ai_tool_decision"
 	subjectTypeShadowMCPOfficialServer          subjectType = "shadow_mcp_official_server"
 	subjectTypeDeviceIntegration                subjectType = "device_integration_config"
+	subjectTypeDeviceProfile                    subjectType = "device_profile"
+	subjectTypeDeviceProfileRules               subjectType = "device_profile_rules"
 	subjectTypeDirectoryReviewItem              subjectType = "directory_review_item"
 	subjectTypeDirectoryReviewSettings          subjectType = "directory_review_settings"
 	subjectTypeDirectoryRoleMapping             subjectType = "directory_role_mapping"

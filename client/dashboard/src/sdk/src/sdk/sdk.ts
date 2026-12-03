@@ -27,6 +27,7 @@ import { Dashboards } from "./dashboards.js";
 import { DataExports } from "./dataexports.js";
 import { Deployments } from "./deployments.js";
 import { DeviceIntegrations } from "./deviceintegrations.js";
+import { DeviceProfiles } from "./deviceprofiles.js";
 import { Domains } from "./domains.js";
 import { Environments } from "./environments.js";
 import { External } from "./external.js";
@@ -226,6 +227,11 @@ export class Gram extends ClientSDK {
   private _deviceIntegrations?: DeviceIntegrations;
   get deviceIntegrations(): DeviceIntegrations {
     return (this._deviceIntegrations ??= new DeviceIntegrations(this._options));
+  }
+
+  private _deviceProfiles?: DeviceProfiles;
+  get deviceProfiles(): DeviceProfiles {
+    return (this._deviceProfiles ??= new DeviceProfiles(this._options));
   }
 
   private _domains?: Domains;

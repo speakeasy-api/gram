@@ -138,3 +138,52 @@ WHERE r.organization_id = @organization_id
   AND (@all_rules::boolean OR r.principal_urn = ANY(@principal_urns::text[]))
   AND r.deleted IS FALSE
 ORDER BY r.position;
+
+-- name: LockOrganizationRules :exec
+-- Serializes writes to an organization's rule list and the profile deletes
+-- that must see it, for the rest of the transaction.
+SELECT pg_advisory_xact_lock(hashtextextended('device_agent_profile_rules:' || @organization_id::text, 0));
+
+-- name: CountRulesByProfile :many
+-- How many live rules apply each of the organization's profiles.
+SELECT profile_id, COUNT(*) AS rule_count
+FROM device_agent_profile_rules
+WHERE organization_id = @organization_id
+  AND deleted IS FALSE
+GROUP BY profile_id;
+
+-- name: LockProfile :one
+-- The live profile, locked for the rest of the transaction. Saves and
+-- deletes take it before reading or changing the profile's configurations.
+SELECT *
+FROM device_agent_profiles
+WHERE organization_id = @organization_id
+  AND id = @id
+  AND deleted IS FALSE
+FOR UPDATE;
+
+-- name: GetRuleListVersion :one
+-- What the rule list version is computed from: the live rules in order, and,
+-- only when there are none, when the list was last cleared. Every save
+-- inserts rules with new ids, so a non-empty list never repeats an earlier
+-- version; the clear time tells empty lists apart.
+SELECT
+  ARRAY(
+    SELECT r.id
+    FROM device_agent_profile_rules r
+    WHERE r.organization_id = @organization_id
+      AND r.deleted IS FALSE
+    ORDER BY r.position
+  )::uuid[] AS live_rule_ids,
+  (
+    SELECT MAX(d.deleted_at)
+    FROM device_agent_profile_rules d
+    WHERE d.organization_id = @organization_id
+      AND d.deleted IS TRUE
+      AND NOT EXISTS (
+        SELECT 1
+        FROM device_agent_profile_rules l
+        WHERE l.organization_id = @organization_id
+          AND l.deleted IS FALSE
+      )
+  )::timestamptz AS last_cleared_at;

@@ -286,6 +286,14 @@ trackedFiles:
   src/funcs/deviceIntegrationsSetScheduleEnabled.ts: {}
   src/funcs/deviceIntegrationsTestConnection.ts: {}
   src/funcs/deviceIntegrationsUpsertConfig.ts: {}
+  src/funcs/deviceProfilesCheckPerson.ts: {}
+  src/funcs/deviceProfilesCreateProfile.ts: {}
+  src/funcs/deviceProfilesDeleteProfile.ts: {}
+  src/funcs/deviceProfilesGetProfile.ts: {}
+  src/funcs/deviceProfilesListProfiles.ts: {}
+  src/funcs/deviceProfilesListRules.ts: {}
+  src/funcs/deviceProfilesReplaceRules.ts: {}
+  src/funcs/deviceProfilesUpdateProfile.ts: {}
   src/funcs/domainsCheckHealth.ts: {}
   src/funcs/domainsDeleteDomain.ts: {}
   src/funcs/domainsGetDomain.ts: {}
@@ -1114,6 +1122,7 @@ trackedFiles:
   src/models/components/chatusersessioncount.ts: {}
   src/models/components/checkagentpolicygrantsform.ts: {}
   src/models/components/checkagentpolicygrantsresult.ts: {}
+  src/models/components/checkdeviceprofilepersonresult.ts: {}
   src/models/components/cimdclientpreset.ts: {}
   src/models/components/claudeagentusage.ts: {}
   src/models/components/claudehookpayload.ts: {}
@@ -1189,6 +1198,7 @@ trackedFiles:
   src/models/components/createoteldestinationinput.ts: {}
   src/models/components/createpluginform.ts: {}
   src/models/components/createportalsessionresult.ts: {}
+  src/models/components/createprofilerequestbody.ts: {}
   src/models/components/createprojectrequestbody.ts: {}
   src/models/components/createprojectresult.ts: {}
   src/models/components/createprompttemplateform.ts: {}
@@ -1263,6 +1273,14 @@ trackedFiles:
   src/models/components/deviceintegrationproviderschedule.ts: {}
   src/models/components/deviceintegrationschedulestate.ts: {}
   src/models/components/deviceintegrationtestconnectionresult.ts: {}
+  src/models/components/deviceprofile.ts: {}
+  src/models/components/deviceprofileconfiguration.ts: {}
+  src/models/components/deviceprofileresolution.ts: {}
+  src/models/components/deviceprofilerule.ts: {}
+  src/models/components/deviceprofileruleinput.ts: {}
+  src/models/components/deviceprofilerulesresult.ts: {}
+  src/models/components/deviceprofilerulewarning.ts: {}
+  src/models/components/deviceprofilevaluesource.ts: {}
   src/models/components/dimensionvaluesrequestbody.ts: {}
   src/models/components/directoryattributeoption.ts: {}
   src/models/components/directorygroupoption.ts: {}
@@ -1569,6 +1587,7 @@ trackedFiles:
   src/models/components/listdestinationsresult.ts: {}
   src/models/components/listdeviceintegrationprovidersresult.ts: {}
   src/models/components/listdeviceintegrationschedulesresult.ts: {}
+  src/models/components/listdeviceprofilesresult.ts: {}
   src/models/components/listdirectorypeopleresult.ts: {}
   src/models/components/listdirectoryreviewitemsresult.ts: {}
   src/models/components/listdirectoryrolemappingsresult.ts: {}
@@ -1893,6 +1912,7 @@ trackedFiles:
   src/models/components/rendertemplateresult.ts: {}
   src/models/components/renewtemporarygrantform.ts: {}
   src/models/components/replaceidentityproviderconnectionclientsecretrequestbody.ts: {}
+  src/models/components/replacerulesrequestbody.ts: {}
   src/models/components/reportaiscanrequestbody.ts: {}
   src/models/components/reportcrashrequestbody.ts: {}
   src/models/components/reportcrashresult.ts: {}
@@ -2278,6 +2298,7 @@ trackedFiles:
   src/models/components/updateoteldestinationinput.ts: {}
   src/models/components/updatepluginform.ts: {}
   src/models/components/updatepluginserverform.ts: {}
+  src/models/components/updateprofilerequestbody.ts: {}
   src/models/components/updateprojectform.ts: {}
   src/models/components/updateprojectresult.ts: {}
   src/models/components/updateprompttemplateform.ts: {}
@@ -2423,6 +2444,7 @@ trackedFiles:
   src/models/operations/cancelstripesubscription.ts: {}
   src/models/operations/captureevent.ts: {}
   src/models/operations/checkagentpolicygrants.ts: {}
+  src/models/operations/checkdeviceprofileperson.ts: {}
   src/models/operations/checkdomainhealth.ts: {}
   src/models/operations/checkmcpendpointslugavailability.ts: {}
   src/models/operations/checknetworkingresshealth.ts: {}
@@ -2454,6 +2476,7 @@ trackedFiles:
   src/models/operations/createdataexportdestination.ts: {}
   src/models/operations/createdataexportroute.ts: {}
   src/models/operations/createdeployment.ts: {}
+  src/models/operations/createdeviceprofile.ts: {}
   src/models/operations/createenvironment.ts: {}
   src/models/operations/creategcpiamcredential.ts: {}
   src/models/operations/creategcpkmskey.ts: {}
@@ -2524,6 +2547,7 @@ trackedFiles:
   src/models/operations/deletedataexportdestination.ts: {}
   src/models/operations/deletedataexportroute.ts: {}
   src/models/operations/deletedeviceintegrationconfig.ts: {}
+  src/models/operations/deletedeviceprofile.ts: {}
   src/models/operations/deletedirectoryrolemapping.ts: {}
   src/models/operations/deletedomain.ts: {}
   src/models/operations/deleteenvironment.ts: {}
@@ -2638,6 +2662,7 @@ trackedFiles:
   src/models/operations/getdeviceagentconfiguration.ts: {}
   src/models/operations/getdeviceintegrationconfig.ts: {}
   src/models/operations/getdeviceintegrationcoverage.ts: {}
+  src/models/operations/getdeviceprofile.ts: {}
   src/models/operations/getdirectoryreviewsettings.ts: {}
   src/models/operations/getdistributionplugin.ts: {}
   src/models/operations/getdomain.ts: {}
@@ -2846,6 +2871,8 @@ trackedFiles:
   src/models/operations/listdeployments.ts: {}
   src/models/operations/listdeviceintegrationproviders.ts: {}
   src/models/operations/listdeviceintegrationschedules.ts: {}
+  src/models/operations/listdeviceprofilerules.ts: {}
+  src/models/operations/listdeviceprofiles.ts: {}
   src/models/operations/listdirectorypeople.ts: {}
   src/models/operations/listdirectoryreviewitems.ts: {}
   src/models/operations/listdirectoryrolemappings.ts: {}
@@ -3043,6 +3070,7 @@ trackedFiles:
   src/models/operations/rendertemplatebyid.ts: {}
   src/models/operations/renewtemporarygrant.ts: {}
   src/models/operations/repairplatformmcponboardingpublication.ts: {}
+  src/models/operations/replacedeviceprofilerules.ts: {}
   src/models/operations/replaceidentityproviderconnectionclientsecret.ts: {}
   src/models/operations/reportagentaiscan.ts: {}
   src/models/operations/reportagentcrash.ts: {}
@@ -3191,6 +3219,7 @@ trackedFiles:
   src/models/operations/updatedataexportdestination.ts: {}
   src/models/operations/updatedataexportroute.ts: {}
   src/models/operations/updatedeviceagentconfiguration.ts: {}
+  src/models/operations/updatedeviceprofile.ts: {}
   src/models/operations/updatedirectoryreviewsettings.ts: {}
   src/models/operations/updatedomain.ts: {}
   src/models/operations/updateenvironment.ts: {}
@@ -3425,6 +3454,7 @@ trackedFiles:
   src/react-query/createDataExportDestination.ts: {}
   src/react-query/createDataExportRoute.ts: {}
   src/react-query/createDeployment.ts: {}
+  src/react-query/createDeviceProfile.ts: {}
   src/react-query/createEnvironment.ts: {}
   src/react-query/createGcpIamCredential.ts: {}
   src/react-query/createGcpKmsKey.ts: {}
@@ -3492,6 +3522,7 @@ trackedFiles:
   src/react-query/deleteDataExportDestination.ts: {}
   src/react-query/deleteDataExportRoute.ts: {}
   src/react-query/deleteDeviceIntegrationConfig.ts: {}
+  src/react-query/deleteDeviceProfile.ts: {}
   src/react-query/deleteDirectoryRoleMapping.ts: {}
   src/react-query/deleteDomain.ts: {}
   src/react-query/deleteEnvironment.ts: {}
@@ -3550,6 +3581,14 @@ trackedFiles:
   src/react-query/deviceIntegrationProviders.ts: {}
   src/react-query/deviceIntegrationSchedules.core.ts: {}
   src/react-query/deviceIntegrationSchedules.ts: {}
+  src/react-query/deviceProfile.core.ts: {}
+  src/react-query/deviceProfile.ts: {}
+  src/react-query/deviceProfilePersonCheck.core.ts: {}
+  src/react-query/deviceProfilePersonCheck.ts: {}
+  src/react-query/deviceProfileRules.core.ts: {}
+  src/react-query/deviceProfileRules.ts: {}
+  src/react-query/deviceProfiles.core.ts: {}
+  src/react-query/deviceProfiles.ts: {}
   src/react-query/directoryPeople.core.ts: {}
   src/react-query/directoryPeople.ts: {}
   src/react-query/directoryReviewItems.core.ts: {}
@@ -4115,6 +4154,7 @@ trackedFiles:
   src/react-query/renderTemplateByID.ts: {}
   src/react-query/renewTemporaryGrant.ts: {}
   src/react-query/repairPlatformMCPOnboardingPublication.ts: {}
+  src/react-query/replaceDeviceProfileRules.ts: {}
   src/react-query/replaceIdentityProviderConnectionClientSecret.ts: {}
   src/react-query/reportAgentAIScan.ts: {}
   src/react-query/reportAgentCrash.ts: {}
@@ -4429,6 +4469,7 @@ trackedFiles:
   src/react-query/updateDataExportDestination.ts: {}
   src/react-query/updateDataExportRoute.ts: {}
   src/react-query/updateDeviceAgentConfiguration.ts: {}
+  src/react-query/updateDeviceProfile.ts: {}
   src/react-query/updateDirectoryReviewSettings.ts: {}
   src/react-query/updateDomain.ts: {}
   src/react-query/updateEnvironment.ts: {}
@@ -4568,6 +4609,7 @@ trackedFiles:
   src/sdk/dataexports.ts: {}
   src/sdk/deployments.ts: {}
   src/sdk/deviceintegrations.ts: {}
+  src/sdk/deviceprofiles.ts: {}
   src/sdk/domains.ts: {}
   src/sdk/environments.ts: {}
   src/sdk/evals.ts: {}
@@ -5175,6 +5217,18 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  checkDeviceProfilePerson:
+    speakeasy-default-check-device-profile-person:
+      parameters:
+        query:
+          email: "Ines_Douglas68@gmail.com"
+      responses:
+        "200":
+          application/json: {"email": "Christ.Okuneva@hotmail.com", "resolutions": []}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   checkDomainHealth:
     speakeasy-default-check-domain-health:
       responses:
@@ -5594,6 +5648,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  createDeviceProfile:
+    speakeasy-default-create-device-profile:
+      requestBody:
+        application/json: {"configurations": [], "harnesses": [], "layer": "user", "name": "<value>"}
+      responses:
+        "200":
+          application/json: {"configurations": [{"body": {"key": "<value>", "key1": "<value>"}, "type": "hard_coded_config"}], "created_at": "2024-11-17T17:47:46.075Z", "harnesses": ["<value 1>", "<value 2>", "<value 3>"], "id": "c5d2e299-854f-4eb2-b5bc-623e01c2de8e", "layer": "managed", "name": "<value>", "rule_count": 629750, "updated_at": "2024-01-06T11:09:03.629Z", "version": "<value>"}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   createEnvironment:
     speakeasy-default-create-environment:
       requestBody:
@@ -6441,6 +6506,16 @@ examples:
     speakeasy-default-delete-device-integration-config:
       requestBody:
         application/json: {"provider": "<value>"}
+      responses:
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  deleteDeviceProfile:
+    speakeasy-default-delete-device-profile:
+      parameters:
+        query:
+          id: "ecabee60-2865-422b-8bce-bf68287a1d88"
       responses:
         "400":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
@@ -7894,6 +7969,18 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  getDeviceProfile:
+    speakeasy-default-get-device-profile:
+      parameters:
+        query:
+          id: "f1023e7f-74ac-4f96-b59b-975942cf4cdf"
+      responses:
+        "200":
+          application/json: {"configurations": [], "created_at": "2025-06-25T22:12:06.630Z", "harnesses": ["<value 1>", "<value 2>"], "id": "de20428a-fd83-4c24-9baf-c426ba414cbe", "layer": "managed", "name": "<value>", "rule_count": 465275, "updated_at": "2026-09-04T20:46:08.255Z", "version": "<value>"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   getDirectoryReviewSettings:
     speakeasy-default-get-directory-review-settings:
       responses:
@@ -10480,6 +10567,24 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  listDeviceProfileRules:
+    speakeasy-default-list-device-profile-rules:
+      responses:
+        "200":
+          application/json: {"rules": [{"id": "54343cb7-0365-4e86-9436-97de2bdc540c", "position": 701888, "principal_urn": "<value>", "profile_id": "cbbacc3d-3421-441f-8f31-0440496e4585", "profile_name": "<value>"}], "version": "<value>", "warnings": []}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  listDeviceProfiles:
+    speakeasy-default-list-device-profiles:
+      responses:
+        "200":
+          application/json: {"profiles": []}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   listDirectoryAudiences:
     speakeasy-default-list-directory-audiences:
       responses:
@@ -12860,6 +12965,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  replaceDeviceProfileRules:
+    speakeasy-default-replace-device-profile-rules:
+      requestBody:
+        application/json: {"rules": []}
+      responses:
+        "200":
+          application/json: {"rules": [], "version": "<value>", "warnings": []}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   replaceIdentityProviderConnectionClientSecret:
     speakeasy-default-replace-identity-provider-connection-client-secret:
       requestBody:
@@ -14584,6 +14700,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  updateDeviceProfile:
+    speakeasy-default-update-device-profile:
+      requestBody:
+        application/json: {"configurations": [{"body": {"key": "<value>"}, "type": "inference_endpoint"}], "harnesses": ["<value 1>", "<value 2>", "<value 3>"], "id": "e4cf24d2-e0a4-43ca-85a5-1771d831df5c", "layer": "managed", "name": "<value>"}
+      responses:
+        "200":
+          application/json: {"configurations": [], "created_at": "2025-10-09T03:28:55.889Z", "harnesses": ["<value 1>", "<value 2>"], "id": "b9e90f42-b507-4095-a167-b38c80d0436e", "layer": "user", "name": "<value>", "rule_count": 581774, "updated_at": "2024-07-17T16:38:52.714Z", "version": "<value>"}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   updateDirectoryReviewSettings:
     speakeasy-default-update-directory-review-settings:
       requestBody:

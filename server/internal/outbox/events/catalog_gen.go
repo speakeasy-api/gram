@@ -39,6 +39,7 @@ var All = []outbox.EventRegistration{
 	DataExportRouteV1,
 	DeploymentV1,
 	DeviceIntegrationV1,
+	DeviceProfileV1,
 	DirectoryReviewItemV1,
 	DirectoryReviewOpenedV1,
 	DirectoryReviewResolvedV1,

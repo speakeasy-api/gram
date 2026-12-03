@@ -25,6 +25,18 @@ var ErrDeliveryUserBlocked = errors.New("plugin delivery user is blocked from th
 // user, role, and user:all principals. Directory group and attribute audiences
 // are resolved from the normalized email in both cases.
 func ResolveDeliveryPrincipals(ctx context.Context, db database.DBTX, organizationID, email, userID string) ([]string, error) {
+	return resolvePrincipals(ctx, db, organizationID, email, userID, true)
+}
+
+// ResolveAudiencePrincipals returns the principals ResolveDeliveryPrincipals
+// would for email, without consulting the platform-wide block list. It is
+// for admin previews of an organization's own policy, which must not reveal
+// staff block state. Never use it to decide what is delivered.
+func ResolveAudiencePrincipals(ctx context.Context, db database.DBTX, organizationID, email string) ([]string, error) {
+	return resolvePrincipals(ctx, db, organizationID, email, "", false)
+}
+
+func resolvePrincipals(ctx context.Context, db database.DBTX, organizationID, email, userID string, checkBlock bool) ([]string, error) {
 	normalizedEmail := conv.NormalizeEmail(email)
 	emailPrincipal, err := urn.ParsePrincipal(string(urn.PrincipalTypeEmail) + ":" + normalizedEmail)
 	if err != nil {
@@ -54,15 +66,17 @@ func ResolveDeliveryPrincipals(ctx context.Context, db database.DBTX, organizati
 	}
 	// Checked by user and by email: a blocked person who left the organization
 	// has no linked user here but must not receive email or wildcard plugins.
-	blocked, err := userblock.BlockedIn(ctx, db, userID)
-	if err == nil && !blocked {
-		blocked, err = userblock.BlockedEmailIn(ctx, db, normalizedEmail)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("check plugin delivery user block state: %w", err)
-	}
-	if blocked {
-		return nil, ErrDeliveryUserBlocked
+	if checkBlock {
+		blocked, err := userblock.BlockedIn(ctx, db, userID)
+		if err == nil && !blocked {
+			blocked, err = userblock.BlockedEmailIn(ctx, db, normalizedEmail)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("check plugin delivery user block state: %w", err)
+		}
+		if blocked {
+			return nil, ErrDeliveryUserBlocked
+		}
 	}
 	if userID != "" {
 		resolved, err := authz.ResolveUserPrincipals(ctx, db, organizationID, userID)

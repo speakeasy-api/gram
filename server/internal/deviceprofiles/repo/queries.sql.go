@@ -9,7 +9,42 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const countRulesByProfile = `-- name: CountRulesByProfile :many
+SELECT profile_id, COUNT(*) AS rule_count
+FROM device_agent_profile_rules
+WHERE organization_id = $1
+  AND deleted IS FALSE
+GROUP BY profile_id
+`
+
+type CountRulesByProfileRow struct {
+	ProfileID uuid.UUID
+	RuleCount int64
+}
+
+// How many live rules apply each of the organization's profiles.
+func (q *Queries) CountRulesByProfile(ctx context.Context, organizationID string) ([]CountRulesByProfileRow, error) {
+	rows, err := q.db.Query(ctx, countRulesByProfile, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountRulesByProfileRow
+	for rows.Next() {
+		var i CountRulesByProfileRow
+		if err := rows.Scan(&i.ProfileID, &i.RuleCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const countRulesForProfile = `-- name: CountRulesForProfile :one
 SELECT COUNT(*)
@@ -236,6 +271,45 @@ func (q *Queries) GetProfile(ctx context.Context, arg GetProfileParams) (DeviceA
 	return i, err
 }
 
+const getRuleListVersion = `-- name: GetRuleListVersion :one
+SELECT
+  ARRAY(
+    SELECT r.id
+    FROM device_agent_profile_rules r
+    WHERE r.organization_id = $1
+      AND r.deleted IS FALSE
+    ORDER BY r.position
+  )::uuid[] AS live_rule_ids,
+  (
+    SELECT MAX(d.deleted_at)
+    FROM device_agent_profile_rules d
+    WHERE d.organization_id = $1
+      AND d.deleted IS TRUE
+      AND NOT EXISTS (
+        SELECT 1
+        FROM device_agent_profile_rules l
+        WHERE l.organization_id = $1
+          AND l.deleted IS FALSE
+      )
+  )::timestamptz AS last_cleared_at
+`
+
+type GetRuleListVersionRow struct {
+	LiveRuleIds   []uuid.UUID
+	LastClearedAt pgtype.Timestamptz
+}
+
+// What the rule list version is computed from: the live rules in order, and,
+// only when there are none, when the list was last cleared. Every save
+// inserts rules with new ids, so a non-empty list never repeats an earlier
+// version; the clear time tells empty lists apart.
+func (q *Queries) GetRuleListVersion(ctx context.Context, organizationID string) (GetRuleListVersionRow, error) {
+	row := q.db.QueryRow(ctx, getRuleListVersion, organizationID)
+	var i GetRuleListVersionRow
+	err := row.Scan(&i.LiveRuleIds, &i.LastClearedAt)
+	return i, err
+}
+
 const listProfileConfigurations = `-- name: ListProfileConfigurations :many
 SELECT c.id, c.organization_id, c.profile_id, c.type, c.body, c.created_at, c.updated_at, c.deleted_at, c.deleted
 FROM device_agent_profile_configurations c
@@ -438,6 +512,50 @@ func (q *Queries) ListRules(ctx context.Context, organizationID string) ([]Devic
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockOrganizationRules = `-- name: LockOrganizationRules :exec
+SELECT pg_advisory_xact_lock(hashtextextended('device_agent_profile_rules:' || $1::text, 0))
+`
+
+// Serializes writes to an organization's rule list and the profile deletes
+// that must see it, for the rest of the transaction.
+func (q *Queries) LockOrganizationRules(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, lockOrganizationRules, organizationID)
+	return err
+}
+
+const lockProfile = `-- name: LockProfile :one
+SELECT id, organization_id, name, layer, harnesses, created_at, updated_at, deleted_at, deleted
+FROM device_agent_profiles
+WHERE organization_id = $1
+  AND id = $2
+  AND deleted IS FALSE
+FOR UPDATE
+`
+
+type LockProfileParams struct {
+	OrganizationID string
+	ID             uuid.UUID
+}
+
+// The live profile, locked for the rest of the transaction. Saves and
+// deletes take it before reading or changing the profile's configurations.
+func (q *Queries) LockProfile(ctx context.Context, arg LockProfileParams) (DeviceAgentProfile, error) {
+	row := q.db.QueryRow(ctx, lockProfile, arg.OrganizationID, arg.ID)
+	var i DeviceAgentProfile
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.Layer,
+		&i.Harnesses,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
 }
 
 const updateProfile = `-- name: UpdateProfile :one
