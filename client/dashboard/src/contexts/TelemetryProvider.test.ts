@@ -54,6 +54,15 @@ describe("failOpenMissingFlags", () => {
     expect(wrap(undefined).isFeatureEnabled("gram-explore")).toBe(true);
   });
 
+  it("keeps a missing server fail-closed flag missing", () => {
+    expect(
+      wrap(undefined).isFeatureEnabled("gemini-conversations-import"),
+    ).toBeUndefined();
+    expect(wrap(true).isFeatureEnabled("gemini-conversations-import")).toBe(
+      true,
+    );
+  });
+
   it("preserves an explicit off so rollouts can be tested", () => {
     expect(wrap(false).isFeatureEnabled("gram-explore")).toBe(false);
   });

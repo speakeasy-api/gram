@@ -5,11 +5,14 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/ai_integrations"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/geminivault"
 )
@@ -74,6 +77,9 @@ func newGeminiSetupTestService(t *testing.T) (context.Context, *Service, *fakeGe
 		{ID: "id:sales", Path: "/Sales", Name: "Sales", Description: "Sales team"},
 	}}
 	service.newGeminiClient = fake.newClient
+	features := &feature.InMemory{}
+	features.SetFlag(feature.FlagGeminiConversationsImport, orgID, true)
+	service.WithFeatures(features)
 	count := func() int64 { return countAIIntegrationConfigs(t, ctx, conn, orgID, true) }
 	return ctx, service, fake, poller, count
 }
@@ -208,6 +214,137 @@ func TestListOrgUnitsRequiresSavedGeminiCredentials(t *testing.T) {
 	require.ErrorContains(t, err, "save the Gemini service account key")
 	_, err = service.ListOrgUnits(ctx, &gen.ListOrgUnitsPayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderCursor})
 	require.ErrorContains(t, err, "supports only")
+}
+
+func TestGeminiImportFlagOffRefusesSetupAndRetry(t *testing.T) {
+	t.Parallel()
+	for name, features := range map[string]*feature.InMemory{
+		"no provider": nil,
+		"flag unset":  {},
+		"flag off":    {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, service, fake, poller, count := newGeminiSetupTestService(t)
+			if features == nil {
+				service.features = nil
+			} else {
+				if name == "flag off" {
+					features.SetFlag(feature.FlagGeminiConversationsImport, contextOrgID(t, ctx), false)
+				}
+				service.WithFeatures(features)
+			}
+
+			_, err := service.UpsertConfig(ctx, geminiUpsert(geminiTestServiceAccount(t), conv.PtrEmpty("admin@example.com"), nil, nil))
+			require.ErrorContains(t, err, GeminiImportDisabledMessage)
+			_, err = service.ListOrgUnits(ctx, &gen.ListOrgUnitsPayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance})
+			require.ErrorContains(t, err, GeminiImportDisabledMessage)
+			_, err = service.RetrySchedule(ctx, &gen.RetrySchedulePayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance, Schedule: ScheduleGeminiCompliance})
+			require.Error(t, err)
+
+			ensures, getMatter, lists := fake.counts()
+			require.Equal(t, []int{0, 0, 0}, []int{ensures, getMatter, lists}, "no Google call while the import is off")
+			require.Zero(t, count())
+			require.Empty(t, poller.calls)
+		})
+	}
+}
+
+func TestGeminiImportFlagOffStillAllowsDelete(t *testing.T) {
+	t.Parallel()
+	ctx, service, _, _, count := newGeminiSetupTestService(t)
+	saveIntegration(t, ctx, service, geminiUpsert(geminiTestServiceAccount(t), conv.PtrEmpty("admin@example.com"), conv.PtrEmpty("id:root"), nil))
+	require.EqualValues(t, 1, count())
+
+	service.WithFeatures(&feature.InMemory{})
+	_, err := service.RetrySchedule(ctx, &gen.RetrySchedulePayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance, Schedule: ScheduleGeminiCompliance})
+	require.ErrorContains(t, err, GeminiImportDisabledMessage)
+	require.NoError(t, service.DeleteConfig(ctx, &gen.DeleteConfigPayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance}))
+	view, err := service.GetConfig(ctx, &gen.GetConfigPayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance})
+	require.NoError(t, err)
+	require.Nil(t, view.ID, "the saved connection is gone")
+}
+
+func TestGeminiImportFlagOffRefusesEnableButAllowsPause(t *testing.T) {
+	t.Parallel()
+	ctx, service, _, _, _ := newGeminiSetupTestService(t)
+	saveIntegration(t, ctx, service, geminiUpsert(geminiTestServiceAccount(t), conv.PtrEmpty("admin@example.com"), conv.PtrEmpty("id:root"), nil))
+
+	service.WithFeatures(&feature.InMemory{})
+	setEnabled := func(enabled bool) (*gen.AIIntegrationScheduleState, error) {
+		return service.SetScheduleEnabled(ctx, &gen.SetScheduleEnabledPayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance, Schedule: ScheduleGeminiCompliance, Enabled: enabled})
+	}
+
+	paused, err := setEnabled(false)
+	require.NoError(t, err, "pausing stays allowed while the import is off")
+	require.False(t, paused.Enabled)
+
+	_, err = setEnabled(true)
+	require.ErrorContains(t, err, GeminiImportDisabledMessage)
+	schedules, err := service.ListSchedules(ctx, &gen.ListSchedulesPayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance})
+	require.NoError(t, err)
+	require.Len(t, schedules.Schedules, 1)
+	require.False(t, schedules.Schedules[0].Enabled, "the refused enable left the pause in place")
+}
+
+// freshnessFlags reports the Gemini flag as on, with definitions last
+// confirmed at a fixed time.
+type freshnessFlags struct {
+	feature.InMemory
+	confirmedAt time.Time
+	known       bool
+}
+
+func (f *freshnessFlags) FlagDefinitionsConfirmedAt() (time.Time, bool) {
+	return f.confirmedAt, f.known
+}
+
+func TestGeminiImportEnabledRequiresFreshDefinitions(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		confirmedAt time.Time
+		known       bool
+		want        bool
+	}{
+		"fresh":   {time.Now(), true, true},
+		"stale":   {time.Now().Add(-GeminiFlagMaxAge - time.Minute), true, false},
+		"unknown": {time.Time{}, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			flags := &freshnessFlags{InMemory: feature.InMemory{}, confirmedAt: tc.confirmedAt, known: tc.known}
+			flags.SetFlag(feature.FlagGeminiConversationsImport, "org-1", true)
+			require.Equal(t, tc.want, GeminiImportEnabled(t.Context(), nil, flags, "org-1", "org-slug"))
+		})
+	}
+}
+
+func TestGeminiImportFlagOffRefusesBeforeReadingSavedState(t *testing.T) {
+	t.Parallel()
+	ctx, service, _, _, _ := newGeminiSetupTestService(t)
+	service.WithFeatures(&feature.InMemory{})
+
+	// No saved connection: each call would otherwise fail on the missing key
+	// or connection, not on the flag.
+	_, err := service.UpsertConfig(ctx, geminiUpsert("", conv.PtrEmpty("admin@example.com"), nil, nil))
+	require.ErrorContains(t, err, GeminiImportDisabledMessage)
+	_, err = service.RetrySchedule(ctx, &gen.RetrySchedulePayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance, Schedule: ScheduleGeminiCompliance})
+	require.ErrorContains(t, err, GeminiImportDisabledMessage)
+	_, err = service.SetScheduleEnabled(ctx, &gen.SetScheduleEnabledPayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance, Schedule: ScheduleGeminiCompliance, Enabled: true})
+	require.ErrorContains(t, err, GeminiImportDisabledMessage)
+
+	// A schedule that isn't Gemini's is still reported as invalid.
+	_, err = service.RetrySchedule(ctx, &gen.RetrySchedulePayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance, Schedule: ScheduleCursor})
+	require.ErrorContains(t, err, "unknown schedule")
+	_, err = service.SetScheduleEnabled(ctx, &gen.SetScheduleEnabledPayload{ApikeyToken: nil, SessionToken: nil, Provider: ProviderGeminiCompliance, Schedule: ScheduleCursor, Enabled: true})
+	require.ErrorContains(t, err, "unknown schedule")
+}
+
+func contextOrgID(t *testing.T, ctx context.Context) string {
+	t.Helper()
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	return authCtx.ActiveOrganizationID
 }
 
 func TestGeminiSetupErrorMessages(t *testing.T) {

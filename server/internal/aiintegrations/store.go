@@ -1064,6 +1064,31 @@ func (s *Store) RecordSchedulePollFailure(ctx context.Context, configID uuid.UUI
 	return nil
 }
 
+// DeferSchedulePoll skips a schedule for one base interval and records why,
+// without counting a failure. It is for polls that were not attempted, such
+// as a rollout flag being off: skips must not feed the failure backoff or the
+// auto-pause threshold that a real provider rejection uses later.
+// shareableErr must already be safe to show to organization members.
+func (s *Store) DeferSchedulePoll(ctx context.Context, configID uuid.UUID, schedule string, shareableErr error) error {
+	var errStr string
+	if shareableErr != nil {
+		errStr = shareableErr.Error()
+	}
+	rows, err := s.repo.DeferSyncSchedule(ctx, repo.DeferSyncScheduleParams{
+		AiIntegrationConfigID: configID,
+		Schedule:              schedule,
+		NextPollAfter:         conv.ToPGTimestamptz(time.Now().UTC().Add(pollIntervalForSchedule(schedule))),
+		LastPollError:         conv.ToPGTextEmpty(conv.TruncateString(errStr, maxUsagePollErrorMessage)),
+	})
+	if err != nil {
+		return fmt.Errorf("defer ai integration sync schedule: %w", err)
+	}
+	if rows == 0 {
+		return fmt.Errorf("defer ai integration sync schedule: no %s schedule for config %s", schedule, configID)
+	}
+	return nil
+}
+
 func (s *Store) RecordUsagePollFailure(ctx context.Context, configID uuid.UUID, provider string, t time.Time, shareableErr error) error {
 	return s.RecordSchedulePollFailure(ctx, configID, provider, t, shareableErr, 0)
 }

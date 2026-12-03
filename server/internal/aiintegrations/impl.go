@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -43,6 +44,8 @@ type Service struct {
 	store        *Store
 	credentials  *CredentialVerifier
 	configPoller ConfigPoller
+	// features gates the Gemini conversations import; nil keeps it off.
+	features feature.Provider
 	// newGeminiClient builds the Vault client Gemini setup uses; tests stub it.
 	newGeminiClient func(geminivault.Config) (geminiSetupClient, error)
 }
@@ -76,6 +79,7 @@ func NewService(
 		store:        NewStore(logger, db, keys),
 		credentials:  NewCredentialVerifier(logger, guardianPolicy),
 		configPoller: configPoller,
+		features:     nil,
 		newGeminiClient: func(cfg geminivault.Config) (geminiSetupClient, error) {
 			return geminivault.NewClient(cfg, guardianPolicy)
 		},
@@ -132,6 +136,13 @@ func (s *Service) UpsertConfig(ctx context.Context, payload *gen.UpsertConfigPay
 	provider, err := normalizeProvider(payload.Provider)
 	if err != nil {
 		return nil, err
+	}
+	// Checked before any saved state is read, so a refused save always says
+	// why rather than reporting a missing key or connection.
+	if provider == ProviderGeminiCompliance {
+		if err := s.requireGeminiImport(ctx, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+			return nil, err
+		}
 	}
 
 	logger := s.logger.With(attr.SlogOrganizationID(authCtx.ActiveOrganizationID), attr.SlogUserID(authCtx.UserID))
@@ -417,6 +428,13 @@ func (s *Service) SetScheduleEnabled(ctx context.Context, payload *gen.SetSchedu
 		return nil, err
 	}
 
+	// Enabling would clear the pause and failure state while the import is
+	// off. Pausing stays allowed.
+	if payload.Enabled {
+		if err := s.requireGeminiImportForSchedule(ctx, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug, payload.Provider, payload.Schedule); err != nil {
+			return nil, err
+		}
+	}
 	provider, schedule, cfg, row, err := s.resolveScheduleTarget(ctx, authCtx.ActiveOrganizationID, payload.Provider, payload.Schedule)
 	if err != nil {
 		return nil, err
@@ -465,6 +483,9 @@ func (s *Service) RetrySchedule(ctx context.Context, payload *gen.RetryScheduleP
 		return nil, err
 	}
 
+	if err := s.requireGeminiImportForSchedule(ctx, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug, payload.Provider, payload.Schedule); err != nil {
+		return nil, err
+	}
 	provider, schedule, cfg, row, err := s.resolveScheduleTarget(ctx, authCtx.ActiveOrganizationID, payload.Provider, payload.Schedule)
 	if err != nil {
 		return nil, err

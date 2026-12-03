@@ -135,6 +135,20 @@ When adding a provider:
 Google Vault. It does not import Gemini API/Vertex AI traffic, Workspace side-panel
 conversations, attachments, media, or token/cost estimates.
 
+The import is behind the `gemini-conversations-import` flag, targeted by
+organization slug, while it is rebuilt to work without an uploaded service
+account key. With the flag off, the dashboard hides setup (AI Integrations keeps a
+delete-only row for a saved connection) and the server refuses
+saves, `listOrgUnits`, retries and resuming a paused sync. Scheduled syncs
+record a "turned off" message and check again an hour later instead of calling
+Google. A sync already running when the flag turns off stops before its next
+download or export, keeping its saved progress. These skips don't count as
+failures, so they never lead to an auto-pause. Reading, pausing and deleting a saved connection still work, so an
+admin can remove a stored key. An "on" counts only if the flag definitions were
+confirmed in the last five minutes, so turning the flag off works even while
+PostHog refreshes are failing. Local dev turns the flag on, as the dashboard
+does there; PR previews treat a missing flag as off, as the server does.
+
 Setup is two saves. The encrypted `api_key` holds only the Google service
 account JSON key file, unchanged; the non-secret settings live in the config's
 `settings` column so the dashboard can redisplay and edit them without the key.

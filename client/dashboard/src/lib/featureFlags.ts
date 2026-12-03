@@ -12,6 +12,10 @@ export const FEATURE_FLAGS = {
   // Gates saving a service's enabled identity provider list; Speakeasy vouching follows its issuer state.
   emaProviders: "ema-providers",
   explore: "gram-explore",
+  // Org-targeted, read server-side under the same key: the Gemini
+  // Conversations import (setup, org units, retry and syncing) while it is
+  // rebuilt to work without an uploaded service account key.
+  geminiConversationsImport: "gemini-conversations-import",
   // Org-targeted, read server-side under the same key: the Intent-based
   // policies page and its intentPolicies endpoints.
   intentPolicies: "intent-policies",
@@ -53,3 +57,10 @@ export const FEATURE_FLAGS = {
 } as const;
 
 export type FeatureFlag = (typeof FEATURE_FLAGS)[keyof typeof FEATURE_FLAGS];
+
+// Flags the server reads fail-closed, so a missing key means off there. PR
+// previews keep a missing key missing for these instead of failing it open,
+// so the dashboard never offers a setup the server would refuse.
+export const SERVER_FAIL_CLOSED_FLAGS: ReadonlySet<FeatureFlag> = new Set([
+  FEATURE_FLAGS.geminiConversationsImport,
+]);

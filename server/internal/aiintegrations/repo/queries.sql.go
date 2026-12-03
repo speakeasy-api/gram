@@ -169,6 +169,38 @@ func (q *Queries) CountSyncRowsForTest(ctx context.Context, aiIntegrationConfigI
 	return count, err
 }
 
+const deferSyncSchedule = `-- name: DeferSyncSchedule :execrows
+UPDATE ai_integration_syncs
+SET next_poll_after = $1,
+    last_poll_error = $2,
+    last_poll_failed_at = clock_timestamp(),
+    updated_at = clock_timestamp()
+WHERE ai_integration_config_id = $3
+  AND schedule = $4
+`
+
+type DeferSyncScheduleParams struct {
+	NextPollAfter         pgtype.Timestamptz
+	LastPollError         pgtype.Text
+	AiIntegrationConfigID uuid.UUID
+	Schedule              string
+}
+
+// DeferSyncSchedule pushes a schedule's next poll out and records why, without
+// counting a failure: the failure streak and auto-pause stay as they were.
+func (q *Queries) DeferSyncSchedule(ctx context.Context, arg DeferSyncScheduleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deferSyncSchedule,
+		arg.NextPollAfter,
+		arg.LastPollError,
+		arg.AiIntegrationConfigID,
+		arg.Schedule,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteAnthropicInferenceConfig = `-- name: DeleteAnthropicInferenceConfig :one
 UPDATE ai_integration_configs
 SET deleted_at = clock_timestamp(), enabled = false

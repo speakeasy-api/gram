@@ -270,6 +270,15 @@ const (
 	// mcp_tool_call_summaries; turn on after its backfill. Server-side, by
 	// organization or project slug group; off or failing reads telemetry_logs.
 	FlagMCPOverviewSummaryTable Flag = "mcp-overview-summary-table"
+
+	// FlagGeminiConversationsImport gates the Gemini conversations import
+	// (gemini_compliance) while it is rebuilt to work without an uploaded
+	// service account key. Evaluated server-side on save, org unit listing,
+	// manual retry and every scheduled sync, and in the dashboard; targeted by
+	// PostHog organization group (org slug). Fails closed: off, missing or
+	// indeterminate hides the setup and stops syncing. Admins can still read
+	// and delete a saved connection.
+	FlagGeminiConversationsImport Flag = "gemini-conversations-import"
 )
 
 // Variants of FlagPlatformMCPDiscoveryMode. Anything else — no variant, an

@@ -19,8 +19,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	anthropicapi "github.com/speakeasy-api/gram/server/internal/thirdparty/anthropic"
 	codexapi "github.com/speakeasy-api/gram/server/internal/thirdparty/codex"
@@ -67,6 +69,10 @@ type PollAIData struct {
 	chatgptConversationImporter   *aiintegrations.ChatGPTConversationImportService
 	codexCloudImporter            *aiintegrations.CodexCloudImportService
 	geminiImporter                *aiintegrations.GeminiImportService
+	// features gates the Gemini conversations import; orgs resolves the
+	// organization slug the flag is targeted by.
+	features feature.Provider
+	orgs     *orgRepo.Queries
 }
 
 func NewPollAIData(
@@ -76,6 +82,7 @@ func NewPollAIData(
 	telemetryLogger *telemetry.Logger,
 	guardianPolicy *guardian.Policy,
 	chatWriter *chat.ChatMessageWriter,
+	features feature.Provider,
 ) *PollAIData {
 	store := aiintegrations.NewStore(logger, db, keys)
 	complianceHeartbeat := func(ctx context.Context, scope string, page int) {
@@ -128,6 +135,8 @@ func NewPollAIData(
 		chatgptConversationImporter:   aiintegrations.NewChatGPTConversationImportService(logger, store, db, guardianPolicy, chatWriter, chatgptHeartbeat),
 		codexCloudImporter:            aiintegrations.NewCodexCloudImportService(logger, store, db, guardianPolicy, chatWriter, codexCloudHeartbeat),
 		geminiImporter:                aiintegrations.NewGeminiImportService(logger, db, guardianPolicy, chatWriter, geminiHeartbeat),
+		features:                      features,
+		orgs:                          orgRepo.New(db),
 	}
 }
 
@@ -158,6 +167,16 @@ func (p *PollAIData) Do(ctx context.Context, input string) (err error) {
 	}
 	if schedule == "" {
 		return oops.E(oops.CodeInvalid, nil, "ai integration sync schedule is required")
+	}
+	if schedule == aiintegrations.ScheduleGeminiCompliance && !p.geminiImportEnabled(ctx, cfg.OrganizationID) {
+		// The import is off while it is rebuilt. Record why, so the dashboard
+		// shows it, and check again after one interval. A skip is not a
+		// failure: it must not count toward auto-pause once the flag is on.
+		if err := p.integrations.DeferSchedulePoll(ctx, cfg.ID, schedule, oops.E(oops.CodeForbidden, nil, aiintegrations.GeminiImportDisabledMessage)); err != nil {
+			return fmt.Errorf("record gemini import disabled: %w", err)
+		}
+		p.logger.InfoContext(ctx, "skip gemini sync: import flag is off", attr.SlogOrganizationID(cfg.OrganizationID), attr.SlogReason("gemini_import_disabled"))
+		return nil
 	}
 
 	endTime := time.Now().UTC()
@@ -266,7 +285,17 @@ func (p *PollAIData) Do(ctx context.Context, input string) (err error) {
 		// not only between artifacts/pages.
 		stopHeartbeat := startActivityHeartbeat(ctx)
 		defer stopHeartbeat()
-		result, err := p.geminiImporter.SyncGemini(ctx, cfg, endTime)
+		gate := func(ctx context.Context) bool { return p.geminiImportEnabled(ctx, cfg.OrganizationID) }
+		result, err := p.geminiImporter.SyncGeminiWhile(ctx, cfg, endTime, gate)
+		if errors.Is(err, aiintegrations.ErrGeminiImportStopped) {
+			// Turned off mid-sync. Nothing advanced; defer like a flag-off
+			// skip so it never counts as a failure.
+			if err := p.integrations.DeferSchedulePoll(ctx, cfg.ID, schedule, oops.E(oops.CodeForbidden, nil, aiintegrations.GeminiImportDisabledMessage)); err != nil {
+				return fmt.Errorf("record gemini import stopped: %w", err)
+			}
+			p.logger.InfoContext(ctx, "stop gemini sync: import flag turned off", attr.SlogOrganizationID(cfg.OrganizationID), attr.SlogReason("gemini_import_disabled"))
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("sync Gemini conversation data: %w", err)
 		}
@@ -578,4 +607,20 @@ func newPollFailureError(configID uuid.UUID, provider string, attempt int32, rej
 		Cause:        cause,
 		Details:      []any{details},
 	})
+}
+
+// geminiImportEnabled resolves the organization slug and evaluates the Gemini
+// import flag. A failed slug lookup still evaluates by organization ID, so the
+// check fails closed rather than erroring the sync.
+func (p *PollAIData) geminiImportEnabled(ctx context.Context, organizationID string) bool {
+	slug := ""
+	if p.orgs != nil {
+		org, err := p.orgs.GetOrganizationMetadata(ctx, organizationID)
+		if err != nil {
+			p.logger.WarnContext(ctx, "resolve organization slug for gemini import flag", attr.SlogOrganizationID(organizationID), attr.SlogError(err))
+		} else {
+			slug = org.Slug
+		}
+	}
+	return aiintegrations.GeminiImportEnabled(ctx, p.logger, p.features, organizationID, slug)
 }

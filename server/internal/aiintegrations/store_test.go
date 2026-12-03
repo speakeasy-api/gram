@@ -313,6 +313,35 @@ func TestRecordSchedulePollFailureWithoutPauseThresholdNeverPauses(t *testing.T)
 	require.Contains(t, listCandidateSchedules(t, ctx, store), ScheduleAnthropicCompliance)
 }
 
+func TestDeferSchedulePollDoesNotCountTowardAutoPause(t *testing.T) {
+	t.Parallel()
+
+	ctx, conn, store, orgID := newStoreTestDB(t)
+
+	extOrgID := "org_ext_1"
+	created := upsertConfigWithTx(t, ctx, conn, store, orgID, ProviderAnthropicCompliance, "anthropic-key", true, true, &extOrgID, nil)
+	interval := pollIntervalForSchedule(ScheduleAnthropicCompliance)
+
+	// Skips record why and push the next poll out one interval, without a
+	// failure streak.
+	for range AutoPauseAfterRejectedPolls - 1 {
+		callTime := time.Now().UTC()
+		require.NoError(t, store.DeferSchedulePoll(ctx, created.Config.ID, ScheduleAnthropicCompliance, errors.New("import is off")))
+		state := findSyncSchedule(t, ctx, store, created.Config.ID, ScheduleAnthropicCompliance)
+		require.Zero(t, state.ConsecutiveFailures)
+		require.Equal(t, "import is off", state.LastPollError)
+		require.WithinDuration(t, callTime.Add(interval), state.NextPollAfter, 5*time.Second)
+	}
+
+	// The first real rejection after the skips starts the streak at one, so
+	// it backs off but does not auto-pause.
+	require.NoError(t, store.RecordSchedulePollFailure(ctx, created.Config.ID, ScheduleAnthropicCompliance, time.Now(), errors.New("rejected"), AutoPauseAfterRejectedPolls))
+	state := findSyncSchedule(t, ctx, store, created.Config.ID, ScheduleAnthropicCompliance)
+	require.EqualValues(t, 1, state.ConsecutiveFailures)
+	require.True(t, state.AutoPausedAt.IsZero())
+	require.Error(t, store.DeferSchedulePoll(ctx, created.Config.ID, "missing_schedule", nil), "a missing schedule is reported")
+}
+
 func TestRecordSchedulePollFailureBacksOffWithFailureStreak(t *testing.T) {
 	t.Parallel()
 

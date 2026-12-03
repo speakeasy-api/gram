@@ -373,6 +373,17 @@ SET next_poll_after = @next_poll_after,
 WHERE ai_integration_config_id = @ai_integration_config_id
   AND schedule = @schedule;
 
+-- DeferSyncSchedule pushes a schedule's next poll out and records why, without
+-- counting a failure: the failure streak and auto-pause stay as they were.
+-- name: DeferSyncSchedule :execrows
+UPDATE ai_integration_syncs
+SET next_poll_after = @next_poll_after,
+    last_poll_error = @last_poll_error,
+    last_poll_failed_at = clock_timestamp(),
+    updated_at = clock_timestamp()
+WHERE ai_integration_config_id = @ai_integration_config_id
+  AND schedule = @schedule;
+
 -- ClearSyncSchedulePauses lifts any automatic pause on all of a config's
 -- schedules and resets their failure streaks. Runs whenever the user saves
 -- the integration so a fixed configuration starts polling again. Schedules

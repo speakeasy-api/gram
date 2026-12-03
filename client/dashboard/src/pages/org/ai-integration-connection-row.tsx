@@ -28,12 +28,15 @@ import {
 
 // One provider connection: a collapsed row that expands to reveal the
 // provider's event and metric streams, with the credential form in a side
-// sheet.
+// sheet. A deleteOnly row appears only for a saved connection and offers just
+// its Delete action, for a provider whose setup is turned off.
 export function AIIntegrationConnectionRow({
   provider,
+  deleteOnly = false,
 }: {
   provider: AIIntegrationProvider;
-}): JSX.Element {
+  deleteOnly?: boolean;
+}): JSX.Element | null {
   const [configureOpen, setConfigureOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const form = useAIIntegrationConfigForm(provider, {
@@ -68,6 +71,54 @@ export function AIIntegrationConnectionRow({
     if (!window.confirm(`Delete the ${provider.name} AI integration?`)) return;
     form.remove();
   };
+
+  if (deleteOnly) {
+    if (!form.isConfigured) return null;
+    return (
+      <div className="p-4">
+        <Stack
+          direction="horizontal"
+          justify="space-between"
+          align="center"
+          gap={4}
+        >
+          <Stack gap={1} className="min-w-0 flex-1">
+            <Stack
+              direction="horizontal"
+              align="center"
+              gap={2}
+              className="min-w-0"
+            >
+              <AgentProviderIcon
+                source={iconSource}
+                className="text-foreground h-4 w-4 shrink-0"
+              />
+              <Text variant="body" className="min-w-0 truncate font-medium">
+                {provider.name}
+              </Text>
+            </Stack>
+            <Text muted small className="ml-6">
+              Turned off while Speakeasy rebuilds this import. You can still
+              delete the saved connection and its key.
+            </Text>
+          </Stack>
+          <RequireScope scope="org:admin" level="component">
+            <Button
+              variant="destructive-secondary"
+              size="sm"
+              onClick={handleDelete}
+              disabled={form.isMutating}
+            >
+              <Button.LeftIcon>
+                <Trash2 className="size-3.5" />
+              </Button.LeftIcon>
+              <Button.Text>Delete connection</Button.Text>
+            </Button>
+          </RequireScope>
+        </Stack>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col">
