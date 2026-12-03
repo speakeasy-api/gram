@@ -53,3 +53,35 @@ func TestNewLocalFeatureFlagsAcceptsRowsWithAndWithoutVariant(t *testing.T) {
 		require.Equal(t, tc.variant, variant, tc.distinctID)
 	}
 }
+
+// TestNewLocalFeatureFlagsEnablesGatewayMachineAccess pins that local stacks
+// admit agents and workloads at project and custom gateways by default, so
+// agent setup and Kit work without a flags.csv row, while a row still turns
+// either flag off for one organization.
+func TestNewLocalFeatureFlagsEnablesGatewayMachineAccess(t *testing.T) {
+	t.Chdir(t.TempDir())
+	wd, err := os.Getwd()
+	require.NoError(t, err)
+	path := filepath.Join(wd, "flags.csv")
+	require.NoError(t, os.WriteFile(path, []byte(
+		"distinct_id,flag,enabled,variant\n"+
+			"org_off,project-gateway-machine-access,false\n"+
+			"org_off,stored-gateway-machine-access,false\n",
+	), 0o600))
+
+	for _, csvPath := range []string{"", path} {
+		flags := newLocalFeatureFlags(t.Context(), slog.New(slog.DiscardHandler), csvPath)
+		for _, flag := range []feature.Flag{feature.FlagProjectGatewayMachineAccess, feature.FlagStoredGatewayMachineAccess} {
+			enabled, err := flags.IsFlagEnabledLocal(t.Context(), flag, "org_any", nil, nil)
+			require.NoError(t, err, flag)
+			require.True(t, enabled, flag)
+		}
+	}
+
+	flags := newLocalFeatureFlags(t.Context(), slog.New(slog.DiscardHandler), path)
+	for _, flag := range []feature.Flag{feature.FlagProjectGatewayMachineAccess, feature.FlagStoredGatewayMachineAccess} {
+		enabled, err := flags.IsFlagEnabledLocal(t.Context(), flag, "org_off", nil, nil)
+		require.NoError(t, err, flag)
+		require.False(t, enabled, flag)
+	}
+}

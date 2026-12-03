@@ -15,7 +15,8 @@ Before starting, obtain:
   `localhost/kit-control-plane:v0.3.1`.
 - A development assistant with an active agent-backed workload identity.
 - An enabled HTTPS Project Gateway with one organization-level session issuer
-  in shared mode. Enable `project-gateway-machine-access` for the organization.
+  in shared mode. Local dev turns `project-gateway-machine-access` on for every
+  organization unless a local feature-flag CSV row turns it off.
 
 Built-in Speakeasy toolsets (`assistants`, and `platform`, `speakeasy-slack`, or
 `assistant-slack` when granted) are served through the same Project Gateway

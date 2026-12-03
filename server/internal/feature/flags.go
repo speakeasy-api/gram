@@ -81,10 +81,15 @@ const (
 	// automatic links are GA.
 	FlagShadowMCPAutoLink Flag = "shadow-mcp-auto-link"
 	// FlagStoredGatewayMachineAccess lets admitted agents and workloads use
-	// stored gateways. The server evaluates it per organization and fails closed.
+	// stored gateways. The server evaluates it per organization, with the
+	// organization ID as distinct ID and no groups, and fails closed. On for
+	// every organization since 2026-12-03; remove once that has held.
 	FlagStoredGatewayMachineAccess Flag = "stored-gateway-machine-access"
 	// FlagProjectGatewayMachineAccess lets admitted agents and workloads use
-	// project gateways. The server evaluates it per organization and fails closed.
+	// project gateways, and agent setup hands out the project gateway URL only
+	// while it is on. The server evaluates it per organization, with the
+	// organization ID as distinct ID and no groups, and fails closed. On for
+	// every organization since 2026-12-03; remove once that has held.
 	FlagProjectGatewayMachineAccess Flag = "project-gateway-machine-access"
 	// FlagPlatformMCPAccessRoleMutations is the exact-project kill switch for
 	// creating and updating custom MCP-only access roles through Platform MCP.

@@ -588,6 +588,12 @@ func newLocalFeatureFlags(ctx context.Context, logger *slog.Logger, csvPath stri
 	// The dashboard shows every flag on in local dev, so the server lets local
 	// orgs create tool approval policies too. A CSV row can still turn it off.
 	inmem.SetFlag(feature.FlagToolApprovals, feature.AnyDistinctID, true)
+	// Agent setup and Kit reach MCP servers only through project and custom
+	// gateways, which refuse agents and workloads while these flags are off.
+	// Production has them on for every organization. A CSV row can still turn
+	// either off.
+	inmem.SetFlag(feature.FlagProjectGatewayMachineAccess, feature.AnyDistinctID, true)
+	inmem.SetFlag(feature.FlagStoredGatewayMachineAccess, feature.AnyDistinctID, true)
 
 	if csvPath == "" {
 		logger.DebugContext(ctx, "newLocalFeatureFlags: no csv path provided, using empty in-memory feature flag provider")
