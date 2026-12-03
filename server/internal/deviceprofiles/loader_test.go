@@ -1,9 +1,11 @@
 package deviceprofiles_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -150,4 +152,55 @@ func TestLoadRulesIsScopedToOrganization(t *testing.T) {
 	rules, err := deviceprofiles.LoadMatchingRules(t.Context(), db, "org_"+uuid.NewString(), []string{"*"})
 	require.NoError(t, err)
 	require.Empty(t, rules)
+}
+
+func TestLoadRulesAppliesTheSizeLimitToCompactBodies(t *testing.T) {
+	t.Parallel()
+
+	db, organizationID := newOrganization(t, "Loader Size Org")
+
+	// Compact, this is under the 64 KiB limit; as Postgres returns jsonb,
+	// with a space after every comma, it is over.
+	body := `{"permissions":{"allow":[` + strings.Repeat(`"Read(*)",`, 5999) + `"Read(*)"]}}`
+	mustConfig(t, deviceprofiles.ConfigurationTypeHardCodedConfig, body)
+	profile := createProfile(t, db, organizationID, "Long permissions", "user", map[string]string{"hard_coded_config": body})
+	createRule(t, db, organizationID, 0, "*", profile)
+
+	rules, err := deviceprofiles.LoadRules(t.Context(), db, organizationID)
+	require.NoError(t, err)
+	require.Len(t, rules, 1)
+	matching, err := deviceprofiles.LoadMatchingRules(t.Context(), db, organizationID, []string{"*"})
+	require.NoError(t, err)
+	require.Len(t, matching, 1)
+}
+
+func TestLoadMatchingRulesWithoutPrincipalsMatchesNothing(t *testing.T) {
+	t.Parallel()
+
+	db, organizationID := newOrganization(t, "Loader Empty Org")
+	profile := createProfile(t, db, organizationID, "Default", "user", map[string]string{"hard_coded_config": `{"env":{"A":"1"}}`})
+	createRule(t, db, organizationID, 0, "*", profile)
+
+	rules, err := deviceprofiles.LoadMatchingRules(t.Context(), db, organizationID, nil)
+	require.NoError(t, err)
+	require.Empty(t, rules)
+}
+
+func TestQueriesRequireALiveProfile(t *testing.T) {
+	t.Parallel()
+
+	db, organizationID := newOrganization(t, "Loader Deleted Org")
+	queries := repo.New(db)
+	profile := createProfile(t, db, organizationID, "Doomed", "user", map[string]string{"hard_coded_config": `{"env":{"A":"1"}}`})
+	_, err := queries.DeleteProfile(t.Context(), repo.DeleteProfileParams{OrganizationID: organizationID, ID: profile})
+	require.NoError(t, err)
+
+	configurations, err := queries.ListProfileConfigurations(t.Context(), repo.ListProfileConfigurationsParams{OrganizationID: organizationID, ProfileIds: []uuid.UUID{profile}})
+	require.NoError(t, err)
+	require.Empty(t, configurations, "a deleted profile's configurations are not listed")
+
+	_, err = queries.CreateProfileConfiguration(t.Context(), repo.CreateProfileConfigurationParams{OrganizationID: organizationID, ProfileID: profile, Type: "inference_endpoint", Body: []byte(`{}`)})
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	_, err = queries.CreateRule(t.Context(), repo.CreateRuleParams{OrganizationID: organizationID, Position: 0, PrincipalUrn: "*", ProfileID: profile})
+	require.ErrorIs(t, err, pgx.ErrNoRows)
 }

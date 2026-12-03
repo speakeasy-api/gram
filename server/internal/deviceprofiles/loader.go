@@ -1,7 +1,9 @@
 package deviceprofiles
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -16,26 +18,51 @@ import (
 // the person's plugin delivery principals so rules match the way plugin
 // assignments do.
 func LoadMatchingRules(ctx context.Context, db database.DBTX, organizationID string, principals []string) ([]Rule, error) {
-	rows, err := repo.New(db).ListMatchingRuleProfiles(ctx, repo.ListMatchingRuleProfilesParams{
+	if len(principals) == 0 {
+		// A nil filter would load the whole list.
+		return nil, nil
+	}
+	return loadRules(ctx, db, organizationID, principals)
+}
+
+// LoadRules loads the organization's whole rule list, with profiles and
+// parsed configurations, top first. Rules whose profile is deleted apply
+// nothing and are left out.
+func LoadRules(ctx context.Context, db database.DBTX, organizationID string) ([]Rule, error) {
+	return loadRules(ctx, db, organizationID, nil)
+}
+
+// storedConfiguration is one element of ListRuleProfiles' configurations
+// column.
+type storedConfiguration struct {
+	// ID is the configuration's id.
+	ID uuid.UUID `json:"id"`
+
+	// Type is the configuration type.
+	Type string `json:"type"`
+
+	// Body is the stored configuration body.
+	Body json.RawMessage `json:"body"`
+}
+
+// loadRules reads rules, profiles and configurations in one statement, so
+// they all come from the same snapshot. A nil principals loads every rule.
+func loadRules(ctx context.Context, db database.DBTX, organizationID string, principals []string) ([]Rule, error) {
+	rows, err := repo.New(db).ListRuleProfiles(ctx, repo.ListRuleProfilesParams{
 		OrganizationID: organizationID,
 		PrincipalUrns:  principals,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list matching device profile rules: %w", err)
-	}
-
-	profileIDs := make([]uuid.UUID, 0, len(rows))
-	for _, row := range rows {
-		profileIDs = append(profileIDs, row.ProfileID)
-	}
-	configurations, err := loadConfigurations(ctx, db, organizationID, profileIDs)
-	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list device profile rules: %w", err)
 	}
 
 	rules := make([]Rule, 0, len(rows))
 	for _, row := range rows {
-		profile, err := buildProfile(row.ProfileID, row.ProfileName, row.Layer, row.Harnesses, configurations[row.ProfileID])
+		var configurations []storedConfiguration
+		if err := json.Unmarshal(row.Configurations, &configurations); err != nil {
+			return nil, fmt.Errorf("decode configurations of profile %s: %w", row.ProfileID, err)
+		}
+		profile, err := buildProfile(row.ProfileID, row.ProfileName, row.Layer, row.Harnesses, configurations)
 		if err != nil {
 			return nil, err
 		}
@@ -44,76 +71,14 @@ func LoadMatchingRules(ctx context.Context, db database.DBTX, organizationID str
 	return rules, nil
 }
 
-// LoadRules loads the organization's whole rule list, with profiles and
-// parsed configurations, top first.
-func LoadRules(ctx context.Context, db database.DBTX, organizationID string) ([]Rule, error) {
-	queries := repo.New(db)
-
-	ruleRows, err := queries.ListRules(ctx, organizationID)
-	if err != nil {
-		return nil, fmt.Errorf("list device profile rules: %w", err)
-	}
-	profileRows, err := queries.ListProfiles(ctx, organizationID)
-	if err != nil {
-		return nil, fmt.Errorf("list device profiles: %w", err)
-	}
-
-	profileIDs := make([]uuid.UUID, 0, len(profileRows))
-	for _, row := range profileRows {
-		profileIDs = append(profileIDs, row.ID)
-	}
-	configurations, err := loadConfigurations(ctx, db, organizationID, profileIDs)
-	if err != nil {
-		return nil, err
-	}
-
-	profiles := make(map[uuid.UUID]Profile, len(profileRows))
-	for _, row := range profileRows {
-		profile, err := buildProfile(row.ID, row.Name, row.Layer, row.Harnesses, configurations[row.ID])
-		if err != nil {
-			return nil, err
-		}
-		profiles[row.ID] = profile
-	}
-
-	rules := make([]Rule, 0, len(ruleRows))
-	for _, row := range ruleRows {
-		profile, ok := profiles[row.ProfileID]
-		if !ok {
-			// The rule points at a deleted profile; it applies nothing.
-			continue
-		}
-		rules = append(rules, Rule{ID: row.ID, Position: row.Position, PrincipalURN: row.PrincipalUrn, Profile: profile})
-	}
-	return rules, nil
-}
-
-// loadConfigurations returns the stored configurations of the given profiles,
-// grouped by profile. They are parsed in buildProfile, where the profile's
-// layer is known.
-func loadConfigurations(ctx context.Context, db database.DBTX, organizationID string, profileIDs []uuid.UUID) (map[uuid.UUID][]repo.DeviceAgentProfileConfiguration, error) {
-	out := map[uuid.UUID][]repo.DeviceAgentProfileConfiguration{}
-	if len(profileIDs) == 0 {
-		return out, nil
-	}
-
-	rows, err := repo.New(db).ListProfileConfigurations(ctx, repo.ListProfileConfigurationsParams{
-		OrganizationID: organizationID,
-		ProfileIds:     profileIDs,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list device profile configurations: %w", err)
-	}
-	for _, row := range rows {
-		out[row.ProfileID] = append(out[row.ProfileID], row)
-	}
-	return out, nil
-}
-
 // buildProfile turns stored profile columns into a Profile. Harnesses this
 // server does not support are dropped, so a newer server's profiles still
 // resolve on an older one.
-func buildProfile(id uuid.UUID, name string, layer string, harnesses []string, rows []repo.DeviceAgentProfileConfiguration) (Profile, error) {
+//
+// Bodies are compacted before parsing: Postgres returns jsonb with spaces
+// after separators, and the size limit applies to the compact form that was
+// checked when the profile was saved.
+func buildProfile(id uuid.UUID, name string, layer string, harnesses []string, rows []storedConfiguration) (Profile, error) {
 	parsedLayer, err := ParseLayer(layer)
 	if err != nil {
 		return Profile{}, fmt.Errorf("parse stored layer of profile %s: %w", id, err)
@@ -121,7 +86,11 @@ func buildProfile(id uuid.UUID, name string, layer string, harnesses []string, r
 
 	configurations := make([]Configuration, 0, len(rows))
 	for _, row := range rows {
-		config, err := ParseConfiguration(ConfigurationType(row.Type), parsedLayer, row.Body)
+		var body bytes.Buffer
+		if err := json.Compact(&body, row.Body); err != nil {
+			return Profile{}, fmt.Errorf("compact stored %s configuration %s: %w", row.Type, row.ID, err)
+		}
+		config, err := ParseConfiguration(ConfigurationType(row.Type), parsedLayer, body.Bytes())
 		if err != nil {
 			return Profile{}, fmt.Errorf("parse stored %s configuration %s: %w", row.Type, row.ID, err)
 		}

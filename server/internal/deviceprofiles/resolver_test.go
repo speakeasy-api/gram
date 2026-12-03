@@ -147,3 +147,45 @@ func TestPointersEscapeReferenceTokens(t *testing.T) {
 	require.Equal(t, "/a~1b~0c", deviceprofiles.KeyPointer("a/b~c"))
 	require.Equal(t, "/env/AWS_REGION", deviceprofiles.EnvPointer("AWS_REGION"))
 }
+
+func TestResolveHighestInferenceEndpointWins(t *testing.T) {
+	t.Parallel()
+
+	gateway := newRule(0, "role:platform", "Gateway", deviceprofiles.LayerUser,
+		mustConfig(t, deviceprofiles.ConfigurationTypeInferenceEndpoint, `{"provider":"gateway","base_url":"https://llm.example.com"}`),
+	)
+	bedrock := newRule(1, "*", "Bedrock", deviceprofiles.LayerUser,
+		mustConfig(t, deviceprofiles.ConfigurationTypeInferenceEndpoint, `{"provider":"bedrock","region":"us-east-1","aws_profile":"dev"}`),
+		mustConfig(t, deviceprofiles.ConfigurationTypeHardCodedConfig, `{"env":{"MCP_TIMEOUT":"30000"}}`),
+	)
+	vertex := newRule(2, "*", "Vertex", deviceprofiles.LayerUser,
+		mustConfig(t, deviceprofiles.ConfigurationTypeInferenceEndpoint, `{"provider":"vertex","region":"us-east5","vertex_project_id":"inference-prod"}`),
+	)
+
+	got, err := deviceprofiles.Resolve([]deviceprofiles.Rule{gateway, bedrock, vertex})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, deviceprofiles.Settings{
+		"env": map[string]any{
+			"ANTHROPIC_BASE_URL": "https://llm.example.com",
+			"MCP_TIMEOUT":        "30000",
+		},
+	}, got[0].Settings, "lower inference endpoints add no provider variables or sign-in commands")
+	require.Equal(t, map[string]deviceprofiles.Source{
+		"/env/ANTHROPIC_BASE_URL": sourceFor(gateway),
+		"/env/MCP_TIMEOUT":        sourceFor(bedrock),
+	}, got[0].Provenance)
+	require.Equal(t, []deviceprofiles.Source{sourceFor(vertex)}, got[0].Overridden, "a rule whose only contribution is an outranked inference endpoint is overridden")
+}
+
+func TestResolveEmptyEnvIsNotOverridden(t *testing.T) {
+	t.Parallel()
+
+	rule := newRule(0, "*", "Empty env", deviceprofiles.LayerUser,
+		mustConfig(t, deviceprofiles.ConfigurationTypeHardCodedConfig, `{"env":{}}`),
+	)
+	got, err := deviceprofiles.Resolve([]deviceprofiles.Rule{rule})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Empty(t, got[0].Overridden)
+}

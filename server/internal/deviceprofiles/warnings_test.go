@@ -105,3 +105,23 @@ func TestCheckRulesQuiet(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckRulesFlagsInferenceEndpointOutrankedAbove(t *testing.T) {
+	t.Parallel()
+
+	gateway := newRule(0, "*", "Gateway", deviceprofiles.LayerUser,
+		mustConfig(t, deviceprofiles.ConfigurationTypeInferenceEndpoint, `{"provider":"gateway","base_url":"https://llm.example.com"}`),
+	)
+	bedrock := newRule(1, "role:platform", "Bedrock", deviceprofiles.LayerUser,
+		mustConfig(t, deviceprofiles.ConfigurationTypeInferenceEndpoint, `{"provider":"bedrock","region":"us-east-1"}`),
+	)
+	bedrockWithEnv := newRule(2, "role:sales", "Bedrock and timeout", deviceprofiles.LayerUser,
+		mustConfig(t, deviceprofiles.ConfigurationTypeInferenceEndpoint, `{"provider":"bedrock","region":"us-east-1"}`),
+		mustConfig(t, deviceprofiles.ConfigurationTypeHardCodedConfig, `{"env":{"MCP_TIMEOUT":"30000"}}`),
+	)
+
+	warnings, err := deviceprofiles.CheckRules([]deviceprofiles.Rule{gateway, bedrock, bedrockWithEnv})
+	require.NoError(t, err)
+	require.Len(t, warnings, 1)
+	require.Equal(t, sourceFor(bedrock), warnings[0].Rule)
+}

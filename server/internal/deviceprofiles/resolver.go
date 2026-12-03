@@ -101,7 +101,10 @@ type Resolution struct {
 // harness and layer they configure. Rules apply from the top of the list
 // down: a higher rule's top-level key replaces a lower rule's whole value,
 // except env, which is combined variable by variable with the higher rule
-// winning a variable both set. Results are sorted by harness, then layer.
+// winning a variable both set. The highest inference endpoint for a harness
+// and layer wins outright: lower rules' inference endpoints contribute
+// nothing, so one provider's variables never mix with another's. Results are
+// sorted by harness, then layer.
 func Resolve(rules []Rule) ([]Resolution, error) {
 	ordered := slices.SortedStableFunc(slices.Values(rules), func(a, b Rule) int {
 		return cmp.Compare(a.Position, b.Position)
@@ -112,14 +115,25 @@ func Resolve(rules []Rule) ([]Resolution, error) {
 		layer   Layer
 	}
 	results := map[key]*Resolution{}
+	inferenceSet := map[key]bool{}
 	for _, rule := range ordered {
 		for _, harness := range rule.Profile.Harnesses {
-			rendered, err := renderProfile(rule.Profile, harness)
+			k := key{harness: harness, layer: rule.Profile.Layer}
+			full, err := renderProfile(rule.Profile, harness, allConfigurations)
 			if err != nil {
 				return nil, fmt.Errorf("resolve rule at position %d: %w", rule.Position, err)
 			}
+			rendered := full
+			if inferenceSet[k] {
+				rendered, err = renderProfile(rule.Profile, harness, notInferenceEndpoint)
+				if err != nil {
+					return nil, fmt.Errorf("resolve rule at position %d: %w", rule.Position, err)
+				}
+			}
+			if hasInferenceEndpoint(rule.Profile) {
+				inferenceSet[k] = true
+			}
 
-			k := key{harness: harness, layer: rule.Profile.Layer}
 			result, ok := results[k]
 			if !ok {
 				result = &Resolution{
@@ -132,7 +146,7 @@ func Resolve(rules []Rule) ([]Resolution, error) {
 				results[k] = result
 			}
 
-			if mergeBelow(result, rendered, sourceOf(rule)) == 0 && len(rendered) > 0 {
+			if mergeBelow(result, rendered, sourceOf(rule)) == 0 && len(full) > 0 {
 				result.Overridden = append(result.Overridden, sourceOf(rule))
 			}
 		}
@@ -185,12 +199,34 @@ func mergeBelow(result *Resolution, rendered Settings, source Source) int {
 	return contributed
 }
 
-// renderProfile renders all of a profile's configurations for a harness into
-// one settings tree. Validation keeps configuration types from setting the
-// same top-level key or environment variable, so a collision is a bug.
-func renderProfile(profile Profile, harness Harness) (Settings, error) {
+// allConfigurations keeps every configuration of a profile.
+func allConfigurations(Configuration) bool { return true }
+
+// notInferenceEndpoint keeps every configuration but the inference endpoint.
+func notInferenceEndpoint(config Configuration) bool {
+	return config.Type() != ConfigurationTypeInferenceEndpoint
+}
+
+// onlyInferenceEndpoint keeps only the inference endpoint.
+func onlyInferenceEndpoint(config Configuration) bool {
+	return config.Type() == ConfigurationTypeInferenceEndpoint
+}
+
+// hasInferenceEndpoint reports whether a profile sets an inference endpoint.
+func hasInferenceEndpoint(profile Profile) bool {
+	return slices.ContainsFunc(profile.Configurations, onlyInferenceEndpoint)
+}
+
+// renderProfile renders the configurations of a profile that keep accepts
+// for a harness into one settings tree. Validation keeps configuration types
+// from setting the same top-level key or environment variable, so a
+// collision is a bug.
+func renderProfile(profile Profile, harness Harness, keep func(Configuration) bool) (Settings, error) {
 	combined := Settings{}
 	for _, config := range profile.Configurations {
+		if !keep(config) {
+			continue
+		}
 		rendered, err := config.Render(harness)
 		if err != nil {
 			return nil, fmt.Errorf("render %s of profile %s: %w", config.Type(), profile.ID, err)

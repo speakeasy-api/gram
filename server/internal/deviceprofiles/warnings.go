@@ -33,8 +33,10 @@ type Warning struct {
 // contribute nothing: for each harness the rule's profile configures, every
 // value it sets is also set by a higher rule with the same layer whose
 // audience includes the rule's audience. Only audiences known to include one
-// another count: the same audience, or everyone above any audience. Rules
-// that set nothing are not reported, so an empty catch-all rule stays quiet.
+// another count: the same audience, or everyone above any audience. A rule's
+// inference endpoint is covered by any higher inference endpoint, since the
+// highest one wins outright. Rules that set nothing are not reported, so an
+// empty catch-all rule stays quiet.
 func CheckRules(rules []Rule) ([]Warning, error) {
 	ordered := slices.SortedStableFunc(slices.Values(rules), func(a, b Rule) int {
 		return cmp.Compare(a.Position, b.Position)
@@ -44,7 +46,7 @@ func CheckRules(rules []Rule) ([]Warning, error) {
 	for i, rule := range ordered {
 		byHarness := make(map[Harness][]string, len(rule.Profile.Harnesses))
 		for _, harness := range rule.Profile.Harnesses {
-			rendered, err := renderProfile(rule.Profile, harness)
+			rendered, err := renderProfile(rule.Profile, harness, notInferenceEndpoint)
 			if err != nil {
 				return nil, fmt.Errorf("check rule at position %d: %w", rule.Position, err)
 			}
@@ -61,6 +63,14 @@ func CheckRules(rules []Rule) ([]Warning, error) {
 			for _, pointer := range own {
 				setsSomething = true
 				if !coveredAbove(ordered[:i], pointers[:i], rule, harness, pointer) {
+					allCovered = false
+				}
+			}
+		}
+		if hasInferenceEndpoint(rule.Profile) {
+			for _, harness := range rule.Profile.Harnesses {
+				setsSomething = true
+				if !inferenceCoveredAbove(ordered[:i], rule, harness) {
 					allCovered = false
 				}
 			}
@@ -86,6 +96,17 @@ func coveredAbove(above []Rule, abovePointers []map[Harness][]string, rule Rule,
 		}
 	}
 	return false
+}
+
+// inferenceCoveredAbove reports whether a higher rule with the same layer and
+// an including audience sets an inference endpoint for harness.
+func inferenceCoveredAbove(above []Rule, rule Rule, harness Harness) bool {
+	return slices.ContainsFunc(above, func(higher Rule) bool {
+		return higher.Profile.Layer == rule.Profile.Layer &&
+			audienceIncludes(higher.PrincipalURN, rule.PrincipalURN) &&
+			slices.Contains(higher.Profile.Harnesses, harness) &&
+			hasInferenceEndpoint(higher.Profile)
+	})
 }
 
 // audienceIncludes reports whether everyone in audience inner is known to be
