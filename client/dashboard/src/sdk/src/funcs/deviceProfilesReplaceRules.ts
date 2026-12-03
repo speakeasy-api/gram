@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * replaceRules deviceProfiles
  *
  * @remarks
- * Replace the organization's whole rule list. Rules apply top first: a higher rule's top-level setting replaces a lower rule's, and env is combined per variable. Reorder by sending the list in its new order. Requires org:admin.
+ * Replace the organization's whole rule list. Rules apply top first: a higher rule's top-level setting replaces a lower rule's, and env is combined per variable, except that the highest inference endpoint for each harness and layer is taken whole and lower inference endpoints contribute nothing. Reorder by sending the list in its new order. Requires org:admin.
  */
 export function deviceProfilesReplaceRules(
   client: GramCore,

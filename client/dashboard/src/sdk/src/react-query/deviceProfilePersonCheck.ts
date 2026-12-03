@@ -59,7 +59,7 @@ export type DeviceProfilePersonCheckQueryError =
  * checkPerson deviceProfiles
  *
  * @remarks
- * Show the settings a person's devices receive for each harness and layer, where each value comes from, and which matching rules contribute nothing. Requires org:admin.
+ * Preview the settings the organization's rules select for a person, for each harness and layer: where each value comes from, and which matching rules contribute nothing. It evaluates the rules only and does not confirm that the person's devices receive the settings. Requires org:admin.
  */
 export function useDeviceProfilePersonCheck(
   request: CheckDeviceProfilePersonRequest,
@@ -88,7 +88,7 @@ export function useDeviceProfilePersonCheck(
  * checkPerson deviceProfiles
  *
  * @remarks
- * Show the settings a person's devices receive for each harness and layer, where each value comes from, and which matching rules contribute nothing. Requires org:admin.
+ * Preview the settings the organization's rules select for a person, for each harness and layer: where each value comes from, and which matching rules contribute nothing. It evaluates the rules only and does not confirm that the person's devices receive the settings. Requires org:admin.
  */
 export function useDeviceProfilePersonCheckSuspense(
   request: CheckDeviceProfilePersonRequest,
