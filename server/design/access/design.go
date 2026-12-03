@@ -919,7 +919,7 @@ var _ = Service("access", func() {
 	})
 
 	Method("setAIToolDecision", func() {
-		Description("Record whether a detected AI tool may reach this organization's MCP gateway. The decision is organization-level and applies to every server: a blocked tool is refused when it authenticates, so its users see an error their client cannot recover from. Enforcement needs a credential Speakeasy can verify, so a tool that carries no verifiable gateway matcher — one linked only by a self-reported client name, or by nothing at all — cannot be decided on: the request is rejected with bad_request, nothing is recorded, and no summary is returned. An id the organization's scan target catalog does not know is rejected with not_found. Requires an authenticated session authorized for org:admin on the active organization.")
+		Description("Record whether a detected AI tool may reach this organization's MCP gateway. The decision is organization-level and applies to every server: a blocked tool is refused when it authenticates, so its users see an error their client cannot recover from. Enforcement needs a credential Speakeasy can verify, so a tool that carries no verifiable gateway matcher — one linked only by a self-reported client name, or by nothing at all — cannot be decided on: the request is rejected with bad_request, nothing is recorded, and no summary is returned. An id the organization's scan target catalog does not know is rejected with not_found. A tool Speakeasy removed from its catalog, or whose sign-in documents are all turned off, is still recognized through them, so a decision already recorded about it (anything other than unreviewed) can be changed or cleared; with no such decision the request is rejected, with failed_precondition for a removed tool and bad_request otherwise. A decision already recorded about any other Speakeasy built-in can always be cleared by setting it to unreviewed. Requires an authenticated session authorized for org:admin on the active organization.")
 		Security(security.Session)
 
 		Payload(func() {
@@ -2067,8 +2067,8 @@ var AIDetectionModel = Type("AIDetection", func() {
 
 	Attribute("target_id", String, "Id of the detected AI tool as reported by agents (e.g. claude-code, ollama).")
 	Attribute("display_name", String, "Human-readable name from the server's detection target catalog. Ids the catalog does not know — agent binaries can ship newer target lists — fall back to the raw id.")
-	Attribute("category", String, "Detection target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). From the catalog for ids it knows, otherwise as recorded at detection time.", func() {
-		Enum("harness", "assistant", "local_model")
+	Attribute("category", String, "Detection target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). From the catalog for ids it knows, otherwise as recorded at detection time. other when the catalog entry of a tool listed for its decision has no category.", func() {
+		Enum("harness", "assistant", "local_model", "other")
 	})
 	Attribute("user_count", Int64, "Distinct enrolled users this tool was detected for.")
 	Attribute("device_count", Int64, "Distinct devices, by hardware serial, this tool was detected on. Devices that report no serial are not counted.")

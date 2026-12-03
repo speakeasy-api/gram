@@ -1018,22 +1018,22 @@ var AiScanTargetModel = Type("AiScanTarget", func() {
 	Attribute("display_name", String, "Name shown in the dashboard.", func() {
 		MaxLength(128)
 	})
-	Attribute("category", String, "Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally).", func() {
-		Enum("harness", "assistant", "local_model")
+	Attribute("category", String, "Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). other only on a built-in listed for its decision whose catalog entry has no category.", func() {
+		Enum("harness", "assistant", "local_model", "other")
 	})
 	Attribute("signatures", AiScanTargetSignaturesModel)
 	Attribute("version_plist_key", String, "Info.plist key the installed version is read from on a bundle match; defaults to CFBundleShortVersionString when omitted.", func() {
 		Pattern(aiScanPlistKeyPattern)
 	})
 	Attribute("gateway_client", AiScanTargetGatewayClientModel)
-	Attribute("origin", String, "Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for; a built-in leaves the list by being removed from Speakeasy's catalog, an organization target by being deleted.", func() {
+	Attribute("origin", String, "Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for, including a built-in whose sign-in documents are turned off (access.catalog_status documents_disabled) and that has signatures, except a built-in with no signatures, such as one removed from Speakeasy's catalog (access.catalog_status removed), which is listed only while the organization's decision on it still applies. Otherwise a built-in leaves the list by being removed from Speakeasy's catalog, an organization target by being deleted.", func() {
 		Enum("default", "organization")
 	})
 	Attribute("customized", Boolean, "For a built-in, whether the organization has recorded an access decision about it. Always false for organization targets.")
 	// Optional for one release, like the detection's access summary: a
 	// dashboard that meets an older or rolling-back server must still load
 	// the library, reading a missing summary as unreviewed.
-	Attribute("access", shared.AIToolAccessSummaryModel, "The organization's access decision for the target, computed with the same rules the AI detections carry: unreviewed when nothing is recorded, and never enforceable without a verifiable gateway matcher. Absent only from a server that predates it; read a missing summary as unreviewed.")
+	Attribute("access", shared.AIToolAccessSummaryModel, "The organization's access decision for the target, computed with the same rules the AI detections carry: unreviewed when nothing is recorded, and never enforceable without a verifiable gateway matcher, except a built-in the catalog no longer admits whose recorded decision still applies (see catalog_status). A built-in with no signatures is listed for its decision only and is never served to device agents; a documents_disabled one with signatures is still probed for. Absent only from a server that predates it; read a missing summary as unreviewed.")
 	Attribute("created_at", String, "When the organization's row was created; absent for an untouched default.", func() { Format(FormatDateTime) })
 	Attribute("updated_at", String, "When the organization's row last changed; absent for an untouched default.", func() { Format(FormatDateTime) })
 	Required("id", "display_name", "category", "signatures", "gateway_client", "origin", "customized")

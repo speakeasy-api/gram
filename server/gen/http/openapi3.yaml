@@ -16688,7 +16688,7 @@ paths:
                 type: mutation
     /rpc/access.setAIToolDecision:
         post:
-            description: 'Record whether a detected AI tool may reach this organization''s MCP gateway. The decision is organization-level and applies to every server: a blocked tool is refused when it authenticates, so its users see an error their client cannot recover from. Enforcement needs a credential Speakeasy can verify, so a tool that carries no verifiable gateway matcher — one linked only by a self-reported client name, or by nothing at all — cannot be decided on: the request is rejected with bad_request, nothing is recorded, and no summary is returned. An id the organization''s scan target catalog does not know is rejected with not_found. Requires an authenticated session authorized for org:admin on the active organization.'
+            description: 'Record whether a detected AI tool may reach this organization''s MCP gateway. The decision is organization-level and applies to every server: a blocked tool is refused when it authenticates, so its users see an error their client cannot recover from. Enforcement needs a credential Speakeasy can verify, so a tool that carries no verifiable gateway matcher — one linked only by a self-reported client name, or by nothing at all — cannot be decided on: the request is rejected with bad_request, nothing is recorded, and no summary is returned. An id the organization''s scan target catalog does not know is rejected with not_found. A tool Speakeasy removed from its catalog, or whose sign-in documents are all turned off, is still recognized through them, so a decision already recorded about it (anything other than unreviewed) can be changed or cleared; with no such decision the request is rejected, with failed_precondition for a removed tool and bad_request otherwise. A decision already recorded about any other Speakeasy built-in can always be cleared by setting it to unreviewed. Requires an authenticated session authorized for org:admin on the active organization.'
             operationId: setAIToolDecision
             parameters:
                 - allowEmptyValue: true
@@ -102352,11 +102352,12 @@ components:
                     $ref: '#/components/schemas/AIToolAccessSummary'
                 category:
                     type: string
-                    description: 'Detection target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). From the catalog for ids it knows, otherwise as recorded at detection time.'
+                    description: 'Detection target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). From the catalog for ids it knows, otherwise as recorded at detection time. other when the catalog entry of a tool listed for its decision has no category.'
                     enum:
                         - harness
                         - assistant
                         - local_model
+                        - other
                 device_count:
                     type: integer
                     description: Distinct devices, by hardware serial, this tool was detected on. Devices that report no serial are not counted.
@@ -102625,16 +102626,22 @@ components:
         AIToolAccessSummary:
             type: object
             properties:
+                catalog_status:
+                    type: string
+                    description: 'Set only when the Speakeasy catalog no longer admits this tool but a decision the organization recorded still applies: removed when Speakeasy removed the tool from its catalog, documents_disabled when every sign-in document for it is turned off. The decision can be changed or cleared, but once cleared it cannot be set again. Absent for every other tool.'
+                    enum:
+                        - removed
+                        - documents_disabled
                 decision:
                     type: string
-                    description: The effective organization decision behind state, which is not always the stored one. Absent rows read as unreviewed, so every tool has a value, and a tool that is not enforceable reads as unreviewed however it was decided — the stored decision is left untouched and takes effect again if the tool gains a verifiable gateway matcher.
+                    description: The effective organization decision behind state, which is not always the stored one. Absent rows read as unreviewed, so every tool has a value, and a tool that is not enforceable reads as unreviewed however it was decided — the stored decision is left untouched and takes effect again if the tool gains a verifiable gateway matcher. A tool with catalog_status set reads its stored decision, because that decision still applies.
                     enum:
                         - unreviewed
                         - approved
                         - blocked
                 enforceable:
                     type: boolean
-                    description: 'Whether a block on this tool would actually reach the gateway. False when the tool is linked only by a self-reported client name, or by nothing at all: the decision is recorded honestly and enforces nothing. Surfaced so an admin is never told a tool is blocked when it is not.'
+                    description: 'Whether a decision about this tool reaches the gateway, and so whether one can be recorded or changed. False when the tool has no verifiable gateway matcher (it is linked only by a self-reported client name, or by nothing at all) and no stored decision applies through a removed or turned-off sign-in document: no decision can be recorded, and any decision stored earlier enforces nothing and reads as unreviewed. True for a tool with catalog_status set: Speakeasy no longer admits it, but its stored decision still applies and can be changed or cleared. Surfaced so an admin is never told a tool is blocked when it is not.'
                 rationale:
                     type: string
                     description: Why the decision was made, when an admin gave a reason. Who recorded it and when are in the audit log rather than here, so there is one record of that and not two.
@@ -109229,11 +109236,12 @@ components:
                     $ref: '#/components/schemas/AIToolAccessSummary'
                 category:
                     type: string
-                    description: 'Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally).'
+                    description: 'Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). other only on a built-in listed for its decision whose catalog entry has no category.'
                     enum:
                         - harness
                         - assistant
                         - local_model
+                        - other
                 created_at:
                     type: string
                     description: When the organization's row was created; absent for an untouched default.
@@ -109253,7 +109261,7 @@ components:
                     pattern: ^[a-z0-9][a-z0-9-]{0,63}$
                 origin:
                     type: string
-                    description: 'Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for; a built-in leaves the list by being removed from Speakeasy''s catalog, an organization target by being deleted.'
+                    description: 'Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for, including a built-in whose sign-in documents are turned off (access.catalog_status documents_disabled) and that has signatures, except a built-in with no signatures, such as one removed from Speakeasy''s catalog (access.catalog_status removed), which is listed only while the organization''s decision on it still applies. Otherwise a built-in leaves the list by being removed from Speakeasy''s catalog, an organization target by being deleted.'
                     enum:
                         - default
                         - organization

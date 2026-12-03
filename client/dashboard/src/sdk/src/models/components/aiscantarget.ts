@@ -23,27 +23,28 @@ import {
 } from "./aitoolaccesssummary.js";
 
 /**
- * Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally).
+ * Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). other only on a built-in listed for its decision whose catalog entry has no category.
  */
 export const AiScanTargetCategory = {
   Harness: "harness",
   Assistant: "assistant",
   LocalModel: "local_model",
+  Other: "other",
 } as const;
 /**
- * Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally).
+ * Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). other only on a built-in listed for its decision whose catalog entry has no category.
  */
 export type AiScanTargetCategory = OpenEnum<typeof AiScanTargetCategory>;
 
 /**
- * Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for; a built-in leaves the list by being removed from Speakeasy's catalog, an organization target by being deleted.
+ * Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for, including a built-in whose sign-in documents are turned off (access.catalog_status documents_disabled) and that has signatures, except a built-in with no signatures, such as one removed from Speakeasy's catalog (access.catalog_status removed), which is listed only while the organization's decision on it still applies. Otherwise a built-in leaves the list by being removed from Speakeasy's catalog, an organization target by being deleted.
  */
 export const Origin = {
   Default: "default",
   Organization: "organization",
 } as const;
 /**
- * Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for; a built-in leaves the list by being removed from Speakeasy's catalog, an organization target by being deleted.
+ * Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for, including a built-in whose sign-in documents are turned off (access.catalog_status documents_disabled) and that has signatures, except a built-in with no signatures, such as one removed from Speakeasy's catalog (access.catalog_status removed), which is listed only while the organization's decision on it still applies. Otherwise a built-in leaves the list by being removed from Speakeasy's catalog, an organization target by being deleted.
  */
 export type Origin = OpenEnum<typeof Origin>;
 
@@ -56,7 +57,7 @@ export type AiScanTarget = {
    */
   access?: AIToolAccessSummary | undefined;
   /**
-   * Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally).
+   * Target category: harness (an AI coding tool), assistant (a general-purpose AI assistant or agent), or local_model (an open model run locally). other only on a built-in listed for its decision whose catalog entry has no category.
    */
   category: AiScanTargetCategory;
   /**
@@ -80,7 +81,7 @@ export type AiScanTarget = {
    */
   id: string;
   /**
-   * Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for; a built-in leaves the list by being removed from Speakeasy's catalog, an organization target by being deleted.
+   * Where the target comes from: default (a Speakeasy built-in, whose definition is read-only) or organization (added by the organization, fully editable). Every target listed here is probed for, including a built-in whose sign-in documents are turned off (access.catalog_status documents_disabled) and that has signatures, except a built-in with no signatures, such as one removed from Speakeasy's catalog (access.catalog_status removed), which is listed only while the organization's decision on it still applies. Otherwise a built-in leaves the list by being removed from Speakeasy's catalog, an organization target by being deleted.
    */
   origin: Origin;
   /**

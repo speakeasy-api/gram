@@ -31,6 +31,10 @@ const (
 	// local_model: it is echoed by deployed agent binaries and stored on every
 	// detection row, so the rename is a label, not a contract change.
 	CategoryLocalModel Category = "local_model"
+
+	// CategoryOther is sent only for a built-in listed for its decision whose
+	// catalog row has no category. Never accepted on input.
+	CategoryOther Category = "other"
 )
 
 // KnownCategories lists every category the catalog, the scan-report ingest,

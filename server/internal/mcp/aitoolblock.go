@@ -131,6 +131,11 @@ func (s *Service) checkAIToolGatewayBlock(ctx context.Context, logger *slog.Logg
 		return fmt.Errorf("%w: %w", ErrAIToolBlockCheckUnavailable, err)
 	}
 
+	blockedIDs := make(map[string]struct{}, len(blocked))
+	for _, id := range blocked {
+		blockedIDs[id] = struct{}{}
+	}
+
 	caller := aitargets.GatewayCaller{
 		OAuthClientID:  clientID,
 		CIMDVendorKey:  "",
@@ -141,15 +146,25 @@ func (s *Service) checkAIToolGatewayBlock(ctx context.Context, logger *slog.Logg
 	if preset, known := snapshot.CatalogPreset(clientID); known {
 		caller.CIMDVendorKey = preset.VendorKey
 		caller.CIMDCatalogURL = preset.URL
+		// A vendor key shared with another product does not outrank the admitted product's own block, read with the verdict's read.
+		_, ownBlocked := blockedIDs[preset.ProductID]
+		if own, listed := list.Entry(preset.ProductID); ownBlocked && listed && own.Source == aitargets.SourceDefault && own.Decision.Decision == aitargets.DecisionBlocked && !snapshot.BlockableVendorKey(preset.VendorKey) {
+			caller.CIMDVendorKey = ""
+		}
 	}
 
+	match := "live"
 	target, matched := aitargets.MatchGatewayCaller(list.Snapshot.Targets(), caller)
 	if !matched {
-		return nil
-	}
-	blockedIDs := make(map[string]struct{}, len(blocked))
-	for _, id := range blocked {
-		blockedIDs[id] = struct{}{}
+		// The catalog still names the product of a client devices do not scan for, or whose document was removed or disabled.
+		last, known := snapshot.LastKnown(clientID)
+		if !known {
+			return nil
+		}
+		match = "last_known"
+		if target, matched = aitargets.MatchLastKnownCaller(list, clientID, last); !matched {
+			return nil
+		}
 	}
 	if _, isBlocked := blockedIDs[target.ID]; !isBlocked {
 		return nil
@@ -157,6 +172,8 @@ func (s *Service) checkAIToolGatewayBlock(ctx context.Context, logger *slog.Logg
 
 	logger.InfoContext(ctx, "ai tool blocked at the gateway",
 		attr.SlogOAuthClientID(truncateClientIDForLog(clientID)),
+		attr.SlogAIToolTargetID(target.ID),
+		attr.SlogAIToolBlockMatch(match),
 	)
 	return &AIToolBlockedError{
 		TargetID:    target.ID,

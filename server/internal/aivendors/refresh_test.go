@@ -144,7 +144,9 @@ func TestRefreshMetricsMove(t *testing.T) {
 					case metricdata.Gauge[float64]:
 						age = data.DataPoints[0].Value
 					case metricdata.Gauge[int64]:
-						builtIn = data.DataPoints[0].Value
+						if m.Name == meterBuiltIn {
+							builtIn = data.DataPoints[0].Value
+						}
 					}
 				}
 			}
@@ -189,4 +191,26 @@ func TestRefreshMetricsMove(t *testing.T) {
 		cancel()
 		<-done
 	})
+}
+
+func TestRemovedTruncatedGaugeReadsTheServedSnapshot(t *testing.T) {
+	t.Parallel()
+	logger := slog.New(slog.NewTextHandler(&lockedBuffer{}, nil))
+	read := func(store *Store) int64 {
+		v, err := store.RemovedTruncatedGauge(logger)
+		require.NoError(t, err)
+		return v
+	}
+	store := NewStore(CompiledSnapshot())
+	require.Equal(t, int64(0), read(store))
+
+	truncated := NewSnapshot(Products())
+	truncated.markRemovedTruncated()
+	require.NotEqual(t, CompiledSnapshot().Fingerprint(), truncated.Fingerprint(), "truncation is part of the content")
+	require.Equal(t, int64(1), read(NewStore(truncated)), "a truncated boot load is reported before the first refresh")
+
+	store.Publish(truncated)
+	require.Equal(t, int64(1), read(store))
+	store.Publish(NewSnapshot(Products()))
+	require.Equal(t, int64(0), read(store), "an equal catalog without truncation replaces a truncated one")
 }

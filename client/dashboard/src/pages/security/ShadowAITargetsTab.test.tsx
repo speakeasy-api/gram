@@ -43,6 +43,13 @@ vi.mock("@gram/client/react-query/aiScanTargets.js", () => ({
           displayName: "Cursor",
           category: "harness",
           origin: "default",
+          customized: false,
+          signatures: {
+            bundleIds: [],
+            binaries: ["cursor"],
+            configDirs: [],
+            processNames: [],
+          },
         },
       ],
     },

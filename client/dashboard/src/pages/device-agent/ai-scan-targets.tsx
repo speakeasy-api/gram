@@ -9,6 +9,7 @@ import { Stack } from "@/components/ui/Stack";
 import { Table, type Column } from "@/components/ui/Table";
 import { Text } from "@/components/ui/Text";
 import { formatRelativeTime } from "@/lib/dates";
+import { isDecisionOnly } from "@/components/shadow-ai/access";
 import type { AiScanTarget } from "@gram/client/models/components/aiscantarget.js";
 import type { UpsertAiScanTargetRequestBody } from "@gram/client/models/components/upsertaiscantargetrequestbody.js";
 import { useDeleteAiScanTargetMutation } from "@gram/client/react-query/deleteAiScanTarget.js";
@@ -189,7 +190,10 @@ function Library(): JSX.Element {
   });
 
   const targets = useMemo(() => {
-    const all = list.data?.targets ?? [];
+    // Devices do not probe for a target listed only for its decision.
+    const all = (list.data?.targets ?? []).filter(
+      (target) => !isDecisionOnly(target),
+    );
     const needle = search.trim().toLowerCase();
     if (!needle) return all;
     return all.filter(

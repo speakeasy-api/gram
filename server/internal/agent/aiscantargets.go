@@ -120,6 +120,17 @@ func (s *Service) UpsertAiScanTarget(ctx context.Context, payload *gen.UpsertAiS
 	if _, isBuiltin := aitargets.DefaultByID(catalog, target.ID); isBuiltin {
 		return nil, oops.E(oops.CodeBadRequest, nil, "%q is a built-in scan target: Speakeasy supplies its definition, so there is nothing to write here; record an access decision about it through the AI tool decision endpoint instead", target.ID)
 	}
+	// Current built-ins were refused above, so a decided row with no definition
+	// of its own records a decision about a product that is no longer a scan
+	// target. It may still be enforced, or apply again later, so a definition
+	// written over it must not clear it as a side effect.
+	existing, err := queries.GetAIScanTargetForUpdate(ctx, repo.GetAIScanTargetForUpdateParams{OrganizationID: organizationID, ID: target.ID})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, oops.E(oops.CodeUnexpected, err, "read existing ai scan target").LogError(ctx, s.logger)
+	}
+	if err == nil && existing.Status != string(aitargets.DecisionUnreviewed) && strings.TrimSpace(existing.DisplayName.String) == "" {
+		return nil, oops.E(oops.CodeConflict, nil, "%q already has an access decision for an AI client Speakeasy no longer scans for: choose a different ID, or delete the existing scan target with this ID first, which also removes that decision and any block it enforces", target.ID)
+	}
 	// A create cannot displace a default, and an edit can only leave it
 	// deferred if this organization was already over the rollout limit.
 	builtin, hasStock := aitargets.DefaultByID(catalog, aitargets.OpenWhisprID)
@@ -129,7 +140,7 @@ func (s *Service) UpsertAiScanTarget(ctx context.Context, payload *gen.UpsertAiS
 		if err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "read previous ai scan targets").LogError(ctx, s.logger)
 		}
-		_, keepStock = previous.Entry(builtin.ID)
+		_, keepStock = previous.Snapshot.ByID(builtin.ID)
 	}
 	if _, err := queries.UpsertAIScanTarget(ctx, aitargets.UpsertParams(organizationID, target)); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "save ai scan target").LogError(ctx, s.logger)
@@ -141,7 +152,7 @@ func (s *Service) UpsertAiScanTarget(ctx context.Context, payload *gen.UpsertAiS
 	// The served set is bounded by what agents accept; the check runs under
 	// the organization's lock so concurrent writers cannot slip past it.
 	targets := list.Snapshot.Targets()
-	if _, served := list.Entry(builtin.ID); hasStock && keepStock && !served {
+	if _, served := list.Snapshot.ByID(builtin.ID); hasStock && keepStock && !served {
 		targets = append(targets, builtin)
 	}
 	if err := aitargets.ValidateServed(catalog, targets); err != nil {

@@ -6,6 +6,7 @@
       "display_name": "Aider",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -15,6 +16,7 @@
       "display_name": "Amp",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -24,6 +26,7 @@
       "display_name": "Google Antigravity",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -33,6 +36,7 @@
       "display_name": "AnythingLLM",
       "category": "assistant",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -42,6 +46,7 @@
       "display_name": "Augment Code",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -51,6 +56,7 @@
       "display_name": "ChatGPT",
       "category": "assistant",
       "origin": "default",
+      "scanned": true,
       "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -60,6 +66,7 @@
       "display_name": "ChatGPT Classic",
       "category": "assistant",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -69,6 +76,7 @@
       "display_name": "Cherry Studio",
       "category": "assistant",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -78,6 +86,7 @@
       "display_name": "Claude Code",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -87,6 +96,7 @@
       "display_name": "Cline",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -96,6 +106,7 @@
       "display_name": "Codex",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -105,6 +116,7 @@
       "display_name": "Conductor",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -114,6 +126,7 @@
       "display_name": "Continue",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -123,6 +136,7 @@
       "display_name": "Crush",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -132,6 +146,7 @@
       "display_name": "Cursor",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -141,6 +156,7 @@
       "display_name": "Devin",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -150,6 +166,7 @@
       "display_name": "Gemini CLI",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -159,6 +176,7 @@
       "display_name": "Goose",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -168,6 +186,7 @@
       "display_name": "GPT4All",
       "category": "local_model",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -177,6 +196,7 @@
       "display_name": "Hermes Agent",
       "category": "assistant",
       "origin": "default",
+      "scanned": true,
       "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -186,6 +206,7 @@
       "display_name": "Jan",
       "category": "local_model",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -195,6 +216,7 @@
       "display_name": "Kilo Code",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -204,6 +226,7 @@
       "display_name": "KoboldCpp",
       "category": "local_model",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -213,6 +236,7 @@
       "display_name": "llama.cpp",
       "category": "local_model",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -222,6 +246,7 @@
       "display_name": "LM Studio",
       "category": "local_model",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -231,6 +256,7 @@
       "display_name": "LocalAI",
       "category": "local_model",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -240,6 +266,7 @@
       "display_name": "Msty",
       "category": "assistant",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -249,6 +276,7 @@
       "display_name": "Ollama",
       "category": "local_model",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -258,6 +286,7 @@
       "display_name": "Open WebUI",
       "category": "assistant",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -267,6 +296,7 @@
       "display_name": "OpenClaw",
       "category": "assistant",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -276,6 +306,7 @@
       "display_name": "opencode",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -285,6 +316,7 @@
       "display_name": "OpenHands",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -294,6 +326,7 @@
       "display_name": "Pi",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -303,6 +336,7 @@
       "display_name": "Qwen Code",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -312,6 +346,7 @@
       "display_name": "Roo Code",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -321,6 +356,7 @@
       "display_name": "OpenWhispr",
       "category": "local_model",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -330,6 +366,7 @@
       "display_name": "Trae",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -339,6 +376,7 @@
       "display_name": "Mistral Vibe",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -348,6 +386,7 @@
       "display_name": "vLLM",
       "category": "local_model",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -357,6 +396,7 @@
       "display_name": "Warp",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -366,6 +406,7 @@
       "display_name": "Windsurf",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": false,
       "state": "unreviewed",
       "decision": "unreviewed"
@@ -375,6 +416,7 @@
       "display_name": "Zed",
       "category": "harness",
       "origin": "default",
+      "scanned": true,
       "blockable": true,
       "state": "unreviewed",
       "decision": "unreviewed"
