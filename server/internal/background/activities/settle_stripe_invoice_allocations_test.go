@@ -196,11 +196,7 @@ func createChatKeyAt(t *testing.T, db *pgxpool.Pool, organizationID string, crea
 
 func createInferenceKeyAt(t *testing.T, db *pgxpool.Pool, organizationID string, keyType openrouter.KeyType, createdAt time.Time) {
 	t.Helper()
-	hashRune := 'a'
-	if keyType == openrouter.KeyTypeInternal {
-		hashRune = 'b'
-	}
-	createOpenRouterSpendTarget(t, db, organizationID, keyType, hashRune)
+	createOpenRouterSpendTarget(t, db, organizationID, keyType)
 	require.NoError(t, backgroundrepo.New(db).SetOpenRouterAPIKeyCreatedAtFixture(
 		t.Context(), backgroundrepo.SetOpenRouterAPIKeyCreatedAtFixtureParams{
 			CreatedAt:      pgtype.Timestamptz{Time: createdAt.UTC(), InfinityModifier: pgtype.Finite, Valid: true},

@@ -324,11 +324,6 @@ func newAdminCommand() *cli.Command {
 			Required: false,
 		},
 		&cli.StringFlag{
-			Name:    "openrouter-provisioning-key",
-			Usage:   "Provisioning key for OpenRouter to create new API keys for orgs - https://openrouter.ai/settings/provisioning-keys",
-			EnvVars: []string{"OPENROUTER_PROVISIONING_KEY"},
-		},
-		&cli.StringFlag{
 			Name:    "openrouter-dev-key",
 			Usage:   "Dev API key for OpenRouter (primarily for local development) - https://openrouter.ai/settings/keys",
 			EnvVars: []string{"OPENROUTER_DEV_KEY"},
@@ -517,16 +512,15 @@ func newAdminCommand() *cli.Command {
 			}
 			gcpIdentity := newGCPIdentity(ctx, logger, c)
 			// Built whether or not the application key is set: the remote
-			// session service, the Tailscale OAuth client migration and the
-			// OpenRouter client's AI provider keys need both, but the
-			// organization encryption transition methods need only
+			// session service and the Tailscale OAuth client migration need
+			// both, but the organization encryption transition methods need only
 			// organization encryption. Building it here stops admin at
 			// startup when it is misconfigured.
 			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, audit.NewLogger())
 			if err != nil {
 				return err
 			}
-			adminOpenRouter, err := newAdminOpenRouter(ctx, logger, tracerProvider, guardianPolicy, db, redisClient, orgEncryption, c, staffOrg)
+			adminOpenRouter, err := newAdminOpenRouter(ctx, logger, tracerProvider, guardianPolicy, db, redisClient, c, staffOrg)
 			if err != nil {
 				return fmt.Errorf("configure admin OpenRouter client: %w", err)
 			}

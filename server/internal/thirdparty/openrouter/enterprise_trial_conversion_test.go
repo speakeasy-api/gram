@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -44,8 +43,10 @@ func TestPrepareEnterpriseTrialConversionKeyWithDB(t *testing.T) {
 			ctx := t.Context()
 			orgID := "org-" + uuid.NewString()[:8]
 			provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
-			created, err := queries.CreateOpenRouterAPIKey(ctx, repo.CreateOpenRouterAPIKeyParams{
-				OrganizationID: orgID, KeyType: string(tt.keyType), KeyEncrypted: pgtype.Text{String: "ciphertext", Valid: true}, KeyHash: "hash-" + orgID, MonthlyCredits: tt.beforeCredits,
+			created, err := queries.CreateOpenRouterPolicyRow(ctx, repo.CreateOpenRouterPolicyRowParams{
+				OrganizationID: orgID,
+				KeyType:        string(tt.keyType),
+				MonthlyCredits: tt.beforeCredits,
 			})
 			require.NoError(t, err)
 			testQueries := testrepo.New(provisioner.db)
@@ -57,10 +58,10 @@ func TestPrepareEnterpriseTrialConversionKeyWithDB(t *testing.T) {
 			if tt.keyType == KeyTypeInternal {
 				siblingType = KeyTypeChat
 			}
-			sibling, err := queries.CreateOpenRouterAPIKey(ctx, repo.CreateOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(siblingType), KeyEncrypted: pgtype.Text{String: "sibling-ciphertext", Valid: true}, KeyHash: "sibling-hash-" + orgID, MonthlyCredits: 17})
+			sibling, err := queries.CreateOpenRouterPolicyRow(ctx, repo.CreateOpenRouterPolicyRowParams{OrganizationID: orgID, KeyType: string(siblingType), MonthlyCredits: 17})
 			require.NoError(t, err)
 			decoyOrgID := orgID + "-decoy"
-			decoy, err := queries.CreateOpenRouterAPIKey(ctx, repo.CreateOpenRouterAPIKeyParams{OrganizationID: decoyOrgID, KeyType: string(tt.keyType), KeyEncrypted: pgtype.Text{String: "decoy-ciphertext", Valid: true}, KeyHash: "decoy-hash-" + orgID, MonthlyCredits: 23})
+			decoy, err := queries.CreateOpenRouterPolicyRow(ctx, repo.CreateOpenRouterPolicyRowParams{OrganizationID: decoyOrgID, KeyType: string(tt.keyType), MonthlyCredits: 23})
 			require.NoError(t, err)
 
 			tx := testenv.BeginTx(t, ctx, provisioner.db)
@@ -75,7 +76,7 @@ func TestPrepareEnterpriseTrialConversionKeyWithDB(t *testing.T) {
 
 			after, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(tt.keyType)})
 			require.NoError(t, err)
-			require.Equal(t, created.KeyHash, after.KeyHash, "local preparation must preserve key identity")
+			require.Equal(t, created.CreatedAt, after.CreatedAt, "local preparation must update the existing row")
 			require.Equal(t, tt.wantCauses, after.DisableCauses)
 			require.Equal(t, tt.wantDisabled, after.Disabled)
 			require.Equal(t, tt.wantCredits, after.MonthlyCredits)
@@ -100,7 +101,7 @@ func TestPrepareEnterpriseTrialConversionKeyWithDBMissingAndDeletedAreNoOps(t *t
 			orgID := "org-" + uuid.NewString()[:8]
 			provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
 			if deleted {
-				_, err := queries.CreateOpenRouterAPIKey(ctx, repo.CreateOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), KeyEncrypted: pgtype.Text{String: "ciphertext", Valid: true}, KeyHash: "hash-" + orgID, MonthlyCredits: 5})
+				_, err := queries.CreateOpenRouterPolicyRow(ctx, repo.CreateOpenRouterPolicyRowParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), MonthlyCredits: 5})
 				require.NoError(t, err)
 				require.NoError(t, testrepo.New(provisioner.db).SoftDeleteOpenRouterAPIKeyFixture(ctx, testrepo.SoftDeleteOpenRouterAPIKeyFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat)}))
 			}
@@ -121,24 +122,14 @@ func TestPrepareEnterpriseTrialConversionKeyWithDBConcurrentGuardFailure(t *test
 	tests := []struct {
 		name        string
 		hook        func(context.Context, DBTX, string) error
-		wantHash    func(string) string
 		wantCauses  []string
 		wantDeleted bool
 	}{
-		{
-			name: "stale snapshot after key hash replacement",
-			hook: func(ctx context.Context, db DBTX, orgID string) error {
-				return testrepo.New(db).SetOpenRouterAPIKeyHashFixture(ctx, testrepo.SetOpenRouterAPIKeyHashFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), KeyHash: pgtype.Text{String: "replacement-hash-" + orgID, Valid: true}})
-			},
-			wantHash:   func(orgID string) string { return "replacement-hash-" + orgID },
-			wantCauses: []string{"trial_demotion"},
-		},
 		{
 			name: "current causes become unclassified",
 			hook: func(ctx context.Context, db DBTX, orgID string) error {
 				return testrepo.New(db).SetOpenRouterAPIKeyClassificationFixture(ctx, testrepo.SetOpenRouterAPIKeyClassificationFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), Disabled: true, DisableCauses: nil})
 			},
-			wantHash:   func(orgID string) string { return "hash-" + orgID },
 			wantCauses: nil,
 		},
 		{
@@ -146,7 +137,6 @@ func TestPrepareEnterpriseTrialConversionKeyWithDBConcurrentGuardFailure(t *test
 			hook: func(ctx context.Context, db DBTX, orgID string) error {
 				return testrepo.New(db).SoftDeleteOpenRouterAPIKeyFixture(ctx, testrepo.SoftDeleteOpenRouterAPIKeyFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat)})
 			},
-			wantHash:    func(orgID string) string { return "hash-" + orgID },
 			wantCauses:  []string{"trial_demotion"},
 			wantDeleted: true,
 		},
@@ -158,7 +148,7 @@ func TestPrepareEnterpriseTrialConversionKeyWithDBConcurrentGuardFailure(t *test
 			ctx := t.Context()
 			orgID := "org-" + uuid.NewString()[:8]
 			provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
-			_, err := queries.CreateOpenRouterAPIKey(ctx, repo.CreateOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), KeyEncrypted: pgtype.Text{String: "ciphertext", Valid: true}, KeyHash: "hash-" + orgID, MonthlyCredits: 5})
+			_, err := queries.CreateOpenRouterPolicyRow(ctx, repo.CreateOpenRouterPolicyRowParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), MonthlyCredits: 5})
 			require.NoError(t, err)
 			require.NoError(t, testrepo.New(provisioner.db).SetOpenRouterAPIKeyClassificationFixture(ctx, testrepo.SetOpenRouterAPIKeyClassificationFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), Disabled: true, DisableCauses: []string{"trial_demotion"}}))
 
@@ -170,7 +160,6 @@ func TestPrepareEnterpriseTrialConversionKeyWithDBConcurrentGuardFailure(t *test
 
 			current, err := testrepo.New(tx).GetOpenRouterAPIKeyStateFixture(ctx, testrepo.GetOpenRouterAPIKeyStateFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat)})
 			require.NoError(t, err)
-			require.Equal(t, tt.wantHash(orgID), current.KeyHash.String)
 			require.EqualValues(t, 5, current.MonthlyCredits, "guard failure must not raise credits")
 			require.True(t, current.Disabled)
 			require.Equal(t, tt.wantCauses, current.DisableCauses, "guard failure must not remove causes")
@@ -186,7 +175,7 @@ func TestPrepareEnterpriseTrialConversionKeyWithDBNullFailsClosed(t *testing.T) 
 	ctx := t.Context()
 	orgID := "org-" + uuid.NewString()[:8]
 	provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
-	_, err := queries.CreateOpenRouterAPIKey(ctx, repo.CreateOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), KeyEncrypted: pgtype.Text{String: "ciphertext", Valid: true}, KeyHash: "hash-" + orgID, MonthlyCredits: 5})
+	_, err := queries.CreateOpenRouterPolicyRow(ctx, repo.CreateOpenRouterPolicyRowParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), MonthlyCredits: 5})
 	require.NoError(t, err)
 	require.NoError(t, testrepo.New(provisioner.db).SetOpenRouterAPIKeyClassificationFixture(ctx, testrepo.SetOpenRouterAPIKeyClassificationFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), Disabled: true, DisableCauses: nil}))
 
@@ -233,7 +222,7 @@ func TestAdminKeyPolicy(t *testing.T) {
 			orgID := "org-" + uuid.NewString()[:8]
 			provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
 			if !tt.missing {
-				_, err := queries.CreateOpenRouterAPIKey(ctx, repo.CreateOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), KeyEncrypted: pgtype.Text{String: "ciphertext", Valid: true}, KeyHash: "hash-" + orgID, MonthlyCredits: 5})
+				_, err := queries.CreateOpenRouterPolicyRow(ctx, repo.CreateOpenRouterPolicyRowParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), MonthlyCredits: 5})
 				require.NoError(t, err)
 				require.NoError(t, testrepo.New(provisioner.db).SetOpenRouterAPIKeyClassificationFixture(ctx, testrepo.SetOpenRouterAPIKeyClassificationFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), Disabled: len(tt.causes) > 0 || tt.causes == nil, DisableCauses: tt.causes}))
 			}

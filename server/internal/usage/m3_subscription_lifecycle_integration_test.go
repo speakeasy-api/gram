@@ -119,11 +119,9 @@ func TestM3SubscriptionLossRecheckoutAndStaleReplayLifecycle(t *testing.T) {
 
 	keys := openrouterrepo.New(db)
 	for _, keyType := range openrouter.AllKeyTypes {
-		_, err := keys.CreateOpenRouterAPIKey(t.Context(), openrouterrepo.CreateOpenRouterAPIKeyParams{
+		_, err := keys.CreateOpenRouterPolicyRow(t.Context(), openrouterrepo.CreateOpenRouterPolicyRowParams{
 			OrganizationID: m3OrganizationID,
 			KeyType:        string(keyType),
-			KeyEncrypted:   pgtype.Text{},
-			KeyHash:        "hash_placeholder_" + string(keyType),
 			MonthlyCredits: 70,
 		})
 		require.NoError(t, err)
@@ -198,8 +196,6 @@ func TestM3SubscriptionLossRecheckoutAndStaleReplayLifecycle(t *testing.T) {
 	require.False(t, keyState(openrouter.KeyTypeInternal).Disabled)
 	require.EqualValues(t, 100, keyState(openrouter.KeyTypeChat).MonthlyCredits)
 	require.EqualValues(t, 70, keyState(openrouter.KeyTypeInternal).MonthlyCredits)
-	require.Equal(t, "hash_placeholder_chat", keyState(openrouter.KeyTypeChat).KeyHash.String)
-	require.Equal(t, "hash_placeholder_internal", keyState(openrouter.KeyTypeInternal).KeyHash.String)
 
 	deleted("event_stale_subscription_loss", "subscription_initial")
 	serve("exact replay")

@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
@@ -56,7 +55,7 @@ func storedSpend(t *testing.T, conn *pgxpool.Pool, orgID string, keyType openrou
 	return spend
 }
 
-func TestCollectOpenRouterDailySpend_PolicyOnlyRowSpendComesFromTheLedger(t *testing.T) {
+func TestCollectOpenRouterDailySpend_SpendComesFromTheLedger(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -64,11 +63,11 @@ func TestCollectOpenRouterDailySpend_PolicyOnlyRowSpendComesFromTheLedger(t *tes
 	createPolicyRow(t, conn, orgID, openrouter.KeyTypeChat, 5)
 	startDay, endDay := utcDay(-2), utcDay(0)
 	backdateKeyRows(t, conn, orgID, startDay)
+	startLedger(t, conn, orgID, startDay)
 	recordLedgerUsage(t, conn, orgID, openrouter.KeyTypeChat, openrouter.UsageCredentialFederated, startDay, "0.1234567")
 	recordLedgerUsage(t, conn, orgID, openrouter.KeyTypeChat, openrouter.UsageCredentialFederated, startDay, "0.0000003")
 
-	client := &mockOpenRouterSpendClient{}
-	act := activities.NewCollectOpenRouterDailySpend(testenv.NewLogger(t), conn, client)
+	act := activities.NewCollectOpenRouterDailySpend(testenv.NewLogger(t), conn)
 	result, err := act.DoWithResult(ctx, activities.CollectOpenRouterDailySpendArgs{StartDay: startDay, EndDay: endDay})
 	require.NoError(t, err)
 
@@ -77,44 +76,65 @@ func TestCollectOpenRouterDailySpend_PolicyOnlyRowSpendComesFromTheLedger(t *tes
 		startDay.AddDate(0, 0, 1).Format("2006-01-02"): "0",
 	}, storedSpend(t, conn, orgID, openrouter.KeyTypeChat))
 	require.Contains(t, result.ReadyOrganizationIDs, orgID, "a policy-only organization's spend is ready for invoicing")
-	client.AssertNotCalled(t, "GetDailySpend", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-func TestCollectOpenRouterDailySpend_OrganizationKeySpendMovesToTheLedgerAtItsFirstCompleteDay(t *testing.T) {
+func TestCollectOpenRouterDailySpend_DaysBeforeTheLedgersFirstCompleteDayKeepCollectedSpend(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	conn, orgID := setupOpenRouterDailySpendTest(t, "openrouter_daily_spend_ledger_cutover")
-	keyHash := createOpenRouterSpendTarget(t, conn, orgID, openrouter.KeyTypeChat, 'd')
+	createOpenRouterSpendTarget(t, conn, orgID, openrouter.KeyTypeChat)
 	startDay, endDay := utcDay(-3), utcDay(0)
 	backdateKeyRows(t, conn, orgID, startDay)
+	queries := backgroundrepo.New(conn)
+	for offset, spend := range []string{"2", "3"} {
+		var amount pgtype.Numeric
+		require.NoError(t, amount.Scan(spend))
+		require.NoError(t, queries.UpsertOpenRouterDailySpend(ctx, backgroundrepo.UpsertOpenRouterDailySpendParams{
+			TargetOrganizationID: orgID,
+			TargetKeyType:        string(openrouter.KeyTypeChat),
+			TargetDay:            pgtype.Date{Time: startDay.AddDate(0, 0, offset), InfinityModifier: pgtype.Finite, Valid: true},
+			TargetSpendUsd:       amount,
+		}))
+	}
 
 	// The ledger began mid-way through startDay+1, so it is complete from
-	// startDay+2. Before that, OpenRouter's per-key spend stands.
-	recordLedgerUsage(t, conn, orgID, openrouter.KeyTypeChat, openrouter.UsageCredentialOrganizationKey, startDay.AddDate(0, 0, 1), "0.5")
-	recordLedgerUsage(t, conn, orgID, openrouter.KeyTypeChat, openrouter.UsageCredentialFederated, startDay.AddDate(0, 0, 1), "0.75")
+	// startDay+2. The spend already collected for earlier days stands.
+	recordLedgerUsage(t, conn, orgID, openrouter.KeyTypeChat, openrouter.UsageCredentialFederated, startDay.AddDate(0, 0, 1), "0.5")
 	recordLedgerUsage(t, conn, orgID, openrouter.KeyTypeChat, openrouter.UsageCredentialOrganizationKey, startDay.AddDate(0, 0, 2), "0.25")
 	recordLedgerUsage(t, conn, orgID, openrouter.KeyTypeChat, openrouter.UsageCredentialFederated, startDay.AddDate(0, 0, 2), "1")
 
-	cutover := startDay.AddDate(0, 0, 2)
-	client := &mockOpenRouterSpendClient{}
-	client.On("GetDailySpend", mock.Anything, keyHash, startDay, cutover).Return(openrouter.DailySpendResult{
-		Days: []openrouter.DailySpendDay{
-			{Day: startDay, SpendUSD: "2"},
-			{Day: startDay.AddDate(0, 0, 1), SpendUSD: "3"},
-		},
-		Source: openrouter.DailySpendSourceAnalytics,
-	}, nil).Once()
-
-	act := activities.NewCollectOpenRouterDailySpend(testenv.NewLogger(t), conn, client)
+	act := activities.NewCollectOpenRouterDailySpend(testenv.NewLogger(t), conn)
 	require.NoError(t, act.Do(ctx, activities.CollectOpenRouterDailySpendArgs{StartDay: startDay, EndDay: endDay}))
 
 	require.Equal(t, map[string]string{
 		startDay.Format("2006-01-02"):                  "2.000000",
-		startDay.AddDate(0, 0, 1).Format("2006-01-02"): "3.750000",
+		startDay.AddDate(0, 0, 1).Format("2006-01-02"): "3.000000",
 		startDay.AddDate(0, 0, 2).Format("2006-01-02"): "1.250000",
-	}, storedSpend(t, conn, orgID, openrouter.KeyTypeChat), "every day includes the organization's federated traffic, which OpenRouter's key record misses")
-	client.AssertExpectations(t)
+	}, storedSpend(t, conn, orgID, openrouter.KeyTypeChat), "ledger days sum every credential")
+}
+
+func TestCollectOpenRouterDailySpend_RowCreatedWithTheLedgerCollectsItsFirstDay(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, orgID := setupOpenRouterDailySpendTest(t, "openrouter_daily_spend_fresh_first_day")
+	createPolicyRow(t, conn, orgID, openrouter.KeyTypeChat, 5)
+	startDay, endDay := utcDay(-2), utcDay(0)
+	// The row and the ledger start on the same day: everything the row ever
+	// spent was metered, so its first day is complete.
+	backdateKeyRows(t, conn, orgID, startDay)
+	recordLedgerUsage(t, conn, orgID, openrouter.KeyTypeChat, openrouter.UsageCredentialFederated, startDay, "0.4")
+
+	act := activities.NewCollectOpenRouterDailySpend(testenv.NewLogger(t), conn)
+	result, err := act.DoWithResult(ctx, activities.CollectOpenRouterDailySpendArgs{StartDay: startDay, EndDay: endDay})
+	require.NoError(t, err)
+
+	require.Equal(t, map[string]string{
+		startDay.Format("2006-01-02"):                  "0.400000",
+		startDay.AddDate(0, 0, 1).Format("2006-01-02"): "0",
+	}, storedSpend(t, conn, orgID, openrouter.KeyTypeChat))
+	require.Contains(t, result.ReadyOrganizationIDs, orgID)
 }
 
 // ledgerUsageProvisioner reads usage only from the ledger. Every other
@@ -164,7 +184,7 @@ func TestCollectOpenRouterCreditsMetrics_OrganizationKeysReportLedgerUsage(t *te
 
 	ctx := t.Context()
 	conn, orgID := setupOpenRouterDailySpendTest(t, "openrouter_credits_ledger_source")
-	createOpenRouterSpendTarget(t, conn, orgID, openrouter.KeyTypeChat, 'e')
+	createOpenRouterSpendTarget(t, conn, orgID, openrouter.KeyTypeChat)
 
 	provisioner := &ledgerUsageProvisioner{
 		Provisioner: nil,

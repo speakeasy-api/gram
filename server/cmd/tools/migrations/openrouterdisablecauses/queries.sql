@@ -171,8 +171,8 @@ INSERT INTO organization_metadata (id, name, slug, gram_account_type)
 VALUES (@organization_id, 'test', @organization_id, @account_type);
 
 -- name: SeedOpenRouterKeyFixture :exec
-INSERT INTO openrouter_api_keys (organization_id, key_type, key_hash, disabled, disable_causes)
-VALUES (@organization_id, @key_type, 'test-hash', @disabled, NULL);
+INSERT INTO openrouter_api_keys (organization_id, key_type, disabled, disable_causes)
+VALUES (@organization_id, @key_type, @disabled, NULL);
 
 -- name: GetOpenRouterDisableCausesFixture :one
 SELECT disable_causes

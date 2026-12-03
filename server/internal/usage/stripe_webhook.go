@@ -482,7 +482,6 @@ func addOpenRouterDisableCauseTx(ctx context.Context, tx pgx.Tx, organizationID 
 	_, err = openrouterrepo.New(tx).AddOpenRouterAPIKeyDisableCause(ctx, openrouterrepo.AddOpenRouterAPIKeyDisableCauseParams{
 		OrganizationID: organizationID,
 		KeyType:        string(keyType),
-		KeyHash:        key.KeyHash,
 		DisableCause:   string(cause),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -502,7 +501,6 @@ func removeOpenRouterDisableCauseTx(ctx context.Context, tx pgx.Tx, organization
 	_, err = openrouterrepo.New(tx).RemoveOpenRouterAPIKeyDisableCause(ctx, openrouterrepo.RemoveOpenRouterAPIKeyDisableCauseParams{
 		OrganizationID:       organizationID,
 		KeyType:              string(keyType),
-		KeyHash:              key.KeyHash,
 		DisableCause:         string(cause),
 		MonthlyCredits:       key.MonthlyCredits,
 		UpdateMonthlyCredits: false,
@@ -532,7 +530,6 @@ func recoverPaygOpenRouterChatKeyTx(ctx context.Context, tx pgx.Tx, organization
 	rows, err := repo.New(tx).RecoverPaygOpenRouterChatKey(ctx, repo.RecoverPaygOpenRouterChatKeyParams{
 		MonthlyCredits: int64(limit),
 		OrganizationID: organizationID,
-		KeyHash:        key.KeyHash,
 	})
 	if err != nil {
 		return false, fmt.Errorf("persist OpenRouter chat key PAYG recovery: %w", err)

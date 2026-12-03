@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"math/big"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -39,23 +37,20 @@ type CollectOpenRouterDailySpendResult struct {
 	BillableKeyPolicyFingerprint string
 }
 
-// CollectOpenRouterDailySpend stores billing-grade daily spend for every live
-// platform-managed OpenRouter key.
+// CollectOpenRouterDailySpend stores billing-grade daily spend for every
+// organization and key type with a row, from the usage ledger.
 type CollectOpenRouterDailySpend struct {
-	logger      *slog.Logger
-	db          *pgxpool.Pool
-	spendClient openrouter.SpendClient
+	logger *slog.Logger
+	db     *pgxpool.Pool
 }
 
 func NewCollectOpenRouterDailySpend(
 	logger *slog.Logger,
 	db *pgxpool.Pool,
-	spendClient openrouter.SpendClient,
 ) *CollectOpenRouterDailySpend {
 	return &CollectOpenRouterDailySpend{
-		logger:      logger.With(attr.SlogComponent("collect_openrouter_daily_spend")),
-		db:          db,
-		spendClient: spendClient,
+		logger: logger.With(attr.SlogComponent("collect_openrouter_daily_spend")),
+		db:     db,
 	}
 }
 
@@ -96,6 +91,23 @@ func (c *CollectOpenRouterDailySpend) DoWithResult(ctx context.Context, args Col
 			billableTargets[target.OrganizationID]++
 		}
 	}
+	// checkInvoiceReadiness marks an organization's billable key type ready
+	// for invoicing once no invoice day since its creation lacks spend.
+	checkInvoiceReadiness := func(organizationID, keyType string, createdDay time.Time) {
+		missing, err := queries.CountOpenRouterInvoiceSpendGaps(ctx, repo.CountOpenRouterInvoiceSpendGapsParams{
+			TargetKeyType:        keyType,
+			TargetOrganizationID: pgtype.Text{String: organizationID, Valid: true},
+			TargetEarliestDay:    pgtype.Date{Time: createdDay, InfinityModifier: pgtype.Finite, Valid: true},
+			TargetEndDay:         pgtype.Date{Time: endDay, InfinityModifier: pgtype.Finite, Valid: true},
+		})
+		if err != nil {
+			failures = append(failures, fmt.Errorf("check invoice spend gaps for organization %s: %w", organizationID, err))
+		} else if missing > 0 {
+			failures = append(failures, fmt.Errorf("organization %s has %d unresolved invoice spend gaps", organizationID, missing))
+		} else {
+			readyBillableTargets[organizationID]++
+		}
+	}
 	for i, target := range targets {
 		keyType := openrouter.KeyType(target.KeyType).OrDefault()
 		canonicalKeyType := string(keyType)
@@ -127,17 +139,24 @@ func (c *CollectOpenRouterDailySpend) DoWithResult(ctx context.Context, args Col
 				targetStart = startOfUTCDay(recoveryStart.Time)
 			}
 		}
+		// The usage ledger is the only spend record. A row that existed
+		// before the ledger began recording spent on days it does not cover,
+		// up to its partial first day; those days keep the spend already
+		// collected for them. A row created since has been metered all along.
+		if createdDay.Before(ledgerCutover.AddDate(0, 0, -1)) && targetStart.Before(ledgerCutover) {
+			targetStart = ledgerCutover
+		}
 		if !targetStart.Before(endDay) {
+			// Nothing to collect, but earlier invoice days may still be
+			// missing, so readiness is checked as it is after a collection.
 			if isBillable {
-				readyBillableTargets[target.OrganizationID]++
+				checkInvoiceReadiness(target.OrganizationID, canonicalKeyType, createdDay)
 			}
 			c.recordHeartbeat(ctx, i+1, len(targets))
 			continue
 		}
 
-		// Network access intentionally finishes before the transaction begins.
-		// A slow management API must not hold a database connection or locks.
-		spendByDay, err := c.targetSpend(ctx, queries, target.OrganizationID, canonicalKeyType, target.KeyHash, targetStart, endDay, ledgerCutover)
+		spendByDay, err := c.targetSpend(ctx, queries, target.OrganizationID, canonicalKeyType, targetStart, endDay)
 		if err != nil {
 			wrapped := fmt.Errorf("collect spend for organization %s key type %s: %w", target.OrganizationID, canonicalKeyType, err)
 			failures = append(failures, wrapped)
@@ -161,19 +180,7 @@ func (c *CollectOpenRouterDailySpend) DoWithResult(ctx context.Context, args Col
 			continue
 		}
 		if isBillable {
-			missing, err := queries.CountOpenRouterInvoiceSpendGaps(ctx, repo.CountOpenRouterInvoiceSpendGapsParams{
-				TargetKeyType:        canonicalKeyType,
-				TargetOrganizationID: pgtype.Text{String: target.OrganizationID, Valid: true},
-				TargetEarliestDay:    pgtype.Date{Time: createdDay, InfinityModifier: pgtype.Finite, Valid: true},
-				TargetEndDay:         pgtype.Date{Time: endDay, InfinityModifier: pgtype.Finite, Valid: true},
-			})
-			if err != nil {
-				failures = append(failures, fmt.Errorf("check invoice spend gaps for organization %s: %w", target.OrganizationID, err))
-			} else if missing > 0 {
-				failures = append(failures, fmt.Errorf("organization %s has %d unresolved invoice spend gaps", target.OrganizationID, missing))
-			} else {
-				readyBillableTargets[target.OrganizationID]++
-			}
+			checkInvoiceReadiness(target.OrganizationID, canonicalKeyType, createdDay)
 		}
 		c.recordHeartbeat(ctx, i+1, len(targets))
 	}
@@ -199,9 +206,9 @@ func (c *CollectOpenRouterDailySpend) DoWithResult(ctx context.Context, args Col
 
 // ledgerCutover returns the first UTC day the usage ledger is complete for:
 // the day after it first recorded anything, since that first day is partial.
-// Spend for an organization's own key comes from the ledger only from then
-// on, so earlier spend OpenRouter reported is never replaced with the
-// ledger's absence of it. With no ledger, it is endDay.
+// Spend is collected only from then on, so spend OpenRouter reported for
+// earlier days is never replaced with the ledger's absence of it. With no
+// ledger, it is endDay.
 func (c *CollectOpenRouterDailySpend) ledgerCutover(ctx context.Context, queries *repo.Queries, endDay time.Time) (time.Time, error) {
 	firstDay, err := queries.GetOpenRouterUsageLedgerFirstDay(ctx)
 	switch {
@@ -213,120 +220,34 @@ func (c *CollectOpenRouterDailySpend) ledgerCutover(ctx context.Context, queries
 	return startOfUTCDay(firstDay.Time).AddDate(0, 0, 1), nil
 }
 
-// targetSpend returns a key's daily spend over [startDay, endDay), keyed by
-// UTC date. It comes from the usage ledger, which meters every generation
-// whichever credential sent it. Only for an organization key's days before
-// ledgerCutover, which the ledger does not cover, does it come from
-// OpenRouter's record of that key.
+// targetSpend returns a key's metered daily spend over [startDay, endDay),
+// keyed by UTC date, from the usage ledger.
 func (c *CollectOpenRouterDailySpend) targetSpend(
 	ctx context.Context,
 	queries *repo.Queries,
 	organizationID string,
 	keyType string,
-	keyHash pgtype.Text,
 	startDay time.Time,
 	endDay time.Time,
-	ledgerCutover time.Time,
 ) (map[string]pgtype.Numeric, error) {
-	ledgerStart := startDay
-	if keyHash.Valid && ledgerCutover.After(ledgerStart) {
-		ledgerStart = ledgerCutover
-	}
-	if ledgerStart.After(endDay) {
-		ledgerStart = endDay
-	}
-
-	spendByDay := make(map[string]pgtype.Numeric)
-	if startDay.Before(ledgerStart) {
-		result, err := c.spendClient.GetDailySpend(ctx, keyHash.String, startDay, ledgerStart)
-		if err != nil {
-			return nil, fmt.Errorf("read openrouter spend: %w", err)
-		}
-		upstream, err := validateDailySpendResult(result, startDay, ledgerStart)
-		if err != nil {
-			return nil, fmt.Errorf("validate spend: %w", err)
-		}
-		maps.Copy(spendByDay, upstream)
-
-		// OpenRouter's record of the organization's own key never includes
-		// what it sent with federated access tokens, which the ledger did
-		// meter on these days (the ledger's partial first day in particular).
-		if err := c.addFederatedSpend(ctx, queries, organizationID, keyType, startDay, ledgerStart, spendByDay); err != nil {
-			return nil, err
-		}
-	}
-
-	if ledgerStart.Before(endDay) {
-		days, err := queries.ListOpenRouterUsageDays(ctx, repo.ListOpenRouterUsageDaysParams{
-			OrganizationID: organizationID,
-			KeyType:        keyType,
-			StartDay:       pgtype.Date{Time: ledgerStart, InfinityModifier: pgtype.Finite, Valid: true},
-			EndDay:         pgtype.Date{Time: endDay, InfinityModifier: pgtype.Finite, Valid: true},
-		})
-		if err != nil {
-			return nil, fmt.Errorf("read metered daily usage: %w", err)
-		}
-		for _, day := range days {
-			if err := validateDailySpendNumeric(day.SpendUsd); err != nil {
-				return nil, fmt.Errorf("metered usage for %s: %w", day.Day.Time.Format(time.DateOnly), err)
-			}
-			spendByDay[startOfUTCDay(day.Day.Time).Format(time.DateOnly)] = day.SpendUsd
-		}
-	}
-
-	return spendByDay, nil
-}
-
-// addFederatedSpend adds the ledger's federated usage over [startDay, endDay)
-// to spendByDay, rounded to the six fractional digits it is stored with.
-func (c *CollectOpenRouterDailySpend) addFederatedSpend(
-	ctx context.Context,
-	queries *repo.Queries,
-	organizationID string,
-	keyType string,
-	startDay time.Time,
-	endDay time.Time,
-	spendByDay map[string]pgtype.Numeric,
-) error {
-	days, err := queries.ListOpenRouterFederatedUsageDays(ctx, repo.ListOpenRouterFederatedUsageDaysParams{
+	days, err := queries.ListOpenRouterUsageDays(ctx, repo.ListOpenRouterUsageDaysParams{
 		OrganizationID: organizationID,
 		KeyType:        keyType,
 		StartDay:       pgtype.Date{Time: startDay, InfinityModifier: pgtype.Finite, Valid: true},
 		EndDay:         pgtype.Date{Time: endDay, InfinityModifier: pgtype.Finite, Valid: true},
 	})
 	if err != nil {
-		return fmt.Errorf("read federated daily usage: %w", err)
+		return nil, fmt.Errorf("read metered daily usage: %w", err)
 	}
 
+	spendByDay := make(map[string]pgtype.Numeric, len(days))
 	for _, day := range days {
-		dayKey := startOfUTCDay(day.Day.Time).Format(time.DateOnly)
-		total, ok := new(big.Rat).SetString(day.SpendUsd)
-		if !ok {
-			return fmt.Errorf("parse federated usage for %s", dayKey)
+		if err := validateDailySpendNumeric(day.SpendUsd); err != nil {
+			return nil, fmt.Errorf("metered usage for %s: %w", day.Day.Time.Format(time.DateOnly), err)
 		}
-		if existing, ok := spendByDay[dayKey]; ok {
-			value, err := existing.Value()
-			if err != nil {
-				return fmt.Errorf("read spend for %s: %w", dayKey, err)
-			}
-			text, _ := value.(string)
-			upstream, ok := new(big.Rat).SetString(text)
-			if !ok {
-				return fmt.Errorf("parse spend for %s", dayKey)
-			}
-			total.Add(total, upstream)
-		}
-
-		var combined pgtype.Numeric
-		if err := combined.Scan(total.FloatString(6)); err != nil {
-			return fmt.Errorf("represent spend for %s: %w", dayKey, err)
-		}
-		if err := validateDailySpendNumeric(combined); err != nil {
-			return fmt.Errorf("spend for %s: %w", dayKey, err)
-		}
-		spendByDay[dayKey] = combined
+		spendByDay[startOfUTCDay(day.Day.Time).Format(time.DateOnly)] = day.SpendUsd
 	}
-	return nil
+	return spendByDay, nil
 }
 
 func (c *CollectOpenRouterDailySpend) storeTargetDays(
@@ -366,40 +287,6 @@ func (c *CollectOpenRouterDailySpend) storeTargetDays(
 		return fmt.Errorf("commit daily spend transaction: %w", err)
 	}
 	return nil
-}
-
-func validateDailySpendResult(result openrouter.DailySpendResult, startDay, endDay time.Time) (map[string]pgtype.Numeric, error) {
-	if result.Source != openrouter.DailySpendSourceAnalytics && result.Source != openrouter.DailySpendSourceActivity {
-		return nil, fmt.Errorf("unknown spend source %q", result.Source)
-	}
-
-	spendByDay := make(map[string]pgtype.Numeric, len(result.Days))
-	for _, row := range result.Days {
-		day, err := exactUTCDay(row.Day)
-		if err != nil {
-			return nil, fmt.Errorf("validate result day: %w", err)
-		}
-		if day.Before(startDay) || !day.Before(endDay) {
-			return nil, fmt.Errorf("result day %s is outside requested range", day.Format(time.DateOnly))
-		}
-		dayKey := day.Format(time.DateOnly)
-		if _, exists := spendByDay[dayKey]; exists {
-			return nil, fmt.Errorf("result contains duplicate day %s", dayKey)
-		}
-
-		var spend pgtype.Numeric
-		if err := spend.Scan(strings.TrimSpace(row.SpendUSD)); err != nil || !spend.Valid || spend.NaN || spend.InfinityModifier != pgtype.Finite || spend.Int == nil {
-			return nil, fmt.Errorf("result day %s has invalid spend %q", dayKey, row.SpendUSD)
-		}
-		if spend.Int.Sign() < 0 {
-			return nil, fmt.Errorf("result day %s has negative spend", dayKey)
-		}
-		if err := validateDailySpendNumeric(spend); err != nil {
-			return nil, fmt.Errorf("result day %s: %w", dayKey, err)
-		}
-		spendByDay[dayKey] = spend
-	}
-	return spendByDay, nil
 }
 
 // validateDailySpendNumeric ensures PostgreSQL NUMERIC(14,6) can persist the

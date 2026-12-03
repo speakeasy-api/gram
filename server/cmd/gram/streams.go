@@ -203,11 +203,6 @@ func newStreamsCommand() *cli.Command {
 			EnvVars: []string{"OPENROUTER_DEV_KEY"},
 		},
 		&cli.StringFlag{
-			Name:    "openrouter-provisioning-key",
-			Usage:   "Provisioning key for OpenRouter to create new API keys for orgs - https://openrouter.ai/settings/provisioning-keys",
-			EnvVars: []string{"OPENROUTER_PROVISIONING_KEY"},
-		},
-		&cli.StringFlag{
 			Name:     "polar-api-key",
 			Usage:    "The polar API key",
 			EnvVars:  []string{"POLAR_API_KEY"},
@@ -493,11 +488,6 @@ func newStreamsCommand() *cli.Command {
 				return fmt.Errorf("failed to create billing provider: %w", err)
 			}
 
-			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, newGCPIdentity(ctx, logger, c), newAuditLogger())
-			if err != nil {
-				return fmt.Errorf("configure organization encryption: %w", err)
-			}
-			aiProviderKeys := orgEncryption.AIProviderKeys(logger, encryptionClient)
 			orEndpoints := openrouter.EndpointsFor(PullPartition(ctx))
 			var openRouter openrouter.Provisioner
 			if c.String("environment") == "local" {
@@ -508,7 +498,7 @@ func newStreamsCommand() *cli.Command {
 					return err
 				}
 
-				openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, c.String("environment"), PullPartition(ctx), c.String("openrouter-provisioning-key"), productFeatures, billingTracker, encryptionClient, staffOrg, openrouter.WithAIProviderKeys(aiProviderKeys), openRouterFederation)
+				openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, c.String("environment"), PullPartition(ctx), productFeatures, billingTracker, staffOrg, openRouterFederation)
 			}
 
 			completionsClient := openrouter.NewUnifiedClient(

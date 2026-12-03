@@ -13,42 +13,6 @@ SELECT pg_advisory_unlock(
     hashtextextended('openrouter-' || @key_type::text || '-billing:' || @organization_id::text, 0)
 ) AS unlocked;
 
--- name: CreateOpenRouterAPIKey :one
--- Stores both copies of the key sealed under the decided transition
--- generation. No rows means the transition moved; aiproviderkeys seals again.
-INSERT INTO openrouter_api_keys (
-    organization_id
-  , key_type
-  , key_encrypted
-  , key_org_encrypted
-  , key_hash
-  , monthly_credits
-  , disable_causes
-)
-SELECT
-    v.organization_id
-  , v.key_type
-  , v.key_encrypted
-  , v.key_org_encrypted
-  , v.key_hash
-  , v.monthly_credits
-  , '{}'::text[]
-FROM (
-  SELECT
-      @organization_id::text AS organization_id
-    , @key_type::text AS key_type
-    , sqlc.narg('key_encrypted')::text AS key_encrypted
-    , sqlc.narg('key_org_encrypted')::text AS key_org_encrypted
-    , @key_hash::text AS key_hash
-    , @monthly_credits::bigint AS monthly_credits
-) AS v
-WHERE COALESCE((
-  SELECT t.generation FROM organization_encryption_transitions AS t
-  WHERE t.organization_id = v.organization_id AND t.use_case = 'ai-provider-keys'
-  FOR KEY SHARE
-), 0) = @decided_generation
-RETURNING *;
-
 -- name: AcquireOpenRouterBillingLock :exec
 -- Shared with billing reconciliation and the disable-cause classifier.
 SELECT pg_advisory_xact_lock(
@@ -66,7 +30,7 @@ WHERE organization_id = @organization_id
 -- Local-only policy preparation. The caller owns the transaction and has
 -- already acquired lifecycle and per-key advisory locks in canonical order.
 WITH existing AS MATERIALIZED (
-  SELECT keys.key_type, keys.key_hash, keys.monthly_credits, keys.disabled, keys.disable_causes
+  SELECT keys.key_type, keys.monthly_credits, keys.disabled, keys.disable_causes
   FROM openrouter_api_keys AS keys
   WHERE keys.organization_id = @organization_id
     AND keys.key_type = @key_type
@@ -75,7 +39,6 @@ WITH existing AS MATERIALIZED (
 ), desired AS (
   SELECT
     key_type,
-    key_hash,
     COALESCE(sqlc.narg(monthly_credits)::bigint, GREATEST(monthly_credits, sqlc.narg(enterprise_floor)::bigint)) AS monthly_credits,
     ARRAY(SELECT cause FROM unnest(disable_causes) WITH ORDINALITY AS causes(cause, position)
       WHERE NOT (cause = ANY(@remove_causes::text[])) ORDER BY position) AS disable_causes
@@ -95,19 +58,15 @@ WITH existing AS MATERIALIZED (
   FROM desired
   WHERE keys.organization_id = @organization_id
     AND keys.key_type = @key_type
-    AND keys.key_hash IS NOT DISTINCT FROM desired.key_hash
-    AND keys.key_hash IS NOT DISTINCT FROM sqlc.narg('expected_key_hash')::text
     AND keys.deleted IS FALSE
     AND keys.disable_causes IS NOT NULL
-  RETURNING keys.key_hash, keys.monthly_credits, keys.disabled, keys.disable_causes
+  RETURNING keys.monthly_credits, keys.disabled, keys.disable_causes
 )
 SELECT
   existing.key_type,
-  existing.key_hash AS before_key_hash,
   existing.monthly_credits AS before_monthly_credits,
   existing.disabled AS before_disabled,
   existing.disable_causes AS before_disable_causes,
-  updated.key_hash AS after_key_hash,
   updated.monthly_credits AS after_monthly_credits,
   updated.disabled AS after_disabled,
   updated.disable_causes AS after_disable_causes
@@ -116,7 +75,7 @@ LEFT JOIN updated ON TRUE;
 
 -- name: UpdateOpenRouterKey :one
 UPDATE openrouter_api_keys
-SET monthly_credits = @monthly_credits, key_hash = @key_hash,
+SET monthly_credits = @monthly_credits,
     updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 microsecond')
 WHERE organization_id = @organization_id
   AND key_type = @key_type
@@ -146,7 +105,6 @@ SET disable_causes = CASE
     END
 WHERE organization_id = @organization_id
   AND key_type = @key_type
-  AND key_hash IS NOT DISTINCT FROM sqlc.narg('key_hash')::text
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE
 RETURNING *;
@@ -184,7 +142,6 @@ SET disable_causes = CASE
     END
 WHERE organization_id = @organization_id
   AND key_type = @key_type
-  AND key_hash IS NOT DISTINCT FROM sqlc.narg('key_hash')::text
   AND disable_causes IS NOT NULL
   AND deleted IS FALSE
 RETURNING *;
@@ -208,28 +165,12 @@ WHERE organization_id = @organization_id
   AND deleted IS FALSE;
 
 -- name: UpdateOpenRouterKeyMonthlyCredits :exec
--- Updates only monthly_credits for the given organization. Used by the
--- metrics-collection reconciliation path when the upstream OpenRouter limit
--- diverges from the locally cached value (e.g. after a manual change on the
--- OpenRouter dashboard). Distinct from UpdateOpenRouterKey, which is the
--- key-provisioning write path and also mutates key_hash.
+-- Updates only monthly_credits for the given organization and key type.
 UPDATE openrouter_api_keys
 SET monthly_credits = @monthly_credits,
     updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 microsecond')
 WHERE organization_id = @organization_id
   AND key_type = @key_type
-  AND deleted IS FALSE;
-
--- name: CompareAndSetOpenRouterKeyMonthlyCredits :execrows
--- Reconciles an upstream observation only while the local mirror still equals
--- what the caller observed. A concurrent explicit cap change wins this CAS.
-UPDATE openrouter_api_keys
-SET monthly_credits = @monthly_credits,
-    updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 microsecond')
-WHERE organization_id = @organization_id
-  AND key_type = @key_type
-  AND monthly_credits = @current_monthly_credits
-  AND (extract(epoch FROM updated_at) * 1000000)::bigint = @current_generation::bigint
   AND deleted IS FALSE;
 
 -- name: RecordOpenRouterUsage :execrows
@@ -278,18 +219,16 @@ WHERE organization_id = @organization_id
 -- name: CreateOpenRouterPolicyRow :one
 -- Stores an organization's limit and disable causes for a key type it uses
 -- through federated access tokens. The row holds no key material and no key
--- hash: there is no upstream key of its own. No rows means a row already
--- exists, so the caller re-reads it.
+-- upstream key of its own. No rows means a row already exists, so the caller
+-- re-reads it.
 INSERT INTO openrouter_api_keys (
     organization_id
   , key_type
-  , key_hash
   , monthly_credits
   , disable_causes
 ) VALUES (
     @organization_id::text
   , @key_type::text
-  , NULL
   , @monthly_credits::bigint
   , '{}'::text[]
 )

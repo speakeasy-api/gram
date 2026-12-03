@@ -31,7 +31,7 @@ func TestNewUsesPartitionEndpoints(t *testing.T) {
 			policy, err := guardian.NewUnsafePolicy(tracerProvider, nil)
 			require.NoError(t, err)
 
-			client := New(testenv.NewLogger(t), tracerProvider, policy, nil, "test", tc.partition, "provisioning-key", nil, nil, nil, staff.Organization{})
+			client := New(testenv.NewLogger(t), tracerProvider, policy, nil, "test", tc.partition, nil, nil, staff.Organization{})
 			require.Equal(t, tc.wantInference, client.inferenceURL)
 			require.Equal(t, tc.wantManagement, client.managementURL)
 			require.Equal(t, tc.partition, client.partition)
@@ -57,7 +57,7 @@ func TestWithTestBaseURLAcceptsAndNormalizesLoopbackHTTP(t *testing.T) {
 			policy, err := guardian.NewUnsafePolicy(tracerProvider, nil)
 			require.NoError(t, err)
 
-			client := New(testenv.NewLogger(t), tracerProvider, policy, nil, "test", partition.US, "provisioning-key", nil, nil, nil, staff.Organization{}, option)
+			client := New(testenv.NewLogger(t), tracerProvider, policy, nil, "test", partition.US, nil, nil, staff.Organization{}, option)
 			require.Equal(t, strings.TrimSuffix(testURL, "/"), client.inferenceURL)
 			require.Equal(t, strings.TrimSuffix(testURL, "/"), client.managementURL)
 		})

@@ -262,7 +262,6 @@ func runMCPServer(c *cli.Context, shutdown *mcpServerShutdown) error {
 	if err != nil {
 		return err
 	}
-	aiProviderKeys := orgEncryption.AIProviderKeys(logger, enc)
 
 	// No key refresher: refreshing a provisioned key is a Temporal workflow,
 	// and provisioning tolerates its absence.
@@ -276,7 +275,7 @@ func runMCPServer(c *cli.Context, shutdown *mcpServerShutdown) error {
 			return err
 		}
 
-		openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, serviceEnv, PullPartition(ctx), c.String("openrouter-provisioning-key"), productFeatures, billingTracker, enc, staffOrg, openrouter.WithAIProviderKeys(aiProviderKeys), openRouterFederation)
+		openRouter = openrouter.New(logger, tracerProvider, guardianPolicy, db, serviceEnv, PullPartition(ctx), productFeatures, billingTracker, staffOrg, openRouterFederation)
 	}
 
 	tigrisStore, stop, err := newTigrisStore(ctx, c, logger)

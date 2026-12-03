@@ -1,15 +1,11 @@
 // Package aiproviderkeys seals and opens the AI provider and model keys
 // Speakeasy holds: AI integration API keys and Anthropic inference webhook
-// signing secrets, and provisioned OpenRouter keys.
+// signing secrets.
 //
 // Each row has two columns for its key: one for a copy under the platform key
 // and one for a copy under the owning organization's key. Every reader and
 // writer goes through Keys, and every statement that writes either column
 // fences on the transition generation of the table's use case.
-//
-// Model provider keys and OpenRouter keys belong to the ai-provider-keys use
-// case: which copies are written and read follows the organization's
-// transition state for it (package orgencryption).
 //
 // AI integration keys belong to the ai-integration-keys use case, which is
 // always in org_kms (orgencryption.UseCase.AlwaysOrgKMS). They are written and
@@ -50,11 +46,6 @@ var (
 		PlatformColumn: "ai_integration_configs.api_key_encrypted",
 		OrgColumn:      "ai_integration_configs.api_key_org_encrypted",
 	}
-	OpenRouterAPIKeys = orgencryption.CopyColumns{
-		UseCase:        orgencryption.UseCaseAIProviderKeys,
-		PlatformColumn: "openrouter_api_keys.key_encrypted",
-		OrgColumn:      "openrouter_api_keys.key_org_encrypted",
-	}
 )
 
 // maxWriteAttempts bounds how often a write decides, seals and writes again
@@ -94,7 +85,7 @@ func IsCustomerKeyProblem(err error) bool {
 	return errors.Is(err, orgencryption.ErrSuspended) || errors.Is(err, orgencryption.ErrInvalidKey)
 }
 
-// Error converts an error from Open, Store or RequireUsable into an API
+// Error converts an error from Open, Store or RequireUsableFor into an API
 // error. msg is the public message for errors that are not about the key.
 func Error(err error, msg string) *oops.ShareableError {
 	switch {
@@ -141,17 +132,13 @@ func New(logger *slog.Logger, cipher *orgencryption.Cipher) *Keys {
 // WithProvisioner returns Keys that create the organization's key and data
 // key, when missing, before storing a key of a use case that is always in
 // org_kms (today AI integration keys) or checking that one can be stored.
-// Without it such a write fails until something else creates them. Model
-// provider and OpenRouter keys never provision: they follow ai-provider-keys
-// transitions.
+// Without it such a write fails until something else creates them.
 func (k *Keys) WithProvisioner(provisioner Provisioner) *Keys {
 	return &Keys{logger: k.logger, cipher: k.cipher, provisioner: provisioner, provisioned: &sync.Map{}, flights: &singleflight.Group{}}
 }
 
 // WithoutOrganizationEncryption builds Keys for a process without
-// organization encryption: model provider and OpenRouter keys of
-// organizations in platform_key work, and any other transition state fails
-// closed. AI integration keys always fail closed, with
+// organization encryption. AI integration keys always fail closed, with
 // orgencryption.ErrOrganizationEncryptionUnavailable: they are only ever
 // stored under organization keys.
 func WithoutOrganizationEncryption(logger *slog.Logger, db *pgxpool.Pool, platform *encryption.Client) *Keys {
@@ -237,14 +224,6 @@ func (k *Keys) Open(ctx context.Context, db orgrepo.DBTX, organizationID string,
 	}
 
 	return plaintext, nil
-}
-
-// RequireUsable checks that an ai-provider-keys key could be sealed for the
-// organization now. Callers run it before an irreversible provider call whose
-// result must then be stored, such as minting an upstream OpenRouter key, and
-// skip the call when it fails.
-func (k *Keys) RequireUsable(ctx context.Context, db orgrepo.DBTX, organizationID string) error {
-	return k.requireUsable(ctx, db, organizationID, orgencryption.UseCaseAIProviderKeys)
 }
 
 // RequireUsableFor checks that a key for columns could be sealed for the

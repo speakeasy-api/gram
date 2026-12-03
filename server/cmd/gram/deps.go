@@ -943,10 +943,8 @@ func newAdminWorkOSOrganizationCreator(ctx context.Context, logger *slog.Logger,
 	}
 }
 
-// newAdminOpenRouter builds the OpenRouter client used for live key usage and
-// trial re-arm operations. A missing credential degrades rather than refusing
-// to boot, because other admin endpoints work without OpenRouter; that case is
-// logged at Error on startup. A misconfigured federation is an error.
+// newAdminOpenRouter builds the OpenRouter client used for usage reads and
+// trial re-arm operations. A misconfigured federation is an error.
 //
 // The nil arguments are a billing tracker and a key refresher, neither reached.
 func newAdminOpenRouter(
@@ -956,25 +954,12 @@ func newAdminOpenRouter(
 	guardianPolicy *guardian.Policy,
 	db *pgxpool.Pool,
 	redisClient *redis.Client,
-	orgEncryption orgEncryptionDeps,
 	c *cli.Context,
 	staffOrg staff.Organization,
 ) (admin.AdminOpenRouter, error) {
 	env := c.String("environment")
 	if env == "local" {
 		return openrouter.NewDevelopment(c.String("openrouter-dev-key")), nil
-	}
-
-	provisioningKey := c.String("openrouter-provisioning-key")
-	if provisioningKey == "" {
-		logger.ErrorContext(ctx, "admin OpenRouter operations are unavailable: no provisioning key configured")
-		return admin.TrialKeysUnavailable{}, nil
-	}
-
-	encryptionClient, err := encryption.New(c.String("encryption-key"))
-	if err != nil {
-		logger.ErrorContext(ctx, "admin OpenRouter operations are unavailable: no usable encryption key configured", attr.SlogError(err))
-		return admin.TrialKeysUnavailable{}, nil
 	}
 
 	openRouterFederation, err := newOpenRouterFederation(c, logger, guardianPolicy, openrouter.EndpointsFor(PullPartition(ctx)))
@@ -991,12 +976,9 @@ func newAdminOpenRouter(
 		db,
 		env,
 		PullPartition(ctx),
-		provisioningKey,
 		productfeatures.NewClient(logger, tracerProvider, db, redisClient),
 		nil,
-		encryptionClient,
 		staffOrg,
-		openrouter.WithAIProviderKeys(orgEncryption.AIProviderKeys(logger, encryptionClient)),
 		openRouterFederation,
 	), nil
 }

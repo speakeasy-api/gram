@@ -722,10 +722,7 @@ SELECT
     om.gram_account_type,
     k.key_type,
     k.monthly_credits,
-    (extract(epoch FROM k.updated_at) * 1000000)::bigint AS limit_generation,
-    k.key_encrypted AS api_key_encrypted,
-    k.key_org_encrypted AS api_key_org_encrypted,
-    k.key_hash
+    (extract(epoch FROM k.updated_at) * 1000000)::bigint AS limit_generation
 FROM organization_metadata om
 JOIN openrouter_api_keys k ON k.organization_id = om.id
 WHERE om.disabled_at IS NULL
@@ -736,15 +733,12 @@ ORDER BY om.slug
 `
 
 type GetOpenRouterCreditsMonitoringTargetsRow struct {
-	OrganizationID     string
-	OrganizationSlug   string
-	GramAccountType    string
-	KeyType            string
-	MonthlyCredits     int64
-	LimitGeneration    int64
-	ApiKeyEncrypted    pgtype.Text
-	ApiKeyOrgEncrypted pgtype.Text
-	KeyHash            pgtype.Text
+	OrganizationID   string
+	OrganizationSlug string
+	GramAccountType  string
+	KeyType          string
+	MonthlyCredits   int64
+	LimitGeneration  int64
 }
 
 // Targets for periodic OpenRouter credit usage polling. Filters out disabled
@@ -752,9 +746,7 @@ type GetOpenRouterCreditsMonitoringTargetsRow struct {
 // account-type allowlist so coverage can expand (e.g. add 'pro') without a
 // code change. monthly_credits is the canonical limit last written by
 // RefreshAPIKeyLimit and reflects any per-org overrides applied via the
-// OpenrouterKeyRefreshWorkflow. The encrypted key material is included so the
-// caller can issue the upstream usage HTTP call in a single round-trip — keep
-// it inside the activity boundary and never return it to the workflow.
+// OpenrouterKeyRefreshWorkflow.
 func (q *Queries) GetOpenRouterCreditsMonitoringTargets(ctx context.Context, accountTypes []string) ([]GetOpenRouterCreditsMonitoringTargetsRow, error) {
 	rows, err := q.db.Query(ctx, getOpenRouterCreditsMonitoringTargets, accountTypes)
 	if err != nil {
@@ -771,9 +763,6 @@ func (q *Queries) GetOpenRouterCreditsMonitoringTargets(ctx context.Context, acc
 			&i.KeyType,
 			&i.MonthlyCredits,
 			&i.LimitGeneration,
-			&i.ApiKeyEncrypted,
-			&i.ApiKeyOrgEncrypted,
-			&i.KeyHash,
 		); err != nil {
 			return nil, err
 		}
@@ -1205,7 +1194,6 @@ const listOpenRouterDailySpendTargets = `-- name: ListOpenRouterDailySpendTarget
 SELECT
     organization_id,
     key_type,
-    key_hash,
     created_at
 FROM openrouter_api_keys
 WHERE deleted = FALSE
@@ -1215,15 +1203,12 @@ ORDER BY organization_id, key_type
 type ListOpenRouterDailySpendTargetsRow struct {
 	OrganizationID string
 	KeyType        string
-	KeyHash        pgtype.Text
 	CreatedAt      pgtype.Timestamptz
 }
 
 // Every live platform-managed key is a billing input, including disabled keys:
 // disabling a key stops future usage but does not erase spend already reported
-// by OpenRouter. The key hash identifies the management-API analytics filter;
-// plaintext key material never crosses this activity boundary. A policy-only
-// row has no key hash: its spend comes from the usage ledger.
+// by OpenRouter or metered in the usage ledger.
 func (q *Queries) ListOpenRouterDailySpendTargets(ctx context.Context) ([]ListOpenRouterDailySpendTargetsRow, error) {
 	rows, err := q.db.Query(ctx, listOpenRouterDailySpendTargets)
 	if err != nil {
@@ -1233,65 +1218,7 @@ func (q *Queries) ListOpenRouterDailySpendTargets(ctx context.Context) ([]ListOp
 	var items []ListOpenRouterDailySpendTargetsRow
 	for rows.Next() {
 		var i ListOpenRouterDailySpendTargetsRow
-		if err := rows.Scan(
-			&i.OrganizationID,
-			&i.KeyType,
-			&i.KeyHash,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOpenRouterFederatedUsageDays = `-- name: ListOpenRouterFederatedUsageDays :many
-SELECT l.day, SUM(l.cost_usd)::text AS spend_usd
-FROM openrouter_usage_ledger AS l
-WHERE l.organization_id = $1
-  AND l.key_type = $2
-  AND l.credential = 'federated'
-  AND l.day >= $3::date
-  AND l.day < $4::date
-GROUP BY l.day
-ORDER BY l.day
-`
-
-type ListOpenRouterFederatedUsageDaysParams struct {
-	OrganizationID string
-	KeyType        string
-	StartDay       pgtype.Date
-	EndDay         pgtype.Date
-}
-
-type ListOpenRouterFederatedUsageDaysRow struct {
-	Day      pgtype.Date
-	SpendUsd string
-}
-
-// Metered daily usage sent with federated access tokens, for one
-// organization and key type over the half-open UTC day range
-// [start_day, end_day). OpenRouter's record of an organization's own key never
-// includes this traffic. Days without usage have no row.
-func (q *Queries) ListOpenRouterFederatedUsageDays(ctx context.Context, arg ListOpenRouterFederatedUsageDaysParams) ([]ListOpenRouterFederatedUsageDaysRow, error) {
-	rows, err := q.db.Query(ctx, listOpenRouterFederatedUsageDays,
-		arg.OrganizationID,
-		arg.KeyType,
-		arg.StartDay,
-		arg.EndDay,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOpenRouterFederatedUsageDaysRow
-	for rows.Next() {
-		var i ListOpenRouterFederatedUsageDaysRow
-		if err := rows.Scan(&i.Day, &i.SpendUsd); err != nil {
+		if err := rows.Scan(&i.OrganizationID, &i.KeyType, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

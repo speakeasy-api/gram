@@ -186,10 +186,6 @@ func (*recordingOpenRouterProvisioner) GetKeyUsage(context.Context, string) (flo
 	return 0, nil, fmt.Errorf("not implemented")
 }
 
-func (*recordingOpenRouterProvisioner) ReconcileMonthlyCredits(context.Context, string, openrouter.KeyType, int64, int64, *int64) (int64, error) {
-	return 0, fmt.Errorf("not implemented")
-}
-
 func (*recordingOpenRouterProvisioner) GetModelUsage(context.Context, string, string, openrouter.KeyType) (*openrouter.ModelUsage, error) {
 	return nil, fmt.Errorf("not implemented")
 }

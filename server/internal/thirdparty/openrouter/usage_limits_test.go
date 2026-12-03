@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -202,7 +201,6 @@ func TestFederatedInference_ZeroLimitIsUnlimited(t *testing.T) {
 		OrganizationID: orgID,
 		KeyType:        string(KeyTypeChat),
 		MonthlyCredits: 0,
-		KeyHash:        pgtype.Text{},
 	})
 	require.NoError(t, err)
 	require.NoError(t, provisioner.RecordUsage(ctx, usageRecord(orgID, "gen-1", KeyTypeChat, 1000, time.Now())))
@@ -211,18 +209,4 @@ func TestFederatedInference_ZeroLimitIsUnlimited(t *testing.T) {
 
 	_, err = provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
 	require.NoError(t, err)
-}
-
-func TestOrganizationKeyInference_IsNotLimitedLocally(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, _, _ := newDisableTestProvisioner(t, orgID)
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	require.NoError(t, provisioner.RecordUsage(ctx, usageRecord(orgID, "gen-1", KeyTypeChat, 1000, time.Now())))
-
-	_, err = provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err, "OpenRouter enforces an organization key's own limit")
 }

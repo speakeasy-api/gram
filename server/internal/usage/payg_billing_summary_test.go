@@ -2,7 +2,6 @@ package usage
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -102,11 +101,9 @@ func (ti *paygBillingSummaryTestInstance) context(t *testing.T, grants ...authz.
 
 func materializePaygSummaryKey(t *testing.T, db *pgxpool.Pool, orgID string, keyType openrouter.KeyType, hashRune rune, createdAt time.Time) {
 	t.Helper()
-	_, err := openrouterrepo.New(db).CreateOpenRouterAPIKey(t.Context(), openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err := openrouterrepo.New(db).CreateOpenRouterPolicyRow(t.Context(), openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: orgID,
 		KeyType:        string(keyType),
-		KeyEncrypted:   pgtype.Text{},
-		KeyHash:        strings.Repeat(string(hashRune), 64),
 		MonthlyCredits: 0,
 	})
 	require.NoError(t, err)

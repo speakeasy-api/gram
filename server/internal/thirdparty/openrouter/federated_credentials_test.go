@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -72,29 +73,31 @@ func TestProvisionAPIKey_FederatedIdentityMintsNoKey(t *testing.T) {
 	for _, keyType := range AllKeyTypes {
 		row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(keyType)})
 		require.NoError(t, err, "a federated identity stores the organization's policy")
-		require.False(t, row.KeyHash.Valid, "a policy-only row names no upstream key")
-		require.False(t, row.KeyEncrypted.Valid, "a policy-only row holds no key material")
-		require.False(t, row.KeyOrgEncrypted.Valid, "a policy-only row holds no key material")
 		require.Equal(t, int64(5), row.MonthlyCredits, "the row starts with the organization's default limit")
 		require.Equal(t, []string{}, row.DisableCauses)
 	}
 }
 
-func TestProvisionAPIKey_UnfederatedKeyTypeStillUsesOrganizationKey(t *testing.T) {
+func TestProvisionAPIKey_UnfederatedKeyTypeIsRefused(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, _, _ := newDisableTestProvisioner(t, orgID)
+	provisioner, upstream, queries := newDisableTestProvisioner(t, orgID)
 	WithFederation(newTestFederation(t, federation.PolicyIDs{InferenceInternal: "policy-internal"}))(provisioner)
 
-	chat, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	require.Equal(t, "sk-or-disable-1", chat)
+	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
+	require.ErrorIs(t, err, ErrFederationRequired)
+	_, ok, err := provisioner.LookupAPIKey(ctx, orgID, KeyTypeChat)
+	require.ErrorIs(t, err, ErrFederationRequired)
+	require.False(t, ok)
+	_, err = queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(KeyTypeChat)})
+	require.ErrorIs(t, err, pgx.ErrNoRows, "a refused key type creates no row")
 
 	internal, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeInternal)
 	require.NoError(t, err)
 	require.Equal(t, "access-policy-internal", internal)
+	require.Zero(t, upstream.requestCount())
 }
 
 func TestProvisionAPIKey_FederatedIdentityRefusesDisabledOrganization(t *testing.T) {
@@ -104,12 +107,9 @@ func TestProvisionAPIKey_FederatedIdentityRefusesDisabledOrganization(t *testing
 	orgID := "org-" + uuid.NewString()[:8]
 	provisioner, _, _ := newDisableTestProvisioner(t, orgID)
 
-	// The organization's key row predates federation and carries the lock.
 	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
 	require.NoError(t, err)
 	require.NoError(t, provisioner.DisableAPIKey(ctx, orgID, KeyTypeChat))
-
-	WithFederation(newTestFederation(t, federation.PolicyIDs{Inference: "policy-chat"}))(provisioner)
 
 	token, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
 	require.ErrorIs(t, err, ErrPlatformKeyDisabled)

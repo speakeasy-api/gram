@@ -12,25 +12,17 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/repo"
 )
 
-// ErrFederationRequired is returned when an organization's key type has only a
-// policy-only row and this process is not configured to federate it: there is
-// no key of its own to use, and none is ever minted for it.
+// ErrFederationRequired is returned when this process has no federation policy
+// for the OpenRouter identity a request needs. Organizations have no
+// OpenRouter key of their own, so there is no other credential.
 var ErrFederationRequired = errors.New("openrouter: inference requires workload identity federation")
 
-// policyOnly reports whether row is a policy-only row: it holds an
-// organization's monthly limit and disable causes for a key type the
-// organization uses through federated access tokens, and there is no upstream
-// key of its own. The row is then the only record of that policy, so changes
-// to it are local and nothing is sent to OpenRouter.
-func policyOnly(row repo.OpenrouterApiKey) bool {
-	return !row.KeyHash.Valid
-}
-
-// ensurePolicyRow returns the organization's row for keyType, creating a
-// policy-only row when there is none. A new row starts as a minted key's row
-// would: enabled, with the organization's default monthly limit. Creation
-// takes the billing and provisioning locks in the order key minting does, so
-// it serializes with billing changes and with concurrent first requests.
+// ensurePolicyRow returns the organization's row for keyType, creating it
+// when there is none. The row holds the organization's monthly limit and
+// disable causes, and no key material: there is no upstream key of its own. A
+// new row starts enabled, with the organization's default monthly limit.
+// Creation takes the billing and provisioning locks, so it serializes with
+// billing changes and with concurrent first requests.
 func (o *OpenRouter) ensurePolicyRow(ctx context.Context, orgID string, keyType KeyType) (repo.OpenrouterApiKey, error) {
 	params := repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(keyType)}
 	row, err := o.repo.GetOpenRouterAPIKey(ctx, params)

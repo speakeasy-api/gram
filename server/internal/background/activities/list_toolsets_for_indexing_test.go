@@ -318,11 +318,9 @@ func TestListToolsetsForIndexingSkipsBlockedOrganizations(t *testing.T) {
 	assertEligible(true)
 
 	keyQueries := openrouterrepo.New(db)
-	_, err = keyQueries.CreateOpenRouterAPIKey(ctx, openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err = keyQueries.CreateOpenRouterPolicyRow(ctx, openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: organizationID,
 		KeyType:        "internal",
-		KeyEncrypted:   pgtype.Text{String: "fixture", Valid: true},
-		KeyHash:        uuid.NewString(),
 		MonthlyCredits: 0,
 	})
 	require.NoError(t, err)
@@ -335,11 +333,9 @@ func TestListToolsetsForIndexingSkipsBlockedOrganizations(t *testing.T) {
 	}))
 	assertEligible(true)
 
-	_, err = keyQueries.CreateOpenRouterAPIKey(ctx, openrouterrepo.CreateOpenRouterAPIKeyParams{
+	_, err = keyQueries.CreateOpenRouterPolicyRow(ctx, openrouterrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: organizationID,
 		KeyType:        "chat",
-		KeyEncrypted:   pgtype.Text{String: "fixture", Valid: true},
-		KeyHash:        uuid.NewString(),
 		MonthlyCredits: 0,
 	})
 	require.NoError(t, err)

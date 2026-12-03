@@ -24,7 +24,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/openrouterkeys"
@@ -123,14 +122,12 @@ func (s *stubAdminCoordinator) Begins() []openrouterkeys.AdminReconciliationScop
 // upstream state mirror the real implementation's local writes so handlers
 // can re-read the row after acting, without any upstream HTTP.
 type stubProvisioner struct {
-	// metered is the ledger usage GetCreditsUsed reports.
-	metered float64
-	mu      sync.Mutex
+	mu sync.Mutex
 
 	logger *slog.Logger
 	conn   *pgxpool.Pool
 
-	// usage and usageLimit are returned by GetKeyUsage.
+	// usage is returned by GetCreditsUsed; usageLimit by GetKeyUsage.
 	usage      float64
 	usageLimit *int64
 
@@ -165,18 +162,16 @@ func (s *stubProvisioner) refreshAPIKeyLimit(ctx context.Context, db openrouter.
 	if limit != nil {
 		keyLimit = *limit
 	}
-	key, err := orgrepo.New(db).GetOpenRouterAPIKey(ctx, orgrepo.GetOpenRouterAPIKeyParams{
+	if _, err := orgrepo.New(db).GetOpenRouterAPIKey(ctx, orgrepo.GetOpenRouterAPIKeyParams{
 		OrganizationID: orgID,
 		KeyType:        string(keyType),
-	})
-	if err != nil {
+	}); err != nil {
 		return 0, fmt.Errorf("stub refresh read: %w", err)
 	}
 	if _, err := orgrepo.New(db).UpdateOpenRouterKey(ctx, orgrepo.UpdateOpenRouterKeyParams{
 		OrganizationID: orgID,
 		KeyType:        string(keyType),
 		MonthlyCredits: int64(keyLimit),
-		KeyHash:        key.KeyHash,
 	}); err != nil {
 		return 0, fmt.Errorf("stub refresh write: %w", err)
 	}
@@ -211,7 +206,7 @@ func (s *stubProvisioner) addAPIKeyDisableCause(ctx context.Context, db openrout
 
 	accessChanged := len(key.DisableCauses) == 0
 	if _, err := queries.AddOpenRouterAPIKeyDisableCause(ctx, orgrepo.AddOpenRouterAPIKeyDisableCauseParams{
-		OrganizationID: orgID, KeyType: string(keyType), KeyHash: key.KeyHash, DisableCause: string(cause),
+		OrganizationID: orgID, KeyType: string(keyType), DisableCause: string(cause),
 	}); err != nil {
 		return openrouter.DisableCauseChange{}, fmt.Errorf("stub add disable cause write: %w", err)
 	}
@@ -266,7 +261,7 @@ func (s *stubProvisioner) removeAPIKeyDisableCause(ctx context.Context, db openr
 		keyLimit, _ = openrouter.ResolveDefaultCreditLimit(ctx, s.logger, db, staff.Organization{}, org.ID, billing.Tier(org.GramAccountType))
 	}
 	if _, err := queries.RemoveOpenRouterAPIKeyDisableCause(ctx, orgrepo.RemoveOpenRouterAPIKeyDisableCauseParams{
-		OrganizationID: orgID, KeyType: string(keyType), KeyHash: key.KeyHash, DisableCause: string(cause),
+		OrganizationID: orgID, KeyType: string(keyType), DisableCause: string(cause),
 		MonthlyCredits: int64(keyLimit), UpdateMonthlyCredits: accessChanged && int64(keyLimit) != key.MonthlyCredits,
 	}); err != nil {
 		return 0, openrouter.DisableCauseChange{}, fmt.Errorf("stub remove disable cause write: %w", err)
@@ -299,8 +294,9 @@ func (s *stubProvisioner) DisableAPIKey(ctx context.Context, orgID string, keyTy
 
 func (s *stubProvisioner) GetCreditsUsed(ctx context.Context, orgID string, keyType openrouter.KeyType) (float64, int, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.metered, 0, nil
+	s.usageCalls = append(s.usageCalls, orgID+"/"+string(keyType))
+	s.mu.Unlock()
+	return s.usage, 0, nil
 }
 
 func (s *stubProvisioner) GetKeyUsage(ctx context.Context, apiKey string) (float64, *int64, error) {
@@ -308,10 +304,6 @@ func (s *stubProvisioner) GetKeyUsage(ctx context.Context, apiKey string) (float
 	s.usageCalls = append(s.usageCalls, apiKey)
 	s.mu.Unlock()
 	return s.usage, s.usageLimit, nil
-}
-
-func (s *stubProvisioner) ReconcileMonthlyCredits(ctx context.Context, orgID string, keyType openrouter.KeyType, currentLimit int64, currentGeneration int64, upstreamLimit *int64) (int64, error) {
-	return currentLimit, nil
 }
 
 func (s *stubProvisioner) GetModelUsage(ctx context.Context, generationID string, orgID string, keyType openrouter.KeyType) (*openrouter.ModelUsage, error) {
@@ -425,18 +417,9 @@ func seedKey(t *testing.T, ctx context.Context, ti *testInstance, orgSuffix stri
 		Slug: orgID,
 	}))
 
-	var ciphertext string
-	if key != "" {
-		var err error
-		ciphertext, err = ti.enc.Encrypt([]byte(key))
-		require.NoError(t, err)
-	}
-
-	_, err := orgrepo.New(ti.conn).CreateOpenRouterAPIKey(ctx, orgrepo.CreateOpenRouterAPIKeyParams{
+	_, err := orgrepo.New(ti.conn).CreateOpenRouterPolicyRow(ctx, orgrepo.CreateOpenRouterPolicyRowParams{
 		OrganizationID: orgID,
 		KeyType:        keyType,
-		KeyEncrypted:   conv.ToPGTextEmpty(ciphertext),
-		KeyHash:        "hash-" + orgSuffix,
 		MonthlyCredits: 5,
 	})
 	require.NoError(t, err)
