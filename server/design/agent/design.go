@@ -736,11 +736,12 @@ var _ = Service("agent", func() {
 
 var GetPluginsResult = Type("GetPluginsResult", func() {
 	Required("etag", "marketplaces", "plugins", "mcp_servers")
-	Attribute("etag", String, "Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, tool configuration, and organization-gateway set. The agent stores this to detect changes between polls.")
+	Attribute("etag", String, "Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, user and managed tool configuration, and organization-gateway set. The agent stores this to detect changes between polls.")
 	Attribute("marketplaces", ArrayOf(AgentMarketplaceModel), "Plugin marketplaces the agent should register with the tools it manages. Sorted by name.")
 	Attribute("plugins", ArrayOf(AgentPluginModel), "Plugins for the caller: the observability plugin of each listed marketplace, when enabled, and the plugins assigned to the caller. Each entry's install_mode says whether the agent installs it (`required`, `default`) or only offers it for the user to turn on (`available`). Each entry references one of the marketplaces above by name.")
 	Attribute("configuration", DeviceAgentConfigurationModel, "Organization-wide remote configuration. Absent until an administrator saves a configuration, allowing an agent with no cached remote layer to keep using its local configuration.")
 	Attribute("tool_config", MapOf(String, MapOf(String, Any)), "User-layer settings for individual AI tools, keyed by stable tool id, resolved from the device config profiles whose rules match the caller. The claude_code value is merged into the user's Claude Code settings; the agent removes the leaves it wrote when they disappear from this map. Absent when no profile applies to the caller.")
+	Attribute("managed_tool_config", MapOf(String, MapOf(String, Any)), "Managed-layer settings for individual AI tools, keyed by stable tool id, resolved from the device config profiles whose rules match the caller. The agent writes the claude_code value to Claude Code's managed settings through its privileged helper, which users cannot override, and removes the leaves it wrote when they disappear from this map. Absent when no managed-layer profile applies to the caller.")
 	Attribute("organization_gateway_url", String, "URL of the active organization's gateway. Absent when the organization gateway is unavailable.", func() {
 		Format(FormatURI)
 	})

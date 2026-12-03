@@ -347,6 +347,29 @@ func localFlagUndecided(err error) bool {
 	return errors.As(err, &inconclusive) || errors.Is(err, posthog.ErrFlagNotFound)
 }
 
+// EvaluateFlagLocal evaluates a boolean flag from the cached definitions
+// only. A flag missing from the definitions, or one they cannot decide
+// without a remote call, is indeterminate rather than disabled. PostHog being
+// disabled, or local evaluation being off, is a deployment setting rather
+// than a passing failure, so it reads as disabled.
+func (p *Posthog) EvaluateFlagLocal(ctx context.Context, flag feature.Flag, distinctID string, groups, personProperties map[string]string) (feature.Evaluation, error) {
+	if p == nil || p.disabled || p.client == nil || !p.localEvaluation {
+		return feature.EvaluationDisabled, nil
+	}
+
+	result, err := p.client.GetFeatureFlagResult(localFlagPayload(flag, distinctID, groups, personProperties))
+	if err != nil {
+		if localFlagUndecided(err) {
+			return feature.EvaluationIndeterminate, nil
+		}
+		return feature.EvaluationIndeterminate, fmt.Errorf("locally evaluate feature flag: %w", err)
+	}
+	if result != nil && result.Enabled {
+		return feature.EvaluationEnabled, nil
+	}
+	return feature.EvaluationDisabled, nil
+}
+
 func (p *Posthog) IsFlagEnabledLocal(ctx context.Context, flag feature.Flag, distinctID string, groups, personProperties map[string]string) (bool, error) {
 	if p.disabled {
 		p.logger.DebugContext(ctx, "posthog is disabled, returning false")
