@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
+	"strings"
 )
 
 // Harness is a stable device-agent tool id that a profile can configure. It
@@ -105,6 +107,9 @@ func ParseConfiguration(typ ConfigurationType, layer Layer, body []byte) (Config
 		return nil, invalidf(string(typ), "configuration is %d bytes; the limit is %d", compact.Len(), maxConfigurationBodyBytes)
 	}
 	body = compact.Bytes()
+	if err := refuseExponentNumbers(string(typ), body); err != nil {
+		return nil, err
+	}
 
 	switch typ {
 	case ConfigurationTypeInferenceEndpoint:
@@ -151,6 +156,62 @@ func decodeObject(field string, body []byte) (map[string]json.RawMessage, error)
 	}
 	if members == nil {
 		return nil, invalidf(field, "must be a JSON object, not null")
+	}
+	return members, nil
+}
+
+// refuseExponentNumbers refuses numbers in exponent form. jsonb writes
+// numbers out in full, so 1e300 would read back hundreds of bytes longer and
+// escape the size limit.
+func refuseExponentNumbers(field string, body []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return invalidf(field, "must be valid JSON: %v", err)
+		}
+		if number, ok := token.(json.Number); ok && strings.ContainsAny(string(number), "eE") {
+			return invalidf(field, "number %s uses exponent notation; write it out in full", number)
+		}
+	}
+}
+
+// decodeExactObject decodes body as one JSON object whose member names are
+// all in allowed, each at most once. Field names in errors are prefix plus
+// the member name.
+func decodeExactObject(field string, prefix string, body []byte, allowed []string) (map[string]json.RawMessage, error) {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return nil, invalidf(field, "must be a JSON object")
+	}
+	members := make(map[string]json.RawMessage, len(allowed))
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, invalidf(field, "must be a JSON object: %v", err)
+		}
+		name, _ := token.(string)
+		if !slices.Contains(allowed, name) {
+			return nil, invalidf(prefix+name, "unknown field %q: use %s", name, strings.Join(allowed, ", "))
+		}
+		if _, ok := members[name]; ok {
+			return nil, invalidf(prefix+name, "appears more than once")
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, invalidf(prefix+name, "must be valid JSON: %v", err)
+		}
+		members[name] = value
+	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, invalidf(field, "must be a JSON object: %v", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, invalidf(field, "must be a single JSON object")
 	}
 	return members, nil
 }
