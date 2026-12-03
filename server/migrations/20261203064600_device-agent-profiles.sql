@@ -54,6 +54,8 @@ CREATE TABLE "device_agent_profile_configurations" (
 );
 -- Create index "device_agent_profile_configurations_profile_id_type_key" to table: "device_agent_profile_configurations"
 CREATE UNIQUE INDEX "device_agent_profile_configurations_profile_id_type_key" ON "device_agent_profile_configurations" ("profile_id", "type") WHERE (deleted IS FALSE);
+-- Create index "device_agent_profile_configurations_profile_tenant_idx" to table: "device_agent_profile_configurations"
+CREATE INDEX "device_agent_profile_configurations_profile_tenant_idx" ON "device_agent_profile_configurations" ("organization_id", "profile_id");
 -- Set comment to column: "id" on table: "device_agent_profile_configurations"
 COMMENT ON COLUMN "device_agent_profile_configurations"."id" IS '@access: confidential';
 -- Set comment to column: "organization_id" on table: "device_agent_profile_configurations"
@@ -91,8 +93,8 @@ CREATE TABLE "device_agent_profile_rules" (
 );
 -- Create index "device_agent_profile_rules_organization_id_position_key" to table: "device_agent_profile_rules"
 CREATE UNIQUE INDEX "device_agent_profile_rules_organization_id_position_key" ON "device_agent_profile_rules" ("organization_id", "position") WHERE (deleted IS FALSE);
--- Create index "device_agent_profile_rules_profile_id_idx" to table: "device_agent_profile_rules"
-CREATE INDEX "device_agent_profile_rules_profile_id_idx" ON "device_agent_profile_rules" ("profile_id") WHERE (deleted IS FALSE);
+-- Create index "device_agent_profile_rules_profile_tenant_idx" to table: "device_agent_profile_rules"
+CREATE INDEX "device_agent_profile_rules_profile_tenant_idx" ON "device_agent_profile_rules" ("organization_id", "profile_id");
 -- Set comment to column: "id" on table: "device_agent_profile_rules"
 COMMENT ON COLUMN "device_agent_profile_rules"."id" IS '@access: confidential';
 -- Set comment to column: "organization_id" on table: "device_agent_profile_rules"

@@ -2115,6 +2115,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS device_agent_profile_configurations_profile_id
 ON device_agent_profile_configurations (profile_id, type)
 WHERE deleted IS FALSE;
 
+CREATE INDEX IF NOT EXISTS device_agent_profile_configurations_profile_tenant_idx
+ON device_agent_profile_configurations (organization_id, profile_id);
+
 COMMENT ON COLUMN device_agent_profile_configurations.id IS '@access: confidential';
 COMMENT ON COLUMN device_agent_profile_configurations.organization_id IS '@access: confidential';
 COMMENT ON COLUMN device_agent_profile_configurations.profile_id IS '@access: confidential';
@@ -2152,9 +2155,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS device_agent_profile_rules_organization_id_pos
 ON device_agent_profile_rules (organization_id, position)
 WHERE deleted IS FALSE;
 
-CREATE INDEX IF NOT EXISTS device_agent_profile_rules_profile_id_idx
-ON device_agent_profile_rules (profile_id)
-WHERE deleted IS FALSE;
+CREATE INDEX IF NOT EXISTS device_agent_profile_rules_profile_tenant_idx
+ON device_agent_profile_rules (organization_id, profile_id);
 
 COMMENT ON COLUMN device_agent_profile_rules.id IS '@access: confidential';
 COMMENT ON COLUMN device_agent_profile_rules.organization_id IS '@access: confidential';
