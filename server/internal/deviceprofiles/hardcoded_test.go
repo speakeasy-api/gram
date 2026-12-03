@@ -81,12 +81,15 @@ func TestHardCodedConfigRejects(t *testing.T) {
 		{name: "env not an object", body: `{"env":["A"]}`, field: "env"},
 		{name: "env null", body: `{"env":null}`, field: "env"},
 		{name: "env value not a string", body: `{"env":{"A":1}}`, field: "env"},
+		{name: "env value null", body: `{"env":{"MCP_TIMEOUT":null}}`, field: "env.MCP_TIMEOUT", message: "not null"},
 		{name: "env bad name", body: `{"env":{"A-B":"1"}}`, field: "env.A-B"},
 		{name: "reserved provider switch", body: `{"env":{"CLAUDE_CODE_USE_BEDROCK":"1"}}`, field: "env.CLAUDE_CODE_USE_BEDROCK", message: "Inference endpoint"},
 		{name: "reserved region", body: `{"env":{"AWS_REGION":"us-east-1"}}`, field: "env.AWS_REGION", message: "Inference endpoint"},
 		{name: "reserved base URL", body: `{"env":{"ANTHROPIC_BASE_URL":"https://x"}}`, field: "env.ANTHROPIC_BASE_URL", message: "Inference endpoint"},
 		{name: "reserved model in lowercase", body: `{"env":{"anthropic_model":"x"}}`, field: "env.anthropic_model", message: "Inference endpoint"},
 		{name: "API key", body: `{"env":{"ANTHROPIC_API_KEY":"sk"}}`, field: "env.ANTHROPIC_API_KEY", message: "credential"},
+		{name: "Claude Code OAuth token", body: `{"env":{"CLAUDE_CODE_OAUTH_TOKEN":""}}`, field: "env.CLAUDE_CODE_OAUTH_TOKEN", message: "credential"},
+		{name: "per-model Vertex region", body: `{"env":{"VERTEX_REGION_CLAUDE_3_5_HAIKU":"us-east5"}}`, field: "env.VERTEX_REGION_CLAUDE_3_5_HAIKU", message: "Inference endpoint"},
 		{name: "AWS secret", body: `{"env":{"AWS_SECRET_ACCESS_KEY":"s"}}`, field: "env.AWS_SECRET_ACCESS_KEY", message: "credential"},
 		{name: "NODE_OPTIONS", body: `{"env":{"NODE_OPTIONS":"--require x"}}`, field: "env.NODE_OPTIONS", message: "refuses"},
 		{name: "lowercase proxy", body: `{"env":{"https_proxy":"http://p"}}`, field: "env.https_proxy", message: "refuses"},
@@ -160,13 +163,13 @@ func requireValidationError(t *testing.T, err error, field string, message strin
 func TestHardCodedConfigManagedLayerAccepts(t *testing.T) {
 	t.Parallel()
 
-	body := `{"env":{"DISABLE_TELEMETRY":"1","MCP_TIMEOUT":"30000","VERTEX_REGION_CLAUDE_3_5_HAIKU":"us-east5"},"permissions":{"allow":["Read"],"ask":["Bash"],"deny":["WebFetch"],"additionalDirectories":["../docs"],"defaultMode":"plan","disableBypassPermissionsMode":"disable"}}`
+	body := `{"env":{"DISABLE_TELEMETRY":"1","MCP_TIMEOUT":"30000"},"permissions":{"allow":["Read"],"ask":["Bash"],"deny":["WebFetch"],"additionalDirectories":["../docs"],"defaultMode":"plan","disableBypassPermissionsMode":"disable"}}`
 	config, err := deviceprofiles.ParseConfiguration(deviceprofiles.ConfigurationTypeHardCodedConfig, deviceprofiles.LayerManaged, []byte(body))
 	require.NoError(t, err)
 
 	settings, err := config.Render(deviceprofiles.HarnessClaudeCode)
 	require.NoError(t, err)
-	require.Len(t, settings["env"], 3)
+	require.Len(t, settings["env"], 2)
 }
 
 func TestHardCodedConfigManagedLayerRejects(t *testing.T) {
@@ -180,8 +183,8 @@ func TestHardCodedConfigManagedLayerRejects(t *testing.T) {
 	}{
 		{name: "env not on the allow-list", body: `{"env":{"ENABLE_CLAUDEAI_MCP_SERVERS":"false"}}`, field: "env.ENABLE_CLAUDEAI_MCP_SERVERS", message: "managed settings do not accept"},
 		{name: "lowercase allow-listed name", body: `{"env":{"disable_telemetry":"1"}}`, field: "env.disable_telemetry", message: "managed settings do not accept"},
-		{name: "bare prefix", body: `{"env":{"VERTEX_REGION_":"us-east5"}}`, field: "env.VERTEX_REGION_", message: "managed settings do not accept"},
 		{name: "reserved variable still points at the endpoint", body: `{"env":{"AWS_REGION":"us-east-1"}}`, field: "env.AWS_REGION", message: "Inference endpoint"},
+		{name: "per-model Vertex region", body: `{"env":{"VERTEX_REGION_CLAUDE_3_5_HAIKU":"us-east5"}}`, field: "env.VERTEX_REGION_CLAUDE_3_5_HAIKU", message: "Inference endpoint"},
 		{name: "bypassPermissions", body: `{"permissions":{"defaultMode":"bypassPermissions"}}`, field: "permissions.defaultMode", message: "bypassPermissions"},
 		{name: "disableBypassPermissionsMode other value", body: `{"permissions":{"disableBypassPermissionsMode":"enable"}}`, field: "permissions.disableBypassPermissionsMode", message: "disable"},
 		{name: "unknown permissions key", body: `{"permissions":{"defaultMode":"plan","extra":true}}`, field: "permissions.extra", message: "accept only"},
@@ -214,4 +217,26 @@ func TestHardCodedConfigRejectsControlCharacterInEnvValue(t *testing.T) {
 
 	_, err := deviceprofiles.ParseConfiguration(deviceprofiles.ConfigurationTypeHardCodedConfig, deviceprofiles.LayerUser, []byte(`{"env":{"MCP_TIMEOUT":"1\u0000"}}`))
 	requireValidationError(t, err, "env.MCP_TIMEOUT", "control character")
+}
+
+func TestHardCodedConfigKeepsEmptyEnvValues(t *testing.T) {
+	t.Parallel()
+
+	for _, layer := range []deviceprofiles.Layer{deviceprofiles.LayerUser, deviceprofiles.LayerManaged} {
+		config, err := deviceprofiles.ParseConfiguration(deviceprofiles.ConfigurationTypeHardCodedConfig, layer, []byte(`{"env":{"MCP_TIMEOUT":""}}`))
+		require.NoError(t, err)
+		settings, err := config.Render(deviceprofiles.HarnessClaudeCode)
+		require.NoError(t, err)
+		require.Equal(t, map[string]any{"MCP_TIMEOUT": ""}, settings["env"])
+	}
+}
+
+func TestHardCodedConfigEmptyEnvRendersNothing(t *testing.T) {
+	t.Parallel()
+
+	config, err := deviceprofiles.ParseConfiguration(deviceprofiles.ConfigurationTypeHardCodedConfig, deviceprofiles.LayerUser, []byte(`{"env":{}}`))
+	require.NoError(t, err)
+	settings, err := config.Render(deviceprofiles.HarnessClaudeCode)
+	require.NoError(t, err)
+	require.Empty(t, settings)
 }

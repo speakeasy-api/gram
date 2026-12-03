@@ -3,7 +3,6 @@ package deviceprofiles
 import (
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -12,8 +11,10 @@ import (
 // outside its allow-lists. The lists below mirror the helper's
 // (core/managed/claude_settings.go in the device agent repository) so admins
 // see a refusal when they save a profile instead of on every device. Keep
-// them identical: a name the helper does not know fails on the device, and
-// adding one needs a helper release.
+// them identical, except that the per-model Vertex AI region family the
+// helper admits is refused here because the inference endpoint reserves it:
+// a name the helper does not know fails on the device, and adding one needs
+// a helper release.
 
 // ManagedEnvAllowList is every environment variable a managed-layer profile
 // may set, matching the helper's claudeEnvAllowed.
@@ -59,14 +60,6 @@ var ManagedEnvAllowList = []string{
 	"BASH_MAX_OUTPUT_LENGTH",
 }
 
-// managedEnvAllowedPrefixes are the families the helper admits by prefix:
-// per-model Vertex AI region overrides.
-var managedEnvAllowedPrefixes = []string{"VERTEX_REGION_"}
-
-// managedEnvPrefixName is the shape the helper requires of a name admitted
-// by prefix.
-var managedEnvPrefixName = regexp.MustCompile(`^[A-Z0-9_]+$`)
-
 // managedPermissionModes are the defaultMode values the helper accepts.
 // bypassPermissions is refused: forcing every session to skip permission
 // prompts is not something a profile decides.
@@ -94,12 +87,7 @@ const (
 )
 
 func isManagedEnvAllowed(name string) bool {
-	if slices.Contains(ManagedEnvAllowList, name) {
-		return true
-	}
-	return slices.ContainsFunc(managedEnvAllowedPrefixes, func(prefix string) bool {
-		return strings.HasPrefix(name, prefix) && len(name) > len(prefix) && managedEnvPrefixName.MatchString(name)
-	})
+	return slices.Contains(ManagedEnvAllowList, name)
 }
 
 // validatePlainString refuses control characters and values over limit

@@ -3,10 +3,13 @@ package deviceprofiles
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // InferenceProvider is where a harness sends model requests.
@@ -72,6 +75,11 @@ var ReservedEnv = []string{
 	envVertexBaseURL,
 }
 
+// ReservedEnvPrefixes are the variable families only the inference endpoint
+// may set: Claude Code's per-model Vertex AI region overrides, which would
+// send some models to a different region than the endpoint names.
+var ReservedEnvPrefixes = []string{"VERTEX_REGION_"}
+
 const (
 	// maxModelIDLength bounds a model id. Bedrock inference profile ARNs, the
 	// longest real ids, are under 150 characters.
@@ -80,6 +88,11 @@ const (
 	// maxBaseURLLength bounds an endpoint URL; it is the de facto URL limit
 	// browsers and proxies accept.
 	maxBaseURLLength = 2048
+
+	// maxRegionLength bounds a cloud region. Real AWS regions and Google
+	// Cloud locations are under 30 characters; the patterns alone would admit
+	// a value longer than the device helper writes.
+	maxRegionLength = 64
 )
 
 var (
@@ -154,7 +167,7 @@ func ParseInferenceEndpoint(body []byte) (*InferenceEndpoint, error) {
 	if err := decoder.Decode(&endpoint); err != nil {
 		return nil, invalidf(string(ConfigurationTypeInferenceEndpoint), "must be a JSON object with known fields: %v", err)
 	}
-	if decoder.More() {
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return nil, invalidf(string(ConfigurationTypeInferenceEndpoint), "must be a single JSON object")
 	}
 
@@ -172,13 +185,16 @@ func (InferenceEndpoint) Type() ConfigurationType {
 // Validate checks the fields each provider needs and refuses the ones it
 // does not use.
 func (e InferenceEndpoint) Validate() error {
+	if len(e.Region) > maxRegionLength {
+		return invalidf("region", "is longer than %d characters", maxRegionLength)
+	}
 	switch e.Provider {
 	case InferenceProviderBedrock:
 		if !awsRegionPattern.MatchString(e.Region) {
 			return invalidf("region", "Bedrock needs an AWS region such as us-east-1, got %q", e.Region)
 		}
-		if e.AWSProfile != "" && !awsProfileNamePattern.MatchString(e.AWSProfile) {
-			return invalidf("aws_profile", "AWS profile names may use only letters, digits, '.', '_' and '-', up to 64 characters")
+		if e.AWSProfile != "" && (!awsProfileNamePattern.MatchString(e.AWSProfile) || strings.HasPrefix(e.AWSProfile, "-")) {
+			return invalidf("aws_profile", "AWS profile names may use only letters, digits, '.', '_' and '-', up to 64 characters, and may not start with '-'")
 		}
 		if e.VertexProjectID != "" {
 			return invalidf("vertex_project_id", "only Vertex AI uses a Google Cloud project")
@@ -242,7 +258,7 @@ func validateBaseURL(raw string) error {
 	if err != nil {
 		return invalidf("base_url", "not a valid URL: %v", err)
 	}
-	if parsed.Scheme != "https" || parsed.Host == "" {
+	if parsed.Scheme != "https" || parsed.Hostname() == "" {
 		return invalidf("base_url", "must be an https URL with a host")
 	}
 	if parsed.User != nil {
@@ -305,5 +321,7 @@ func (e InferenceEndpoint) Render(harness Harness) (Settings, error) {
 
 // isReservedEnv reports whether only the inference endpoint may set name.
 func isReservedEnv(name string) bool {
-	return slices.Contains(ReservedEnv, name)
+	return slices.Contains(ReservedEnv, name) || slices.ContainsFunc(ReservedEnvPrefixes, func(prefix string) bool {
+		return strings.HasPrefix(name, prefix)
+	})
 }

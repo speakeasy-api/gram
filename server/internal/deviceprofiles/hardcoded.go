@@ -32,6 +32,7 @@ var CommandSettingsKeys = []string{
 var credentialEnv = []string{
 	"ANTHROPIC_API_KEY",
 	"ANTHROPIC_AUTH_TOKEN",
+	"CLAUDE_CODE_OAUTH_TOKEN",
 	"AWS_ACCESS_KEY_ID",
 	"AWS_SECRET_ACCESS_KEY",
 	"AWS_SESSION_TOKEN",
@@ -118,13 +119,21 @@ func ParseHardCodedConfig(body []byte, layer Layer) (*HardCodedConfig, error) {
 
 	var config HardCodedConfig
 	if raw, ok := members[settingsEnvKey]; ok {
-		if err := json.Unmarshal(raw, &config.Env); err != nil || config.Env == nil {
+		// Decoded through pointers so a null value is refused rather than
+		// read as an empty string.
+		var env map[string]*string
+		if err := json.Unmarshal(raw, &env); err != nil || env == nil {
 			return nil, invalidf(settingsEnvKey, "must be an object of variable names to string values")
 		}
-		for _, name := range slices.Sorted(maps.Keys(config.Env)) {
-			if err := validateHardCodedEnv(name, config.Env[name], layer); err != nil {
+		config.Env = make(map[string]string, len(env))
+		for _, name := range slices.Sorted(maps.Keys(env)) {
+			if env[name] == nil {
+				return nil, invalidf(settingsEnvKey+"."+name, "must be a string, not null")
+			}
+			if err := validateHardCodedEnv(name, *env[name], layer); err != nil {
 				return nil, err
 			}
+			config.Env[name] = *env[name]
 		}
 	}
 	if raw, ok := members[settingsPermissions]; ok {
@@ -172,7 +181,9 @@ func (c HardCodedConfig) Render(harness Harness) (Settings, error) {
 	}
 
 	settings := Settings{}
-	if c.Env != nil {
+	// Env merges variable by variable, so an empty env sets nothing and is
+	// left out rather than reported as a contribution.
+	if len(c.Env) > 0 {
 		env := make(map[string]any, len(c.Env))
 		for name, value := range c.Env {
 			env[name] = value
