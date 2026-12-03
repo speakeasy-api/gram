@@ -38,17 +38,27 @@ WHERE organization_id = @organization_id
 RETURNING id;
 
 -- name: ListProfileConfigurations :many
--- Live configurations of the given profiles, by profile then type.
-SELECT *
-FROM device_agent_profile_configurations
-WHERE organization_id = @organization_id
-  AND profile_id = ANY(@profile_ids::uuid[])
-  AND deleted IS FALSE
-ORDER BY profile_id, type;
+-- Live configurations of the given live profiles, by profile then type.
+SELECT c.*
+FROM device_agent_profile_configurations c
+JOIN device_agent_profiles p
+  ON p.organization_id = c.organization_id
+  AND p.id = c.profile_id
+  AND p.deleted IS FALSE
+WHERE c.organization_id = @organization_id
+  AND c.profile_id = ANY(@profile_ids::uuid[])
+  AND c.deleted IS FALSE
+ORDER BY c.profile_id, c.type;
 
 -- name: CreateProfileConfiguration :one
+-- Adds a configuration to a live profile. It returns no row when the profile
+-- is missing or deleted.
 INSERT INTO device_agent_profile_configurations (organization_id, profile_id, type, body)
-VALUES (@organization_id, @profile_id, @type, @body)
+SELECT p.organization_id, p.id, @type, @body
+FROM device_agent_profiles p
+WHERE p.organization_id = @organization_id
+  AND p.id = @profile_id
+  AND p.deleted IS FALSE
 RETURNING *;
 
 -- name: DeleteProfileConfigurations :exec
@@ -86,13 +96,21 @@ WHERE organization_id = @organization_id
   AND deleted IS FALSE;
 
 -- name: CreateRule :one
+-- Adds a rule that applies a live profile. It returns no row when the profile
+-- is missing or deleted.
 INSERT INTO device_agent_profile_rules (organization_id, position, principal_urn, profile_id)
-VALUES (@organization_id, @position, @principal_urn, @profile_id)
+SELECT p.organization_id, @position, @principal_urn, p.id
+FROM device_agent_profiles p
+WHERE p.organization_id = @organization_id
+  AND p.id = @profile_id
+  AND p.deleted IS FALSE
 RETURNING *;
 
--- name: ListMatchingRuleProfiles :many
--- Rules whose audience is one of the given principals, top first, with their
--- live profiles. The resolver renders and merges these per harness and layer.
+-- name: ListRuleProfiles :many
+-- The organization's live rules, top first, each with its live profile and
+-- that profile's live configurations. With principal_urns, only rules whose
+-- audience is one of them. One statement, so the rules, profiles and
+-- configurations all come from the same snapshot.
 SELECT
   r.id AS rule_id,
   r.position,
@@ -100,13 +118,20 @@ SELECT
   p.id AS profile_id,
   p.name AS profile_name,
   p.layer,
-  p.harnesses
+  p.harnesses,
+  COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('id', c.id, 'type', c.type, 'body', c.body) ORDER BY c.type)
+    FROM device_agent_profile_configurations c
+    WHERE c.organization_id = p.organization_id
+      AND c.profile_id = p.id
+      AND c.deleted IS FALSE
+  ), '[]'::jsonb)::jsonb AS configurations
 FROM device_agent_profile_rules r
 JOIN device_agent_profiles p
   ON p.organization_id = r.organization_id
   AND p.id = r.profile_id
   AND p.deleted IS FALSE
 WHERE r.organization_id = @organization_id
-  AND r.principal_urn = ANY(@principal_urns::text[])
+  AND (sqlc.narg(principal_urns)::text[] IS NULL OR r.principal_urn = ANY(sqlc.narg(principal_urns)::text[]))
   AND r.deleted IS FALSE
 ORDER BY r.position;

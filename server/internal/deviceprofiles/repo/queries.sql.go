@@ -68,23 +68,29 @@ func (q *Queries) CreateProfile(ctx context.Context, arg CreateProfileParams) (D
 
 const createProfileConfiguration = `-- name: CreateProfileConfiguration :one
 INSERT INTO device_agent_profile_configurations (organization_id, profile_id, type, body)
-VALUES ($1, $2, $3, $4)
+SELECT p.organization_id, p.id, $1, $2
+FROM device_agent_profiles p
+WHERE p.organization_id = $3
+  AND p.id = $4
+  AND p.deleted IS FALSE
 RETURNING id, organization_id, profile_id, type, body, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateProfileConfigurationParams struct {
-	OrganizationID string
-	ProfileID      uuid.UUID
 	Type           string
 	Body           []byte
+	OrganizationID string
+	ProfileID      uuid.UUID
 }
 
+// Adds a configuration to a live profile. It returns no row when the profile
+// is missing or deleted.
 func (q *Queries) CreateProfileConfiguration(ctx context.Context, arg CreateProfileConfigurationParams) (DeviceAgentProfileConfiguration, error) {
 	row := q.db.QueryRow(ctx, createProfileConfiguration,
-		arg.OrganizationID,
-		arg.ProfileID,
 		arg.Type,
 		arg.Body,
+		arg.OrganizationID,
+		arg.ProfileID,
 	)
 	var i DeviceAgentProfileConfiguration
 	err := row.Scan(
@@ -103,22 +109,28 @@ func (q *Queries) CreateProfileConfiguration(ctx context.Context, arg CreateProf
 
 const createRule = `-- name: CreateRule :one
 INSERT INTO device_agent_profile_rules (organization_id, position, principal_urn, profile_id)
-VALUES ($1, $2, $3, $4)
+SELECT p.organization_id, $1, $2, p.id
+FROM device_agent_profiles p
+WHERE p.organization_id = $3
+  AND p.id = $4
+  AND p.deleted IS FALSE
 RETURNING id, organization_id, position, principal_urn, profile_id, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateRuleParams struct {
-	OrganizationID string
 	Position       int32
 	PrincipalUrn   string
+	OrganizationID string
 	ProfileID      uuid.UUID
 }
 
+// Adds a rule that applies a live profile. It returns no row when the profile
+// is missing or deleted.
 func (q *Queries) CreateRule(ctx context.Context, arg CreateRuleParams) (DeviceAgentProfileRule, error) {
 	row := q.db.QueryRow(ctx, createRule,
-		arg.OrganizationID,
 		arg.Position,
 		arg.PrincipalUrn,
+		arg.OrganizationID,
 		arg.ProfileID,
 	)
 	var i DeviceAgentProfileRule
@@ -224,78 +236,17 @@ func (q *Queries) GetProfile(ctx context.Context, arg GetProfileParams) (DeviceA
 	return i, err
 }
 
-const listMatchingRuleProfiles = `-- name: ListMatchingRuleProfiles :many
-SELECT
-  r.id AS rule_id,
-  r.position,
-  r.principal_urn,
-  p.id AS profile_id,
-  p.name AS profile_name,
-  p.layer,
-  p.harnesses
-FROM device_agent_profile_rules r
-JOIN device_agent_profiles p
-  ON p.organization_id = r.organization_id
-  AND p.id = r.profile_id
-  AND p.deleted IS FALSE
-WHERE r.organization_id = $1
-  AND r.principal_urn = ANY($2::text[])
-  AND r.deleted IS FALSE
-ORDER BY r.position
-`
-
-type ListMatchingRuleProfilesParams struct {
-	OrganizationID string
-	PrincipalUrns  []string
-}
-
-type ListMatchingRuleProfilesRow struct {
-	RuleID       uuid.UUID
-	Position     int32
-	PrincipalUrn string
-	ProfileID    uuid.UUID
-	ProfileName  string
-	Layer        string
-	Harnesses    []string
-}
-
-// Rules whose audience is one of the given principals, top first, with their
-// live profiles. The resolver renders and merges these per harness and layer.
-func (q *Queries) ListMatchingRuleProfiles(ctx context.Context, arg ListMatchingRuleProfilesParams) ([]ListMatchingRuleProfilesRow, error) {
-	rows, err := q.db.Query(ctx, listMatchingRuleProfiles, arg.OrganizationID, arg.PrincipalUrns)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListMatchingRuleProfilesRow
-	for rows.Next() {
-		var i ListMatchingRuleProfilesRow
-		if err := rows.Scan(
-			&i.RuleID,
-			&i.Position,
-			&i.PrincipalUrn,
-			&i.ProfileID,
-			&i.ProfileName,
-			&i.Layer,
-			&i.Harnesses,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listProfileConfigurations = `-- name: ListProfileConfigurations :many
-SELECT id, organization_id, profile_id, type, body, created_at, updated_at, deleted_at, deleted
-FROM device_agent_profile_configurations
-WHERE organization_id = $1
-  AND profile_id = ANY($2::uuid[])
-  AND deleted IS FALSE
-ORDER BY profile_id, type
+SELECT c.id, c.organization_id, c.profile_id, c.type, c.body, c.created_at, c.updated_at, c.deleted_at, c.deleted
+FROM device_agent_profile_configurations c
+JOIN device_agent_profiles p
+  ON p.organization_id = c.organization_id
+  AND p.id = c.profile_id
+  AND p.deleted IS FALSE
+WHERE c.organization_id = $1
+  AND c.profile_id = ANY($2::uuid[])
+  AND c.deleted IS FALSE
+ORDER BY c.profile_id, c.type
 `
 
 type ListProfileConfigurationsParams struct {
@@ -303,7 +254,7 @@ type ListProfileConfigurationsParams struct {
 	ProfileIds     []uuid.UUID
 }
 
-// Live configurations of the given profiles, by profile then type.
+// Live configurations of the given live profiles, by profile then type.
 func (q *Queries) ListProfileConfigurations(ctx context.Context, arg ListProfileConfigurationsParams) ([]DeviceAgentProfileConfiguration, error) {
 	rows, err := q.db.Query(ctx, listProfileConfigurations, arg.OrganizationID, arg.ProfileIds)
 	if err != nil {
@@ -361,6 +312,82 @@ func (q *Queries) ListProfiles(ctx context.Context, organizationID string) ([]De
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRuleProfiles = `-- name: ListRuleProfiles :many
+SELECT
+  r.id AS rule_id,
+  r.position,
+  r.principal_urn,
+  p.id AS profile_id,
+  p.name AS profile_name,
+  p.layer,
+  p.harnesses,
+  COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('id', c.id, 'type', c.type, 'body', c.body) ORDER BY c.type)
+    FROM device_agent_profile_configurations c
+    WHERE c.organization_id = p.organization_id
+      AND c.profile_id = p.id
+      AND c.deleted IS FALSE
+  ), '[]'::jsonb)::jsonb AS configurations
+FROM device_agent_profile_rules r
+JOIN device_agent_profiles p
+  ON p.organization_id = r.organization_id
+  AND p.id = r.profile_id
+  AND p.deleted IS FALSE
+WHERE r.organization_id = $1
+  AND ($2::text[] IS NULL OR r.principal_urn = ANY($2::text[]))
+  AND r.deleted IS FALSE
+ORDER BY r.position
+`
+
+type ListRuleProfilesParams struct {
+	OrganizationID string
+	PrincipalUrns  []string
+}
+
+type ListRuleProfilesRow struct {
+	RuleID         uuid.UUID
+	Position       int32
+	PrincipalUrn   string
+	ProfileID      uuid.UUID
+	ProfileName    string
+	Layer          string
+	Harnesses      []string
+	Configurations []byte
+}
+
+// The organization's live rules, top first, each with its live profile and
+// that profile's live configurations. With principal_urns, only rules whose
+// audience is one of them. One statement, so the rules, profiles and
+// configurations all come from the same snapshot.
+func (q *Queries) ListRuleProfiles(ctx context.Context, arg ListRuleProfilesParams) ([]ListRuleProfilesRow, error) {
+	rows, err := q.db.Query(ctx, listRuleProfiles, arg.OrganizationID, arg.PrincipalUrns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRuleProfilesRow
+	for rows.Next() {
+		var i ListRuleProfilesRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.Position,
+			&i.PrincipalUrn,
+			&i.ProfileID,
+			&i.ProfileName,
+			&i.Layer,
+			&i.Harnesses,
+			&i.Configurations,
 		); err != nil {
 			return nil, err
 		}
