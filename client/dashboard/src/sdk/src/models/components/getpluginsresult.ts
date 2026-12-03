@@ -31,7 +31,7 @@ export type GetPluginsResult = {
    */
   configuration?: DeviceAgentConfiguration | undefined;
   /**
-   * Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, and organization-gateway set. The agent stores this to detect changes between polls.
+   * Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, tool configuration, and organization-gateway set. The agent stores this to detect changes between polls.
    */
   etag: string;
   /**
@@ -51,6 +51,10 @@ export type GetPluginsResult = {
    */
   plugins: Array<AgentPlugin>;
   principal?: AgentPollingPrincipal | undefined;
+  /**
+   * User-layer settings for individual AI tools, keyed by stable tool id, resolved from the device config profiles whose rules match the caller. The claude_code value is merged into the user's Claude Code settings; the agent removes the leaves it wrote when they disappear from this map. Absent when no profile applies to the caller.
+   */
+  toolConfig?: { [k: string]: { [k: string]: any } } | undefined;
 };
 
 /** @internal */
@@ -66,11 +70,15 @@ export const GetPluginsResult$inboundSchema: z.ZodMiniType<
     organization_gateway_url: z.optional(z.string()),
     plugins: z.array(AgentPlugin$inboundSchema),
     principal: z.optional(AgentPollingPrincipal$inboundSchema),
+    tool_config: z.optional(
+      z.record(z.string(), z.record(z.string(), z.any())),
+    ),
   }),
   z.transform((v) => {
     return remap$(v, {
       "mcp_servers": "mcpServers",
       "organization_gateway_url": "organizationGatewayUrl",
+      "tool_config": "toolConfig",
     });
   }),
 );
