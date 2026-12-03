@@ -367,7 +367,7 @@ func (s *Service) require(ctx context.Context, permission func(authz.OrgRef) aut
 	// checked for them, and a project-bound one could not be confined to its
 	// project. Only principal API keys, which carry grants, may manage auth
 	// clients.
-	if mode, byKey := contextvalues.APIKeyAuthorization(ctx); byKey && mode != contextvalues.APIKeyAuthorizationModePrincipal {
+	if authz.IsLegacyAPIKey(ctx) {
 		return nil, nil, oops.E(oops.CodeForbidden, nil, "legacy API keys cannot manage the organization's auth clients").LogError(ctx, logger)
 	}
 

@@ -17,9 +17,10 @@ func IsLegacyAPIKey(ctx context.Context) bool {
 	return byKey && mode != contextvalues.APIKeyAuthorizationModePrincipal
 }
 
-// RequireOrgAdminMutation authorizes a change to how an organization is
-// administered: its roles, role assignments, audiences and organization-wide
-// integration settings.
+// RequireOrgAdminMutation authorizes a change that org:admin gates: how the
+// organization is administered (roles, role assignments, audiences), and its
+// organization-wide settings, such as integrations, identity providers, risk
+// policies, budgets and data exports.
 //
 // It requires org:admin and then refuses a legacy API key. Require lets every
 // legacy key through, including one bound to a single project, so the

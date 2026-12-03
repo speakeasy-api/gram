@@ -19,7 +19,7 @@ import (
 // behavior. Platform MCP applies its stricter explicit-audience contract before
 // reaching the same command.
 func (s *Service) RecordDecision(ctx context.Context, payload *gen.RecordDecisionPayload) (*gen.ApprovalDecision, error) {
-	projectID, organizationID, err := s.project(ctx)
+	projectID, organizationID, err := s.mutationProject(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -122,6 +122,31 @@ func TestUpsertSettingsPersistsAndAuditsBeforeAfter(t *testing.T) {
 	}, afterSnapshot)
 }
 
+// A producer key cannot turn skill efficacy off for the organization or raise
+// its caps; it can still read the settings.
+func TestUpsertSettingsRefusesLegacyAPIKey(t *testing.T) {
+	ctx, ti := newTestService(t)
+	setSkillsFeature(t, ctx, ti, true)
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	keyed := *authCtx
+	keyed.APIKeyID = "api_key_producer"
+	keyed.APIKeyScopes = []string{"producer"}
+	keyed.SessionID = nil
+	keyCtx := contextvalues.WithLegacyAPIKeyAuthorization(ctx, &keyed)
+
+	_, err := ti.service.UpsertSettings(keyCtx, &gen.UpsertSettingsPayload{
+		ApikeyToken: nil, SessionToken: nil, Enabled: false,
+		PerSkillDailyCap: 10000, OrgDailyCap: 10000, NewVersionBurst: 10000,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	stored, err := ti.service.GetSettings(keyCtx, &gen.GetSettingsPayload{ApikeyToken: nil, SessionToken: nil})
+	require.NoError(t, err)
+	require.True(t, stored.IsDefault)
+}
+
 func TestConcurrentUpsertSettingsAuditsCommittedTransitions(t *testing.T) {
 	ctx, ti := newTestService(t)
 	setSkillsFeature(t, ctx, ti, true)
