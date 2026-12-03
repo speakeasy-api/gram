@@ -176,14 +176,53 @@ DELETE FROM source_environments
 WHERE source_kind = @source_kind AND source_slug = @source_slug AND project_id = @project_id;
 
 -- name: GetEnvironmentForToolset :one
+-- The toolset and the environment must both be in the same project as the
+-- link. A link that points at another project's environment, or that another
+-- project wrote for a toolset it does not own, does not resolve.
 SELECT e.*
 FROM environments e
 INNER JOIN toolset_environments te ON te.environment_id = e.id
+INNER JOIN toolsets t ON t.id = te.toolset_id
 WHERE te.toolset_id = @toolset_id
     AND te.project_id = @project_id
+    AND t.project_id = @project_id
+    AND e.project_id = @project_id
     AND e.deleted IS FALSE;
 
 -- name: SetToolsetEnvironment :one
+-- Writes the link only when the toolset and the environment are both live rows
+-- of @project_id, and returns no row otherwise. The unique key is toolset_id
+-- alone, so without the toolset check a caller in one project could replace
+-- the link of a toolset in another. On conflict the row also takes the
+-- toolset's project, which repairs a link that another project wrote.
+INSERT INTO toolset_environments (
+    toolset_id,
+    project_id,
+    environment_id
+)
+SELECT t.id, t.project_id, e.id
+FROM toolsets t
+INNER JOIN environments e ON e.project_id = t.project_id
+WHERE t.id = @toolset_id
+    AND t.project_id = @project_id
+    AND t.deleted IS FALSE
+    AND e.id = @environment_id
+    AND e.deleted IS FALSE
+ON CONFLICT (toolset_id)
+DO UPDATE SET
+    environment_id = EXCLUDED.environment_id,
+    project_id = EXCLUDED.project_id,
+    updated_at = now()
+RETURNING *;
+
+-- name: DeleteToolsetEnvironment :exec
+DELETE FROM toolset_environments
+WHERE toolset_id = @toolset_id AND project_id = @project_id;
+
+-- name: WriteToolsetEnvironmentLinkFixture :exec
+-- Test fixture. Writes a link row exactly as given, with no check that the
+-- toolset and the environment are in @project_id, so tests can build the link
+-- rows that SetToolsetEnvironment refuses to write.
 INSERT INTO toolset_environments (
     toolset_id,
     project_id,
@@ -196,9 +235,5 @@ INSERT INTO toolset_environments (
 ON CONFLICT (toolset_id)
 DO UPDATE SET
     environment_id = EXCLUDED.environment_id,
-    updated_at = now()
-RETURNING *;
-
--- name: DeleteToolsetEnvironment :exec
-DELETE FROM toolset_environments
-WHERE toolset_id = @toolset_id AND project_id = @project_id;
+    project_id = EXCLUDED.project_id,
+    updated_at = now();

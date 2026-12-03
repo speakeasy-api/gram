@@ -363,8 +363,11 @@ const getEnvironmentForToolset = `-- name: GetEnvironmentForToolset :one
 SELECT e.id, e.organization_id, e.project_id, e.name, e.slug, e.description, e.created_at, e.updated_at, e.deleted_at, e.deleted
 FROM environments e
 INNER JOIN toolset_environments te ON te.environment_id = e.id
+INNER JOIN toolsets t ON t.id = te.toolset_id
 WHERE te.toolset_id = $1
     AND te.project_id = $2
+    AND t.project_id = $2
+    AND e.project_id = $2
     AND e.deleted IS FALSE
 `
 
@@ -373,6 +376,9 @@ type GetEnvironmentForToolsetParams struct {
 	ProjectID uuid.UUID
 }
 
+// The toolset and the environment must both be in the same project as the
+// link. A link that points at another project's environment, or that another
+// project wrote for a toolset it does not own, does not resolve.
 func (q *Queries) GetEnvironmentForToolset(ctx context.Context, arg GetEnvironmentForToolsetParams) (Environment, error) {
 	row := q.db.QueryRow(ctx, getEnvironmentForToolset, arg.ToolsetID, arg.ProjectID)
 	var i Environment
@@ -569,14 +575,19 @@ INSERT INTO toolset_environments (
     toolset_id,
     project_id,
     environment_id
-) VALUES (
-    $1,
-    $2,
-    $3
 )
+SELECT t.id, t.project_id, e.id
+FROM toolsets t
+INNER JOIN environments e ON e.project_id = t.project_id
+WHERE t.id = $1
+    AND t.project_id = $2
+    AND t.deleted IS FALSE
+    AND e.id = $3
+    AND e.deleted IS FALSE
 ON CONFLICT (toolset_id)
 DO UPDATE SET
     environment_id = EXCLUDED.environment_id,
+    project_id = EXCLUDED.project_id,
     updated_at = now()
 RETURNING id, toolset_id, project_id, environment_id, created_at, updated_at
 `
@@ -587,6 +598,11 @@ type SetToolsetEnvironmentParams struct {
 	EnvironmentID uuid.UUID
 }
 
+// Writes the link only when the toolset and the environment are both live rows
+// of @project_id, and returns no row otherwise. The unique key is toolset_id
+// alone, so without the toolset check a caller in one project could replace
+// the link of a toolset in another. On conflict the row also takes the
+// toolset's project, which repairs a link that another project wrote.
 func (q *Queries) SetToolsetEnvironment(ctx context.Context, arg SetToolsetEnvironmentParams) (ToolsetEnvironment, error) {
 	row := q.db.QueryRow(ctx, setToolsetEnvironment, arg.ToolsetID, arg.ProjectID, arg.EnvironmentID)
 	var i ToolsetEnvironment
@@ -680,4 +696,35 @@ func (q *Queries) UpsertEnvironmentEntry(ctx context.Context, arg UpsertEnvironm
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const writeToolsetEnvironmentLinkFixture = `-- name: WriteToolsetEnvironmentLinkFixture :exec
+INSERT INTO toolset_environments (
+    toolset_id,
+    project_id,
+    environment_id
+) VALUES (
+    $1,
+    $2,
+    $3
+)
+ON CONFLICT (toolset_id)
+DO UPDATE SET
+    environment_id = EXCLUDED.environment_id,
+    project_id = EXCLUDED.project_id,
+    updated_at = now()
+`
+
+type WriteToolsetEnvironmentLinkFixtureParams struct {
+	ToolsetID     uuid.UUID
+	ProjectID     uuid.UUID
+	EnvironmentID uuid.UUID
+}
+
+// Test fixture. Writes a link row exactly as given, with no check that the
+// toolset and the environment are in @project_id, so tests can build the link
+// rows that SetToolsetEnvironment refuses to write.
+func (q *Queries) WriteToolsetEnvironmentLinkFixture(ctx context.Context, arg WriteToolsetEnvironmentLinkFixtureParams) error {
+	_, err := q.db.Exec(ctx, writeToolsetEnvironmentLinkFixture, arg.ToolsetID, arg.ProjectID, arg.EnvironmentID)
+	return err
 }

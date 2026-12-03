@@ -33,6 +33,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
+	toolsets_repo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -745,12 +746,32 @@ func (s *Service) SetToolsetEnvironmentLink(ctx context.Context, payload *gen.Se
 		return nil, err
 	}
 
+	// A toolset has one link row, keyed by the toolset id alone. The toolset
+	// must be in the caller's project, or the write would replace the link of
+	// a toolset in another project or organization.
+	_, err = toolsets_repo.New(s.db).GetToolsetByIDAndProject(ctx, toolsets_repo.GetToolsetByIDAndProjectParams{
+		ID:        toolsetID,
+		ProjectID: *authCtx.ProjectID,
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil, oops.E(oops.CodeNotFound, err, "toolset not found").LogWarn(ctx, s.logger)
+	case err != nil:
+		return nil, oops.E(oops.CodeUnexpected, err, "failed to load toolset").LogError(ctx, s.logger)
+	}
+
 	link, err := s.repo.SetToolsetEnvironment(ctx, repo.SetToolsetEnvironmentParams{
 		ToolsetID:     toolsetID,
 		ProjectID:     *authCtx.ProjectID,
 		EnvironmentID: environmentID,
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// The query writes only for a live toolset and environment of this
+		// project, so no row means one of them was deleted after the checks
+		// above.
+		return nil, oops.E(oops.CodeNotFound, err, "toolset or environment not found").LogWarn(ctx, s.logger)
+	case err != nil:
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to set toolset environment link").LogError(ctx, s.logger)
 	}
 
