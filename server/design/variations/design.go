@@ -11,7 +11,9 @@ import (
 var _ = Service("variations", func() {
 	Description("Manage variations of tools.")
 	Security(security.Session, security.ProjectSlug)
-	Security(security.ByKey, security.ProjectSlug)
+	Security(security.ByKey, security.ProjectSlug, func() {
+		Scope("producer")
+	})
 	shared.DeclareErrorResponses()
 
 	Method("upsertGlobal", func() {

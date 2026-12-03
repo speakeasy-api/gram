@@ -284,6 +284,10 @@ func (s *Service) UpdateTemplate(ctx context.Context, payload *gen.UpdateTemplat
 			OpenWorldHint:    nil,
 		})
 		if err != nil {
+			var oopsErr *oops.ShareableError
+			if errors.As(err, &oopsErr) && oopsErr.Code == oops.CodeForbidden {
+				return nil, oops.C(oops.CodeForbidden)
+			}
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to update template").LogError(ctx, logger)
 		}
 	}
