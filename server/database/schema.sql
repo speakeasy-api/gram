@@ -2048,6 +2048,126 @@ COMMENT ON COLUMN device_agent_configurations.config IS '@access: opaque-restric
 COMMENT ON COLUMN device_agent_configurations.created_at IS '@access: confidential';
 COMMENT ON COLUMN device_agent_configurations.updated_at IS '@access: confidential';
 
+-- Device agent profiles: named bundles of harness settings that rules assign
+-- to audiences. layer says where a device writes the settings ('user' for the
+-- harness's user settings, 'managed' for its managed settings). harnesses
+-- lists the harnesses the profile configures. Both are validated in
+-- application code.
+CREATE TABLE IF NOT EXISTS device_agent_profiles (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  organization_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  layer TEXT NOT NULL,
+  harnesses TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  deleted_at timestamptz,
+  deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) STORED,
+
+  CONSTRAINT device_agent_profiles_pkey PRIMARY KEY (id),
+  CONSTRAINT device_agent_profiles_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE
+);
+
+-- Target of the tenant-pinning foreign keys from configurations and rules.
+CREATE UNIQUE INDEX IF NOT EXISTS device_agent_profiles_organization_id_id_key
+ON device_agent_profiles (organization_id, id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS device_agent_profiles_organization_id_name_key
+ON device_agent_profiles (organization_id, name)
+WHERE deleted IS FALSE;
+
+COMMENT ON COLUMN device_agent_profiles.id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.organization_id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.name IS 'Admin-facing profile name.
+@access: opaque-confidential';
+COMMENT ON COLUMN device_agent_profiles.layer IS 'Settings layer the profile writes: user or managed.
+@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.harnesses IS 'Harnesses the profile configures, such as claude_code.
+@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.created_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.updated_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profiles.deleted IS '@access: confidential';
+
+-- One typed configuration of a profile, such as inference_endpoint or
+-- hard_coded_config. A profile has at most one live configuration of each
+-- type. The body's shape depends on the type and is validated in application
+-- code.
+CREATE TABLE IF NOT EXISTS device_agent_profile_configurations (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  organization_id TEXT NOT NULL,
+  profile_id uuid NOT NULL,
+  type TEXT NOT NULL,
+  body jsonb NOT NULL DEFAULT '{}'::jsonb,
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  deleted_at timestamptz,
+  deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) STORED,
+
+  CONSTRAINT device_agent_profile_configurations_pkey PRIMARY KEY (id),
+  CONSTRAINT device_agent_profile_configurations_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
+  CONSTRAINT device_agent_profile_configurations_profile_tenant_fkey FOREIGN KEY (organization_id, profile_id) REFERENCES device_agent_profiles (organization_id, id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS device_agent_profile_configurations_profile_id_type_key
+ON device_agent_profile_configurations (profile_id, type)
+WHERE deleted IS FALSE;
+
+COMMENT ON COLUMN device_agent_profile_configurations.id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.organization_id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.profile_id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.type IS 'Configuration type, such as inference_endpoint or hard_coded_config.
+@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.body IS 'Admin-authored configuration for the type.
+@access: opaque-restricted';
+COMMENT ON COLUMN device_agent_profile_configurations.created_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.updated_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_configurations.deleted IS '@access: confidential';
+
+-- The organization's ordered rule list: each rule assigns a profile to an
+-- audience. Position is the only precedence; lower positions are higher in
+-- the list and win. principal_urn uses the same audience URNs as
+-- plugin_assignments; everyone is '*'. Admins replace the whole list at once.
+CREATE TABLE IF NOT EXISTS device_agent_profile_rules (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  organization_id TEXT NOT NULL,
+  position integer NOT NULL,
+  principal_urn TEXT NOT NULL,
+  profile_id uuid NOT NULL,
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  deleted_at timestamptz,
+  deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) STORED,
+
+  CONSTRAINT device_agent_profile_rules_pkey PRIMARY KEY (id),
+  CONSTRAINT device_agent_profile_rules_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
+  CONSTRAINT device_agent_profile_rules_profile_tenant_fkey FOREIGN KEY (organization_id, profile_id) REFERENCES device_agent_profiles (organization_id, id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS device_agent_profile_rules_organization_id_position_key
+ON device_agent_profile_rules (organization_id, position)
+WHERE deleted IS FALSE;
+
+CREATE INDEX IF NOT EXISTS device_agent_profile_rules_profile_id_idx
+ON device_agent_profile_rules (profile_id)
+WHERE deleted IS FALSE;
+
+COMMENT ON COLUMN device_agent_profile_rules.id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.organization_id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.position IS 'Place in the list, from 0 at the top.
+@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.principal_urn IS 'Audience the rule matches, in plugin_assignments URN form.
+@access: confidential-pii';
+COMMENT ON COLUMN device_agent_profile_rules.profile_id IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.created_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.updated_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN device_agent_profile_rules.deleted IS '@access: confidential';
+
 -- Global AI client catalog: the AI products Speakeasy knows, what each looks
 -- like on a laptop, and which Client ID Metadata Documents it publishes. Staff
 -- curate it; it is not project-owned configuration, so it carries no

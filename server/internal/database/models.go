@@ -2366,6 +2366,76 @@ type DeviceAgentEnvironmentSync struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type DeviceAgentProfile struct {
+	// @access: confidential
+	ID uuid.UUID
+	// @access: confidential
+	OrganizationID string
+	// Admin-facing profile name.
+	// @access: opaque-confidential
+	Name string
+	// Settings layer the profile writes: user or managed.
+	// @access: confidential
+	Layer string
+	// Harnesses the profile configures, such as claude_code.
+	// @access: confidential
+	Harnesses []string
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+	// @access: confidential
+	DeletedAt pgtype.Timestamptz
+	// @access: confidential
+	Deleted bool
+}
+
+type DeviceAgentProfileConfiguration struct {
+	// @access: confidential
+	ID uuid.UUID
+	// @access: confidential
+	OrganizationID string
+	// @access: confidential
+	ProfileID uuid.UUID
+	// Configuration type, such as inference_endpoint or hard_coded_config.
+	// @access: confidential
+	Type string
+	// Admin-authored configuration for the type.
+	// @access: opaque-restricted
+	Body []byte
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+	// @access: confidential
+	DeletedAt pgtype.Timestamptz
+	// @access: confidential
+	Deleted bool
+}
+
+type DeviceAgentProfileRule struct {
+	// @access: confidential
+	ID uuid.UUID
+	// @access: confidential
+	OrganizationID string
+	// Place in the list, from 0 at the top.
+	// @access: confidential
+	Position int32
+	// Audience the rule matches, in plugin_assignments URN form.
+	// @access: confidential-pii
+	PrincipalUrn string
+	// @access: confidential
+	ProfileID uuid.UUID
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+	// @access: confidential
+	DeletedAt pgtype.Timestamptz
+	// @access: confidential
+	Deleted bool
+}
+
 type DeviceAgentStateReport struct {
 	// @access: confidential
 	ID uuid.UUID
