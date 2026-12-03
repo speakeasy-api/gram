@@ -62,6 +62,14 @@ const (
 	// Removed once device-level matching is GA.
 	FlagDeviceLevelCoverage Flag = "device-level-coverage"
 
+	// FlagDeviceConfigProfiles serves device config profiles to device agents:
+	// agent.getPlugins fills tool_config from the profiles whose rules match
+	// the polling person. Evaluated server-side on every person poll with
+	// local evaluation only; targeted by PostHog organization group (org
+	// slug). Fails closed: an absent, disabled or indeterminate flag sends no
+	// tool_config. Removed once device config profiles are GA.
+	FlagDeviceConfigProfiles Flag = "device-config-profiles"
+
 	// FlagPlatformMCPRiskMutations is the exact-project kill switch for risk
 	// policy and exclusion writes exposed through Platform MCP. It is evaluated
 	// at invocation time and fails closed when absent, disabled, or indeterminate.
