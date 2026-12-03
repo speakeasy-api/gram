@@ -1389,6 +1389,24 @@ var registry = []Product{
 		Documents:       nil,
 	},
 	{
+		ID:          "speakeasy--openwhispr-macos",
+		VendorKey:   "openwhispr",
+		Family:      "",
+		DisplayName: "OpenWhispr",
+		// Dictation can run locally, and this app has no MCP gateway matchers.
+		Category: CategoryLocalModel,
+		Signatures: Signatures{
+			BundleIDs:    nil,
+			Binaries:     nil,
+			ConfigDirs:   []string{"/Applications/OpenWhispr.app", "~/Applications/OpenWhispr.app"},
+			ProcessNames: []string{"OpenWhispr"},
+		},
+		VersionPlistKey: "",
+		ClientInfoNames: nil,
+		Aliases:         nil,
+		Documents:       nil,
+	},
+	{
 		ID:          "lmstudio",
 		VendorKey:   "lmstudio",
 		Family:      "",

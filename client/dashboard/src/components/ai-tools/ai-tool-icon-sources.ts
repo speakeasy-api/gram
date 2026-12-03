@@ -24,6 +24,7 @@ export const ICON_SOURCE_BY_TARGET_ID: Record<string, string> = {
   "gemini-cli": "gemini",
   windsurf: "windsurf",
   ollama: "ollama",
+  "speakeasy--openwhispr-macos": "openwhispr",
   lmstudio: "lmstudio",
   "hermes-agent": "hermes",
   cline: "cline",

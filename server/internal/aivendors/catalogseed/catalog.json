@@ -962,6 +962,24 @@
       "Documents": null
     },
     {
+      "ID": "speakeasy--openwhispr-macos",
+      "VendorKey": "openwhispr",
+      "DisplayName": "OpenWhispr",
+      "Category": "local_model",
+      "Signatures": {
+        "BundleIDs": null,
+        "Binaries": null,
+        "ConfigDirs": [
+          "/Applications/OpenWhispr.app",
+          "~/Applications/OpenWhispr.app"
+        ],
+        "ProcessNames": ["OpenWhispr"]
+      },
+      "VersionPlistKey": "",
+      "ClientInfoNames": null,
+      "Documents": null
+    },
+    {
       "ID": "lmstudio",
       "VendorKey": "lmstudio",
       "DisplayName": "LM Studio",

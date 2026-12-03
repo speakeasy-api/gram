@@ -518,6 +518,20 @@
       }
     },
     {
+      "id": "speakeasy--openwhispr-macos",
+      "display_name": "OpenWhispr",
+      "category": "local_model",
+      "signatures": {
+        "bundle_ids": [],
+        "binaries": [],
+        "config_dirs": [
+          "/Applications/OpenWhispr.app",
+          "~/Applications/OpenWhispr.app"
+        ],
+        "process_names": ["OpenWhispr"]
+      }
+    },
+    {
       "id": "trae",
       "display_name": "Trae",
       "category": "harness",
@@ -600,11 +614,11 @@
       }
     }
   ],
-  "list_version": 752276068,
-  "etag": "581cc1e84813fe2487cbbf6f8bdf26fd20c250c0a900f55881fb7a224f2e2637",
+  "list_version": 2101305592,
+  "etag": "643a768765bf7807b132cb818a055d13f99d8eed2aa44f98eb2dbceadaf10f29",
   "envelope": {
-    "etag": "581cc1e84813fe2487cbbf6f8bdf26fd20c250c0a900f55881fb7a224f2e2637",
-    "list_version": 752276068,
+    "etag": "643a768765bf7807b132cb818a055d13f99d8eed2aa44f98eb2dbceadaf10f29",
+    "list_version": 2101305592,
     "schema_version": 1,
     "targets": [
       {
@@ -1014,6 +1028,20 @@
             "~/.windsurf/extensions/rooveterinaryinc.roo-cline-*"
           ],
           "process_names": []
+        }
+      },
+      {
+        "category": "local_model",
+        "display_name": "OpenWhispr",
+        "id": "speakeasy--openwhispr-macos",
+        "signatures": {
+          "binaries": [],
+          "bundle_ids": [],
+          "config_dirs": [
+            "/Applications/OpenWhispr.app",
+            "~/Applications/OpenWhispr.app"
+          ],
+          "process_names": ["OpenWhispr"]
         }
       },
       {

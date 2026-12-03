@@ -388,9 +388,9 @@ func (s *seeder) chTelemetryChecks() []chCheck {
 		// represented on the page, since a category with no rows renders as an
 		// empty filter.
 		{
-			cond:     `(SELECT count() FROM ai_detections WHERE organization_id = @org) <> 52`,
+			cond:     `(SELECT count() FROM ai_detections WHERE organization_id = @org) <> 54`,
 			settings: "",
-			msg:      "demo seed postflight: expected exactly 52 demo AI detection rows, so update PAGES.md and the receipt match counts alongside any change",
+			msg:      "demo seed postflight: expected exactly 54 demo AI detection rows, so update PAGES.md and the receipt match counts alongside any change",
 		},
 		{
 			cond:     `(SELECT uniqExact(category) FROM ai_detections WHERE organization_id = @org) <> 3`,

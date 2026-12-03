@@ -56,6 +56,10 @@ type Entry struct {
 	UpdatedAt time.Time
 }
 
+// OpenWhisprID uses a stock-specific ID. The dashboard's custom slug generator
+// cannot emit repeated hyphens, so stock does not reuse a custom name's ID.
+const OpenWhisprID = "speakeasy--openwhispr-macos"
+
 // Overlay applies an organization's rows to the defaults: a row whose id
 // matches a built-in carries that organization's choices about it, every
 // other row is a target the organization added, and the result is ordered by
@@ -241,9 +245,23 @@ func LoadOrganizationList(ctx context.Context, queries *repo.Queries, organizati
 func NewOrganizationList(catalog *aivendors.Snapshot, entries []Entry) *OrganizationList {
 	defaults := catalogDefaultsOf(catalog)
 	overlaid := Overlay(defaults.targets, entries)
+	snapshot := NewSnapshot(defaults.listVersion, Served(overlaid))
+	// An organization may have been within the device's wire limits before
+	// OpenWhispr was added. Defer only that new default if removing it makes
+	// the library valid again; never drop a custom definition to make room.
+	index := slices.IndexFunc(overlaid, func(entry Entry) bool {
+		return entry.ID == OpenWhisprID && entry.Source == SourceDefault
+	})
+	if index >= 0 && snapshot.validateWireLimits() != nil {
+		withoutOpenWhispr := slices.Delete(slices.Clone(overlaid), index, index+1)
+		candidate := NewSnapshot(defaults.listVersion, Served(withoutOpenWhispr))
+		if candidate.validateWireLimits() == nil {
+			overlaid, snapshot = withoutOpenWhispr, candidate
+		}
+	}
 	return &OrganizationList{
 		Entries:  overlaid,
-		Snapshot: NewSnapshot(defaults.listVersion, Served(overlaid)),
+		Snapshot: snapshot,
 	}
 }
 

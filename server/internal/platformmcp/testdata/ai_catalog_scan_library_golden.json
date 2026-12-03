@@ -1,5 +1,5 @@
 {
-  "library_version": 752276068,
+  "library_version": 2101305592,
   "targets": [
     {
       "target_id": "aider",
@@ -311,6 +311,15 @@
       "target_id": "roo-code",
       "display_name": "Roo Code",
       "category": "harness",
+      "origin": "default",
+      "blockable": false,
+      "state": "unreviewed",
+      "decision": "unreviewed"
+    },
+    {
+      "target_id": "speakeasy--openwhispr-macos",
+      "display_name": "OpenWhispr",
+      "category": "local_model",
       "origin": "default",
       "blockable": false,
       "state": "unreviewed",

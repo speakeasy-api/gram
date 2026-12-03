@@ -261,6 +261,8 @@ var chfDetections = []chfDetection{
 	{"ollama", "DEMO-MSTUDIO-PRIYA", "priya", "installed", "local_model", "0.6.0", 5, 72},
 	{"ollama", "DEMO-MBP-MATEO", "mateo", "installed", "local_model", "0.6.2", 5, 9},
 	{"ollama", "DEMO-MBP-MATEO", "mateo", "running", "local_model", "", 5, 9},
+	{"speakeasy--openwhispr-macos", "DEMO-MBP-PRIYA", "priya", "installed", "local_model", "", 6, 4},
+	{"speakeasy--openwhispr-macos", "DEMO-MBP-PRIYA", "priya", "running", "local_model", "", 6, 4},
 	{"lmstudio", "DEMO-MBP-MATEO", "mateo", "installed", "local_model", "0.3.9", 4, 72},
 	{"aider", "DEMO-MBP-JONAS", "jonas", "installed", "harness", "0.86.1", 7, 120},
 	{"openclaw", "DEMO-MBP-HANA", "hana", "installed", "assistant", "0.4.1", 5, 11},
@@ -313,7 +315,7 @@ var (
 		"DEMO-MBP-LUCAS",
 	}
 	chfScanHandles = []string{"amara", "jonas", "priya", "priya", "mateo", "hana", "lucas"}
-	chfScanMatches = []uint32{10, 8, 9, 4, 8, 9, 4}
+	chfScanMatches = []uint32{10, 8, 11, 4, 8, 9, 4}
 )
 
 // chfAIScanReceipts: one receipt per device per day over the trailing 5

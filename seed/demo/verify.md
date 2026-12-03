@@ -218,9 +218,9 @@ open their effective assignments; the dropdown always offers compact member sear
     **System**, follows the bounded row's deadline, and exposes no internal note
     in the organization-visible audit snapshot.
 15. **Employee Shadow AI** — open **Employee Enrollment**, then Priya's detail
-    page. The Shadow AI section lists Claude Code, Cursor, Codex, and Ollama in
-    deterministic last-seen order, spans Harness and Local model categories,
-    and shows two devices where applicable. Installed / Running signals,
+    page. The Shadow AI section includes Claude Code, Cursor, Codex, Ollama, and
+    OpenWhispr. It spans Harness and Local model categories and shows two devices
+    where applicable. Installed / Running signals,
     detected versions, and first / last seen values render without exposing
     hardware identifiers. Jonas's detail shows Claude Code, Cursor, and Aider,
     proving each page is filtered to its canonical enrolled-user identity.

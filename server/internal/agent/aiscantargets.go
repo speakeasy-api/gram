@@ -113,7 +113,18 @@ func (s *Service) UpsertAiScanTarget(ctx context.Context, payload *gen.UpsertAiS
 	// contract: a hand-rolled call must not be able to silently redefine what
 	// every agent in the organization probes for.
 	if _, isBuiltin := aitargets.DefaultByID(catalog, target.ID); isBuiltin {
-		return nil, oops.E(oops.CodeBadRequest, nil, "%q is a built-in scan target: Speakeasy supplies its definition and every organization is served it, so there is nothing to write here; record an access decision about it through the AI tool decision endpoint instead", target.ID)
+		return nil, oops.E(oops.CodeBadRequest, nil, "%q is a built-in scan target: Speakeasy supplies its definition, so there is nothing to write here; record an access decision about it through the AI tool decision endpoint instead", target.ID)
+	}
+	// A create cannot displace a default, and an edit can only leave it
+	// deferred if this organization was already over the rollout limit.
+	builtin, hasStock := aitargets.DefaultByID(catalog, aitargets.OpenWhisprID)
+	keepStock := before == nil
+	if hasStock && !keepStock {
+		previous, err := aitargets.LoadOrganizationList(ctx, queries, organizationID, catalog)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "read previous ai scan targets").LogError(ctx, s.logger)
+		}
+		_, keepStock = previous.Entry(builtin.ID)
 	}
 	if _, err := queries.UpsertAIScanTarget(ctx, aitargets.UpsertParams(organizationID, target)); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "save ai scan target").LogError(ctx, s.logger)
@@ -124,7 +135,11 @@ func (s *Service) UpsertAiScanTarget(ctx context.Context, payload *gen.UpsertAiS
 	}
 	// The served set is bounded by what agents accept; the check runs under
 	// the organization's lock so concurrent writers cannot slip past it.
-	if err := aitargets.ValidateServed(catalog, list.Snapshot.Targets()); err != nil {
+	targets := list.Snapshot.Targets()
+	if _, served := list.Entry(builtin.ID); hasStock && keepStock && !served {
+		targets = append(targets, builtin)
+	}
+	if err := aitargets.ValidateServed(catalog, targets); err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "%v", err)
 	}
 	entry, ok := list.Entry(target.ID)
