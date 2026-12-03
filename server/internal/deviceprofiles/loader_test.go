@@ -204,3 +204,20 @@ func TestQueriesRequireALiveProfile(t *testing.T) {
 	_, err = queries.CreateRule(t.Context(), repo.CreateRuleParams{OrganizationID: organizationID, Position: 0, PrincipalUrn: "*", ProfileID: profile})
 	require.ErrorIs(t, err, pgx.ErrNoRows)
 }
+
+func TestListRuleProfilesNeedsPrincipalsOrAllRules(t *testing.T) {
+	t.Parallel()
+
+	db, organizationID := newOrganization(t, "Loader Opt-in Org")
+	profile := createProfile(t, db, organizationID, "Default", "user", map[string]string{"hard_coded_config": `{"env":{"A":"1"}}`})
+	createRule(t, db, organizationID, 0, "*", profile)
+
+	for _, principals := range [][]string{nil, {}} {
+		rows, err := repo.New(db).ListRuleProfiles(t.Context(), repo.ListRuleProfilesParams{OrganizationID: organizationID, AllRules: false, PrincipalUrns: principals})
+		require.NoError(t, err)
+		require.Empty(t, rows, "no principals matches no rules")
+	}
+	rows, err := repo.New(db).ListRuleProfiles(t.Context(), repo.ListRuleProfilesParams{OrganizationID: organizationID, AllRules: true, PrincipalUrns: nil})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+}

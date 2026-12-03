@@ -1,7 +1,10 @@
 package deviceprofiles_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -124,4 +127,26 @@ func TestCheckRulesFlagsInferenceEndpointOutrankedAbove(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, warnings, 1)
 	require.Equal(t, sourceFor(bedrock), warnings[0].Rule)
+}
+
+func TestCheckRulesStaysFastOnLargeLists(t *testing.T) {
+	t.Parallel()
+
+	// 50 same-audience rules, each setting 1,000 variables no other rule sets.
+	rules := make([]deviceprofiles.Rule, 0, 50)
+	for i := range 50 {
+		env := make([]string, 0, 1000)
+		for j := range 1000 {
+			env = append(env, fmt.Sprintf(`"V_%d_%d":"1"`, i, j))
+		}
+		rules = append(rules, newRule(int32(i), "role:platform", fmt.Sprintf("Rule %d", i), deviceprofiles.LayerUser,
+			mustConfig(t, deviceprofiles.ConfigurationTypeHardCodedConfig, `{"env":{`+strings.Join(env, ",")+`}}`),
+		))
+	}
+
+	start := time.Now()
+	warnings, err := deviceprofiles.CheckRules(rules)
+	require.NoError(t, err)
+	require.Empty(t, warnings)
+	require.Less(t, time.Since(start), 5*time.Second)
 }
