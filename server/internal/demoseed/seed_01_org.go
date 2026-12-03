@@ -40,6 +40,12 @@ func (s *seeder) seedOrg(ctx context.Context) error {
 	if err := s.orgPreflight(ctx); err != nil {
 		return err
 	}
+	// Take the device profile rule-list lock before the organization upsert
+	// locks the organization row. A rule save takes this lock first and then
+	// needs that row, so the reverse order here could deadlock with it.
+	if err := s.q.DeviceProfilesLockRules(ctx, s.orgID()); err != nil {
+		return fmt.Errorf("lock demo device profile rules: %w", err)
+	}
 	if err := s.orgMetadata(ctx); err != nil {
 		return err
 	}

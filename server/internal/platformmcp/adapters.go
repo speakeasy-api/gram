@@ -426,6 +426,7 @@ type PostgresReader struct {
 	analytics                 *AnalyticsService
 	widgets                   *WidgetService
 	dashboards                *DashboardsService
+	deviceProfiles            *DeviceProfilesService
 	codeModeAvailable         CodeModeAvailability
 
 	// functionsDisabled is true when the deployment runs with the disabled
@@ -485,6 +486,7 @@ func NewPostgresReader(logger *slog.Logger, db *pgxpool.Pool) *PostgresReader {
 		analytics:                 nil,
 		widgets:                   nil,
 		dashboards:                nil,
+		deviceProfiles:            nil,
 		codeModeAvailable:         nil,
 		functionsDisabled:         false,
 	}
@@ -685,6 +687,15 @@ func (r *PostgresReader) WithAnalytics(service *AnalyticsService) *PostgresReade
 func (r *PostgresReader) WithDashboards(service *DashboardsService) *PostgresReader {
 	if r != nil && service.valid() {
 		r.dashboards = service
+	}
+	return r
+}
+
+// WithDeviceProfiles attaches the device profile tools. A nil or incomplete
+// service leaves them listed with the same contract, answering unavailable.
+func (r *PostgresReader) WithDeviceProfiles(service *DeviceProfilesService) *PostgresReader {
+	if r != nil && service.valid() {
+		r.deviceProfiles = service
 	}
 	return r
 }

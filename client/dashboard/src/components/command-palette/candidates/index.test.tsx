@@ -393,6 +393,24 @@ vi.mock("./useManagedDeviceCandidates", () => ({
       : [],
   ),
 }));
+vi.mock("./useDeviceProfileCandidates", () => ({
+  useDeviceProfileCandidates: vi.fn(({ enabled }: { enabled: boolean }) =>
+    enabled
+      ? [
+          {
+            id: "device-profile:test",
+            kind: "page",
+            title: "Contractors",
+            detail: "Device profile",
+            keywords: [],
+            verbs: ["open"],
+            group: "Device profiles",
+            run: () => {},
+          },
+        ]
+      : [],
+  ),
+}));
 vi.mock("@/contexts/CommandPalette", () => ({
   useCommandPalette: () => ({ actions: mocks.actions }),
 }));
@@ -407,6 +425,7 @@ import { useLauncherCandidates } from "./index";
 import { useSkillCandidates } from "./useSkillCandidates";
 import { useAgentIdentityCandidates } from "./useAgentIdentityCandidates";
 import { useManagedDeviceCandidates } from "./useManagedDeviceCandidates";
+import { useDeviceProfileCandidates } from "./useDeviceProfileCandidates";
 import { usePlatformSetupCandidates } from "./usePlatformSetupCandidates";
 import type { LauncherCandidate } from "./types";
 
@@ -2241,6 +2260,27 @@ describe("new resource source wiring", () => {
       });
     },
   );
+
+  it("includes device profiles for organization admins only", () => {
+    mocks.scopes = ["org:read"];
+    const reader = renderCandidates({ inProject: false });
+    expect(
+      reader.result.current.some((c) => c.id === "device-profile:test"),
+    ).toBe(false);
+    expect(useDeviceProfileCandidates).toHaveBeenLastCalledWith({
+      enabled: false,
+    });
+    reader.unmount();
+
+    mocks.scopes = ["org:admin"];
+    const admin = renderCandidates({ inProject: false });
+    expect(
+      admin.result.current.some((c) => c.id === "device-profile:test"),
+    ).toBe(true);
+    expect(useDeviceProfileCandidates).toHaveBeenLastCalledWith({
+      enabled: true,
+    });
+  });
 
   it("does not request devices without organization read access", () => {
     const { result } = renderCandidates();

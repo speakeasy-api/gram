@@ -389,6 +389,7 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 		registerAnalyticsTools(reg, postgresReader.analytics)
 		registerWidgetTools(reg, postgresReader.widgets)
 		registerDashboardTools(reg, postgresReader.dashboards)
+		registerDeviceProfileTools(reg, postgresReader.deviceProfiles)
 	} else {
 		registerWhoamiTool(reg, nil)
 		registerCustomDomainStatusTool(reg, nil, nil, "")
@@ -423,6 +424,7 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 		registerAnalyticsTools(reg, nil)
 		registerWidgetTools(reg, nil)
 		registerDashboardTools(reg, nil)
+		registerDeviceProfileTools(reg, nil)
 	}
 	registerSetupResources(reg, setupResources, time.Now)
 	if registrations == nil || !registrations.budgets.Docs.valid() {

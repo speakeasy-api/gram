@@ -1381,6 +1381,23 @@ const ORG_ROUTE_STRUCTURE = {
       },
     },
   },
+  deviceProfiles: {
+    title: "Profiles",
+    url: "device-profiles",
+    icon: "sliders-horizontal",
+    stage: "preview",
+    keywords: ["device profiles", "device agent", "inference endpoint"],
+    subPages: {
+      new: {
+        title: "New profile",
+        url: "new",
+      },
+      detail: {
+        title: "Profile",
+        url: ":profileId",
+      },
+    },
+  },
   access: {
     title: "Roles & Permissions",
     url: "access",

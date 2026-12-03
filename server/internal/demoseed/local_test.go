@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/demoseedtest"
+	deviceprofilesrepo "github.com/speakeasy-api/gram/server/internal/deviceprofiles/repo"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
@@ -169,8 +170,28 @@ func TestLocalFixturesReseed(t *testing.T) {
 		require.FailNow(t, "Python Code Gateway not seeded")
 		return ""
 	}
+	// Each reseed writes fresh device profile rule ids, so a rule-list
+	// version read before it no longer matches (the version hashes the ids).
+	deviceProfileRuleIDs := func() []string {
+		rules, err := deviceprofilesrepo.New(db).ListRules(ctx, spec.OrgID)
+		require.NoError(t, err)
+		ids := make([]string, 0, len(rules))
+		for _, rule := range rules {
+			ids = append(ids, rule.ID.String())
+		}
+		require.Len(t, ids, 5)
+		return ids
+	}
+	var previousRuleIDs []string
 	for range 2 {
 		seedLocalPostgres(ctx, t, db, spec)
+		ruleIDs := deviceProfileRuleIDs()
+		if previousRuleIDs != nil {
+			for _, id := range ruleIDs {
+				require.NotContains(t, previousRuleIDs, id, "reseed reused a device profile rule id")
+			}
+		}
+		previousRuleIDs = ruleIDs
 		require.Equal(t, "progressive", codeGatewayMode(), "the shared seed has no code runtime to serve Code Mode")
 		require.NoError(t, RunLocalFixtures(ctx, logger, db, blob, nil, opts))
 		require.Equal(t, "code_mode", codeGatewayMode())

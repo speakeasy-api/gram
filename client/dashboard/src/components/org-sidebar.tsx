@@ -100,9 +100,11 @@ export function OrgSidebar({
     (route) => route.active,
   );
 
-  const secureActive = [orgRoutes.auditLogs, orgRoutes.deviceAgent].some(
-    (r) => r.active,
-  );
+  const secureActive = [
+    orgRoutes.auditLogs,
+    orgRoutes.deviceAgent,
+    orgRoutes.deviceProfiles,
+  ].some((r) => r.active);
 
   const platformAdminActive = [
     orgRoutes.platformAdminOverview,
@@ -138,6 +140,7 @@ export function OrgSidebar({
     orgRoutes.dataExports,
     orgRoutes.auditLogs,
     orgRoutes.deviceAgent,
+    orgRoutes.deviceProfiles,
     orgRoutes.access,
     orgRoutes.identity,
     orgRoutes.platformAdminOverview,
@@ -229,6 +232,7 @@ export function OrgSidebar({
                 items={[
                   { item: orgRoutes.auditLogs, scope: orgReadOrAdmin },
                   { item: orgRoutes.deviceAgent, scope: orgReadOrAdmin },
+                  { item: orgRoutes.deviceProfiles, scope: "org:admin" },
                 ]}
               />
 

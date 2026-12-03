@@ -41,7 +41,12 @@ type BaseColumn<T extends object> = {
   id?: string;
   header: ReactNode;
   render?: (row: T) => ReactNode;
-  width?: `${number}fr` | `${number}px` | "auto" | undefined;
+  width?:
+    | `${number}fr`
+    | `${number}px`
+    | `minmax(${number}px, ${number}fr)`
+    | "auto"
+    | undefined;
 };
 
 export type SortableColumn<T extends object> = BaseColumn<T> & {

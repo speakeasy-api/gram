@@ -330,11 +330,26 @@ interface MultiSelectProps
   caseSensitiveCreate?: boolean;
 
   /**
+   * With `creatable`, decides whether typed text may be created. When it
+   * returns false no Create item is offered and the text stays in the search
+   * box, so the user can correct it; say why in `emptyIndicator`.
+   * Optional; any text may be created when omitted.
+   */
+  canCreate?: (value: string) => boolean;
+
+  /**
    * If true, the "+ N more" overflow reads as plain muted text that opens the
    * list, with no badge border and no button to remove the hidden values.
    * Optional, defaults to false.
    */
   overflowAsText?: boolean;
+
+  /**
+   * If true, at most one value is selected: choosing an option replaces the
+   * current one and closes the list, and there is no "Select all".
+   * Optional, defaults to false.
+   */
+  single?: boolean;
 }
 
 /**
@@ -450,7 +465,9 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
       closeOnSelect = false,
       creatable = false,
       caseSensitiveCreate = false,
+      canCreate,
       overflowAsText = false,
+      single = false,
       ...props
     },
     ref,
@@ -802,11 +819,19 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
       if (disabled) return;
       const option = getOptionByValue(optionValue);
       if (option?.disabled) return;
-      const newSelectedValues = selectedValues.includes(optionValue)
-        ? selectedValues.filter((value) => value !== optionValue)
-        : [...selectedValues, optionValue];
+      const isSelected = selectedValues.includes(optionValue);
+      let newSelectedValues: string[];
+      if (single) {
+        newSelectedValues = isSelected ? [] : [optionValue];
+      } else if (isSelected) {
+        newSelectedValues = selectedValues.filter(
+          (value) => value !== optionValue,
+        );
+      } else {
+        newSelectedValues = [...selectedValues, optionValue];
+      }
       updateSelectedValues(newSelectedValues);
-      if (closeOnSelect) {
+      if (closeOnSelect || single) {
         setIsPopoverOpen(false);
       }
     };
@@ -825,6 +850,7 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
     const trimmedSearchValue = searchValue.trim();
     const canCreateFromSearch = React.useMemo(() => {
       if (!creatable || !trimmedSearchValue) return false;
+      if (canCreate && !canCreate(trimmedSearchValue)) return false;
       const fold = (text: string) =>
         caseSensitiveCreate ? text : text.toLowerCase();
       const needle = fold(trimmedSearchValue);
@@ -837,6 +863,7 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
     }, [
       creatable,
       caseSensitiveCreate,
+      canCreate,
       trimmedSearchValue,
       getAllOptions,
       selectedValues,
@@ -844,10 +871,12 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
 
     const handleCreate = () => {
       if (disabled || !canCreateFromSearch) return;
-      const newSelectedValues = [...selectedValues, trimmedSearchValue];
+      const newSelectedValues = single
+        ? [trimmedSearchValue]
+        : [...selectedValues, trimmedSearchValue];
       updateSelectedValues(newSelectedValues);
       setSearchValue("");
-      if (closeOnSelect) {
+      if (closeOnSelect || single) {
         setIsPopoverOpen(false);
       }
     };
@@ -1360,7 +1389,7 @@ export const MultiSelect = React.forwardRef<MultiSelectRef, MultiSelectProps>(
                     </CommandItem>
                   </CommandGroup>
                 )}
-                {!hideSelectAll && !searchValue && (
+                {!hideSelectAll && !single && !searchValue && (
                   <CommandGroup>
                     <CommandItem
                       key="all"

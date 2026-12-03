@@ -120,6 +120,15 @@ var cardTools = map[string]cardSpec{
 	"get_device_coverage":       {kind: cardKindDetail, route: "O/device-agent/devices", label: "Open devices"},
 	"list_managed_devices":      {kind: cardKindList, route: "O/device-agent/devices", label: "Open devices"},
 
+	// Device config profiles.
+	operationListDeviceProfiles:       {kind: cardKindList, route: "O/device-profiles", label: "Open profiles"},
+	operationGetDeviceProfile:         {kind: cardKindDetail, route: "O/device-profiles/{profile}", label: "Open profile"},
+	operationSaveDeviceProfile:        {kind: cardKindReceipt, route: "O/device-profiles/{profile}", label: "Open profile"},
+	operationDeleteDeviceProfile:      {kind: cardKindReceipt, route: "O/device-profiles", label: "Open profiles"},
+	operationGetDeviceProfileRules:    {kind: cardKindList, route: "O/device-profiles", label: "Open rules"},
+	operationSetDeviceProfileRules:    {kind: cardKindReceipt, route: "O/device-profiles", label: "Open rules"},
+	operationCheckDeviceProfilePerson: {kind: cardKindDetail, route: "O/device-profiles", label: "Open profiles"},
+
 	// Access.
 	"list_access_roles":               {kind: cardKindList, route: "O/access/roles", label: "Open roles"},
 	"get_member_mcp_access":           {kind: cardKindDetail, route: "O/access/members", label: "Open members"},
@@ -282,6 +291,7 @@ var cardRouteParams = map[string]cardRouteParam{
 	"policy":     {exact: []string{"policy_id"}, subject: []string{"id"}, nested: "policy"},
 	"gateway":    {exact: []string{"gateway_id"}, subject: []string{"id"}, nested: "gateway"},
 	"deployment": {exact: []string{"deployment_id"}, subject: nil, nested: ""},
+	"profile":    {exact: []string{"profile_id"}, subject: []string{"id"}, nested: "profile"},
 }
 
 // cardLinks builds dashboard links for cards.

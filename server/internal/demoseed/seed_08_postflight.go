@@ -35,6 +35,9 @@ func (s *seeder) postflight(ctx context.Context) error {
 	if err := s.postflightIdentity(ctx); err != nil {
 		return err
 	}
+	if err := s.postflightDeviceProfiles(ctx); err != nil {
+		return err
+	}
 	return s.postflightChannels(ctx)
 }
 

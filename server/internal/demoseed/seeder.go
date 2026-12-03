@@ -108,6 +108,7 @@ func (s *seeder) runPostgres(ctx context.Context) error {
 		{"agent owner sessions", s.seedAgentOwnerSessions},
 		{"signal conversations", s.seedSignalConversations},
 		{"channels", s.seedChannels},
+		{"device profiles", s.seedDeviceProfiles},
 		{"fixture servers", s.seedFixtureServers},
 		{"postflight", s.postflight},
 	}

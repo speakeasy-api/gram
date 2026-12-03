@@ -16,6 +16,7 @@ import { useEnvironmentCandidates } from "./useEnvironmentCandidates";
 import { useGatewayCandidates } from "./useGatewayCandidates";
 import { useMarketplaceCandidate } from "./useMarketplaceCandidate";
 import { useManagedDeviceCandidates } from "./useManagedDeviceCandidates";
+import { useDeviceProfileCandidates } from "./useDeviceProfileCandidates";
 import { useMcpServerCandidates } from "./useMcpServerCandidates";
 import { usePersonCandidates } from "./usePersonCandidates";
 import { usePlatformSetupCandidates } from "./usePlatformSetupCandidates";
@@ -233,6 +234,11 @@ export function useLauncherCandidates({
   const devices = useManagedDeviceCandidates({
     enabled: remoteCandidatesEnabled && canReadDevices,
   });
+  // Profiles is org-admin only, like its API's writes and
+  // Check a person.
+  const deviceProfiles = useDeviceProfileCandidates({
+    enabled: remoteCandidatesEnabled && isAdmin,
+  });
   // Org-scoped, so offered from both shells: at the org level picking a
   // project is the palette's main job, inside a project it is a switcher.
   const projects = useProjectCandidates({ enabled: remoteCandidatesEnabled });
@@ -281,6 +287,7 @@ export function useLauncherCandidates({
       ...(inProject && canReadApprovals ? shadowMCPServers : []),
       ...(!inProject && canReadPeople ? people : []),
       ...(canReadDevices ? devices : []),
+      ...(isAdmin ? deviceProfiles : []),
       ...projects,
     ];
   }, [
@@ -321,6 +328,7 @@ export function useLauncherCandidates({
     shadowMCPServers,
     people,
     devices,
+    deviceProfiles,
     projects,
   ]);
 }
