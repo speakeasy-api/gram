@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/deviceprofiles"
 	"github.com/speakeasy-api/gram/server/internal/feature"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -214,6 +215,9 @@ func TestGetPlugins_FlagErrorKeepsDevicesSettings(t *testing.T) {
 
 	seedDeviceProfiles(t, ctx, ti, mockidp.MockUserEmail)
 
-	_, err = ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
-	require.Error(t, err, "a failed poll keeps the settings devices already applied")
+	res, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
+	require.Nil(t, res, "no successful response that omits the settings")
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr, "a failed poll keeps the settings devices already applied")
+	require.Equal(t, oops.CodeUnexpected, oopsErr.Code, "the poll fails with a server error, never a 200 without managed_tool_config")
 }
