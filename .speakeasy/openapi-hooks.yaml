@@ -937,6 +937,8 @@ tags:
     description: Manages deployments of tools from upstream sources.
   - name: deviceIntegrations
     description: 'Manage organization-level device integrations: MDM inventory sources and compliance evidence sinks.'
+  - name: deviceProfiles
+    description: 'Manage device config profiles: what each harness gets on managed devices, and the ordered rules that assign profiles to audiences.'
   - name: domains
     description: Manage custom domains for gram.
   - name: environments
