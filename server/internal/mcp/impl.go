@@ -1736,21 +1736,16 @@ func (s *Service) authorizeHostedRequest(ctx context.Context, r *http.Request, t
 			}
 		}
 
-		if err := requirePrincipalCredentialProject(ctx, toolset.ProjectID); err != nil {
+		if err := requireCredentialProject(ctx, toolset.ProjectID, "toolset"); err != nil {
 			return ctx, false, err
 		}
-		if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.APIKeyID != "" {
-			if authCtx.ProjectID != nil && *authCtx.ProjectID != toolset.ProjectID {
-				return ctx, false, oops.E(oops.CodeForbidden, nil, "api key project does not match toolset project")
-			}
-			if authCtx.ProjectID == nil {
-				// Organization-wide keys gain execution context only after project
-				// access is authorized. Copy the context so sibling calls cannot
-				// inherit this request's project binding.
-				projectAuth := *authCtx
-				projectAuth.ProjectID = &toolset.ProjectID
-				ctx = contextvalues.SetAuthContext(ctx, &projectAuth)
-			}
+		if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil && authCtx.APIKeyID != "" && authCtx.ProjectID == nil {
+			// Organization-wide keys gain execution context only after project
+			// access is authorized. Copy the context so sibling calls cannot
+			// inherit this request's project binding.
+			projectAuth := *authCtx
+			projectAuth.ProjectID = &toolset.ProjectID
+			ctx = contextvalues.SetAuthContext(ctx, &projectAuth)
 		}
 	}
 	return ctx, authenticated, nil

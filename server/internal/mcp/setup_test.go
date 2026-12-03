@@ -826,7 +826,7 @@ func (ti *testInstance) createTestAPIKey(ctx context.Context, t *testing.T) stri
 		projectID = &id
 	}
 	key, err := keysService.CreateKey(ctx, &keys_gen.CreateKeyPayload{
-		Name:      "test-key",
+		Name:      "test-key-" + uuid.NewString()[:8],
 		Scopes:    []string{"consumer"},
 		ProjectID: projectID,
 	})

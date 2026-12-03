@@ -118,6 +118,145 @@ func TestServePublic_McpEndpoint_PrivateRemote_SameOrgCrossProjectAPIKeyRejected
 	}
 }
 
+// A project-bound Speakeasy API key must match a proxied MCP server's project
+// when no user-session issuer is configured; keys bound to the server's project
+// and organization-wide keys remain accepted.
+func TestServePublic_McpEndpoint_PrivateRemote_NoIssuer_APIKeyProjectBinding(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx.ProjectID)
+
+	projectBSlug := "project-b-" + uuid.NewString()[:8]
+	projectB, err := projectsrepo.New(ti.conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
+		Name:           projectBSlug,
+		Slug:           projectBSlug,
+		OrganizationID: authCtx.ActiveOrganizationID,
+	})
+	require.NoError(t, err)
+
+	upstreamHits := make(chan struct{}, 4)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamHits <- struct{}{}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"test","version":"1.0.0"}}}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	slug := "private-remote-no-issuer-" + uuid.NewString()
+	createRemoteMcpEndpoint(t, ctx, ti.conn, projectB.ID, upstream.URL, slug, "private", uuid.Nil)
+
+	keyProjectA := ti.createTestAPIKey(ctx, t)
+
+	projectBAuth := *authCtx
+	projectBAuth.ProjectID = &projectB.ID
+	projectBAuth.ProjectSlug = &projectB.Slug
+	keyProjectB := ti.createTestAPIKey(contextvalues.SetAuthContext(ctx, &projectBAuth), t)
+
+	orgWideAuth := *authCtx
+	orgWideAuth.ProjectID = nil
+	orgWideAuth.ProjectSlug = nil
+	keyOrgWide := ti.createTestAPIKey(contextvalues.SetAuthContext(ctx, &orgWideAuth), t)
+
+	mux := attachedMCPMux(ti)
+
+	w := serveAttached(t, t.Context(), mux, http.MethodPost, "/mcp/"+slug, keyProjectA, makeInitializeBody(), nil)
+	require.Equal(t, http.StatusForbidden, w.Code, "body=%s", w.Body.String())
+	select {
+	case <-upstreamHits:
+		t.Fatal("API key bound to another project must not reach the upstream")
+	default:
+	}
+
+	w = serveAttached(t, t.Context(), mux, http.MethodPost, "/mcp/"+slug, keyProjectB, makeInitializeBody(), nil)
+	require.Equal(t, http.StatusOK, w.Code, "body=%s", w.Body.String())
+	select {
+	case <-upstreamHits:
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected upstream request for matching project key")
+	}
+
+	w = serveAttached(t, t.Context(), mux, http.MethodPost, "/mcp/"+slug, keyOrgWide, makeInitializeBody(), nil)
+	require.Equal(t, http.StatusOK, w.Code, "body=%s", w.Body.String())
+	select {
+	case <-upstreamHits:
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected upstream request for organization-wide key")
+	}
+}
+
+// A project-bound Speakeasy API key presented to a public proxied MCP server
+// without a user-session issuer must match the server's project; anonymous,
+// matching project, and organization-wide requests remain accepted.
+func TestServePublic_McpEndpoint_PublicRemote_NoIssuer_APIKeyProjectBinding(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx.ProjectID)
+
+	projectBSlug := "project-b-" + uuid.NewString()[:8]
+	projectB, err := projectsrepo.New(ti.conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
+		Name:           projectBSlug,
+		Slug:           projectBSlug,
+		OrganizationID: authCtx.ActiveOrganizationID,
+	})
+	require.NoError(t, err)
+
+	upstreamHits := make(chan struct{}, 4)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamHits <- struct{}{}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"test","version":"1.0.0"}}}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	slug := "public-remote-no-issuer-" + uuid.NewString()
+	createRemoteMcpEndpoint(t, ctx, ti.conn, projectB.ID, upstream.URL, slug, "public", uuid.Nil)
+
+	keyProjectA := ti.createTestAPIKey(ctx, t)
+
+	projectBAuth := *authCtx
+	projectBAuth.ProjectID = &projectB.ID
+	projectBAuth.ProjectSlug = &projectB.Slug
+	keyProjectB := ti.createTestAPIKey(contextvalues.SetAuthContext(ctx, &projectBAuth), t)
+
+	orgWideAuth := *authCtx
+	orgWideAuth.ProjectID = nil
+	orgWideAuth.ProjectSlug = nil
+	keyOrgWide := ti.createTestAPIKey(contextvalues.SetAuthContext(ctx, &orgWideAuth), t)
+
+	mux := attachedMCPMux(ti)
+
+	w := serveAttached(t, t.Context(), mux, http.MethodPost, "/mcp/"+slug, keyProjectA, makeInitializeBody(), nil)
+	require.Equal(t, http.StatusForbidden, w.Code, "body=%s", w.Body.String())
+	select {
+	case <-upstreamHits:
+		t.Fatal("API key bound to another project must not reach the upstream")
+	default:
+	}
+
+	for _, tc := range []struct {
+		name   string
+		bearer string
+	}{
+		{name: "anonymous", bearer: ""},
+		{name: "matching project key", bearer: keyProjectB},
+		{name: "organization-wide key", bearer: keyOrgWide},
+	} {
+		w = serveAttached(t, t.Context(), mux, http.MethodPost, "/mcp/"+slug, tc.bearer, makeInitializeBody(), nil)
+		require.Equal(t, http.StatusOK, w.Code, "%s: body=%s", tc.name, w.Body.String())
+		select {
+		case <-upstreamHits:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("expected upstream request for %s", tc.name)
+		}
+	}
+}
+
 func TestServePublic_McpEndpoint_PublicRemote_DeleteForwardsSessionTermination(t *testing.T) {
 	t.Parallel()
 

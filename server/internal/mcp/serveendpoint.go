@@ -1091,8 +1091,8 @@ func (s *Service) prepareProxyBackendContext(
 		// active org owns the project that owns the server, and an
 		// mcp:connect grant. RBAC enforcement only applies to RBAC-gated
 		// callers — API keys bypass RBAC by design (they have their own
-		// scoping), so the org-membership check is the meaningful gate
-		// for API-key callers.
+		// scoping), so the org-membership and key-project checks are the
+		// meaningful gate for API-key callers.
 		if !issuerGated {
 			ctx, err = s.RequirePrivateIdentityAuth(ctx, w, r, false, mcpServer.ID, "")
 			if err != nil {
@@ -1103,7 +1103,7 @@ func (s *Service) prepareProxyBackendContext(
 			if !ok || authCtx == nil || projectWithOrganization.ID != authCtx.ActiveOrganizationID {
 				return denied(oops.C(oops.CodeUnauthorized))
 			}
-			if err := requirePrincipalCredentialProject(ctx, projectWithOrganization.ProjectID); err != nil {
+			if err := requireCredentialProject(ctx, projectWithOrganization.ProjectID, "MCP server"); err != nil {
 				return denied(err)
 			}
 			ctx = setProxyBackendProjectContext(ctx, authCtx, projectWithOrganization.ProjectID, projectWithOrganization.ProjectSlug)
@@ -1119,6 +1119,9 @@ func (s *Service) prepareProxyBackendContext(
 				return denied(fmt.Errorf("public identity auth: %w", err))
 			}
 			if err := s.refuseForeignCaller(ctx, organizationID); err != nil {
+				return denied(err)
+			}
+			if err := requireCredentialProject(ctx, projectWithOrganization.ProjectID, "MCP server"); err != nil {
 				return denied(err)
 			}
 			authCtx, ok := contextvalues.GetAuthContext(ctx)
@@ -1220,15 +1223,16 @@ func (s *Service) prepareProxyBackendAccess(ctx context.Context, logger *slog.Lo
 }
 
 func setProxyBackendProjectContext(ctx context.Context, authCtx *contextvalues.AuthContext, projectID uuid.UUID, projectSlug string) context.Context {
-	if authCtx.ProjectID == nil {
+	projectAuth := *authCtx
+	if projectAuth.ProjectID == nil {
 		id := projectID
-		authCtx.ProjectID = &id
+		projectAuth.ProjectID = &id
 	}
-	if authCtx.ProjectSlug == nil || *authCtx.ProjectSlug == "" {
+	if projectAuth.ProjectSlug == nil || *projectAuth.ProjectSlug == "" {
 		slug := projectSlug
-		authCtx.ProjectSlug = &slug
+		projectAuth.ProjectSlug = &slug
 	}
-	return contextvalues.SetAuthContext(ctx, authCtx)
+	return contextvalues.SetAuthContext(ctx, &projectAuth)
 }
 
 // BuildResolvedMcpEndpointForMetaServer materialises a ResolvedMcpEndpoint
