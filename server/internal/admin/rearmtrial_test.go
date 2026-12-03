@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
@@ -177,7 +178,7 @@ func (p *rearmProvisioner) refreshAPIKeyLimit(ctx context.Context, orgID string,
 			OrganizationID: orgID,
 			KeyType:        string(keyType),
 			MonthlyCredits: int64(conv.PtrValOr(limit, 0)),
-			KeyHash:        "hash-" + orgID + "-" + string(keyType),
+			KeyHash:        pgtype.Text{String: "hash-" + orgID + "-" + string(keyType), Valid: true},
 		}); err != nil {
 			return 0, fmt.Errorf("reinstate %s key: %w", keyType, err)
 		}

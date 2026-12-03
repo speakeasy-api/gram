@@ -130,7 +130,7 @@ func (c *CollectOpenRouterDailySpend) DoWithResult(ctx context.Context, args Col
 
 		// Network access intentionally finishes before the transaction begins.
 		// A slow management API must not hold a database connection or locks.
-		result, err := c.spendClient.GetDailySpend(ctx, target.KeyHash, targetStart, endDay)
+		result, err := c.spendClient.GetDailySpend(ctx, target.KeyHash.String, targetStart, endDay)
 		if err != nil {
 			wrapped := fmt.Errorf("collect spend for organization %s key type %s: %w", target.OrganizationID, canonicalKeyType, err)
 			failures = append(failures, wrapped)

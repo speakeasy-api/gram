@@ -3,6 +3,7 @@ package openrouter
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgtype"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -486,7 +487,7 @@ func TestRemoveAPIKeyDisableCauseRotationConflictRetryConverges(t *testing.T) {
 	require.NoError(t, err)
 	upstream.interceptPatch(func() {
 		upstream.interceptPatch(nil)
-		rotateErr := testrepo.New(provisioner.db).SetOpenRouterAPIKeyHashFixture(ctx, testrepo.SetOpenRouterAPIKeyHashFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), KeyHash: "hash-2"})
+		rotateErr := testrepo.New(provisioner.db).SetOpenRouterAPIKeyHashFixture(ctx, testrepo.SetOpenRouterAPIKeyHashFixtureParams{OrganizationID: orgID, KeyType: string(KeyTypeChat), KeyHash: pgtype.Text{String: "hash-2", Valid: true}})
 		require.NoError(t, rotateErr)
 	})
 

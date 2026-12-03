@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/trace"
 
@@ -577,19 +578,16 @@ func inferenceIdentity(keyType KeyType) federation.Identity {
 
 // federatedInferenceToken returns a short-lived access token for the
 // identity matching keyType. It never mints or decrypts an organization key.
-// The lockdown still binds: an organization whose existing key row carries a
-// disable cause is refused with ErrPlatformKeyDisabled, exactly as its own key
-// would be.
+// The organization's row still holds its policy: an organization without one
+// gets a policy-only row on first use, and one whose row carries a disable
+// cause is refused with ErrPlatformKeyDisabled, exactly as its own key would
+// be.
 func (o *OpenRouter) federatedInferenceToken(ctx context.Context, orgID string, keyType KeyType) (string, error) {
-	key, err := o.repo.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{
-		OrganizationID: orgID,
-		KeyType:        string(keyType),
-	})
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-	case err != nil:
-		return "", oops.E(oops.CodeUnexpected, err, "error reading open router key data").LogError(ctx, o.logger)
-	case EffectiveDisabled(key.Disabled, key.DisableCauses):
+	key, err := o.ensurePolicyRow(ctx, orgID, keyType)
+	if err != nil {
+		return "", o.errPolicyRow(ctx, err)
+	}
+	if EffectiveDisabled(key.Disabled, key.DisableCauses) {
 		return "", fmt.Errorf("resolve %s key: %w", keyType, ErrPlatformKeyDisabled)
 	}
 
@@ -651,6 +649,11 @@ func (o *OpenRouter) ProvisionAPIKey(ctx context.Context, orgID string, keyType 
 		if EffectiveDisabled(key.Disabled, key.DisableCauses) {
 			return "", fmt.Errorf("resolve %s key: %w", keyType, ErrPlatformKeyDisabled)
 		}
+		if policyOnly(key) {
+			// The organization uses this key type only through federated
+			// access tokens, which this process is not configured for.
+			return "", fmt.Errorf("resolve %s key: %w", keyType, ErrFederationRequired)
+		}
 		openrouterKey, err = o.keyMaterial(ctx, nil, key)
 		if err != nil {
 			return "", aiproviderkeys.Error(err, "error reading open router key data").LogError(ctx, o.logger)
@@ -693,6 +696,10 @@ func (o *OpenRouter) LookupAPIKey(ctx context.Context, orgID string, keyType Key
 
 	if EffectiveDisabled(key.Disabled, key.DisableCauses) {
 		return "", false, fmt.Errorf("resolve %s key: %w", keyType, ErrPlatformKeyDisabled)
+	}
+	if policyOnly(key) {
+		// The row holds policy for federated use only: there is no key.
+		return "", false, nil
 	}
 	plaintext, err := o.keyMaterial(ctx, nil, key)
 	if err != nil {
@@ -759,6 +766,9 @@ func (o *OpenRouter) createAndStoreAPIKey(ctx context.Context, orgID string, key
 		// mint a replacement upstream key.
 		if EffectiveDisabled(key.Disabled, key.DisableCauses) {
 			return "", fmt.Errorf("resolve %s key: %w", keyType, ErrPlatformKeyDisabled)
+		}
+		if policyOnly(key) {
+			return "", fmt.Errorf("resolve %s key: %w", keyType, ErrFederationRequired)
 		}
 		plaintext, keyErr := o.keyMaterial(ctx, dbtx, key)
 		if keyErr != nil {
@@ -921,16 +931,31 @@ func (o *OpenRouter) refreshAPIKeyLimit(ctx context.Context, db DBTX, orgID stri
 		keyLimit = o.defaultLimitForOrg(ctx, db, org)
 	}
 
+	if policyOnly(key) {
+		// No upstream key carries this limit: the row is the limit, and
+		// limit enforcement reads it from here.
+		_, err = keyRepo.UpdateOpenRouterKey(ctx, repo.UpdateOpenRouterKeyParams{
+			OrganizationID: orgID,
+			KeyType:        string(keyType),
+			MonthlyCredits: int64(keyLimit),
+			KeyHash:        key.KeyHash,
+		})
+		if err != nil {
+			return 0, oops.E(oops.CodeUnexpected, err, "failed to update openrouter key").LogError(ctx, o.logger)
+		}
+		return keyLimit, nil
+	}
+
 	creditLimit := float64(keyLimit)
 	patch := updateKeyRequest{Limit: &creditLimit, LimitReset: "monthly", Disabled: nil}
 
 	patchCtx, cancel := context.WithTimeout(ctx, upstreamKeyPatchTimeout)
 	defer cancel()
-	keyResponse, err := o.patchOpenRouterAPIKey(patchCtx, key.KeyHash, patch)
+	keyResponse, err := o.patchOpenRouterAPIKey(patchCtx, key.KeyHash.String, patch)
 	if err != nil {
 		return 0, err
 	}
-	if keyResponse.Data.Hash != key.KeyHash {
+	if keyResponse.Data.Hash != key.KeyHash.String {
 		err := errors.New("refresh openrouter key limit: upstream key identity changed")
 		// This means the upstream key addressed by our immutable hash no longer
 		// resolves to the same identity. Every caller must fail closed, and the
@@ -948,7 +973,7 @@ func (o *OpenRouter) refreshAPIKeyLimit(ctx context.Context, db DBTX, orgID stri
 		OrganizationID: orgID,
 		KeyType:        string(keyType),
 		MonthlyCredits: int64(keyLimit),
-		KeyHash:        keyResponse.Data.Hash,
+		KeyHash:        pgtype.Text{String: keyResponse.Data.Hash, Valid: true},
 	})
 	if err != nil {
 		return 0, oops.E(oops.CodeUnexpected, err, "failed to update openrouter key").LogError(ctx, o.logger)
@@ -1013,14 +1038,18 @@ func (o *OpenRouter) AddAPIKeyDisableCause(ctx context.Context, orgID string, ke
 			return nil
 		}
 
-		patchCtx, cancel := context.WithTimeout(ctx, upstreamKeyPatchTimeout)
-		response, patchErr := o.patchOpenRouterAPIKey(patchCtx, key.KeyHash, updateKeyRequest{Limit: nil, LimitReset: "", Disabled: new(true)})
-		cancel()
-		if patchErr != nil {
-			return fmt.Errorf("disable upstream OpenRouter API key: %w", patchErr)
-		}
-		if response.Data.Hash != key.KeyHash {
-			return errors.New("OpenRouter key identity mismatch after disable")
+		// A policy-only row has no upstream key: recording the cause is what
+		// stops its inference.
+		if !policyOnly(key) {
+			patchCtx, cancel := context.WithTimeout(ctx, upstreamKeyPatchTimeout)
+			response, patchErr := o.patchOpenRouterAPIKey(patchCtx, key.KeyHash.String, updateKeyRequest{Limit: nil, LimitReset: "", Disabled: new(true)})
+			cancel()
+			if patchErr != nil {
+				return fmt.Errorf("disable upstream OpenRouter API key: %w", patchErr)
+			}
+			if response.Data.Hash != key.KeyHash.String {
+				return errors.New("OpenRouter key identity mismatch after disable")
+			}
 		}
 
 		latest, err := keyRepo.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(keyType)})
@@ -1167,7 +1196,7 @@ func (o *OpenRouter) removeAPIKeyDisableCauseWithDB(ctx context.Context, db DBTX
 		limitChanged = int64(keyLimit) != key.MonthlyCredits
 	}
 
-	if reconcileUpstream && accessChanged {
+	if reconcileUpstream && accessChanged && !policyOnly(key) {
 		patch := updateKeyRequest{Disabled: new(false), Limit: nil, LimitReset: ""}
 		if limitChanged {
 			creditLimit := float64(keyLimit)
@@ -1175,12 +1204,12 @@ func (o *OpenRouter) removeAPIKeyDisableCauseWithDB(ctx context.Context, db DBTX
 			patch.LimitReset = "monthly"
 		}
 		patchCtx, cancel := context.WithTimeout(ctx, upstreamKeyPatchTimeout)
-		response, patchErr := o.patchOpenRouterAPIKey(patchCtx, key.KeyHash, patch)
+		response, patchErr := o.patchOpenRouterAPIKey(patchCtx, key.KeyHash.String, patch)
 		cancel()
 		if patchErr != nil {
 			return 0, unchangedDisableCauseChange(), fmt.Errorf("enable upstream OpenRouter API key: %w", patchErr)
 		}
-		if response.Data.Hash != key.KeyHash {
+		if response.Data.Hash != key.KeyHash.String {
 			return 0, unchangedDisableCauseChange(), errors.New("remove OpenRouter API key disable cause: upstream key identity changed")
 		}
 	}
@@ -1249,6 +1278,10 @@ func (o *OpenRouter) reconcileAPIKeyPolicyWithDB(ctx context.Context, db DBTX, o
 		return fmt.Errorf("read OpenRouter API key for disabled-state reconciliation: %w", err)
 	case key.DisableCauses == nil:
 		return fmt.Errorf("reconcile OpenRouter API key disabled state: %w", ErrAPIKeyDisableCausesUnclassified)
+	case policyOnly(key):
+		// No upstream key mirrors a policy-only row: the committed row is
+		// already the enforced state.
+		return nil
 	}
 
 	disabled := EffectiveDisabled(key.Disabled, key.DisableCauses)
@@ -1260,12 +1293,12 @@ func (o *OpenRouter) reconcileAPIKeyPolicyWithDB(ctx context.Context, db DBTX, o
 	}
 
 	patchCtx, cancel := context.WithTimeout(ctx, upstreamKeyPatchTimeout)
-	response, patchErr := o.patchOpenRouterAPIKey(patchCtx, key.KeyHash, patch)
+	response, patchErr := o.patchOpenRouterAPIKey(patchCtx, key.KeyHash.String, patch)
 	cancel()
 	if patchErr != nil {
 		return fmt.Errorf("reconcile upstream OpenRouter API key disabled state: %w", patchErr)
 	}
-	if response.Data.Hash != key.KeyHash {
+	if response.Data.Hash != key.KeyHash.String {
 		return fmt.Errorf("reconcile OpenRouter API key disabled state: upstream key identity changed: %w", ErrAPIKeyIdentityMismatch)
 	}
 
@@ -1344,6 +1377,16 @@ func (o *OpenRouter) GetCreditsUsed(ctx context.Context, orgID string, keyType K
 		return 0, 0, fmt.Errorf("read openrouter key for usage: %w", keyErr)
 	}
 
+	// A policy-only row has no upstream key to report usage: the usage
+	// ledger is its only record.
+	if policyOnly(key) {
+		used, err := o.meteredMonthUsage(ctx, orgID, keyType, time.Now())
+		if err != nil {
+			return 0, limit, err
+		}
+		return used, limit, nil
+	}
+
 	// OpenRouter rejects a disabled key's own credentials with 401, so its
 	// usage is read by hash through the management API instead. A process
 	// admitted for management reads uses that path for every key, which
@@ -1353,7 +1396,7 @@ func (o *OpenRouter) GetCreditsUsed(ctx context.Context, orgID string, keyType K
 		if err != nil {
 			return 0, limit, fmt.Errorf("read key usage by hash: %w", err)
 		}
-		used, _, err := o.fetchKeyUsage(ctx, o.managementURL+"/v1/keys/"+url.PathEscape(key.KeyHash), bearer)
+		used, _, err := o.fetchKeyUsage(ctx, o.managementURL+"/v1/keys/"+url.PathEscape(key.KeyHash.String), bearer)
 		if err != nil {
 			return 0, limit, fmt.Errorf("read key usage by hash: %w", err)
 		}

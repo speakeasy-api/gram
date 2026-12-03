@@ -195,6 +195,20 @@ func (s *Service) GetKeyUsage(ctx context.Context, payload *gen.GetKeyUsagePaylo
 		return nil, oops.E(oops.CodeInvalid, nil, "key is disabled; usage is not polled")
 	}
 
+	if !row.KeyHash.Valid {
+		// A policy-only row has no upstream key and so no upstream limit;
+		// its usage is what the usage ledger metered.
+		used, _, err := s.provisioner.GetCreditsUsed(ctx, payload.OrganizationID, openrouter.KeyType(payload.KeyType))
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "read metered openrouter usage").LogError(ctx, logger)
+		}
+		return &gen.GetKeyUsageResult{
+			CreditsUsed:    used,
+			MonthlyCredits: row.MonthlyCredits,
+			UpstreamLimit:  nil,
+		}, nil
+	}
+
 	apiKey, err := s.keyMaterial(ctx, row)
 	if err != nil {
 		return nil, aiproviderkeys.Error(err, "resolve openrouter key material").LogError(ctx, logger)

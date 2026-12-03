@@ -104,7 +104,7 @@ func TestProvisionAPIKey_ConcurrentFirstProvision(t *testing.T) {
 	decrypted, err := enc.Decrypt(row.KeyEncrypted.String)
 	require.NoError(t, err)
 	require.Equal(t, "sk-or-race-1", decrypted)
-	require.Equal(t, "hash-1", row.KeyHash)
+	require.Equal(t, "hash-1", row.KeyHash.String)
 }
 
 // TestProvisionAPIKey_WaitsForBillingLock pins the mint/billing race fix: a

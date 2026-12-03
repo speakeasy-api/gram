@@ -116,6 +116,8 @@ JOIN openrouter_api_keys k ON k.organization_id = om.id
 WHERE om.disabled_at IS NULL
   AND CASE WHEN k.disable_causes IS NULL THEN k.disabled ELSE cardinality(k.disable_causes) > 0 END = FALSE
   AND k.deleted = FALSE
+  -- A policy-only row has no key of its own to poll.
+  AND k.key_hash IS NOT NULL
   AND om.gram_account_type = ANY(@account_types::text[])
 ORDER BY om.slug;
 
@@ -123,7 +125,8 @@ ORDER BY om.slug;
 -- Every live platform-managed key is a billing input, including disabled keys:
 -- disabling a key stops future usage but does not erase spend already reported
 -- by OpenRouter. The key hash identifies the management-API analytics filter;
--- plaintext key material never crosses this activity boundary.
+-- plaintext key material never crosses this activity boundary. Policy-only
+-- rows have no upstream key, so OpenRouter has no spend to report for them.
 SELECT
     organization_id,
     key_type,
@@ -131,6 +134,7 @@ SELECT
     created_at
 FROM openrouter_api_keys
 WHERE deleted = FALSE
+  AND key_hash IS NOT NULL
 ORDER BY organization_id, key_type;
 
 -- name: UpsertOpenRouterDailySpend :exec

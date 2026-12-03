@@ -71,8 +71,13 @@ func TestProvisionAPIKey_FederatedIdentityMintsNoKey(t *testing.T) {
 
 	require.Zero(t, upstream.requestCount(), "a federated identity must not create an upstream key")
 	for _, keyType := range AllKeyTypes {
-		_, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(keyType)})
-		require.Error(t, err, "a federated identity must not store a key row")
+		row, err := queries.GetOpenRouterAPIKey(ctx, repo.GetOpenRouterAPIKeyParams{OrganizationID: orgID, KeyType: string(keyType)})
+		require.NoError(t, err, "a federated identity stores the organization's policy")
+		require.False(t, row.KeyHash.Valid, "a policy-only row names no upstream key")
+		require.False(t, row.KeyEncrypted.Valid, "a policy-only row holds no key material")
+		require.False(t, row.KeyOrgEncrypted.Valid, "a policy-only row holds no key material")
+		require.Equal(t, int64(5), row.MonthlyCredits, "the row starts with the organization's default limit")
+		require.Equal(t, []string{}, row.DisableCauses)
 	}
 }
 
