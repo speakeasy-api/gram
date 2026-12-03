@@ -2,72 +2,126 @@ import {
   CodeChallengeMethod,
   KeyScope,
 } from "@gram/client/models/components/authorizerequestbody.js";
+import type { OrganizationEntry } from "@gram/client/models/components/organizationentry.js";
+import type { ProjectEntry } from "@gram/client/models/components/projectentry.js";
 import { useCliAuthAuthorizeMutation } from "@gram/client/react-query/cliAuthAuthorize";
-import { useCreateAPIKeyMutation } from "@gram/client/react-query/createAPIKey";
 import { useSwitchScopesMutation } from "@gram/client/react-query/switchScopes";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CenteredPage } from "@/components/page-templates";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
 import { useSessionData } from "@/contexts/Auth";
 import { recordOrganizationSwitch } from "@/lib/organization-host";
 
 interface CliCallbackProps {
-  keyScope?: "producer" | "hooks";
   localCallbackUrl: string;
+  keyScope?: string | null;
   projectSlug?: string | null;
   organizationId?: string | null;
-  /**
-   * PKCE parameters. Their presence — a `codeChallenge` — is what selects the
-   * PKCE one-time-code enrollment flow over the default producer-key flow. The
-   * request opts into PKCE by supplying these, so no client has to identify
-   * itself (or spoof another client) to use it.
-   */
   codeChallenge?: string | null;
   codeChallengeMethod?: string | null;
-  /**
-   * The key a PKCE code redeems for. "producer" is the Speakeasy CLI's
-   * org-wide key; otherwise the code mints the device agent's per-user key.
-   */
-  pkceKeyScope?: "producer" | null;
-  /**
-   * How the credentials travel to the local callback. "post" submits them as
-   * an auto-submitted form body (Apple-style form_post) so the API key never
-   * appears in a URL; "get" is the legacy query-string redirect.
-   */
-  callbackMethod: "get" | "post";
 }
 
+type ValidatedKeyScope = "agent_user" | "producer" | "hooks";
+
+type ValidatedLink =
+  | {
+      ok: true;
+      callbackUrl: string;
+      destinationHost: string;
+      codeChallenge: string;
+      keyScope: ValidatedKeyScope;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+const PREFERRED_PROJECT_KEY = "preferredProject";
+const S256_CHALLENGE_PATTERN = /^[A-Za-z0-9\-_]{43}$/;
+
+const errEmbeddedFrame =
+  "Sign-in confirmation cannot be opened inside another page. Start sign-in directly from your terminal.";
+const errInvalidCallback =
+  "Callback URL must use HTTP or HTTPS on localhost, 127.0.0.1, or ::1 without credentials or fragments.";
+const errMissingPkce =
+  "This sign-in link is missing required security parameters. Update your Speakeasy CLI to 0.19.4 or later and start sign-in again.";
+const errMissingPkceHooks =
+  "This hooks sign-in link is missing required security parameters. Update your Speakeasy hooks plugin to the latest version and start sign-in again.";
+const errUnsupportedScope =
+  "This sign-in link requested an unsupported access level. Update your Speakeasy client and start sign-in again.";
+const errWrongOrganization =
+  "This sign-in link belongs to an organization your account is not a member of. Sign in with an account in that organization and try again.";
+const errSwitchFailed =
+  "Could not switch to the requested organization. Switch to it in the dashboard and try again.";
+const errProjectUnavailable =
+  "The approved project is unavailable after switching organizations. Reload the page and confirm again.";
+
+const scopeCopy: Record<
+  ValidatedKeyScope,
+  {
+    eyebrow: string;
+    title: string;
+    label: string;
+    description: string;
+  }
+> = {
+  producer: {
+    eyebrow: "CLI sign-in",
+    title: "Approve CLI sign-in",
+    label: "Organization-wide CLI access",
+    description:
+      "Manage resources across this organization from the Speakeasy CLI. Requires organization admin access.",
+  },
+  agent_user: {
+    eyebrow: "Device sign-in",
+    title: "Approve device sign-in",
+    label: "Per-user device access",
+    description:
+      "Connect a local Speakeasy client using your personal account.",
+  },
+  hooks: {
+    eyebrow: "Hooks sign-in",
+    title: "Approve hooks sign-in",
+    label: "Organization-wide hooks access",
+    description:
+      "Report coding-agent hook telemetry and evaluate policies across this organization for your account.",
+  },
+};
+
 /**
- * CliCallback is an authentication handler for local clients such as the CLI
- * and coding-agent hooks. By default it generates an API key in the requested
- * scope and returns it to the localhost callback URL as query parameters.
- *
- * When the request supplies a PKCE `code_challenge`, it instead runs the PKCE
- * enrollment flow: it exchanges the challenge for a short-lived one-time code
- * via `cliAuth.authorize` and transmits only that code back to the local
- * callback (the raw key is minted server-side at redeem, never in a URL). The
- * flow is selected by the presence of PKCE parameters, not by client identity.
+ * CliCallback presents an explicit confirmation screen before completing
+ * PKCE-based sign-in for local clients such as the Speakeasy CLI and device
+ * agent. Nothing is switched, authorized, or redirected until the user clicks
+ * Approve sign-in.
  */
 export default function CliCallback(props: CliCallbackProps): JSX.Element {
   const {
-    keyScope = "producer",
     localCallbackUrl,
+    keyScope,
     projectSlug,
     organizationId,
     codeChallenge,
     codeChallengeMethod,
-    pkceKeyScope,
-    callbackMethod,
   } = props;
   const { session, status } = useSessionData();
-  const [error, setError] = useState<string | null>(null);
-  const { mutateAsync: createKey } = useCreateAPIKeyMutation();
   const { mutateAsync: authorizeCode } = useCliAuthAuthorizeMutation();
   const { mutateAsync: switchScopes } = useSwitchScopesMutation();
-  const hasCreatedKey = useRef(false);
-  const hasSwitchedOrganization = useRef(false);
-  const validCallback = isCallbackLocal(localCallbackUrl);
-  const isPkceFlow = Boolean(codeChallenge);
+  const [canceled, setCanceled] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+
+  const framed = isEmbeddedInFrame();
+  const validatedLink = validateSignInLink({
+    localCallbackUrl,
+    keyScope,
+    codeChallenge,
+    codeChallengeMethod,
+  });
 
   useEffect(() => {
+    if (framed || !validatedLink.ok) return;
     if (status === "pending") return;
 
     const redirectUrl = encodeURIComponent(window.location.href);
@@ -80,304 +134,396 @@ export default function CliCallback(props: CliCallbackProps): JSX.Element {
       window.location.href = `/sign-up?redirect=${redirectUrl}`;
       return;
     }
-  }, [session, status]);
+  }, [framed, validatedLink.ok, session, status]);
 
-  useEffect(() => {
-    if (!session) return;
-    if (!session.activeOrganizationId) return;
-    if (hasCreatedKey.current) return;
-    if (error) return;
+  if (framed) {
+    return <FailedScreen error={errEmbeddedFrame} />;
+  }
 
-    if (!validCallback) {
-      setError(errInvalidCallback);
-      return;
-    }
+  if (!validatedLink.ok) {
+    return <FailedScreen error={validatedLink.error} />;
+  }
 
-    // The requesting plugin was generated for a specific organization; a key
-    // minted in whichever org this browser session happens to have active
-    // would silently route that machine's telemetry and policy checks to the
-    // wrong org. A member of the requested org is switched to it once; the
-    // refetched session then re-runs this effect and continues the flow.
-    if (organizationId && session.activeOrganizationId !== organizationId) {
-      // Renders while the switch is in flight still carry the old session.
-      if (hasSwitchedOrganization.current) return;
-      if (!session.organizations.some((org) => org.id === organizationId)) {
-        setError(errWrongOrganization);
-        return;
+  if (
+    status === "pending" ||
+    !session?.session ||
+    !session.activeOrganizationId
+  ) {
+    return <LoadingScreen />;
+  }
+
+  if (canceled) {
+    return <CanceledScreen />;
+  }
+
+  const targetOrg = resolveTargetOrganization(session, organizationId);
+  if (!targetOrg) {
+    return <FailedScreen error={errWrongOrganization} />;
+  }
+
+  const needsOrgSwitch = targetOrg.id !== session.activeOrganizationId;
+  const currentOrgName =
+    session.organization.name ||
+    session.organization.slug ||
+    "your current organization";
+  const targetOrgName =
+    targetOrg.name || targetOrg.slug || "Current organization";
+  const resolvedProject = selectCallbackProject(
+    targetOrg.projects ?? [],
+    projectSlug,
+  );
+  const copy = scopeCopy[validatedLink.keyScope];
+
+  async function handleApprove(): Promise<void> {
+    if (!session || !validatedLink.ok || !targetOrg) return;
+    if (submittingRef.current) return;
+
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    setSubmitError(null);
+
+    try {
+      let activeSessionToken = session.session;
+      let activeProjects = targetOrg.projects ?? [];
+
+      if (needsOrgSwitch) {
+        await switchScopes({
+          request: {
+            organizationId: targetOrg.id,
+            gramSession: session.session,
+          },
+        });
+        recordOrganizationSwitch(targetOrg.id);
+        const refetched = await session.refetch();
+        if (refetched.activeOrganizationId !== targetOrg.id) {
+          throw new Error(errSwitchFailed);
+        }
+        activeSessionToken = refetched.session || session.session;
+        activeProjects = refetched.organization?.projects ?? [];
+
+        if (resolvedProject) {
+          if (!activeProjects.some((p) => p.slug === resolvedProject.slug)) {
+            throw new Error(errProjectUnavailable);
+          }
+        } else if (activeProjects.length > 0) {
+          throw new Error(errProjectUnavailable);
+        }
       }
 
-      hasSwitchedOrganization.current = true;
-      switchScopes({
-        request: { organizationId, gramSession: session.session },
-      })
-        .then(() => {
-          recordOrganizationSwitch(organizationId);
-          return session.refetch();
-        })
-        .then((refetched) => {
-          if (refetched.activeOrganizationId !== organizationId) {
-            setError(errSwitchFailed);
-          }
-        })
-        .catch((err) => {
-          setError(err instanceof Error ? err.message : errSwitchFailed);
-        });
-      return;
-    }
-
-    hasCreatedKey.current = true;
-
-    const selectedProjectSlug = selectCallbackProjectSlug(
-      session.organization.projects,
-      projectSlug,
-    );
-
-    if (isPkceFlow) {
-      authorizePkceCode(
-        authorizeCode,
-        session.session,
-        codeChallenge,
-        codeChallengeMethod,
-        pkceKeyScope,
-        selectedProjectSlug,
-      )
-        .then((code) => transmitCode(localCallbackUrl, code))
-        .catch((err) => {
-          setError(
-            err instanceof Error ? err.message : "Failed to authorize device",
-          );
-        });
-      return;
-    }
-
-    createScopedKey(createKey, session.session, keyScope)
-      .then((key) => {
-        const fields: Record<string, string> = { api_key: key };
-        if (selectedProjectSlug) {
-          fields.project = selectedProjectSlug;
-        }
-        if (session.user.email) {
-          fields.email = session.user.email;
-        }
-        // The receiving client binds its credential cache to this org so a
-        // cache minted here is never reused by a plugin generated for a
-        // different org.
-        if (session.activeOrganizationId) {
-          fields.organization_id = session.activeOrganizationId;
-        }
-        transmitKey(localCallbackUrl, callbackMethod, fields);
-      })
-      .catch((err) => {
-        setError(
-          err instanceof Error ? err.message : "Failed to create API key",
-        );
+      const requestedKeyScope =
+        validatedLink.keyScope === "producer"
+          ? KeyScope.Producer
+          : validatedLink.keyScope === "hooks"
+            ? KeyScope.Hooks
+            : undefined;
+      const result = await authorizeCode({
+        request: {
+          gramSession: activeSessionToken,
+          authorizeRequestBody: {
+            codeChallenge: validatedLink.codeChallenge,
+            codeChallengeMethod: CodeChallengeMethod.S256,
+            callbackUrl: validatedLink.callbackUrl,
+            organizationId: targetOrg.id,
+            keyScope: requestedKeyScope,
+            projectSlug: resolvedProject?.slug ?? undefined,
+          },
+        },
       });
-  }, [
-    createKey,
-    authorizeCode,
-    switchScopes,
-    keyScope,
-    localCallbackUrl,
-    callbackMethod,
-    projectSlug,
-    organizationId,
-    session,
-    error,
-    validCallback,
-    isPkceFlow,
-    codeChallenge,
-    codeChallengeMethod,
-    pkceKeyScope,
-  ]);
 
-  if (error) {
-    return <FailedScreen error={error} />;
+      const redirectTarget = parseLoopbackCallback(result.redirectUrl);
+      if (!redirectTarget) {
+        throw new Error("Server returned an invalid callback destination");
+      }
+
+      window.location.replace(redirectTarget.normalizedUrl);
+    } catch (err) {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+      setSubmitError(
+        err instanceof Error ? err.message : "Could not complete sign-in",
+      );
+    }
   }
 
-  return <WaitScreen />;
+  function handleCancel(): void {
+    if (submittingRef.current) return;
+    setCanceled(true);
+  }
+
+  return (
+    <CenteredPage contentClassName="max-w-lg">
+      <section className="bg-card w-full border text-left">
+        <header className="border-b px-6 py-6">
+          <p className="text-eyebrow">{copy.eyebrow}</p>
+          <h1 className="text-display-xs mt-1 font-thin">{copy.title}</h1>
+          {session.user.email ? (
+            <p className="text-muted-foreground mt-1.5 text-sm">
+              Signed in as{" "}
+              <span className="text-foreground font-mono">
+                {session.user.email}
+              </span>
+            </p>
+          ) : null}
+        </header>
+
+        <p className="text-default-warning border-b px-6 py-3 text-xs">
+          This sign-in sends a one-time code to a local address on your device.
+          Only approve if you just started this sign-in on this computer.
+        </p>
+
+        <dl className="divide-y border-b px-6">
+          <div className="py-4">
+            <dt className="text-eyebrow">Organization</dt>
+            <dd className="mt-1 text-sm font-medium break-words">
+              {targetOrgName}
+            </dd>
+            {needsOrgSwitch ? (
+              <dd className="text-default-warning mt-1 text-xs">
+                Approving switches your active organization from{" "}
+                {currentOrgName} to {targetOrgName}.
+              </dd>
+            ) : null}
+          </div>
+
+          <div className="py-4">
+            <dt className="text-eyebrow">Access</dt>
+            <dd className="mt-1 text-sm font-medium">{copy.label}</dd>
+            <dd className="text-muted-foreground mt-0.5 text-xs">
+              {copy.description}
+            </dd>
+          </div>
+
+          {resolvedProject ? (
+            <div className="py-4">
+              <dt className="text-eyebrow">
+                {validatedLink.keyScope === "agent_user"
+                  ? "Project"
+                  : "Default project"}
+              </dt>
+              <dd className="mt-1 text-sm break-words">
+                {resolvedProject.name || resolvedProject.slug}
+              </dd>
+            </div>
+          ) : null}
+
+          <div className="py-4">
+            <dt className="text-eyebrow">Local destination</dt>
+            <dd className="mt-1 font-mono text-sm break-all">
+              {validatedLink.destinationHost}
+            </dd>
+          </div>
+        </dl>
+
+        {submitError ? (
+          <div className="border-b px-6 py-4">
+            <Alert variant="error" title="Could not complete sign-in">
+              {submitError}
+            </Alert>
+          </div>
+        ) : null}
+
+        <div className="flex items-center justify-end gap-3 px-6 py-4">
+          <Button
+            variant="secondary"
+            disabled={isSubmitting}
+            onClick={handleCancel}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            disabled={isSubmitting}
+            onClick={() => {
+              void handleApprove();
+            }}
+          >
+            {isSubmitting ? "Approving…" : "Approve sign-in"}
+          </Button>
+        </div>
+      </section>
+    </CenteredPage>
+  );
 }
 
-function FailedScreen({ error }: { error: string }) {
+function LoadingScreen(): JSX.Element {
   return (
-    <div className="flex h-screen items-center justify-center">
-      <div className="text-center">
-        <h1 className="text-display-sm text-default-destructive mb-2 font-thin">
-          Error
+    <CenteredPage contentClassName="max-w-lg">
+      <section className="bg-card w-full border p-6 text-left">
+        <p className="text-eyebrow">Sign-in</p>
+        <h1 className="text-display-xs mt-1 font-thin">Preparing sign-in…</h1>
+        <p className="text-muted-foreground mt-2 text-sm">
+          Checking your session before showing confirmation details.
+        </p>
+      </section>
+    </CenteredPage>
+  );
+}
+
+function FailedScreen({ error }: { error: string }): JSX.Element {
+  return (
+    <CenteredPage contentClassName="max-w-lg">
+      <section className="bg-card w-full border p-6 text-left">
+        <p className="text-eyebrow text-default-destructive">Sign-in blocked</p>
+        <h1 className="text-display-xs mt-1 font-thin">Could not sign in</h1>
+        <p className="text-muted-foreground mt-2 text-sm">{error}</p>
+      </section>
+    </CenteredPage>
+  );
+}
+
+function CanceledScreen(): JSX.Element {
+  return (
+    <CenteredPage contentClassName="max-w-lg">
+      <section className="bg-card w-full border p-6 text-left">
+        <p className="text-eyebrow">Sign-in canceled</p>
+        <h1 className="text-display-xs mt-1 font-thin">
+          No access was granted
         </h1>
-        <p className="text-muted-foreground">{error}</p>
-      </div>
-    </div>
+        <p className="text-muted-foreground mt-2 text-sm">
+          You can close this tab and return to your terminal.
+        </p>
+      </section>
+    </CenteredPage>
   );
 }
 
-function WaitScreen() {
-  return (
-    <div className="flex h-screen items-center justify-center">
-      <div className="text-center">
-        <h1 className="text-display-sm mb-2 font-thin">Redirecting...</h1>
-        <p className="text-muted-foreground">You will be redirected shortly</p>
-      </div>
-    </div>
-  );
-}
-
-function generateKeyName(): string {
-  const timestamp = Date.now();
-  const maxLength = 40;
-
-  return `CLI Key (Generated) - ${timestamp}`.slice(0, maxLength);
-}
-
-function generateHooksKeyName(): string {
-  const timestamp = Date.now();
-  const maxLength = 40;
-
-  return `Hooks Key (Generated) - ${timestamp}`.slice(0, maxLength);
-}
-
-const errInvalidCallback =
-  "Callback URL must use HTTP or HTTPS on localhost or 127.0.0.1";
-const errWrongOrganization =
-  "This connection link belongs to an organization this account is not a member of. Sign in with an account in that organization, then retry the connection.";
-const errSwitchFailed =
-  "Could not switch to the organization this connection link belongs to. Switch to it in the dashboard, then retry the connection.";
-const PREFERRED_PROJECT_KEY = "preferredProject";
-
-function isCallbackLocal(callbackUrl: string): boolean {
+function isEmbeddedInFrame(): boolean {
   try {
-    const url = new URL(callbackUrl);
-    const hostname = url.hostname.toLowerCase();
-    const isHttp = url.protocol === "http:" || url.protocol === "https:";
-
-    return isHttp && (hostname === "localhost" || hostname === "127.0.0.1");
+    return window.self !== window.top;
   } catch {
-    return false;
+    return true;
   }
 }
 
-interface KeyRequestParams {
-  scopes: string[];
-  sessionId: string;
+function parseLoopbackCallback(
+  rawUrl: string | undefined,
+): { normalizedUrl: string; destinationHost: string } | null {
+  if (!rawUrl) return null;
+
+  try {
+    const parsed = new URL(rawUrl);
+    const isHttp = parsed.protocol === "http:" || parsed.protocol === "https:";
+    if (!isHttp) return null;
+    if (
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.hash !== ""
+    ) {
+      return null;
+    }
+
+    const hostname = parsed.hostname.toLowerCase();
+    const isLoopback =
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "[::1]" ||
+      hostname === "::1";
+    if (!isLoopback) return null;
+
+    if (parsed.port !== "") {
+      const port = Number(parsed.port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        return null;
+      }
+    }
+
+    const defaultPort = parsed.protocol === "https:" ? "443" : "80";
+    const displayHost = hostname === "::1" ? "[::1]" : hostname;
+    const destinationHost = `${displayHost}:${parsed.port || defaultPort}`;
+
+    return {
+      normalizedUrl: parsed.toString(),
+      destinationHost,
+    };
+  } catch {
+    return null;
+  }
 }
-function keyRequest(params: KeyRequestParams) {
-  const { scopes, sessionId } = params;
-  const name = scopes.includes("hooks")
-    ? generateHooksKeyName()
-    : generateKeyName();
+
+function validateSignInLink(params: {
+  localCallbackUrl: string;
+  keyScope?: string | null;
+  codeChallenge?: string | null;
+  codeChallengeMethod?: string | null;
+}): ValidatedLink {
+  const parsedCallback = parseLoopbackCallback(params.localCallbackUrl);
+  if (!parsedCallback) {
+    return { ok: false, error: errInvalidCallback };
+  }
+
+  if (
+    !params.codeChallenge ||
+    !S256_CHALLENGE_PATTERN.test(params.codeChallenge) ||
+    params.codeChallengeMethod !== CodeChallengeMethod.S256
+  ) {
+    return {
+      ok: false,
+      error:
+        params.keyScope === KeyScope.Hooks
+          ? errMissingPkceHooks
+          : errMissingPkce,
+    };
+  }
+
+  let validatedScope: ValidatedKeyScope;
+  switch (params.keyScope) {
+    case undefined:
+    case null:
+    case "":
+    case KeyScope.AgentUser:
+      validatedScope = "agent_user";
+      break;
+    case KeyScope.Producer:
+      validatedScope = "producer";
+      break;
+    case KeyScope.Hooks:
+      validatedScope = "hooks";
+      break;
+    default:
+      return { ok: false, error: errUnsupportedScope };
+  }
 
   return {
-    createKeyForm: { name, scopes },
-    gramSession: sessionId,
+    ok: true,
+    callbackUrl: parsedCallback.normalizedUrl,
+    destinationHost: parsedCallback.destinationHost,
+    codeChallenge: params.codeChallenge,
+    keyScope: validatedScope,
   };
 }
 
-async function createScopedKey(
-  createKey: ReturnType<typeof useCreateAPIKeyMutation>["mutateAsync"],
-  sessionId: string,
-  keyScope: "producer" | "hooks",
-): Promise<string> {
-  const scopes = [keyScope];
-  const result = await createKey({
-    request: keyRequest({ sessionId, scopes }),
-  });
-  if (!result.key) throw new Error("No API key returned from server");
-
-  return result.key;
+function resolveTargetOrganization(
+  session: NonNullable<ReturnType<typeof useSessionData>["session"]>,
+  requestedOrganizationId: string | null | undefined,
+): OrganizationEntry | null {
+  if (!requestedOrganizationId) {
+    return session.organization;
+  }
+  return (
+    session.organizations.find((org) => org.id === requestedOrganizationId) ??
+    null
+  );
 }
 
-function selectCallbackProjectSlug(
-  projects: { slug: string }[],
+function selectCallbackProject(
+  projects: ProjectEntry[],
   requestedProjectSlug: string | null | undefined,
-): string | null {
-  if (
-    requestedProjectSlug &&
-    projects.find((p) => p.slug === requestedProjectSlug)
-  ) {
-    return requestedProjectSlug;
+): ProjectEntry | null {
+  if (requestedProjectSlug) {
+    const matched = projects.find((p) => p.slug === requestedProjectSlug);
+    if (matched) return matched;
   }
 
-  const preferredProject = localStorage.getItem(PREFERRED_PROJECT_KEY);
-  if (preferredProject && projects.find((p) => p.slug === preferredProject)) {
-    return preferredProject;
+  let preferredProject: string | null = null;
+  try {
+    preferredProject = localStorage.getItem(PREFERRED_PROJECT_KEY);
+  } catch {
+    preferredProject = null;
+  }
+  if (preferredProject) {
+    const matched = projects.find((p) => p.slug === preferredProject);
+    if (matched) return matched;
   }
 
-  // No validated selection: omit the project rather than guess one. Hook
-  // plugins fall back to their generated project slug on an empty callback.
-  return null;
-}
-
-function transmitKey(
-  callbackUrl: string,
-  callbackMethod: "get" | "post",
-  fields: Record<string, string>,
-): void {
-  if (callbackMethod === "post") {
-    // A form navigation (not fetch) so the localhost listener does not need
-    // CORS or private-network-access preflight handling. The callback URL's
-    // own query string (the client's state token) is preserved by POST.
-    submitCallbackForm(callbackUrl, fields);
-    return;
-  }
-
-  const url = new URL(callbackUrl);
-  for (const [name, value] of Object.entries(fields)) {
-    url.searchParams.set(name, value);
-  }
-
-  window.location.replace(url.toString());
-}
-
-function submitCallbackForm(
-  actionUrl: string,
-  fields: Record<string, string>,
-): void {
-  const form = document.createElement("form");
-  form.method = "post";
-  form.action = actionUrl;
-  form.style.display = "none";
-  for (const [name, value] of Object.entries(fields)) {
-    const input = document.createElement("input");
-    input.type = "hidden";
-    input.name = name;
-    input.value = value;
-    form.appendChild(input);
-  }
-  document.body.appendChild(form);
-  form.submit();
-}
-
-async function authorizePkceCode(
-  authorize: ReturnType<typeof useCliAuthAuthorizeMutation>["mutateAsync"],
-  sessionId: string,
-  codeChallenge: string | null | undefined,
-  codeChallengeMethod: string | null | undefined,
-  keyScope: "producer" | null | undefined,
-  projectSlug: string | null,
-): Promise<string> {
-  if (!codeChallenge) throw new Error("Missing code_challenge parameter");
-  if (codeChallengeMethod !== CodeChallengeMethod.S256) {
-    throw new Error("Unsupported code_challenge_method (only S256 is allowed)");
-  }
-
-  const result = await authorize({
-    request: {
-      gramSession: sessionId,
-      authorizeRequestBody: {
-        codeChallenge,
-        codeChallengeMethod: CodeChallengeMethod.S256,
-        keyScope: keyScope === "producer" ? KeyScope.Producer : undefined,
-        projectSlug: projectSlug ?? undefined,
-      },
-    },
-  });
-  if (!result.code) throw new Error("No code returned from server");
-
-  return result.code;
-}
-
-async function transmitCode(callbackUrl: string, code: string): Promise<void> {
-  const url = new URL(callbackUrl);
-  url.searchParams.set("code", code);
-
-  window.location.replace(url.toString());
+  return projects[0] ?? null;
 }

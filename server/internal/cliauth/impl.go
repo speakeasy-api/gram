@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"slices"
 	"time"
 
@@ -45,6 +46,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -65,10 +67,11 @@ const (
 	// pkceMethodS256 is the only PKCE challenge method this flow accepts.
 	pkceMethodS256 = "S256"
 
-	// keyScopeAgentUser and keyScopeProducer are the key_scope values authorize
-	// accepts. They name the API key scope redeem mints.
+	// keyScopeAgentUser, keyScopeProducer, and keyScopeHooks are the key_scope
+	// values authorize accepts. They name the API key scope redeem mints.
 	keyScopeAgentUser = "agent_user"
 	keyScopeProducer  = "producer"
+	keyScopeHooks     = "hooks"
 )
 
 // codeRecord is the JSON payload stored in Redis against a one-time code. It
@@ -194,16 +197,29 @@ func (s *Service) Authorize(ctx context.Context, payload *gen.AuthorizePayload) 
 		return nil, oops.E(oops.CodeForbidden, nil, "device enrollment requires membership in the active organization").LogError(ctx, s.logger)
 	}
 
+	if payload.OrganizationID != nil && *payload.OrganizationID != authCtx.ActiveOrganizationID {
+		return nil, oops.E(oops.CodeConflict, nil, "active organization does not match the confirmed organization").LogWarn(ctx, s.logger)
+	}
+
 	scopes, err := s.keyScopes(ctx, authCtx.ActiveOrganizationID, payload.KeyScope)
 	if err != nil {
 		return nil, err
 	}
 
+	callbackURL, err := oauthwire.ParseLoopbackHTTPURL(payload.CallbackURL)
+	if err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "callback_url must be an http or https loopback URL").LogWarn(ctx, s.logger)
+	}
+	callbackQuery, err := url.ParseQuery(callbackURL.RawQuery)
+	if err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "callback_url has an invalid query string").LogWarn(ctx, s.logger)
+	}
+
 	if payload.CodeChallengeMethod != pkceMethodS256 {
-		return nil, oops.E(oops.CodeBadRequest, nil, "unsupported code_challenge_method: only S256 is supported").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeBadRequest, nil, "unsupported code_challenge_method: only S256 is supported").LogWarn(ctx, s.logger)
 	}
 	if err := s.pkce.ValidateCodeChallenge(ctx, payload.CodeChallenge, pkceMethodS256); err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "invalid code_challenge").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid code_challenge").LogWarn(ctx, s.logger)
 	}
 
 	project, err := s.resolveProject(ctx, authCtx.ActiveOrganizationID, payload.ProjectSlug)
@@ -242,6 +258,9 @@ func (s *Service) Authorize(ctx context.Context, payload *gen.AuthorizePayload) 
 		return nil, oops.E(oops.CodeUnexpected, nil, "one-time code collision").LogError(ctx, s.logger)
 	}
 
+	callbackQuery.Set("code", code)
+	callbackURL.RawQuery = callbackQuery.Encode()
+
 	s.logger.InfoContext(ctx, "minted cliauth one-time code",
 		attr.SlogOrganizationID(authCtx.ActiveOrganizationID),
 		attr.SlogUserID(authCtx.UserID),
@@ -249,8 +268,9 @@ func (s *Service) Authorize(ctx context.Context, payload *gen.AuthorizePayload) 
 	)
 
 	return &gen.AuthorizeResult{
-		Code:      code,
-		ExpiresIn: int(codeTTL.Seconds()),
+		Code:        code,
+		ExpiresIn:   int(codeTTL.Seconds()),
+		RedirectURL: callbackURL.String(),
 	}, nil
 }
 
@@ -318,26 +338,30 @@ func (s *Service) Redeem(ctx context.Context, payload *gen.RedeemPayload) (*gen.
 	)
 
 	return &gen.RedeemResult{
-		AccessToken: rawKey,
-		UserEmail:   record.UserEmail,
-		ProjectSlug: record.ProjectSlug,
+		AccessToken:    rawKey,
+		UserEmail:      record.UserEmail,
+		ProjectSlug:    record.ProjectSlug,
+		OrganizationID: new(record.OrgID),
 	}, nil
 }
 
 // keyScopes returns the API key scopes a code for keyScope will mint. A
 // producer key is an org-wide CLI credential, so it takes org:admin exactly as
-// creating one through keys.create does.
+// creating one through keys.create does. A hooks key attributes a member's own
+// coding-agent telemetry and is available to any member of the active org.
 func (s *Service) keyScopes(ctx context.Context, orgID, keyScope string) ([]string, error) {
 	switch keyScope {
 	case "", keyScopeAgentUser:
 		return []string{auth.APIKeyScopeAgentUser.String()}, nil
+	case keyScopeHooks:
+		return []string{auth.APIKeyScopeHooks.String()}, nil
 	case keyScopeProducer:
 		if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(orgID)).Admin()); err != nil {
 			return nil, err
 		}
 		return []string{auth.APIKeyScopeProducer.String()}, nil
 	default:
-		return nil, oops.E(oops.CodeBadRequest, nil, "unsupported key_scope").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeBadRequest, nil, "unsupported key_scope").LogWarn(ctx, s.logger)
 	}
 }
 
@@ -389,8 +413,11 @@ func (s *Service) mintKey(ctx context.Context, record codeRecord, projectID uuid
 	// record.Scopes is set by Authorize and validated non-empty in Redeem, so it
 	// is used directly here — no default, so an unexpectedly empty scope set
 	// surfaces as an integrity failure upstream rather than a silently broken key.
-	if slices.Equal(record.Scopes, []string{auth.APIKeyScopeProducer.String()}) {
-		return fullKey, s.createProducerKey(ctx, record, s.keyPrefix+token[:5], keyHash)
+	switch {
+	case slices.Equal(record.Scopes, []string{auth.APIKeyScopeProducer.String()}):
+		return fullKey, s.createOrgScopedKey(ctx, record, "CLI Key (Generated)", s.keyPrefix+token[:5], keyHash)
+	case slices.Equal(record.Scopes, []string{auth.APIKeyScopeHooks.String()}):
+		return fullKey, s.createOrgScopedKey(ctx, record, "Hooks Key (Generated)", s.keyPrefix+token[:5], keyHash)
 	}
 
 	// Unique per-enrollment key name (timestamp + fresh entropy, never
@@ -419,12 +446,12 @@ func (s *Service) mintKey(ctx context.Context, record codeRecord, projectID uuid
 	return fullKey, nil
 }
 
-// createProducerKey stores the Speakeasy CLI's producer key. It matches what
-// keys.CreateKey stores for the same request from the dashboard: an
-// organization-wide key with no policy grants, recorded in the audit log under
-// the user who authorized the code.
-func (s *Service) createProducerKey(ctx context.Context, record codeRecord, displayPrefix, keyHash string) error {
-	keyName, err := cliKeyName()
+// createOrgScopedKey stores an organization-wide CLI producer or hooks key. It
+// matches what keys.CreateKey stores for the same request from the dashboard:
+// an organization-wide key with no policy grants, recorded in the audit log
+// under the user who authorized the code.
+func (s *Service) createOrgScopedKey(ctx context.Context, record codeRecord, namePrefix, displayPrefix, keyHash string) error {
+	keyName, err := generatedKeyName(namePrefix)
 	if err != nil {
 		return err
 	}
@@ -470,15 +497,15 @@ func (s *Service) createProducerKey(ctx context.Context, record codeRecord, disp
 	return nil
 }
 
-// cliKeyName names a CLI producer key the way the dashboard always has
-// ("CLI Key (Generated) - <time>"), with fresh entropy so two logins in the
-// same second cannot collide on the (organization_id, name) unique index.
-func cliKeyName() (string, error) {
+// generatedKeyName names a CLI or hooks key ("<prefix> - <time>-<hex>") with
+// fresh entropy so two logins in the same second cannot collide on the
+// (organization_id, name) unique index.
+func generatedKeyName(prefix string) (string, error) {
 	var suffix [3]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
-		return "", fmt.Errorf("generate cli key name suffix: %w", err)
+		return "", fmt.Errorf("generate key name suffix: %w", err)
 	}
-	return fmt.Sprintf("CLI Key (Generated) - %s-%s", time.Now().UTC().Format("20060102-150405"), hex.EncodeToString(suffix[:])), nil
+	return fmt.Sprintf("%s - %s-%s", prefix, time.Now().UTC().Format("20060102-150405"), hex.EncodeToString(suffix[:])), nil
 }
 
 // generateOpaqueToken returns a 64-char hex string from 32 crypto-random bytes.

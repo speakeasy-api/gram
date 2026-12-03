@@ -5280,10 +5280,10 @@ examples:
   cliAuthAuthorize:
     speakeasy-default-cli-auth-authorize:
       requestBody:
-        application/json: {"code_challenge": "<value>", "code_challenge_method": "S256", "key_scope": "agent_user"}
+        application/json: {"callback_url": "https://astonishing-character.info/", "code_challenge": "<value>", "code_challenge_method": "S256", "key_scope": "agent_user"}
       responses:
         "200":
-          application/json: {"code": "<value>", "expires_in": 195102}
+          application/json: {"code": "<value>", "expires_in": 195102, "redirect_url": "https://shameful-skean.org"}
         "400":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":

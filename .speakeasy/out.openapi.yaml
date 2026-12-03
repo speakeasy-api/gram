@@ -94358,6 +94358,9 @@ components:
     AuthorizeRequestBody:
       type: object
       properties:
+        callback_url:
+          type: string
+          description: Local loopback callback URL that receives the one-time code. Must use http or https on 127.0.0.1, ::1, or localhost with no credentials or fragment.
         code_challenge:
           type: string
           description: 'PKCE code challenge: base64url(sha256(code_verifier)).'
@@ -94370,17 +94373,22 @@ components:
             - S256
         key_scope:
           type: string
-          description: The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin, the same as creating one in the dashboard.
+          description: The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin. hooks is the coding-agent hooks key, available to any member of the active organization.
           default: agent_user
           enum:
             - agent_user
             - producer
+            - hooks
+        organization_id:
+          type: string
+          description: Optional organization ID the user confirmed. When set, must match the session's active organization.
         project_slug:
           type: string
           description: Optional project slug. For agent_user keys it is the project the key is scoped to; for producer keys it is only reported back to the CLI as its default project. Defaults to the org's default (first) project when omitted.
       required:
         - code_challenge
         - code_challenge_method
+        - callback_url
     AuthorizeResponseBody:
       type: object
       properties:
@@ -94391,9 +94399,13 @@ components:
           type: integer
           description: Lifetime of the code in seconds.
           format: int64
+        redirect_url:
+          type: string
+          description: Validated loopback callback URL with the one-time code attached.
       required:
         - code
         - expires_in
+        - redirect_url
     AuthzChallenge:
       type: object
       properties:
@@ -115361,6 +115373,9 @@ components:
         access_token:
           type: string
           description: The raw gram_ API key, carrying the scope requested at authorize. Returned exactly once.
+        organization_id:
+          type: string
+          description: Organization ID the key was minted for.
         project_slug:
           type: string
           description: Slug of the project the key is scoped to.

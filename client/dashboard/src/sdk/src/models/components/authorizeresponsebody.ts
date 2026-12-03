@@ -17,6 +17,10 @@ export type AuthorizeResponseBody = {
    * Lifetime of the code in seconds.
    */
   expiresIn: number;
+  /**
+   * Validated loopback callback URL with the one-time code attached.
+   */
+  redirectUrl: string;
 };
 
 /** @internal */
@@ -27,10 +31,12 @@ export const AuthorizeResponseBody$inboundSchema: z.ZodMiniType<
   z.object({
     code: z.string(),
     expires_in: z.int(),
+    redirect_url: z.string(),
   }),
   z.transform((v) => {
     return remap$(v, {
       "expires_in": "expiresIn",
+      "redirect_url": "redirectUrl",
     });
   }),
 );

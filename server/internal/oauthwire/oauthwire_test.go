@@ -151,6 +151,8 @@ func TestMayAutoRedirectBeforeAuthentication(t *testing.T) {
 		{"//localhost/cb", false},
 		{"https://localhost\\@client.example/cb", false},
 		{"https://localhost:bad/cb", false},
+		{"http://127.0.0.1:0/cb", false},
+		{"http://127.0.0.1:70000/cb", false},
 		{"", false},
 	} {
 		t.Run(tc.uri, func(t *testing.T) {

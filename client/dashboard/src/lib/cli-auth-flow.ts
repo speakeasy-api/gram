@@ -1,7 +1,7 @@
 /**
  * Whether a location is the CLI login hand-off
- * ("/?from_cli=true&cli_callback_url=…"), which returns a key to the CLI's
- * local callback.
+ * ("/?from_cli=true&cli_callback_url=…"), which completes local client
+ * sign-in via PKCE after explicit user confirmation.
  */
 export function isCliAuthFlowLocation(
   pathname: string,

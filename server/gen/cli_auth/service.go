@@ -66,14 +66,20 @@ type AuthorizePayload struct {
 	CodeChallenge string
 	// PKCE challenge method. Only S256 is supported.
 	CodeChallengeMethod string
+	// Local loopback callback URL that receives the one-time code. Must use http
+	// or https on 127.0.0.1, ::1, or localhost with no credentials or fragment.
+	CallbackURL string
+	// Optional organization ID the user confirmed. When set, must match the
+	// session's active organization.
+	OrganizationID *string
 	// Optional project slug. For agent_user keys it is the project the key is
 	// scoped to; for producer keys it is only reported back to the CLI as its
 	// default project. Defaults to the org's default (first) project when omitted.
 	ProjectSlug *string
 	// The kind of key redeem mints. agent_user (the default) is the device agent's
 	// per-user project-scoped key. producer is the organization-wide key the
-	// Speakeasy CLI uses, and requires org:admin, the same as creating one in the
-	// dashboard.
+	// Speakeasy CLI uses, and requires org:admin. hooks is the coding-agent hooks
+	// key, available to any member of the active organization.
 	KeyScope     string
 	SessionToken *string
 }
@@ -85,6 +91,8 @@ type AuthorizeResult struct {
 	Code string
 	// Lifetime of the code in seconds.
 	ExpiresIn int
+	// Validated loopback callback URL with the one-time code attached.
+	RedirectURL string
 }
 
 // RedeemPayload is the payload type of the cliAuth service redeem method.
@@ -105,6 +113,8 @@ type RedeemResult struct {
 	UserEmail string
 	// Slug of the project the key is scoped to.
 	ProjectSlug string
+	// Organization ID the key was minted for.
+	OrganizationID *string
 }
 
 // MakeUnauthorized builds a goa.ServiceError from an error.

@@ -18069,7 +18069,7 @@ func cliAuthAuthorizeUsage() {
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "cli-auth authorize --body '{\n      \"code_challenge\": \"aaa\",\n      \"code_challenge_method\": \"S256\",\n      \"key_scope\": \"producer\",\n      \"project_slug\": \"abc123\"\n   }' --session-token \"abc123\"")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "cli-auth authorize --body '{\n      \"callback_url\": \"abc123\",\n      \"code_challenge\": \"aaa\",\n      \"code_challenge_method\": \"S256\",\n      \"key_scope\": \"producer\",\n      \"organization_id\": \"abc123\",\n      \"project_slug\": \"abc123\"\n   }' --session-token \"abc123\"")
 }
 
 func cliAuthRedeemUsage() {

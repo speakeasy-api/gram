@@ -7,6 +7,7 @@ package oauthwire
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -269,25 +270,42 @@ func ValidateRedirectURI(raw string) error {
 	}
 }
 
+// ParseLoopbackHTTPURL parses raw and verifies it is an absolute HTTP or HTTPS
+// URL targeting a loopback host (127.0.0.1, ::1, or localhost), with no
+// userinfo, fragment, or opaque form, and a valid port when specified.
+func ParseLoopbackHTTPURL(raw string) (*url.URL, error) {
+	uri, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parse callback url: %w", err)
+	}
+	if uri.User != nil || uri.Fragment != "" || uri.Opaque != "" {
+		return nil, fmt.Errorf("callback url must not include credentials, fragments, or opaque parts")
+	}
+	if uri.Scheme != "http" && uri.Scheme != "https" {
+		return nil, fmt.Errorf("callback url scheme must be http or https")
+	}
+	switch strings.ToLower(uri.Hostname()) {
+	case "127.0.0.1", "::1", "localhost":
+	default:
+		return nil, fmt.Errorf("callback url host must be 127.0.0.1, ::1, or localhost")
+	}
+	if rawPort := uri.Port(); rawPort != "" {
+		port, err := strconv.Atoi(rawPort)
+		if err != nil || port < 1 || port > 65535 {
+			return nil, fmt.Errorf("callback url port must be between 1 and 65535")
+		}
+	}
+	return uri, nil
+}
+
 // MayAutoRedirectBeforeAuthentication permits automatic error callbacks only
 // to HTTP(S) loopback destinations. Registration alone does not establish trust:
 // DCR and CIMD clients can supply attacker-controlled callbacks (RFC 9700 §4.11.2).
 // Callers must first resolve the client and match its registered redirect URIs;
 // this predicate does not relax registration matching or port restrictions.
 func MayAutoRedirectBeforeAuthentication(raw string) bool {
-	uri, err := url.Parse(raw)
-	if err != nil || uri.User != nil || uri.Fragment != "" || uri.Opaque != "" {
-		return false
-	}
-	if uri.Scheme != "http" && uri.Scheme != "https" {
-		return false
-	}
-	switch strings.ToLower(uri.Hostname()) {
-	case "127.0.0.1", "::1", "localhost":
-		return true
-	default:
-		return false
-	}
+	_, err := ParseLoopbackHTTPURL(raw)
+	return err == nil
 }
 
 // ResourceIndicatorsFrom extracts every RFC 8707 `resource` parameter from a

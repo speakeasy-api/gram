@@ -21,14 +21,20 @@ type AuthorizeRequestBody struct {
 	CodeChallenge *string `form:"code_challenge,omitempty" json:"code_challenge,omitempty" xml:"code_challenge,omitempty"`
 	// PKCE challenge method. Only S256 is supported.
 	CodeChallengeMethod *string `form:"code_challenge_method,omitempty" json:"code_challenge_method,omitempty" xml:"code_challenge_method,omitempty"`
+	// Local loopback callback URL that receives the one-time code. Must use http
+	// or https on 127.0.0.1, ::1, or localhost with no credentials or fragment.
+	CallbackURL *string `form:"callback_url,omitempty" json:"callback_url,omitempty" xml:"callback_url,omitempty"`
+	// Optional organization ID the user confirmed. When set, must match the
+	// session's active organization.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
 	// Optional project slug. For agent_user keys it is the project the key is
 	// scoped to; for producer keys it is only reported back to the CLI as its
 	// default project. Defaults to the org's default (first) project when omitted.
 	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
 	// The kind of key redeem mints. agent_user (the default) is the device agent's
 	// per-user project-scoped key. producer is the organization-wide key the
-	// Speakeasy CLI uses, and requires org:admin, the same as creating one in the
-	// dashboard.
+	// Speakeasy CLI uses, and requires org:admin. hooks is the coding-agent hooks
+	// key, available to any member of the active organization.
 	KeyScope *string `form:"key_scope,omitempty" json:"key_scope,omitempty" xml:"key_scope,omitempty"`
 }
 
@@ -50,6 +56,8 @@ type AuthorizeResponseBody struct {
 	Code string `form:"code" json:"code" xml:"code"`
 	// Lifetime of the code in seconds.
 	ExpiresIn int `form:"expires_in" json:"expires_in" xml:"expires_in"`
+	// Validated loopback callback URL with the one-time code attached.
+	RedirectURL string `form:"redirect_url" json:"redirect_url" xml:"redirect_url"`
 }
 
 // RedeemResponseBody is the type of the "cliAuth" service "redeem" endpoint
@@ -62,6 +70,8 @@ type RedeemResponseBody struct {
 	UserEmail string `form:"user_email" json:"user_email" xml:"user_email"`
 	// Slug of the project the key is scoped to.
 	ProjectSlug string `form:"project_slug" json:"project_slug" xml:"project_slug"`
+	// Organization ID the key was minted for.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
 }
 
 // AuthorizeUnauthorizedResponseBody is the type of the "cliAuth" service
@@ -428,8 +438,9 @@ type RedeemGatewayErrorResponseBody struct {
 // the "authorize" endpoint of the "cliAuth" service.
 func NewAuthorizeResponseBody(res *cliauth.AuthorizeResult) *AuthorizeResponseBody {
 	body := &AuthorizeResponseBody{
-		Code:      res.Code,
-		ExpiresIn: res.ExpiresIn,
+		Code:        res.Code,
+		ExpiresIn:   res.ExpiresIn,
+		RedirectURL: res.RedirectURL,
 	}
 	return body
 }
@@ -438,9 +449,10 @@ func NewAuthorizeResponseBody(res *cliauth.AuthorizeResult) *AuthorizeResponseBo
 // "redeem" endpoint of the "cliAuth" service.
 func NewRedeemResponseBody(res *cliauth.RedeemResult) *RedeemResponseBody {
 	body := &RedeemResponseBody{
-		AccessToken: res.AccessToken,
-		UserEmail:   res.UserEmail,
-		ProjectSlug: res.ProjectSlug,
+		AccessToken:    res.AccessToken,
+		UserEmail:      res.UserEmail,
+		ProjectSlug:    res.ProjectSlug,
+		OrganizationID: res.OrganizationID,
 	}
 	return body
 }
@@ -730,6 +742,8 @@ func NewAuthorizePayload(body *AuthorizeRequestBody, sessionToken *string) *clia
 	v := &cliauth.AuthorizePayload{
 		CodeChallenge:       *body.CodeChallenge,
 		CodeChallengeMethod: *body.CodeChallengeMethod,
+		CallbackURL:         *body.CallbackURL,
+		OrganizationID:      body.OrganizationID,
 		ProjectSlug:         body.ProjectSlug,
 	}
 	if body.KeyScope != nil {
@@ -762,6 +776,9 @@ func ValidateAuthorizeRequestBody(body *AuthorizeRequestBody) (err error) {
 	if body.CodeChallengeMethod == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("code_challenge_method", "body"))
 	}
+	if body.CallbackURL == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("callback_url", "body"))
+	}
 	if body.CodeChallenge != nil {
 		if utf8.RuneCountInString(*body.CodeChallenge) < 43 {
 			err = goa.MergeErrors(err, goa.InvalidLengthError("body.code_challenge", *body.CodeChallenge, utf8.RuneCountInString(*body.CodeChallenge), 43, true))
@@ -778,8 +795,8 @@ func ValidateAuthorizeRequestBody(body *AuthorizeRequestBody) (err error) {
 		}
 	}
 	if body.KeyScope != nil {
-		if !(*body.KeyScope == "agent_user" || *body.KeyScope == "producer") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.key_scope", *body.KeyScope, []any{"agent_user", "producer"}))
+		if !(*body.KeyScope == "agent_user" || *body.KeyScope == "producer" || *body.KeyScope == "hooks") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.key_scope", *body.KeyScope, []any{"agent_user", "producer", "hooks"}))
 		}
 	}
 	return

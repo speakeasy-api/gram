@@ -18,18 +18,23 @@ export const CodeChallengeMethod = {
 export type CodeChallengeMethod = ClosedEnum<typeof CodeChallengeMethod>;
 
 /**
- * The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin, the same as creating one in the dashboard.
+ * The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin. hooks is the coding-agent hooks key, available to any member of the active organization.
  */
 export const KeyScope = {
   AgentUser: "agent_user",
   Producer: "producer",
+  Hooks: "hooks",
 } as const;
 /**
- * The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin, the same as creating one in the dashboard.
+ * The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin. hooks is the coding-agent hooks key, available to any member of the active organization.
  */
 export type KeyScope = ClosedEnum<typeof KeyScope>;
 
 export type AuthorizeRequestBody = {
+  /**
+   * Local loopback callback URL that receives the one-time code. Must use http or https on 127.0.0.1, ::1, or localhost with no credentials or fragment.
+   */
+  callbackUrl: string;
   /**
    * PKCE code challenge: base64url(sha256(code_verifier)).
    */
@@ -39,9 +44,13 @@ export type AuthorizeRequestBody = {
    */
   codeChallengeMethod: CodeChallengeMethod;
   /**
-   * The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin, the same as creating one in the dashboard.
+   * The kind of key redeem mints. agent_user (the default) is the device agent's per-user project-scoped key. producer is the organization-wide key the Speakeasy CLI uses, and requires org:admin. hooks is the coding-agent hooks key, available to any member of the active organization.
    */
   keyScope?: KeyScope | undefined;
+  /**
+   * Optional organization ID the user confirmed. When set, must match the session's active organization.
+   */
+  organizationId?: string | undefined;
   /**
    * Optional project slug. For agent_user keys it is the project the key is scoped to; for producer keys it is only reported back to the CLI as its default project. Defaults to the org's default (first) project when omitted.
    */
@@ -60,9 +69,11 @@ export const KeyScope$outboundSchema: z.ZodMiniEnum<typeof KeyScope> = z.enum(
 
 /** @internal */
 export type AuthorizeRequestBody$Outbound = {
+  callback_url: string;
   code_challenge: string;
   code_challenge_method: string;
   key_scope: string;
+  organization_id?: string | undefined;
   project_slug?: string | undefined;
 };
 
@@ -72,16 +83,20 @@ export const AuthorizeRequestBody$outboundSchema: z.ZodMiniType<
   AuthorizeRequestBody
 > = z.pipe(
   z.object({
+    callbackUrl: z.string(),
     codeChallenge: z.string(),
     codeChallengeMethod: CodeChallengeMethod$outboundSchema,
     keyScope: z._default(KeyScope$outboundSchema, "agent_user"),
+    organizationId: z.optional(z.string()),
     projectSlug: z.optional(z.string()),
   }),
   z.transform((v) => {
     return remap$(v, {
+      callbackUrl: "callback_url",
       codeChallenge: "code_challenge",
       codeChallengeMethod: "code_challenge_method",
       keyScope: "key_scope",
+      organizationId: "organization_id",
       projectSlug: "project_slug",
     });
   }),

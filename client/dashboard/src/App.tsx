@@ -149,13 +149,11 @@ function AppContent() {
     return (
       <CliCallback
         keyScope={cliFlow.keyScope}
-        pkceKeyScope={cliFlow.pkceKeyScope}
         localCallbackUrl={cliFlow.cliCallbackUrl}
         projectSlug={cliFlow.projectSlug}
         organizationId={cliFlow.organizationId}
         codeChallenge={cliFlow.codeChallenge}
         codeChallengeMethod={cliFlow.codeChallengeMethod}
-        callbackMethod={cliFlow.callbackMethod}
       />
     );
   }
@@ -456,13 +454,11 @@ const RouteProvider = () => {
 
 type LocalAuthFlow = {
   cliCallbackUrl: string;
-  keyScope: "producer" | "hooks";
-  pkceKeyScope: "producer" | null;
+  keyScope: string | null;
   projectSlug: string | null;
   organizationId: string | null;
   codeChallenge: string | null;
   codeChallengeMethod: string | null;
-  callbackMethod: "get" | "post";
 };
 
 function useCliAuthFlow(): LocalAuthFlow | null {
@@ -475,7 +471,6 @@ function useCliAuthFlow(): LocalAuthFlow | null {
   const organizationId = searchParams.get("organization_id");
   const codeChallenge = searchParams.get("code_challenge");
   const codeChallengeMethod = searchParams.get("code_challenge_method");
-  const callbackMethod = searchParams.get("callback_method");
 
   if (
     cliCallbackUrl &&
@@ -483,15 +478,11 @@ function useCliAuthFlow(): LocalAuthFlow | null {
   ) {
     return {
       cliCallbackUrl,
-      keyScope: keyScope === "hooks" ? "hooks" : "producer",
-      // PKCE codes mint device-agent keys unless the client asks for a
-      // producer key by name, so the producer default above never applies.
-      pkceKeyScope: keyScope === "producer" ? "producer" : null,
+      keyScope,
       projectSlug,
       organizationId,
       codeChallenge,
       codeChallengeMethod,
-      callbackMethod: callbackMethod === "post" ? "post" : "get",
     };
   }
 
