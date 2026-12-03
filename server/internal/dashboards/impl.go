@@ -130,6 +130,19 @@ func (s *Service) authorize(ctx context.Context, permission func(authz.ProjectRe
 	return authCtx, nil
 }
 
+// authorizeWrite is authorize for a write any member may make, which a
+// read-only organization refuses.
+func (s *Service) authorizeWrite(ctx context.Context) (*contextvalues.AuthContext, error) {
+	authCtx, err := s.authorize(ctx, authz.ProjectRef.Read)
+	if err != nil {
+		return nil, err
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
+	return authCtx, nil
+}
+
 // requireOwnerOrWrite lets a dashboard's creator change it with membership
 // alone; anyone else needs project write access.
 func (s *Service) requireOwnerOrWrite(ctx context.Context, authCtx *contextvalues.AuthContext, dashboard repo.Dashboard) error {
@@ -251,7 +264,7 @@ func (s *Service) CreateDashboard(ctx context.Context, payload *gen.CreateDashbo
 // CreateDashboardInTx makes an empty dashboard inside the caller's
 // transaction, audited in it. The caller commits.
 func (s *Service) CreateDashboardInTx(ctx context.Context, dbtx pgx.Tx, name string, description *string) (*gen.Dashboard, error) {
-	authCtx, err := s.authorize(ctx, authz.ProjectRef.Read)
+	authCtx, err := s.authorizeWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -531,7 +544,7 @@ func (s *Service) DuplicateDashboard(ctx context.Context, payload *gen.Duplicate
 // transaction. A non-empty expectedVersion refuses the copy with
 // ErrStaleVersion when the source has changed since that version.
 func (s *Service) DuplicateDashboardInTx(ctx context.Context, dbtx pgx.Tx, rawID, expectedVersion string) (*gen.Dashboard, error) {
-	authCtx, err := s.authorize(ctx, authz.ProjectRef.Read)
+	authCtx, err := s.authorizeWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -610,7 +623,7 @@ func (s *Service) DuplicateBuiltInDashboard(ctx context.Context, payload *gen.Du
 // DuplicateBuiltInDashboardInTx copies a built-in dashboard inside the
 // caller's transaction. The caller commits.
 func (s *Service) DuplicateBuiltInDashboardInTx(ctx context.Context, dbtx pgx.Tx, slug string) (*gen.Dashboard, error) {
-	authCtx, err := s.authorize(ctx, authz.ProjectRef.Read)
+	authCtx, err := s.authorizeWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -798,7 +811,7 @@ func (s *Service) DeleteDashboard(ctx context.Context, payload *gen.DeleteDashbo
 // transaction. A non-empty expectedVersion refuses the deletion with
 // ErrStaleVersion when the dashboard has changed since that version.
 func (s *Service) DeleteDashboardInTx(ctx context.Context, dbtx pgx.Tx, rawID, expectedVersion string) error {
-	authCtx, err := s.authorize(ctx, authz.ProjectRef.Read)
+	authCtx, err := s.authorizeWrite(ctx)
 	if err != nil {
 		return err
 	}
@@ -886,7 +899,7 @@ func (s *Service) edit(ctx context.Context, rawID string, kind editKind, apply c
 // has not changed since, apply the change, audit before and after. The
 // caller commits.
 func (s *Service) editInTx(ctx context.Context, dbtx pgx.Tx, rawID, expectedVersion string, kind editKind, apply change) (*gen.Dashboard, error) {
-	authCtx, err := s.authorize(ctx, authz.ProjectRef.Read)
+	authCtx, err := s.authorizeWrite(ctx)
 	if err != nil {
 		return nil, err
 	}

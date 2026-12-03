@@ -178,14 +178,17 @@ func TestDirectoryDisconnectForgetsMembers(t *testing.T) {
 	require.Len(t, members(t, ctx, f), 1)
 }
 
-func TestSharedDemoDirectoryRemainsReadableWithoutSync(t *testing.T) {
+func TestSharedDemoDirectoryIsClosedToVisitorsAndNeverSyncs(t *testing.T) {
 	t.Parallel()
 	ctx, f := newService(t)
 	visitor := *f.auth
 	visitor.ActiveOrganizationID = constants.DemoOrganizationID
 	ctx = authztest.WithExactGrants(t, contextvalues.SetAuthContext(ctx, &visitor), authz.DemoScopeGrants()...)
+	// The directory needs org:admin, which the read-only demo grants lack.
 	_, err := f.service.ListMembers(ctx, memberRequest())
-	require.NoError(t, err)
+	var denied *oops.ShareableError
+	require.ErrorAs(t, err, &denied)
+	require.Equal(t, oops.CodeForbidden, denied.Code)
 	_, err = f.service.Sync(ctx, &gen.SyncPayload{SessionToken: nil, ID: uuid.NewString(), Generation: uuid.NewString()})
 	var failure *oops.ShareableError
 	require.ErrorAs(t, err, &failure)

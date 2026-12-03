@@ -1,6 +1,7 @@
 import { enumPresentation } from "@/lib/enum";
 import { Page } from "@/components/page-layout";
 import { RequireScope } from "@/components/require-scope";
+import { useRBAC } from "@/hooks/useRBAC";
 import { ShadowMCPDispositionPicker } from "@/components/shadow-mcp/ShadowMCPDispositionPicker";
 import { ShadowMCPPolicyServerSelector } from "@/components/shadow-mcp/ShadowMCPPolicyServerSelector";
 import {
@@ -33,7 +34,9 @@ import { FEATURE_FLAGS } from "@/lib/featureFlags";
 import { cn } from "@/lib/utils";
 import { useProjectSlugForRequests } from "@/contexts/Sdk";
 import { useRoutes } from "@/routes";
-import { useProject } from "@/contexts/Auth";
+import { useOrganization, useProject } from "@/contexts/Auth";
+import * as authz from "@/lib/authz.gen";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { useRiskCreatePolicyMutation } from "@gram/client/react-query/riskCreatePolicy.js";
 import { useRiskCategories } from "@gram/client/react-query/riskCategories.js";
 import { invalidateAllRiskListPolicies } from "@gram/client/react-query/riskListPolicies.js";
@@ -73,6 +76,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useContext,
   useState,
 } from "react";
 import { useLocation, useParams } from "react-router";
@@ -134,6 +138,7 @@ import {
 import { CustomizeRulesSheet, RuleSelectList } from "./PolicyCenter";
 import { DetectorCard } from "./DetectorCard";
 import { ShadowAIPolicyEditor } from "./ShadowAIPolicyEditor";
+import { PolicyReadOnlyContext } from "./policy-read-only";
 import { isShadowAIPolicy } from "./policy-type";
 import {
   ActionStep,
@@ -278,8 +283,11 @@ function summarizeTitle(prompt: string): string {
 
 export default function PolicyDetail(): JSX.Element {
   const { policyId } = useParams<{ policyId: string }>();
+  const organization = useOrganization();
+  // Viewing needs only the demo read scope, which org:admin implies; the
+  // editor stays on org:admin (see PolicyDetailContent).
   return (
-    <RequireScope scope="org:admin" level="page">
+    <RequireScope check={orgAdminReadCheck(organization)} level="page">
       <PolicyDetailContent policyId={policyId!} />
     </RequireScope>
   );
@@ -340,6 +348,9 @@ export function PolicyEditorFor({
 
 function PolicyDetailContent({ policyId }: { policyId: string }): JSX.Element {
   const location = useLocation();
+  const organization = useOrganization();
+  const { can } = useRBAC();
+  const editCheck = authz.org(organization.id).admin();
   const { data: policy, isLoading } = useRiskPoliciesGet({ id: policyId });
   useRecentLabelOverride(
     location.pathname,
@@ -356,7 +367,15 @@ function PolicyDetailContent({ policyId }: { policyId: string }): JSX.Element {
         />
       </Page.Header>
       <Page.Body isLoading={isLoading || !policy}>
-        {policy && <PolicyEditorFor policy={policy} />}
+        {policy && (
+          // A viewer without org:admin can step through the policy but cannot
+          // change or save it.
+          <PolicyReadOnlyContext.Provider
+            value={can(editCheck) ? null : editCheck}
+          >
+            <PolicyEditorFor policy={policy} />
+          </PolicyReadOnlyContext.Provider>
+        )}
       </Page.Body>
     </Page>
   );
@@ -689,6 +708,14 @@ function PromptPolicyEditor({
       current={step}
       onStep={handleStep}
       prefilledStepIds={draft?.origin ? PROMPT_PREFILLED_STEPS : undefined}
+      footer={
+        <StepNav
+          step={step}
+          count={PROMPT_STEPS.length}
+          onStep={handleStep}
+          continueDisabled={step === 1 && !policyMCPScopeComplete(mcpScope)}
+        />
+      }
     >
       {step === 0 && (
         <>
@@ -765,13 +792,6 @@ function PromptPolicyEditor({
           }}
         />
       )}
-
-      <StepNav
-        step={step}
-        count={PROMPT_STEPS.length}
-        onStep={handleStep}
-        continueDisabled={step === 1 && !policyMCPScopeComplete(mcpScope)}
-      />
     </StepperShell>
   );
 }
@@ -1418,6 +1438,9 @@ function InspectRow({
 }): JSX.Element {
   const [celOpen, setCelOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  // A read-only viewer cannot use the disclosure (the step fieldset disables
+  // it), so the stored expression is always shown instead.
+  const readOnly = useContext(PolicyReadOnlyContext) !== null;
   const engineState = useCelEngine();
   const engine = engineState.status === "ready" ? engineState.engine : null;
   if (!category.recommendedScopeApplicable) {
@@ -1497,7 +1520,7 @@ function InspectRow({
             <ScopeRationaleHint
               rationale={category.recommendedScopeRationale}
             />
-            {customized && !mcpScoped ? (
+            {customized && !mcpScoped && !readOnly ? (
               <button
                 type="button"
                 className="text-muted-foreground hover:text-foreground ml-auto shrink-0 text-xs underline"
@@ -1564,7 +1587,7 @@ function InspectRow({
           );
         })}
       </div>
-      {celOpen && customized && !mcpScoped ? (
+      {(celOpen || readOnly) && customized && !mcpScoped ? (
         <div className="bg-muted/20 border-t px-4 py-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 space-y-2">
@@ -1580,21 +1603,25 @@ function InspectRow({
                   exempt={activeScope.scopeExempt}
                 />
               )}
-              <Text small muted>
-                Checkbox changes update this expression. Editing it replaces the
-                checkboxes.
-              </Text>
+              {readOnly ? null : (
+                <Text small muted>
+                  Checkbox changes update this expression. Editing it replaces
+                  the checkboxes.
+                </Text>
+              )}
             </div>
-            <div className="flex shrink-0 items-center gap-3">
-              <CelReferenceSheet />
-              <button
-                type="button"
-                className="text-foreground text-xs underline"
-                onClick={() => setEditing((value) => !value)}
-              >
-                {editing ? "Close editor" : "Edit expression"}
-              </button>
-            </div>
+            {readOnly ? null : (
+              <div className="flex shrink-0 items-center gap-3">
+                <CelReferenceSheet />
+                <button
+                  type="button"
+                  className="text-foreground text-xs underline"
+                  onClick={() => setEditing((value) => !value)}
+                >
+                  {editing ? "Close editor" : "Edit expression"}
+                </button>
+              </div>
+            )}
           </div>
           {editing ? (
             <div className="mt-4 space-y-4">
@@ -3880,6 +3907,14 @@ export function StandardPolicyEditor({
         current={step}
         onStep={setStep}
         prefilledStepIds={draft?.origin ? STANDARD_PREFILLED_STEPS : undefined}
+        footer={
+          <StepNav
+            step={step}
+            count={STANDARD_STEPS.length}
+            onStep={setStep}
+            continueDisabled={step === 1 && !policyMCPScopeComplete(mcpScope)}
+          />
+        }
       >
         {step === 0 && (
           <>
@@ -4048,13 +4083,6 @@ export function StandardPolicyEditor({
             audiencePrincipalCount={audiencePrincipalUrns.size}
           />
         )}
-
-        <StepNav
-          step={step}
-          count={STANDARD_STEPS.length}
-          onStep={setStep}
-          continueDisabled={step === 1 && !policyMCPScopeComplete(mcpScope)}
-        />
       </StepperShell>
 
       {customizeCategory && (

@@ -73,6 +73,9 @@ func (s *Service) InferIntent(ctx context.Context, payload *gen.InferIntentPaylo
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 	assistantID, err := parseAssistantID(payload.AssistantID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid assistant id").LogError(ctx, s.logger)

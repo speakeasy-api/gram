@@ -38,7 +38,7 @@ func (s *Service) ListAIDetections(ctx context.Context, payload *gen.ListAIDetec
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
-	if err := s.requireLiveOrgAdmin(ctx, ac); err != nil {
+	if err := s.requireLiveOrgAdminRead(ctx, ac); err != nil {
 		return nil, err
 	}
 
@@ -128,7 +128,7 @@ func (s *Service) ListAIDetectionUsers(ctx context.Context, payload *gen.ListAID
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
-	if err := s.requireLiveOrgAdmin(ctx, ac); err != nil {
+	if err := s.requireLiveOrgAdminRead(ctx, ac); err != nil {
 		return nil, err
 	}
 

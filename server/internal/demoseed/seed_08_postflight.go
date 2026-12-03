@@ -150,6 +150,26 @@ func (s *seeder) postflightCore(ctx context.Context) error {
 			fail:  postflightMustEqual(inspectMetadataCount(), fmt.Sprintf("expected %d remote server tool metadata rows, found %%d", inspectMetadataCount())),
 		},
 		{
+			what:  "skill feedback",
+			count: byProject(s.q.PostflightCountSkillFeedback),
+			fail:  postflightMustEqual(int64(len(skillsRefundsFeedback)), fmt.Sprintf("expected %d skill feedback rows, found %%d", len(skillsRefundsFeedback))),
+		},
+		{
+			what:  "skill feedback with a transcript",
+			count: byProject(s.q.PostflightCountSkillFeedbackWithTranscript),
+			fail:  postflightMustEqual(int64(len(skillsRefundsFeedback)), fmt.Sprintf("expected %d skill feedback rows linked to a chat transcript, found %%d", len(skillsRefundsFeedback))),
+		},
+		{
+			what:  "skill suggestion feedback links",
+			count: byProject(s.q.PostflightCountSkillSuggestionFeedback),
+			fail:  postflightMustEqual(skillsSuggestionFeedbackCount(), fmt.Sprintf("expected %d skill suggestion feedback links, found %%d", skillsSuggestionFeedbackCount())),
+		},
+		{
+			what:  "servers missing from the default plugin",
+			count: byProject(s.q.PostflightCountServersMissingFromDefaultPlugin),
+			fail:  postflightMustBeZero("%d publishable servers are missing from the Default plugin"),
+		},
+		{
 			what:  "duplicate MCP server names",
 			count: byProject(s.q.PostflightCountDuplicateMCPServerNames),
 			fail:  postflightMustBeZero("%d MCP server names are duplicated in the demo project"),

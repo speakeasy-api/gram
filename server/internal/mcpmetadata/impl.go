@@ -356,6 +356,9 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 
 	logger := s.logger.With(
 		attr.SlogProjectID(authCtx.ProjectID.String()),

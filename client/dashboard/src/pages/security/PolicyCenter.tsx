@@ -3,6 +3,10 @@ import { InsightsConfig } from "@/components/insights-dock";
 import { INSIGHTS_SUGGESTIONS } from "@/lib/insights-suggestions";
 import { TabbedPage } from "@/components/page-templates";
 import { RequireScope } from "@/components/require-scope";
+import { useOrganization } from "@/contexts/Auth";
+import { useRBAC } from "@/hooks/useRBAC";
+import * as authz from "@/lib/authz.gen";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { TableRowContextMenu } from "@/components/table-row-context-menu";
 import type { Action } from "@/components/ui/MoreActions";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/Avatar";
@@ -609,13 +613,16 @@ function policyCenterHeaderAction(
 
 export default function PolicyCenter(): JSX.Element {
   const routes = useRoutes();
+  // Viewing needs only the demo read scope, which org:admin implies; every
+  // change on the page stays on org:admin.
+  const organization = useOrganization();
   const [rawTab] = useQueryState("tab");
   // MCP approvals moved to the Shadow MCP page; its old tab link lands there.
   if (movedToShadowMCP(rawTab)) {
     return <Navigate to={routes.shadowMCP.href()} replace />;
   }
   return (
-    <RequireScope scope="org:admin" level="page">
+    <RequireScope check={orgAdminReadCheck(organization)} level="page">
       <PolicyCenterContent />
     </RequireScope>
   );
@@ -628,6 +635,9 @@ export function PolicyCenterRoot(): JSX.Element {
 }
 
 function PolicyCenterContent() {
+  const organization = useOrganization();
+  const { can } = useRBAC();
+  const canAdmin = can(authz.org(organization.id).admin());
   const mode = useDetectorMode();
   const queryClient = useQueryClient();
   const routes = useRoutes();
@@ -745,7 +755,7 @@ function PolicyCenterContent() {
     },
     {
       label: policyEnabledActionLabel(row.policy.enabled),
-      disabled: toggleEnabledMutation.isPending,
+      disabled: !canAdmin || toggleEnabledMutation.isPending,
       onClick: () => {
         setTimeout(() => handleToggleEnabled(row), 0);
       },
@@ -754,6 +764,7 @@ function PolicyCenterContent() {
       label: "Delete",
       destructive: true,
       separatorBefore: true,
+      disabled: !canAdmin,
       onClick: () => {
         setTimeout(() => handleDelete(row), 0);
       },
@@ -789,46 +800,51 @@ function PolicyCenterContent() {
         Risk policies scan your chat messages for secrets and sensitive data.
         Create your first policy to get started.
       </Text>
-      <Button
-        onClick={() => {
-          const {
-            sources,
-            presidioEntities,
-            promptInjectionRules,
-            disabledRules: payloadDisabled,
-          } = categoriesToPayload(
-            new Set<RuleCategory>(["secrets", "pii"]),
-            new Set(),
-            new Set(),
-            mode,
-          );
-          createMutation.mutate({
-            request: {
-              createRiskPolicyRequestBody: {
-                autoName: true,
-                enabled: true,
-                sources,
-                presidioEntities,
-                promptInjectionRules,
-                disabledRules: payloadDisabled,
-                customRuleIds: [],
-              },
-            },
-          });
-        }}
-        disabled={createMutation.isPending}
+      <RequireScope
+        check={authz.org(organization.id).admin()}
+        level="component"
       >
-        <Button.Text className="flex gap-2">
-          {createMutation.isPending ? (
-            <>
-              <Spinner className="mr-0" />
-              Creating...
-            </>
-          ) : (
-            "Get Started"
-          )}
-        </Button.Text>
-      </Button>
+        <Button
+          onClick={() => {
+            const {
+              sources,
+              presidioEntities,
+              promptInjectionRules,
+              disabledRules: payloadDisabled,
+            } = categoriesToPayload(
+              new Set<RuleCategory>(["secrets", "pii"]),
+              new Set(),
+              new Set(),
+              mode,
+            );
+            createMutation.mutate({
+              request: {
+                createRiskPolicyRequestBody: {
+                  autoName: true,
+                  enabled: true,
+                  sources,
+                  presidioEntities,
+                  promptInjectionRules,
+                  disabledRules: payloadDisabled,
+                  customRuleIds: [],
+                },
+              },
+            });
+          }}
+          disabled={createMutation.isPending}
+        >
+          <Button.Text className="flex gap-2">
+            {createMutation.isPending ? (
+              <>
+                <Spinner className="mr-0" />
+                Creating...
+              </>
+            ) : (
+              "Get Started"
+            )}
+          </Button.Text>
+        </Button>
+      </RequireScope>
     </div>
   );
 
@@ -867,7 +883,7 @@ function PolicyCenterContent() {
         <div onClick={(e) => e.stopPropagation()}>
           <Switch
             checked={row.policy.enabled}
-            disabled={toggleEnabledMutation.isPending}
+            disabled={!canAdmin || toggleEnabledMutation.isPending}
             onCheckedChange={(checked) =>
               toggleEnabledMutation.mutate(
                 togglePolicyEnabledVariables(
@@ -1001,7 +1017,7 @@ function PolicyCenterContent() {
         <Button
           variant="tertiary"
           size="sm"
-          disabled={releaseQuarantineMutation.isPending}
+          disabled={!canAdmin || releaseQuarantineMutation.isPending}
           onClick={() => releaseQuarantine(row.id)}
         >
           <Button.Text>Release</Button.Text>
@@ -1077,7 +1093,7 @@ function PolicyCenterContent() {
                 <Button
                   variant="tertiary"
                   size="sm"
-                  disabled={releaseQuarantineMutation.isPending}
+                  disabled={!canAdmin || releaseQuarantineMutation.isPending}
                   onClick={() => releaseQuarantine(row.id)}
                 >
                   <Button.Text>Release</Button.Text>
@@ -1137,12 +1153,17 @@ function PolicyCenterContent() {
 
   const primaryAction =
     isLoading || headerAction == null ? undefined : (
-      <Button onClick={headerAction.onClick}>
-        <Button.LeftIcon>
-          <Plus className="mr-2 h-4 w-4" />
-        </Button.LeftIcon>
-        <Button.Text>{headerAction.label}</Button.Text>
-      </Button>
+      <RequireScope
+        check={authz.org(organization.id).admin()}
+        level="component"
+      >
+        <Button onClick={headerAction.onClick}>
+          <Button.LeftIcon>
+            <Plus className="mr-2 h-4 w-4" />
+          </Button.LeftIcon>
+          <Button.Text>{headerAction.label}</Button.Text>
+        </Button>
+      </RequireScope>
     );
 
   return (
@@ -1185,6 +1206,7 @@ function PolicyCenterContent() {
       )}
       {activeTab === "exclusions" && (
         <ExclusionsTab
+          canEdit={canAdmin}
           policies={data?.policies ?? []}
           sheet={exclusionSheet}
           onSheetChange={setExclusionSheet}

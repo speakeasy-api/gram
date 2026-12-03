@@ -74,6 +74,9 @@ func (s *Service) SubmitRiskBlockFeedback(ctx context.Context, payload *gen.Subm
 	if err != nil {
 		return nil, err
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 
 	switch payload.Sentiment {
 	case "up", "down":

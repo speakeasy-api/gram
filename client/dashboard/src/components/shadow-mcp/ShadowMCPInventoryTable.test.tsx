@@ -37,6 +37,14 @@ vi.mock("@/components/require-scope", () => ({
   RequireScope: ({ children }: { children: React.ReactNode }) => children,
 }));
 
+vi.mock("@/contexts/Auth", () => ({
+  useOrganization: () => ({ id: "org-1" }),
+}));
+
+vi.mock("@/hooks/useRBAC", () => ({
+  useRBAC: () => ({ can: () => true }),
+}));
+
 const mocks = vi.hoisted(() => ({
   useShadowMCPInventoryInfinite: vi.fn(),
   decideAccessSheet: vi.fn(),

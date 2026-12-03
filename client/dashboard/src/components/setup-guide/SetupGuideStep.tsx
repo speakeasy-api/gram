@@ -3,6 +3,7 @@ import { invalidateMcpServerQueries } from "@/lib/mcp-server-visibility";
 import { useSetMcpServerSetupGuideCompletedMutation } from "@gram/client/react-query/setMcpServerSetupGuideCompleted.js";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { handleError } from "@/lib/errors";
 
 /**
  * Marks a server's provider setup done, or open again. The flag is the
@@ -25,8 +26,8 @@ export function SetupGuideDoneButton({
           : "Setup marked not done",
       );
     },
-    onError: () => {
-      toast.error("Couldn't save the setup status. Try again.");
+    onError: (error) => {
+      handleError(error, { title: "Couldn't save the setup status" });
     },
   });
   const set = (completed: boolean) =>

@@ -32,6 +32,11 @@ func (r OrgRef) Admin() Check {
 	return newRefCheck(ScopeOrgAdmin, r.id.String(), r.dimensions())
 }
 
+// DemoAdminRead requests ScopeOrgDemoAdminRead: View what an organization admin can view, such as costs and risk findings, without changing anything. Only the read-only demo organization holds it.
+func (r OrgRef) DemoAdminRead() Check {
+	return newRefCheck(ScopeOrgDemoAdminRead, r.id.String(), r.dimensions())
+}
+
 // DeviceAgentSync requests ScopeOrgDeviceAgentSync: Let an agent's device agent sync the plugins assigned to it.
 func (r OrgRef) DeviceAgentSync() Check {
 	return newRefCheck(ScopeOrgDeviceAgentSync, r.id.String(), r.dimensions())

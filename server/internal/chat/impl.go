@@ -1922,6 +1922,9 @@ func (s *Service) HandleCompletion(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return err
+	}
 
 	if err := s.checkCreditBalance(ctx, authCtx.ActiveOrganizationID, authCtx.AccountType); err != nil {
 		return err
@@ -2473,6 +2476,9 @@ func (s *Service) GenerateTitle(ctx context.Context, payload *gen.GenerateTitleP
 	// reading a title needs only chat:read.
 	access := chatAccessRead
 	if payload.Title != nil {
+		if err := authz.RequireWritable(ctx); err != nil {
+			return nil, err
+		}
 		access = chatAccessWrite
 	}
 
@@ -2527,6 +2533,9 @@ func (s *Service) DeleteChat(ctx context.Context, payload *gen.DeleteChatPayload
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return oops.C(oops.CodeUnauthorized)
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return err
+	}
 
 	chatID, err := uuid.Parse(payload.ID)
 	if err != nil {
@@ -2570,6 +2579,9 @@ func (s *Service) SetPinned(ctx context.Context, payload *gen.SetPinnedPayload) 
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return oops.C(oops.CodeUnauthorized)
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return err
 	}
 
 	chatID, err := uuid.Parse(payload.ID)
@@ -2650,6 +2662,12 @@ func (s *Service) Summarize(ctx context.Context, payload *gen.SummarizePayload) 
 			SummaryGeneratedAt: chat.SummaryGeneratedAt.Time.Format(time.RFC3339),
 			Cached:             true,
 		}, nil
+	}
+
+	// Returning a stored summary is a read; generating one bills a model call
+	// and stores the result.
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
 	}
 
 	if s.completionClient == nil {
@@ -2749,6 +2767,10 @@ func (s *Service) summarizeMasked(ctx context.Context, chat repo.GetChatRow, reg
 			SummaryGeneratedAt: chat.SummaryGeneratedAt.Time.Format(time.RFC3339),
 			Cached:             true,
 		}, nil
+	}
+
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
 	}
 
 	generated, err := s.summaries.Generate(ctx, chat.OrganizationID, chat.ProjectID, chat.ID)
@@ -2859,6 +2881,12 @@ func (s *Service) SummarizeToolCall(ctx context.Context, payload *gen.SummarizeT
 		if json.Unmarshal(cached[payload.ToolCallID], &record) == nil && strings.TrimSpace(record.Summary) != "" {
 			return &gen.SummarizeToolCallResult{Summary: record.Summary, Impact: record.Impact, Cached: true}, nil
 		}
+	}
+
+	// Returning a stored summary is a read; generating one bills a model call
+	// and stores the result.
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
 	}
 
 	toolCall, err := findSummarizableToolCall(row.ToolCalls, payload.ToolCallID)
@@ -3035,6 +3063,9 @@ func (s *Service) SubmitFeedback(ctx context.Context, payload *gen.SubmitFeedbac
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
 	}
 
 	chatID, err := uuid.Parse(payload.ID)

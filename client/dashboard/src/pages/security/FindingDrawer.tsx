@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/Sheet";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useRBAC } from "@/hooks/useRBAC";
+import { RequireScope } from "@/components/require-scope";
 import { identityRefForUserKey } from "@/lib/identity-urn";
 import { cn } from "@/lib/utils";
 import { ChatDetailSheet } from "@/pages/chatLogs/ChatDetailPanel";
@@ -485,17 +486,21 @@ function FindingDetail({
 
       <div className="flex flex-col gap-6 px-4 pb-8">
         <div className="flex flex-wrap items-center gap-2">
-          {isJudgeSource(result.source) ? (
-            <Button variant="primary" onClick={suppress}>
-              <Button.Text>Suppress</Button.Text>
-            </Button>
-          ) : (
-            <SuppressMenu
-              variant="primary"
-              onSuppressOnce={suppress}
-              onCreateRule={() => onSetupExclusion(result)}
-            />
-          )}
+          {/* Viewing needs only the demo read scope; suppressing stays on
+              org:admin. */}
+          <RequireScope scope="org:admin" level="component">
+            {isJudgeSource(result.source) ? (
+              <Button variant="primary" onClick={suppress}>
+                <Button.Text>Suppress</Button.Text>
+              </Button>
+            ) : (
+              <SuppressMenu
+                variant="primary"
+                onSuppressOnce={suppress}
+                onCreateRule={() => onSetupExclusion(result)}
+              />
+            )}
+          </RequireScope>
           {(chatLike || kind === "shadow") && result.chatId && (
             <Button
               variant="secondary"

@@ -137,7 +137,10 @@ export function useUserSessionTokenOptions(projectOverride?: {
   const session = useSession();
   const ambientProject = useProject();
   const project = projectOverride ?? ambientProject;
-  const mintMutation = useMintUserSessionMutation();
+  // Minting runs inside a query when a page loads, so the query reports a
+  // failure; a toast would fire on mere viewing (the read-only demo refuses
+  // every mint).
+  const mintMutation = useMintUserSessionMutation({ onError: () => {} });
   const sessionRevision = tokenSessionRevision(
     useQueryClient(),
     session.session,

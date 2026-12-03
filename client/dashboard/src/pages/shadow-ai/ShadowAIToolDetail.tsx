@@ -2,6 +2,8 @@ import { IdentityLink } from "@/components/identity-link";
 import { InlineEmptyState } from "@/components/inline-empty-state";
 import { Page } from "@/components/page-layout";
 import { RequireScope } from "@/components/require-scope";
+import { useOrganization } from "@/contexts/Auth";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { AIToolDecisionSheet } from "@/components/shadow-ai/AIToolDecisionSheet";
 import { DETECTION_EVIDENCE_COLUMNS } from "@/components/shadow-ai/detectionColumns";
 import { ErrorAlert } from "@/components/ui/Alert";
@@ -34,12 +36,15 @@ const COLUMNS: Column<AIDetectionUser>[] = [
   ...DETECTION_EVIDENCE_COLUMNS,
 ];
 
-// Organization admin to view, gated outside the component that reads: the
-// read behind this page names people across the organization and requires
-// org:admin on the server, so a narrower gate would only show an error.
+// Organization admin data to view, gated outside the component that reads:
+// the read behind this page names people across the organization and
+// requires org:demo_admin_read on the server (org:admin implies it; the
+// read-only demo holds it alone), so a narrower gate would only show an
+// error. Deciding access stays on org:admin.
 export default function ShadowAIToolDetail(): JSX.Element {
+  const organization = useOrganization();
   return (
-    <RequireScope scope="org:admin" level="page">
+    <RequireScope check={orgAdminReadCheck(organization)} level="page">
       <ShadowAIToolDetailPage />
     </RequireScope>
   );
@@ -117,7 +122,9 @@ function ShadowAIToolDetailPage(): JSX.Element {
           </Page.Section.Description>
           <Page.Section.CTA>
             {canDecide && (
-              <Button onClick={() => setDeciding(true)}>Decide access</Button>
+              <RequireScope scope="org:admin" level="component">
+                <Button onClick={() => setDeciding(true)}>Decide access</Button>
+              </RequireScope>
             )}
           </Page.Section.CTA>
           <Page.Section.Body>

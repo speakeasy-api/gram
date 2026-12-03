@@ -9,6 +9,7 @@ import { useAssistantsUpdateMutation } from "@gram/client/react-query/assistants
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { DEMO_READ_ONLY_TITLE, isDemoOrgPath } from "@/lib/demo";
 
 /**
  * Full-height modal for viewing and editing an assistant's system
@@ -78,7 +79,9 @@ export function EditInstructionsDialog({
         <Dialog.Footer className="items-center">
           {!canWrite && (
             <Text muted small className="mr-auto">
-              You don't have permission to edit instructions.
+              {isDemoOrgPath()
+                ? DEMO_READ_ONLY_TITLE
+                : "You don't have permission to edit instructions."}
             </Text>
           )}
           <Button variant="secondary" onClick={() => onOpenChange(false)}>

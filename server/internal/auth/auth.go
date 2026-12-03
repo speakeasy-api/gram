@@ -72,6 +72,12 @@ func (s *Auth) authorize(
 		panic("Goa has not passed a schema") // TODO: figure something out here
 	}
 
+	// An earlier scheme of this request refused it as a write in the
+	// read-only demo; say that again instead of what this scheme thinks.
+	if err := authz.PriorReadOnlyRefusal(ctx); err != nil {
+		return ctx, err
+	}
+
 	var err error
 	defer func() {
 		s.logAuthContext(ctx, err, scheme.Name)
@@ -105,6 +111,11 @@ func (s *Auth) authorize(
 			return ctx, fmt.Errorf("principal credential admission: %w", err)
 		}
 		return ctx, oops.E(oops.CodeUnexpected, err, "load access grants").LogError(ctx, s.logger)
+	}
+	// The read-only demo refuses any request that may change state, whatever
+	// scope its handler checks.
+	if ctx, err = authz.GateWritableRequest(ctx); err != nil {
+		return ctx, err
 	}
 	if scheme.Name == constants.KeySecurityScheme {
 		s.keys.TouchPrincipalAPIKey(ctx)

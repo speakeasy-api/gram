@@ -9,6 +9,7 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/keys"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
@@ -48,6 +49,24 @@ func TestKeysService_CreateKey_AllowsHooksKeyWithoutAnyGrant(t *testing.T) {
 	key, err := ti.service.CreateKey(ctx, &gen.CreateKeyPayload{Name: "rbac-hooks-self-serve", Scopes: []string{"hooks"}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"hooks"}, key.Scopes)
+}
+
+// A hooks key checks no write scope, so the read-only demo organization must
+// refuse it by organization.
+func TestKeysService_CreateKey_ForbidsHooksKeyInDemoOrganization(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestKeysService(t)
+	ctx = authztest.WithExactGrants(t, ctx)
+	demoAuthCtx := *testAuthContext(t, ctx)
+	demoAuthCtx.ActiveOrganizationID = constants.DemoOrganizationID
+	ctx = contextvalues.SetAuthContext(ctx, &demoAuthCtx)
+
+	_, err := ti.service.CreateKey(ctx, &gen.CreateKeyPayload{Name: "rbac-hooks-demo", Scopes: []string{"hooks"}})
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+	require.ErrorContains(t, err, "read-only")
 }
 
 func TestKeysService_CreateKey_ForbidsMixedHooksKeyWithoutOrgAdminGrant(t *testing.T) {

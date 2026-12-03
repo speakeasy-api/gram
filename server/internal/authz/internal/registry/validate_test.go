@@ -325,7 +325,7 @@ func TestRegistryValidate_RequiresSource(t *testing.T) {
 	read.Source = ""
 	err := validTestRegistry(validTestType("thing", read)).Validate()
 	require.Error(t, err)
-	require.Contains(t, err.Error(), `thing.read: Source must be GrantSourceRoles or GrantSourceRiskPolicy, got ""`)
+	require.Contains(t, err.Error(), `thing.read: Source must be GrantSourceRoles, GrantSourceRiskPolicy or GrantSourceDemo, got ""`)
 }
 
 func TestSafeSince_RejectsVersionsBelowOne(t *testing.T) {

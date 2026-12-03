@@ -8,6 +8,7 @@ import IdentitiesIndex from "./IdentitiesIndex";
 import { saveState } from "@/pages/platform-admin/rbac-override-state";
 
 const mocks = vi.hoisted(() => ({
+  orgSlug: "example",
   orgRead: true,
   projectId: "project_current",
   workloadWrite: true,
@@ -22,7 +23,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/contexts/Auth", () => ({
   useIsPlatformAdmin: () => true,
-  useOrganization: () => ({ id: "org_example", slug: "example" }),
+  useOrganization: () => ({ id: "org_example", slug: mocks.orgSlug }),
   useSession: () => mocks.session,
   useProject: () => ({ id: mocks.projectId }),
 }));
@@ -121,6 +122,7 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  mocks.orgSlug = "example";
   mocks.orgRead = true;
   mocks.projectId = "project_current";
   mocks.workloadWrite = true;
@@ -182,6 +184,14 @@ it("skips organization-only device coverage for a project reader", async () => {
   await screen.findByText("Registered agent");
   expect(mocks.coverage).not.toHaveBeenCalled();
 });
+it("lists agents in the read-only demo without offering registration", async () => {
+  mocks.orgSlug = "acme-demo";
+  setup();
+  await screen.findByText("Registered agent");
+  expect(screen.queryByRole("link", { name: /New agent identity/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /Set up Claude Tag/ })).toBeNull();
+});
+
 it("excludes anonymous identities until they are asked for", async () => {
   // The roster is mostly opaque client ids from personal-credential
   // sessions. Opening the page full of them reads as broken rather than as

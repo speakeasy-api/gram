@@ -46,6 +46,7 @@ import { parseOpenClawContext } from "@/lib/openclawContext";
 import { useSummarizeToolCallMutation } from "@gram/client/react-query/summarizeToolCall.js";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Spinner } from "@/components/ui/Spinner";
+import { isForbiddenError } from "@/lib/errors";
 
 const summaryQueue: Array<{ key: string; start: () => void }> = [];
 const scheduledSummaries = new Set<string>();
@@ -260,7 +261,9 @@ function EffectsToolRow({
   row: ToolRow;
   ctx: EffectsViewContext;
 }) {
-  const summarize = useSummarizeToolCallMutation();
+  // Summaries start on their own as rows appear, so a failure stays on the
+  // row instead of raising a toast the viewer never asked for.
+  const summarize = useSummarizeToolCallMutation({ onError: () => {} });
   const openExclusion = useContext(CreateExclusionContext);
   const { dismiss } = useDismissFinding();
   const name =
@@ -367,7 +370,9 @@ function EffectsToolRow({
           {summarize.data.summary}
         </p>
       )}
-      {summarize.isError && (
+      {/* A refusal (the read-only demo, or no permission) just means no
+          summary is generated; it is not an error to show. */}
+      {summarize.isError && !isForbiddenError(summarize.error) && (
         <p className="px-3 pb-2 text-xs text-red-600">
           Could not generate a summary.
         </p>

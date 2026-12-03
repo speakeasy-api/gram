@@ -105,6 +105,11 @@ func (s *Service) CreateKey(ctx context.Context, payload *gen.CreateKeyPayload) 
 	if err := authz.RefuseImpersonatedSession(ctx, "API key creation"); err != nil {
 		return nil, err
 	}
+	// Hooks-only keys are minted with session auth alone, so the read-only
+	// check cannot rely on a write scope.
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 	// Plugin distribution reserves plugins- names and LiteLLM instance minting
 	// reserves litellm- names; both prefixes act as provenance discriminators
 	// during ingestion, so reserving the namespaces prevents user-created keys

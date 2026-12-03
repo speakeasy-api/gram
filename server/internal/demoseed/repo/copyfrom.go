@@ -165,6 +165,9 @@ func (r iteratorForRiskCopyChats) Values() ([]interface{}, error) {
 		r.rows[0].UserID,
 		r.rows[0].ExternalUserID,
 		r.rows[0].Title,
+		r.rows[0].Summary,
+		r.rows[0].SummaryGeneratedAt,
+		r.rows[0].SummaryRedacted,
 		r.rows[0].CreatedAt,
 		r.rows[0].UpdatedAt,
 	}, nil
@@ -174,8 +177,10 @@ func (r iteratorForRiskCopyChats) Err() error {
 	return nil
 }
 
+// Each chat carries a stored summary built from the redacted transcript, so
+// the read-only demo serves the Summary panel without generating one.
 func (q *Queries) RiskCopyChats(ctx context.Context, arg []RiskCopyChatsParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"chats"}, []string{"id", "project_id", "organization_id", "user_id", "external_user_id", "title", "created_at", "updated_at"}, &iteratorForRiskCopyChats{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"chats"}, []string{"id", "project_id", "organization_id", "user_id", "external_user_id", "title", "summary", "summary_generated_at", "summary_redacted", "created_at", "updated_at"}, &iteratorForRiskCopyChats{rows: arg})
 }
 
 // iteratorForRiskCopyRiskResults implements pgx.CopyFromSource.

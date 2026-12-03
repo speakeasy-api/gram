@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEMO_READ_ONLY_MESSAGE } from "@/lib/demo";
 import {
   CREDITS_EXHAUSTED_MESSAGE,
   describeStreamError,
@@ -102,5 +103,21 @@ describe("describeStreamError", () => {
     expect(describeStreamError(undefined)).toBeUndefined();
     expect(describeStreamError(null)).toBeUndefined();
     expect(describeStreamError(42)).toBeUndefined();
+  });
+
+  describe("in the read-only demo org", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("explains a refused model call", () => {
+      vi.stubGlobal("location", { pathname: "/acme-demo/projects/default" });
+      expect(describeStreamError({ statusCode: 403 })).toBe(
+        DEMO_READ_ONLY_MESSAGE,
+      );
+    });
+
+    it("leaves a refusal outside the demo to the default message", () => {
+      vi.stubGlobal("location", { pathname: "/acme/projects/default" });
+      expect(describeStreamError({ statusCode: 403 })).toBeUndefined();
+    });
   });
 });

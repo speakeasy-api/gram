@@ -547,6 +547,9 @@ func (s *Service) WithdrawAccessRequest(ctx context.Context, payload *gen.Withdr
 	}
 	trace.SpanFromContext(ctx).SetAttributes(attr.OrganizationID(ac.ActiveOrganizationID), attr.UserID(ac.UserID))
 	logger := s.logger.With(attr.SlogOrganizationID(ac.ActiveOrganizationID), attr.SlogUserID(ac.UserID))
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 	requestID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid access request id").LogError(ctx, logger)

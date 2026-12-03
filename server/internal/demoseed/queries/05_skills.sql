@@ -45,11 +45,13 @@ VALUES (@id::uuid, @project_id::uuid,
 -- The diff MUST carry ---/+++ file headers: gitdiff.Parse yields zero file
 -- fragments for a bare hunk, skilldiff.Apply then fails and the dashboard
 -- retires the suggestion as "no longer lines up with the manifest".
+-- Every line of the hunk, the last context line included, ends in a newline:
+-- the base content does, and skilldiff matches context lines exactly.
 -- name: SkillsInsertEditSuggestionChange :exec
-INSERT INTO skill_edit_suggestion_changes (project_id, suggestion_id, proposed_diff, rationale, position)
+INSERT INTO skill_edit_suggestion_changes (id, project_id, suggestion_id, proposed_diff, rationale, position)
 VALUES
-  (@project_id::uuid, @suggestion_id::uuid,
-E'--- a/SKILL.md\n+++ b/SKILL.md\n@@ -6,4 +6,5 @@\n # Refund handling\n \n 1. Verify the order id and amount with the customer.\n+1a. If the customer pastes a card number, stop and ask them to remove it.\n 2. Use the process_refund tool with the confirmed amount.',
+  (@id::uuid, @project_id::uuid, @suggestion_id::uuid,
+E'--- a/SKILL.md\n+++ b/SKILL.md\n@@ -6,4 +6,5 @@\n # Refund handling\n \n 1. Verify the order id and amount with the customer.\n+1a. If the customer pastes a card number, stop and ask them to remove it.\n 2. Use the process_refund tool with the confirmed amount.\n',
    'Make the PCI guardrail the first checkpoint instead of a trailing note.', 1);
 
 -- Runbook v2: the base runbook content plus an on-call paging step.
@@ -103,7 +105,7 @@ VALUES
    'organization_gateway', NULL, NULL,
    @created_by_user_id::text, now() - interval '2 days', now() - interval '2 days');
 
--- A reconciled activation on a bulk chat. raw_sha256 is the resolved
+-- A reconciled activation on a bulk or refund chat. raw_sha256 is the resolved
 -- version's canonical sha.
 -- name: SkillsInsertActivation :exec
 INSERT INTO skill_observations (id, project_id, idempotency_key, provider,
@@ -155,3 +157,55 @@ VALUES
    'claude-code', @user_id2::text, @user_email2::text, @hostname2::text,
    'db-failover', 'plugin', encode(sha256(convert_to('demo-unknown-manifest', 'UTF8')), 'hex'),
    now() - interval '8 hours', now() - interval '8 hours', 'unresolved_hash');
+
+-- A Claude Code chat that used Support Refunds, written for the feedback row
+-- that links to it. The summary is hand-written from the same transcript.
+-- name: SkillsInsertRefundChat :exec
+INSERT INTO chats (id, project_id, organization_id, user_id, external_user_id,
+                   title, summary, summary_generated_at, summary_redacted,
+                   created_at, updated_at)
+VALUES (@id::uuid, @project_id::uuid, @organization_id::text, @user_id::text,
+        @external_user_id::text, @title::text, @summary::text,
+        @summary_generated_at::timestamptz, TRUE,
+        @created_at::timestamptz, @updated_at::timestamptz);
+
+-- One message of a Support Refunds chat. An assistant message that calls a
+-- tool carries tool_calls; the tool message that answers it carries the same
+-- tool_call_id.
+-- name: SkillsInsertRefundChatMessage :exec
+INSERT INTO chat_messages (id, chat_id, project_id, role, content, tool_calls,
+                           tool_call_id, source, model, created_at, risk_analyzed_at)
+VALUES (@id::uuid, @chat_id::uuid, @project_id::uuid, @role::text, @content::text,
+        sqlc.narg(tool_calls)::jsonb, sqlc.narg(tool_call_id)::text,
+        'claude-code', 'claude-sonnet-4-6', @created_at::timestamptz, now());
+
+-- Feedback an agent left on a skill after using it in a chat session. Every
+-- row has been through the analysis that proposed the open suggested edit,
+-- so it is reviewed.
+-- name: SkillsInsertFeedback :exec
+INSERT INTO skill_feedback (id, project_id, skill_id, skill_version_id, skill_name,
+                            source, outcome, note, session_id, user_id, user_email,
+                            reviewed_at, created_at)
+VALUES (@id::uuid, @project_id::uuid, @skill_id::uuid, @skill_version_id::uuid, @skill_name::text,
+        'claude-code', @outcome::text, @note::text, @session_id::text, @user_id::text,
+        @user_email::text, now(), @created_at::timestamptz);
+
+-- Links a feedback row to the suggested change it supports.
+-- name: SkillsLinkSuggestionFeedback :exec
+INSERT INTO skill_edit_suggestion_feedback (project_id, change_id, feedback_id)
+VALUES (@project_id::uuid, @change_id::uuid, @feedback_id::uuid);
+
+-- The sidebar's all-time activation count and first/last seen are the
+-- reconciled observations this phase inserted, so the sidebar and the skill
+-- page's 30-day count (every seeded activation is inside 30 days) agree.
+-- name: SkillsSyncSeenCounts :execrows
+UPDATE skills sk
+SET seen_count = o.n, first_seen_at = o.first_seen, last_seen_at = o.last_seen
+FROM (
+  SELECT skill_id, COUNT(*) AS n, MIN(seen_at) AS first_seen, MAX(seen_at) AS last_seen
+  FROM skill_observations
+  WHERE project_id = @project_id::uuid AND skill_id IS NOT NULL
+    AND reconciled_at IS NOT NULL AND reconcile_error_code IS NULL
+  GROUP BY skill_id
+) o
+WHERE sk.project_id = @project_id::uuid AND sk.id = o.skill_id;

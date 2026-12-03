@@ -27,6 +27,7 @@ import {
   retryFailed,
   riskMatchedOnLabel,
   useCanReadRisk,
+  useCanReadShadowMCP,
   useIdentityChallenges,
   useIdentityPrincipalUrn,
   useIdentityProject,
@@ -40,6 +41,7 @@ const DENIED_ROWS = 8;
 
 export default function IdentitySecurity(): JSX.Element {
   const canReadRisk = useCanReadRisk();
+  const canReadShadowMCP = useCanReadShadowMCP();
   // Employee detections are a project read on the server (the email pins
   // the request to one person), so this panel gates on that scope rather
   // than on the org:admin the risk panels need.
@@ -197,12 +199,12 @@ export default function IdentitySecurity(): JSX.Element {
           refreshFailed={shadowQuery.isError && shadowServers.length > 0}
           onRetry={retryFailed(shadowQuery)}
           footer={
-            canReadRisk
+            canReadShadowMCP
               ? "Servers this person reached in this window, not the project-wide inventory."
               : undefined
           }
         >
-          {!canReadRisk ? (
+          {!canReadShadowMCP ? (
             <IdentityPanelEmpty>{RISK_UNAVAILABLE}</IdentityPanelEmpty>
           ) : shadowServers.length === 0 ? (
             <IdentityPanelEmpty>

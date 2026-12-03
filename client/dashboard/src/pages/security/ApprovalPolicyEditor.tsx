@@ -398,6 +398,17 @@ export function ApprovalPolicyEditor({
       steps={APPROVAL_STEPS}
       current={step}
       onStep={setStep}
+      footer={
+        <StepNav
+          step={step}
+          count={APPROVAL_STEPS.length}
+          onStep={setStep}
+          continueDisabled={
+            (step === 0 && !scopeComplete) ||
+            (step === 1 && (!audienceComplete || approvers.size === 0))
+          }
+        />
+      }
     >
       {step === 0 && (
         <Card>
@@ -443,15 +454,6 @@ export function ApprovalPolicyEditor({
           )}
         />
       )}
-      <StepNav
-        step={step}
-        count={APPROVAL_STEPS.length}
-        onStep={setStep}
-        continueDisabled={
-          (step === 0 && !scopeComplete) ||
-          (step === 1 && (!audienceComplete || approvers.size === 0))
-        }
-      />
     </StepperShell>
   );
 }

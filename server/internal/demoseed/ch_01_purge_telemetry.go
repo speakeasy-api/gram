@@ -76,6 +76,7 @@ func (s *seeder) chPurgeAndTelemetry(ctx context.Context, ch driver.Conn) error 
 		{"hosted tool calls", s.chToolCallRows},
 		{"unattributed agent tool calls", s.chUnattributedToolRows},
 		{"unattributed person api requests", s.chUnattributedAPIRows},
+		{"connection health people tool calls", s.chHealthPeopleRows},
 		{"claude api requests", s.chClaudeAPIRows},
 		{"claude tool results", s.chClaudeToolResultRows},
 		{"skill hook rows", s.chSkillRows},
@@ -227,10 +228,11 @@ func (s *seeder) chInsertTelemetry(ctx context.Context, ch driver.Conn, rows []c
 		return fmt.Errorf("prepare telemetry_logs batch: %w", err)
 	}
 	defer func() { _ = batch.Abort() }()
-	for _, r := range rows {
+	for i, r := range rows {
+		salt := r.body + "-" + strconv.FormatInt(r.timeNano, 10) + "-" + strconv.Itoa(i)
 		if err := batch.Append(
 			r.timeNano, r.observedNano, r.severity, r.body, r.traceID,
-			r.attributes, r.resource, s.projectID(), r.urn, r.service, r.chatID,
+			chWithToolIO(r.attributes, salt), r.resource, s.projectID(), r.urn, r.service, r.chatID,
 		); err != nil {
 			return fmt.Errorf("append telemetry_logs row: %w", err)
 		}
@@ -419,7 +421,18 @@ func (s *seeder) chChatAgentID(i int) string {
 	if i%4 != 0 {
 		return ""
 	}
-	return s.det("managed-agent-" + strconv.Itoa(1+i%3)).String()
+	// An agent only acts while it may: Support triage (2) was suspended two
+	// days ago and the documentation bot (3) revoked five days ago
+	// (OrgInsertManagedAgents), so their later chats go to the active
+	// release agents (1 and 4) instead.
+	n := 1 + i%3
+	switch {
+	case n == 2 && s.chatDayOff(i) <= 2:
+		n = 1
+	case n == 3 && s.chatDayOff(i) <= 5:
+		n = 4
+	}
+	return s.det("managed-agent-" + strconv.Itoa(n)).String()
 }
 
 // chToolCallRows are the tool-execution rows: 3-12 per chat (hash-picked, so

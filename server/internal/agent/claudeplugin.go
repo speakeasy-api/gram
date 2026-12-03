@@ -12,6 +12,7 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/agent"
 	"github.com/speakeasy-api/gram/server/internal/agent/repo"
 	"github.com/speakeasy-api/gram/server/internal/auth"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -43,6 +44,10 @@ func (s *Service) GetClaudeObservabilityPlugin(ctx context.Context, payload *gen
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil {
 		return nil, nil, oops.C(oops.CodeUnauthorized)
+	}
+	// A GET, but it stores a new key, so the read-only demo refuses it.
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, nil, err
 	}
 	if slices.Contains(authCtx.APIKeyScopes, auth.APIKeyScopeAgent.String()) {
 		return nil, nil, oops.E(oops.CodeForbidden, nil, "the Claude observability plugin requires a per-user key; the org install key cannot download it")

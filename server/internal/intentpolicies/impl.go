@@ -159,6 +159,9 @@ func (s *Service) AnalyzeSession(ctx context.Context, payload *gen.AnalyzeSessio
 	if err != nil {
 		return nil, err
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 	projectID := *authCtx.ProjectID
 	requestedAt := s.now()
 

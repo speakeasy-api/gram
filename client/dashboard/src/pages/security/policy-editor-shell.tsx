@@ -1,3 +1,4 @@
+import { RequireScope } from "@/components/require-scope";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -13,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useRoutes } from "@/routes";
 import type { RiskPolicy } from "@gram/client/models/components/riskpolicy.js";
 import { Check, Pencil } from "lucide-react";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useContext, useState } from "react";
 import { ActionPicker, PolicyAudiencePicker } from "./PolicyCenter";
 import type { PolicyAction } from "./policy-data";
 import {
@@ -22,6 +23,7 @@ import {
 } from "./policy-editor-kind";
 import { policyStatusLabel } from "./policy-enabled";
 import { SeverityBadge } from "./risk-ui";
+import { PolicyReadOnlyContext } from "./policy-read-only";
 import type { PolicyStep } from "./use-step-param";
 import {
   togglePolicyEnabledVariables,
@@ -62,6 +64,20 @@ const POLICY_ACTION_MESSAGE: Record<
       "e.g. This session was quarantined by your organization's security policy. Contact your admin for help.",
   },
 };
+
+// ── Read-only viewing ────────────────────────────────────────────────────────
+
+/** Shows a control that saves on its own as disabled for a read-only viewer;
+ *  clicking it explains why. */
+function EditGate({ children }: { children: ReactNode }): JSX.Element {
+  const readOnlyCheck = useContext(PolicyReadOnlyContext);
+  if (!readOnlyCheck) return <>{children}</>;
+  return (
+    <RequireScope check={readOnlyCheck} level="component">
+      {children}
+    </RequireScope>
+  );
+}
 
 // ── Stepper shell (pinned header + left rail + spacious content column) ───────
 
@@ -140,6 +156,7 @@ export function StepperShell({
   onStep,
   prefilledStepIds,
   children,
+  footer,
 }: {
   header: React.ReactNode;
   /** Where a prefilled draft came from, shown between header and stepper. */
@@ -149,7 +166,10 @@ export function StepperShell({
   onStep: (index: number) => void;
   prefilledStepIds?: ReadonlySet<string>;
   children: React.ReactNode;
+  /** Step navigation (Back/Continue), kept usable when the steps are read-only. */
+  footer?: React.ReactNode;
 }): JSX.Element {
+  const readOnly = useContext(PolicyReadOnlyContext) !== null;
   return (
     // Full width — Page.Body already centers content at max-w-7xl (the app's
     // standard page width).
@@ -164,7 +184,12 @@ export function StepperShell({
           prefilledStepIds={prefilledStepIds}
         />
       </div>
-      <Stack gap={6}>{children}</Stack>
+      {/* A disabled fieldset disables every native control in the steps, so a
+          read-only viewer sees the stored settings without changing them. */}
+      <fieldset disabled={readOnly} className="min-w-0">
+        <Stack gap={6}>{children}</Stack>
+      </fieldset>
+      {footer}
     </Stack>
   );
 }
@@ -243,6 +268,7 @@ export function PolicyHeader({
   const routes = useRoutes();
   const [editingName, setEditingName] = useState(false);
   const toggleEnabledMutation = useTogglePolicyEnabled();
+  const readOnly = useContext(PolicyReadOnlyContext) !== null;
 
   return (
     <Stack
@@ -272,6 +298,7 @@ export function PolicyHeader({
             <button
               type="button"
               onClick={() => setEditingName(true)}
+              disabled={readOnly}
               className="group flex min-w-0 items-center gap-2"
               title="Rename policy"
             >
@@ -285,26 +312,30 @@ export function PolicyHeader({
               >
                 {name || placeholder}
               </Heading>
-              <Pencil className="text-muted-foreground h-4 w-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
+              <Pencil className="text-muted-foreground h-4 w-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-disabled:hidden" />
             </button>
           )}
           {policy ? (
             <>
               <StatusBadge enabled={policy.enabled} />
-              <Switch
-                checked={policy.enabled}
-                disabled={saving || toggleEnabledMutation.isPending}
-                onCheckedChange={(checked) =>
-                  toggleEnabledMutation.mutate(
-                    togglePolicyEnabledVariables(
-                      policy.id,
-                      policy.name,
-                      checked,
-                    ),
-                  )
-                }
-                aria-label={policy.enabled ? "Disable policy" : "Enable policy"}
-              />
+              <EditGate>
+                <Switch
+                  checked={policy.enabled}
+                  disabled={saving || toggleEnabledMutation.isPending}
+                  onCheckedChange={(checked) =>
+                    toggleEnabledMutation.mutate(
+                      togglePolicyEnabledVariables(
+                        policy.id,
+                        policy.name,
+                        checked,
+                      ),
+                    )
+                  }
+                  aria-label={
+                    policy.enabled ? "Disable policy" : "Enable policy"
+                  }
+                />
+              </EditGate>
             </>
           ) : null}
         </Stack>
@@ -331,13 +362,15 @@ export function PolicyHeader({
           />
         ) : (
           dirty && (
-            <Button
-              variant="secondary"
-              disabled={actionDisabled || saving}
-              onClick={onSubmit}
-            >
-              <Button.Text>{saving ? "Saving…" : "Save changes"}</Button.Text>
-            </Button>
+            <EditGate>
+              <Button
+                variant="secondary"
+                disabled={actionDisabled || saving}
+                onClick={onSubmit}
+              >
+                <Button.Text>{saving ? "Saving…" : "Save changes"}</Button.Text>
+              </Button>
+            </EditGate>
           )
         )}
       </Stack>

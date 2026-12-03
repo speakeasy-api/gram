@@ -366,8 +366,8 @@ func (q *Queries) FixtureSetSessionTokens(ctx context.Context, arg FixtureSetSes
 const fixtureUpsertEnvironment = `-- name: FixtureUpsertEnvironment :exec
 
 INSERT INTO environments (id, organization_id, project_id, name, slug, description)
-VALUES ($1::uuid, $2::text, $3::uuid, 'MCP fixture', 'mcp-fixture',
-        'Points the demo API servers at the MCP fixture''s API stub.')
+VALUES ($1::uuid, $2::text, $3::uuid, 'Production', 'production',
+        'Production settings for the OpenAPI servers: the base URL their tools call.')
 ON CONFLICT (project_id, slug) WHERE deleted IS FALSE
 DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = clock_timestamp()
 `

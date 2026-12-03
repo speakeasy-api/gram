@@ -609,17 +609,24 @@ func (p *sweepPackage) walk(fn *ast.FuncDecl, viaCalls bool, referenced, called 
 
 // checksOrgAdmin reports whether fn builds an org:admin check: org.Admin()
 // or the method value authz.OrgRef.Admin.
+// isOrgAdminMethod reports whether an OrgRef method asks for org:admin.
+// AdminRead asks for org:admin everywhere but the read-only demo, so a
+// handler that calls it still reaches the org:admin check.
+func isOrgAdminMethod(name string) bool {
+	return name == "Admin" || name == "AdminRead"
+}
+
 func checksOrgAdmin(fn *ast.FuncDecl) bool {
 	found := false
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.CallExpr:
 			sel, ok := node.Fun.(*ast.SelectorExpr)
-			if ok && sel.Sel.Name == "Admin" && len(node.Args) == 0 {
+			if ok && isOrgAdminMethod(sel.Sel.Name) && len(node.Args) == 0 {
 				found = true
 			}
 		case *ast.SelectorExpr:
-			if node.Sel.Name != "Admin" {
+			if !isOrgAdminMethod(node.Sel.Name) {
 				return true
 			}
 			if ref, ok := node.X.(*ast.SelectorExpr); ok && ref.Sel.Name == "OrgRef" {

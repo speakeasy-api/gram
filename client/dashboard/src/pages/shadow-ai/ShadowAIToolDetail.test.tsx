@@ -28,6 +28,7 @@ vi.mock("@/contexts/Sdk", () => ({
 
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
+    can: () => true,
     hasScope: () => true,
     hasAnyScope: () => true,
     hasAllScopes: () => true,
@@ -35,6 +36,10 @@ vi.mock("@/hooks/useRBAC", () => ({
     grants: [],
     error: null,
   }),
+}));
+
+vi.mock("@/contexts/Auth", () => ({
+  useOrganization: () => ({ id: "org-1" }),
 }));
 
 vi.mock("@/components/require-scope", () => ({

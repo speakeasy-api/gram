@@ -11,6 +11,7 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/dashboards"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/dashboards"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/widgets"
@@ -407,6 +408,8 @@ func dashboardToolError(ctx context.Context, logger *slog.Logger) func(error) (*
 			refusal.Code, refusal.Reason, refusal.Message = "invalid_request", shareable.Error(), "Correct what the reason names and preview again."
 		case isShareable && shareable.Code == oops.CodeConflict:
 			refusal.Code, refusal.Reason, refusal.Message = "conflict", shareable.Error(), "Preview again; do not change the input when retrying a confirmed request."
+		case errors.Is(err, authz.ErrReadOnlyOrganization):
+			refusal.Code, refusal.Message = widgetReadOnlyOrganization, "This organization is a read-only demo: dashboards can be read here but not created, changed or deleted."
 		case isShareable && (shareable.Code == oops.CodeForbidden || shareable.Code == oops.CodeUnauthorized):
 			refusal.Code, refusal.Message = widgetOwnerOrWriteRequired, "Only the dashboard's creator, or someone with project:write, may change it."
 		case isShareable && shareable.Code == oops.CodeNotFound:

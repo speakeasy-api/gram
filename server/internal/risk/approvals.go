@@ -208,6 +208,11 @@ func (s *Service) GetRiskPolicyApproval(ctx context.Context, payload *gen.GetRis
 }
 
 func (s *Service) DecideRiskPolicyApproval(ctx context.Context, payload *gen.DecideRiskPolicyApprovalPayload) (*gen.RiskPolicyApproval, error) {
+	// Deciding checks approver membership, not a write scope, so a read-only
+	// organization is refused before anything else.
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 	authCtx, err := s.requireApprovalsReader(ctx)
 	if err != nil {
 		return nil, err

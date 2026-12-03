@@ -21,7 +21,8 @@ func (s *Service) ListPersonAccounts(ctx context.Context, p *gen.ListPersonAccou
 	if p.UserID == "" {
 		return nil, oops.C(oops.CodeBadRequest)
 	}
-	// Demo visitors receive organization access without joining the shared sandbox.
+	// Demo visitors are not members of the shared demo, so only the subject is
+	// checked there.
 	// Real organizations require live caller membership even if a cached grant survives removal.
 	people := orgrepo.New(s.db)
 	userIDs := []string{p.UserID}

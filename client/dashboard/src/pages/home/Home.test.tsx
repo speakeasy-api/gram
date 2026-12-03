@@ -22,6 +22,7 @@ vi.mock("@/components/home/HomeWidgets", () => ({
 }));
 vi.mock("@/hooks/useAssistantsAvailability", () => ({
   useAssistantsAvailable: () => state.assistantsAvailable,
+  useProjectAssistantAvailable: () => state.assistantsAvailable,
 }));
 vi.mock("@/components/project/ProjectDashboard", () => ({
   ProjectDashboard: () => <div data-testid="project-dashboard" />,

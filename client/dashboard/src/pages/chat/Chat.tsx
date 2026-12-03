@@ -65,6 +65,7 @@ import { RequireScope } from "@/components/require-scope";
 import { RequireAssistantsAvailable } from "@/components/require-assistants-available";
 import { useProject } from "@/contexts/Auth";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { projectAssistantUnavailableMessage } from "@/lib/demo";
 
 // Shared square icon button used by the page chrome (back affordances).
 // bg-card so the button stays a solid chip when it sits on the brand mesh;
@@ -319,7 +320,7 @@ export function ChatLanding({
         )}
         {assistantNeedsAdmin ? (
           <p className="border-border bg-card text-muted-foreground border px-4 py-3 text-sm">
-            Ask an admin to enable the Project Assistant for this project.
+            {projectAssistantUnavailableMessage()}
           </p>
         ) : showComposer ? (
           // The real AUI composer, bound to the shared runtime: sending happens
@@ -1031,7 +1032,7 @@ function ConversationBody({
   if (needsAdmin) {
     return (
       <div className="text-muted-foreground flex h-full items-center justify-center px-6 text-center text-sm">
-        Ask an admin to enable the Project Assistant for this project.
+        {projectAssistantUnavailableMessage()}
       </div>
     );
   }

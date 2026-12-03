@@ -13,6 +13,8 @@ import {
 } from "@/components/observe/useDateRangeFilter";
 import { Page } from "@/components/page-layout";
 import { RequireScope } from "@/components/require-scope";
+import { useOrganization } from "@/contexts/Auth";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { Avatar, AvatarFallback } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -164,22 +166,24 @@ function EvidenceRow({
           {(result.confidence ?? 0).toFixed(2)})
         </Text>
         <span className="flex shrink-0 gap-1">
-          {judge ? (
-            <Button
-              variant="tertiary"
-              size="sm"
-              onClick={() => onDismiss(result)}
-            >
-              <Button.Text>Suppress</Button.Text>
-            </Button>
-          ) : (
-            <SuppressMenu
-              variant="tertiary"
-              size="sm"
-              onSuppressOnce={() => onDismiss(result)}
-              onCreateRule={() => onExclude(result)}
-            />
-          )}
+          <RequireScope scope="org:admin" level="component">
+            {judge ? (
+              <Button
+                variant="tertiary"
+                size="sm"
+                onClick={() => onDismiss(result)}
+              >
+                <Button.Text>Suppress</Button.Text>
+              </Button>
+            ) : (
+              <SuppressMenu
+                variant="tertiary"
+                size="sm"
+                onSuppressOnce={() => onDismiss(result)}
+                onCreateRule={() => onExclude(result)}
+              />
+            )}
+          </RequireScope>
         </span>
       </div>
     </div>
@@ -197,8 +201,11 @@ const EVIDENCE_ROWS = 10;
  * Watchdog list it opens from.
  */
 export default function SignalDetail(): JSX.Element {
+  const organization = useOrganization();
+  // Viewing needs only the demo read scope, which org:admin implies; the
+  // suppress actions stay on org:admin.
   return (
-    <RequireScope scope="org:admin" level="page">
+    <RequireScope check={orgAdminReadCheck(organization)} level="page">
       <SignalDetailPage />
     </RequireScope>
   );
@@ -371,37 +378,39 @@ function SignalDetailContent({
 
   // The signal-level action sits under the description it acts on, apart
   // from the time picker, which only changes what the page shows.
-  const suppressAction =
-    signal &&
-    (judgeSignal ? (
-      <Button
-        variant="primary"
-        disabled={collecting}
-        onClick={() => void openSignalDismiss()}
-      >
-        {collecting && (
-          <Button.LeftIcon>
-            <Spinner className="mr-0" />
-          </Button.LeftIcon>
-        )}
-        <Button.Text>Suppress all</Button.Text>
-      </Button>
-    ) : (
-      <SuppressMenu
-        variant="primary"
-        busy={collecting}
-        onSuppressOnce={() => void openSignalDismiss()}
-        onCreateRule={() =>
-          // Evidence that has arrived rides along for the custom branch;
-          // the rule preset works before it lands.
-          setExclusionState({
-            mode: "create",
-            results: evidence,
-            presetRuleId: ruleId,
-          })
-        }
-      />
-    ));
+  const suppressAction = signal && (
+    <RequireScope scope="org:admin" level="component">
+      {judgeSignal ? (
+        <Button
+          variant="primary"
+          disabled={collecting}
+          onClick={() => void openSignalDismiss()}
+        >
+          {collecting && (
+            <Button.LeftIcon>
+              <Spinner className="mr-0" />
+            </Button.LeftIcon>
+          )}
+          <Button.Text>Suppress all</Button.Text>
+        </Button>
+      ) : (
+        <SuppressMenu
+          variant="primary"
+          busy={collecting}
+          onSuppressOnce={() => void openSignalDismiss()}
+          onCreateRule={() =>
+            // Evidence that has arrived rides along for the custom branch;
+            // the rule preset works before it lands.
+            setExclusionState({
+              mode: "create",
+              results: evidence,
+              presetRuleId: ruleId,
+            })
+          }
+        />
+      )}
+    </RequireScope>
+  );
 
   const rating = signal ? scoreToRating(signal.riskScore) : null;
 

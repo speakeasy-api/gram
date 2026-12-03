@@ -190,6 +190,9 @@ func (s *Service) UpdateSetupTask(ctx context.Context, payload *gen.UpdateSetupT
 		if _, _, err := auth.RequirePlatformAdmin(ctx, s.logger); err != nil {
 			return nil, err
 		}
+		if err := authz.RequireWritable(ctx); err != nil {
+			return nil, err
+		}
 	}
 
 	tx, err := s.db.Begin(ctx)
@@ -212,8 +215,14 @@ func (s *Service) UpdateSetupTask(ctx context.Context, payload *gen.UpdateSetupT
 		return nil, oops.E(oops.CodeBadRequest, nil, "unknown setup task").LogError(ctx, s.logger)
 	}
 
-	if payload.Status != nil && adminErr != nil && !setupTaskAssignedTo(before, ac) {
-		return nil, adminErr
+	if payload.Status != nil && adminErr != nil {
+		if !setupTaskAssignedTo(before, ac) {
+			return nil, adminErr
+		}
+		// A member may move their own task, which checks no write scope.
+		if err := authz.RequireWritable(ctx); err != nil {
+			return nil, err
+		}
 	}
 	if payload.Status != nil && *payload.Status != setupTaskStatusTodo && len(before.BlockedBy) > 0 {
 		return nil, oops.E(oops.CodeBadRequest, nil, "blocked setup tasks must remain todo").LogError(ctx, s.logger)

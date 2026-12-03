@@ -1,5 +1,5 @@
 import { useHideInsightsDock } from "@/components/insights-context";
-import { useAssistantsAvailable } from "@/hooks/useAssistantsAvailability";
+import { useProjectAssistantAvailable } from "@/hooks/useAssistantsAvailability";
 import { Page } from "@/components/page-layout";
 import { ProjectDashboard } from "@/components/project/ProjectDashboard";
 import { RequireScope } from "@/components/require-scope";
@@ -36,7 +36,7 @@ export default function Home(): JSX.Element {
   const terminalHome = useFeatureFlag(FEATURE_FLAGS.terminalHome);
   const routes = useRoutes();
   const { id: projectId } = useProject();
-  const assistantsAvailable = useAssistantsAvailable();
+  const assistantsAvailable = useProjectAssistantAvailable();
   // Home carries its own "Ask anything" widget, so suppress the floating dock.
   useHideInsightsDock();
 

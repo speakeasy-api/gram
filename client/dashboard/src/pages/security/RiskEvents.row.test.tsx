@@ -69,6 +69,7 @@ function renderRow(result: RiskResult, mcpFindingNames?: MCPFindingNames) {
           allState: false,
           selectedItems: [],
         }}
+        canSuppress
         onDismiss={vi.fn<(result: RiskResult) => void>()}
         onSetupExclusion={vi.fn<(result: RiskResult) => void>()}
       />

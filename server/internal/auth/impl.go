@@ -1948,7 +1948,9 @@ func (s *Service) getProjectsOrSetupDefaults(ctx context.Context, organizationID
 		return nil, oops.E(oops.CodeUnexpected, err, "error listing projects").LogError(ctx, s.logger)
 	}
 
-	if len(projects) == 0 {
+	// The shared demo organization is read-only and reseeded on a schedule, so
+	// a visit never provisions a project in it.
+	if len(projects) == 0 && organizationID != constants.DemoOrganizationID {
 		project, err := s.createDefaultProject(ctx, organizationID)
 		if err != nil {
 			return nil, err

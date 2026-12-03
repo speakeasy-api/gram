@@ -573,9 +573,10 @@ function IdentitiesIndexContent({ kind }: { kind: RosterKind }): JSX.Element {
   );
   // Match the existing agent screen's supported sessions, without changing scope.
   const agentsEnabled =
-    organization.slug !== DEMO_ORG_SLUG &&
-    !session.organizationOverride &&
-    !session.impersonatorEmail;
+    !session.organizationOverride && !session.impersonatorEmail;
+  // The demo shows its agents but is read-only, so it offers no registration.
+  const canRegisterAgents =
+    agentsEnabled && organization.slug !== DEMO_ORG_SLUG;
   const [search, setSearch] = useState("");
   // Honours `?sort=<column>:<asc|desc>` so a handoff can open the list on the
   // order it was talking about — the dashboard's Top Users "View all" means
@@ -1227,7 +1228,7 @@ function IdentitiesIndexContent({ kind }: { kind: RosterKind }): JSX.Element {
           : "The people your identity provider knows about, and what each of them reached through Speakeasy. Speakeasy does not create them."}
       </Page.Section.Description>
       <Page.Section.CTA>
-        {kind === "agent" && agentsEnabled ? (
+        {kind === "agent" && canRegisterAgents ? (
           <div className="flex items-center gap-2">
             {/* The one platform with a guided setup, offered by name: it is
                 what most people come to this page to do, and the generic

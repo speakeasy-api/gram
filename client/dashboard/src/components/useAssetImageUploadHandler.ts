@@ -1,6 +1,7 @@
 import { useProject, useSession } from "@/contexts/Auth";
 import { getServerURL } from "@/lib/utils";
 import type { UploadImageResult } from "@gram/client/models/components/uploadimageresult.js";
+import { DEMO_READ_ONLY_MESSAGE, isDemoOrgPath } from "@/lib/demo";
 
 // The owning tier of an uploaded image asset. Project uploads go through the
 // project-scoped assets service; organization and platform uploads go through
@@ -49,7 +50,11 @@ export function useAssetImageUploadHandler(
     });
 
     if (!res.ok) {
-      throw new Error("Upload failed");
+      throw new Error(
+        res.status === 403 && isDemoOrgPath()
+          ? DEMO_READ_ONLY_MESSAGE
+          : "Upload failed",
+      );
     }
 
     const assetResult: UploadImageResult = await res.json();

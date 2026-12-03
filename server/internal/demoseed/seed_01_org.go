@@ -251,9 +251,9 @@ func (s *seeder) orgPurge(ctx context.Context) error {
 		{"delete assets", func() error { return s.q.OrgDeleteAssets(ctx, proj) }},
 		// api_keys.project_id is ON DELETE SET NULL, so the projects delete
 		// below only orphans the row — the key keeps authenticating, scoped to
-		// the org. Demo visitors hold org:admin (authz.DemoScopeGrants) and can
-		// mint keys, so without this delete those keys outlive every reseed and
-		// keep working long after the session that created them is gone. The
+		// the org. A key minted in the demo org (before demo sessions became
+		// read-only, or by any future path) would outlive every reseed and keep
+		// working long after the session that created them is gone. The
 		// local tenant's own key is reinserted by RunLocalFixtures immediately
 		// after this seed runs. litellm_instances.api_key_id is ON DELETE
 		// RESTRICT, so an instance a visitor created would abort the run here;

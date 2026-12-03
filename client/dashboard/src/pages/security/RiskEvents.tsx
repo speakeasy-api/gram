@@ -174,6 +174,8 @@ export default function RiskEvents(): JSX.Element {
   const client = useSdkClient();
   const gramProject = useProjectSlugForRequests();
   const organization = useOrganization();
+  // Viewing needs only the demo read scope; suppressing stays on org:admin.
+  const canSuppress = hasScope("org:admin", organization.id);
   const featuresQuery = useProductFeatures({
     organizationId: organization.id,
   });
@@ -610,10 +612,12 @@ export default function RiskEvents(): JSX.Element {
                 {
                   label: "Suppress Once",
                   onClick: handleDismissSelected,
+                  disabled: !canSuppress,
                 },
                 {
                   label: "Create Rule",
                   onClick: handleSetupExclusionSelected,
+                  disabled: !canSuppress,
                 },
               ]}
               leftOffsetPx={28}
@@ -690,6 +694,7 @@ export default function RiskEvents(): JSX.Element {
           selectedFindingId={selectedFindingId}
           onSelectFinding={setSelectedFindingId}
           selection={selection}
+          canSuppress={canSuppress}
           onDismiss={(r) => dismiss([r])}
           onSetupExclusion={(r) => exclusionRule.open([r])}
         />
@@ -773,6 +778,7 @@ function RiskEventsRows({
   selectedFindingId,
   onSelectFinding,
   selection,
+  canSuppress,
   onDismiss,
   onSetupExclusion,
 }: {
@@ -787,6 +793,7 @@ function RiskEventsRows({
   selectedFindingId: string | null;
   onSelectFinding: (findingId: string | null) => void;
   selection: RowSelection<RiskResult>;
+  canSuppress: boolean;
   onDismiss: (result: RiskResult) => void;
   onSetupExclusion: (result: RiskResult) => void;
 }) {
@@ -868,6 +875,7 @@ function RiskEventsRows({
               selected={result.id === selectedFindingId}
               onSelect={onSelectFinding}
               selection={selection}
+              canSuppress={canSuppress}
               onDismiss={onDismiss}
               onSetupExclusion={onSetupExclusion}
             />
@@ -886,6 +894,7 @@ export function RiskEventsRow({
   selected = false,
   onSelect,
   selection,
+  canSuppress,
   onDismiss,
   onSetupExclusion,
 }: {
@@ -896,6 +905,7 @@ export function RiskEventsRow({
   selected?: boolean;
   onSelect: (findingId: string) => void;
   selection: RowSelection<RiskResult>;
+  canSuppress: boolean;
   onDismiss: (result: RiskResult) => void;
   onSetupExclusion: (result: RiskResult) => void;
 }): JSX.Element {
@@ -929,8 +939,16 @@ export function RiskEventsRow({
 
   const rowActions: Action[] = [
     { label: "Copy link", onClick: () => void handleShare() },
-    { label: "Suppress Once", onClick: () => onDismiss(result) },
-    { label: "Create Rule", onClick: () => onSetupExclusion(result) },
+    {
+      label: "Suppress Once",
+      onClick: () => onDismiss(result),
+      disabled: !canSuppress,
+    },
+    {
+      label: "Create Rule",
+      onClick: () => onSetupExclusion(result),
+      disabled: !canSuppress,
+    },
   ];
 
   return (

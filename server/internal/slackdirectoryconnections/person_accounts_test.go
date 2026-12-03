@@ -152,10 +152,20 @@ func TestPersonAccountsDemoVisitorReadsActiveDemoPerson(t *testing.T) {
 		OrganizationID: constants.DemoOrganizationID, SlackTeamID: "TEXAMPLE01", SlackUserID: "UEXAMPLE01", UserID: person,
 	})
 	require.NoError(t, err)
+	// The read-only demo grants org:demo_admin_read, which lets a visitor view
+	// a seeded person's accounts.
 	result, err := f.service.ListPersonAccounts(ctx, personAccountsRequest(person))
 	require.NoError(t, err)
 	require.Len(t, result.Accounts, 1)
 	require.Equal(t, person, result.Accounts[0].Member.Mapping.UserID)
+	// Mapping stays behind org:admin, which the demo grants lack.
+	member := result.Accounts[0].Member
+	_, err = f.service.GetMember(ctx, &gen.GetMemberPayload{SessionToken: nil, ID: member.ID})
+	requireMappingCode(t, err, oops.CodeForbidden)
+	_, err = f.service.ListMembers(ctx, memberRequest())
+	requireMappingCode(t, err, oops.CodeForbidden)
+	_, err = f.service.SetMapping(ctx, mappingRequest(member, nil))
+	requireMappingCode(t, err, oops.CodeForbidden)
 	support := visitor
 	support.SupportOrganizationID = constants.DemoOrganizationID
 	support.IsAdmin = true

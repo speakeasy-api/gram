@@ -284,7 +284,7 @@ func TestCredentialCeilingFromContextIsImmutable(t *testing.T) {
 	require.Equal(t, "project-original", second[0].Selector[SelectorKeyProjectID])
 }
 
-func TestPrepareContext_demoOrgGetsEveryUserVisibleScope(t *testing.T) {
+func TestPrepareContext_demoOrgIsReadOnly(t *testing.T) {
 	t.Parallel()
 
 	ctx := demoTestCtx(t)
@@ -296,24 +296,59 @@ func TestPrepareContext_demoOrgGetsEveryUserVisibleScope(t *testing.T) {
 
 	grants, ok := GrantsFromContext(ctx)
 	require.True(t, ok)
-	require.NotEmpty(t, grants)
+	require.ElementsMatch(t, DemoScopeGrants(), grants)
 
-	// Demo sessions hold the same set access.ListGrants reports to the
-	// dashboard, so no page is offered that the server then refuses.
-	require.NoError(t, engine.Require(ctx, Check{Scope: ScopeProjectRead, ResourceID: "project_demo"}))
-	require.NoError(t, engine.Require(ctx, Check{Scope: ScopeOrgRead, ResourceID: constants.DemoOrganizationID}))
-	require.NoError(t, engine.Require(ctx, Check{Scope: ScopeChatRead, ResourceID: "chat_demo"}))
-	require.NoError(t, engine.Require(ctx, Check{Scope: ScopeOrgAdmin, ResourceID: constants.DemoOrganizationID}))
-	require.NoError(t, engine.Require(ctx, Environment(EnvironmentIDFrom("env_demo"), ProjectIDFrom(testProjectID)).Read()))
-	require.NoError(t, engine.Require(ctx, Check{Scope: ScopeProjectWrite, ResourceID: "project_demo"}))
-	require.NoError(t, engine.Require(ctx, MCPServer(MCPServerIDFrom("mcp_demo"), ProjectIDFrom(testProjectID)).Write()))
+	org := OrgIDFrom(constants.DemoOrganizationID)
+	project := ProjectIDFrom(testProjectID)
 
-	// Internal scopes stay internal: the demo set is the user-visible
-	// catalogue, not every scope the server declares.
-	for _, grant := range grants {
-		visibility, ok := ScopeVisibilityFor(grant.Scope)
-		require.True(t, ok, "scope %q has no declared visibility", grant.Scope)
-		require.Equal(t, ScopeVisibilityUserVisible, visibility, "scope %q is not user-visible", grant.Scope)
+	reads := []Check{
+		Org(org).Read(),
+		Project(project).Read(),
+		Project(project).LogRead(),
+		Project(project).MemoryRead(),
+		Project(project).ChannelsReadAll(),
+		Chat(ChatIDFrom("chat_demo")).Read(),
+		MCPServer(MCPServerIDFrom("mcp_demo"), project).Read(),
+		Environment(EnvironmentIDFrom("env_demo"), project).Read(),
+		Skill(SkillIDFrom("skill_demo")).Read(),
+		Assistant(AssistantIDFrom("assistant_demo"), project).Read(),
+		Agent(AgentIDFrom("agent_demo")).Read(),
+		Workload(WorkloadIDFrom("workload_demo")).Read(),
+	}
+	for _, check := range reads {
+		require.NoError(t, engine.Require(ctx, check), "demo session must be allowed %s", check.Scope)
+	}
+
+	writes := []Check{
+		Org(org).Admin(),
+		Org(org).DeviceAgentSync(),
+		Project(project).Write(),
+		Project(project).PluginWrite(),
+		Project(project).MemoryWrite(),
+		Project(project).ChannelsConnect(),
+		Project(project).ChannelsAdmin(),
+		Chat(ChatIDFrom("chat_demo")).Write(),
+		MCPServer(MCPServerIDFrom("mcp_demo"), project).Write(),
+		MCPServer(MCPServerIDFrom("mcp_demo"), project).Connect(),
+		Environment(EnvironmentIDFrom("env_demo"), project).Write(),
+		Skill(SkillIDFrom("skill_demo")).Write(),
+		Assistant(AssistantIDFrom("assistant_demo"), project).Write(),
+		Agent(AgentIDFrom("agent_demo")).Write(),
+		Agent(AgentIDFrom("agent_demo")).Authorize(),
+		Agent(AgentIDFrom("agent_demo")).Transfer(),
+		Workload(WorkloadIDFrom("workload_demo")).Write(),
+	}
+	for _, check := range writes {
+		recorded := WithDenialRecorder(ctx)
+		err := engine.Require(recorded, check)
+		require.Error(t, err, "demo session must be refused %s", check.Scope)
+		var oopsErr *oops.ShareableError
+		require.ErrorAs(t, err, &oopsErr)
+		require.Equal(t, oops.CodeForbidden, oopsErr.Code, "demo session must be refused %s", check.Scope)
+		// The refusal says the demo is read-only, not which grant to ask for.
+		require.ErrorIs(t, err, ErrReadOnlyOrganization, "demo refusal of %s must be the read-only refusal", check.Scope)
+		_, named := RecordedDenial(recorded)
+		require.False(t, named, "demo refusal of %s must not name a scope to request", check.Scope)
 	}
 }
 
@@ -326,8 +361,8 @@ func TestPrepareContext_demoOrgIgnoresScopeOverrides(t *testing.T) {
 	authCtx.IsAdmin = true
 	ctx = contextvalues.SetAuthContext(ctx, authCtx)
 	// The demo branch runs before scope overrides, so an override neither
-	// widens nor narrows a demo session.
-	ctx = contextvalues.SetRBACScopeOverride(ctx, "project:write")
+	// widens nor narrows a demo session, even for a platform admin.
+	ctx = contextvalues.SetRBACScopeOverride(ctx, "org:admin")
 
 	conn := newTestDB(t)
 	engine := NewEngine(testenv.NewLogger(t), conn, challengeLoggingAlwaysEnabled, workos.NewStubClient())
@@ -335,10 +370,11 @@ func TestPrepareContext_demoOrgIgnoresScopeOverrides(t *testing.T) {
 	ctx, err := engine.PrepareContext(ctx)
 	require.NoError(t, err)
 
-	// org:admin is outside the override, so passing it proves the demo branch
-	// produced these grants rather than GrantsFromOverrides.
-	require.NoError(t, engine.Require(ctx, Check{Scope: ScopeOrgAdmin, ResourceID: constants.DemoOrganizationID}))
-	require.NoError(t, engine.Require(ctx, Check{Scope: ScopeProjectRead, ResourceID: "project_demo"}))
+	grants, ok := GrantsFromContext(ctx)
+	require.True(t, ok)
+	require.ElementsMatch(t, DemoScopeGrants(), grants)
+	require.Error(t, engine.Require(ctx, Org(OrgIDFrom(constants.DemoOrganizationID)).Admin()))
+	require.NoError(t, engine.Require(ctx, Project(ProjectIDFrom(testProjectID)).Read()))
 }
 
 func challengeLoggingAlwaysEnabled(context.Context, string) (bool, error) { return true, nil }

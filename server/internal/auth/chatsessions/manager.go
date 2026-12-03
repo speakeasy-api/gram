@@ -12,6 +12,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -95,6 +96,11 @@ func (m *Manager) IsTokenRevoked(ctx context.Context, jti string) (bool, error) 
 }
 
 func (m *Manager) Authorize(ctx context.Context, token string) (context.Context, error) {
+	// An earlier scheme of this request refused it as a write in the
+	// read-only demo; keep that answer.
+	if err := authz.PriorReadOnlyRefusal(ctx); err != nil {
+		return ctx, fmt.Errorf("read-only organization: %w", err)
+	}
 	claims, invalidToken, err := m.ValidateToken(ctx, token)
 	if invalidToken {
 		return ctx, oops.E(oops.CodeUnauthorized, err, "unauthorized access")
@@ -177,12 +183,19 @@ func (m *Manager) Authorize(ctx context.Context, token string) (context.Context,
 	// before they can reach here.
 	switch {
 	case authCtx.APIKeyID != "":
-		return contextvalues.WithLegacyAPIKeyAuthorization(ctx, authCtx), nil
+		ctx = contextvalues.WithLegacyAPIKeyAuthorization(ctx, authCtx)
 	case authCtx.UserID != "":
-		return contextvalues.WithAuthenticatedActor(
+		ctx = contextvalues.WithAuthenticatedActor(
 			ctx, authCtx, urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
-		), nil
+		)
 	default:
-		return contextvalues.SetAuthContext(ctx, authCtx), nil
+		ctx = contextvalues.SetAuthContext(ctx, authCtx)
 	}
+	// A chat session token never passes through auth.Authorize, so the
+	// read-only demo's request gate runs here too.
+	ctx, err = authz.GateWritableRequest(ctx)
+	if err != nil {
+		return ctx, fmt.Errorf("chat session in read-only organization: %w", err)
+	}
+	return ctx, nil
 }

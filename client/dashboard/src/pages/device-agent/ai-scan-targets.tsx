@@ -31,6 +31,8 @@ import {
   emptyDraft,
   type Draft,
 } from "./ai-scan-target-draft";
+import { RequireScope } from "@/components/require-scope";
+import { useRBAC } from "@/hooks/useRBAC";
 
 // Its own tab rather than a section under the configuration form: what agents
 // probe for is a different question from how the fleet is configured.
@@ -217,6 +219,8 @@ function Library(): JSX.Element {
     return { custom, builtin };
   }, [targets]);
 
+  // Viewing needs org:demo_admin_read; changing the library needs org:admin.
+  const canEdit = useRBAC().hasScope("org:admin");
   const mutationPending =
     pendingId !== null || save.isPending || remove.isPending;
 
@@ -242,7 +246,7 @@ function Library(): JSX.Element {
       {
         icon: "pencil",
         label: "Edit",
-        disabled: mutationPending,
+        disabled: mutationPending || !canEdit,
         onClick: () => {
           setEditorError(null);
           setEditor({ mode: "edit", draft: draftFromTarget(row) });
@@ -252,7 +256,7 @@ function Library(): JSX.Element {
         icon: "trash",
         label: "Delete",
         destructive: true,
-        disabled: mutationPending,
+        disabled: mutationPending || !canEdit,
         onClick: () => setDeleting(row.id),
       },
     ];
@@ -332,14 +336,16 @@ function Library(): JSX.Element {
             className="max-w-sm"
           />
         </div>
-        <Button
-          onClick={() => {
-            setEditorError(null);
-            setEditor({ mode: "create", draft: emptyDraft() });
-          }}
-        >
-          Add target
-        </Button>
+        <RequireScope scope="org:admin" level="component">
+          <Button
+            onClick={() => {
+              setEditorError(null);
+              setEditor({ mode: "create", draft: emptyDraft() });
+            }}
+          >
+            Add target
+          </Button>
+        </RequireScope>
       </div>
       {/* Custom first, so the Add target button plainly belongs to it. */}
       <OriginSection

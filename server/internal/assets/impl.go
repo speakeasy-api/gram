@@ -241,6 +241,9 @@ func (s *Service) UploadImage(ctx context.Context, payload *gen.UploadImageForm,
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 
 	result, err := s.downloadPendingAsset(ctx, reader, &downloadAuthorizedAssetParams{
 		maxLength:     MaxFileSizeImage,
@@ -358,6 +361,9 @@ func (s *Service) UploadFunctions(ctx context.Context, payload *gen.UploadFuncti
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
 	}
 
 	logger := s.logger
@@ -487,6 +493,9 @@ func (s *Service) UploadOpenAPIv3(ctx context.Context, payload *gen.UploadOpenAP
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
 	}
 
 	logger := s.logger
@@ -907,6 +916,9 @@ func (s *Service) FetchOpenAPIv3FromURL(ctx context.Context, payload *gen.FetchO
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 
 	logger := s.logger
 
@@ -1111,6 +1123,9 @@ func (s *Service) FetchImageAssetFromURL(ctx context.Context, imageURL string) (
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
 	}
 
 	logger := s.logger
@@ -1427,6 +1442,9 @@ func (s *Service) UploadChatAttachment(ctx context.Context, payload *gen.UploadC
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
 	}
 
 	result, err := s.downloadPendingAsset(ctx, reader, &downloadAuthorizedAssetParams{

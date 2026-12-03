@@ -3,6 +3,8 @@ import { Outlet } from "react-router";
 import { InsightsToolsContent } from "@/components/observe/InsightsTools";
 import { Page } from "@/components/page-layout";
 import { RequireScope } from "@/components/require-scope";
+import { useOrganization } from "@/contexts/Auth";
+import { orgAdminReadCheck } from "@/lib/demo";
 
 export function InsightsRoot(): JSX.Element {
   return (
@@ -35,8 +37,9 @@ function ObservePageShell({
 }
 
 export function InsightsHooksPage(): JSX.Element {
+  const organization = useOrganization();
   return (
-    <RequireScope scope="org:admin" level="page">
+    <RequireScope check={orgAdminReadCheck(organization)} level="page">
       <InsightsToolsContent />
     </RequireScope>
   );

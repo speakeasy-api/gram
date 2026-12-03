@@ -648,6 +648,9 @@ func (s *Service) SetSourceEnvironmentLink(ctx context.Context, payload *gen.Set
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 
 	environmentID, err := s.resolveLinkableEnvironment(ctx, *authCtx.ProjectID, payload.EnvironmentID)
 	if err != nil {
@@ -676,6 +679,9 @@ func (s *Service) DeleteSourceEnvironmentLink(ctx context.Context, payload *gen.
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return oops.C(oops.CodeUnauthorized)
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return err
 	}
 
 	linked, err := s.repo.GetEnvironmentForSource(ctx, repo.GetEnvironmentForSourceParams{
@@ -735,6 +741,9 @@ func (s *Service) SetToolsetEnvironmentLink(ctx context.Context, payload *gen.Se
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 
 	toolsetID, err := uuid.Parse(payload.ToolsetID)
 	if err != nil {
@@ -786,6 +795,9 @@ func (s *Service) DeleteToolsetEnvironmentLink(ctx context.Context, payload *gen
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return oops.C(oops.CodeUnauthorized)
+	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return err
 	}
 
 	toolsetID, err := uuid.Parse(payload.ToolsetID)

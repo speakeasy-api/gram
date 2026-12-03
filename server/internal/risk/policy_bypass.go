@@ -48,7 +48,7 @@ func (s *Service) ListRiskPolicyBypassRequests(ctx context.Context, payload *gen
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).AdminRead()); err != nil {
 		return nil, err
 	}
 	if err := validateRiskPolicyBypassRequestStatus(payload.Status); err != nil {

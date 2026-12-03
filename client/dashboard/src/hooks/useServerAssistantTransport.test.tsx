@@ -31,6 +31,7 @@ vi.mock("@/hooks/useRBAC", () => ({
 }));
 vi.mock("@/hooks/useAssistantsAvailability", () => ({
   useAssistantsAvailable: () => state.assistantsAvailable,
+  useProjectAssistantAvailable: () => state.assistantsAvailable,
 }));
 vi.mock("@gram/client/react-query/_context.js", () => ({
   useGramContext: () => state.client,

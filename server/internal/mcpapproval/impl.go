@@ -233,6 +233,23 @@ func (s *Service) mutationProject(ctx context.Context) (uuid.UUID, string, error
 	return projectID, organizationID, nil
 }
 
+// readProject is project for the handlers that only read the review queue.
+// org:admin implies org:demo_admin_read, so an admin passes unchanged; the
+// read-only demo organization holds it without org:admin, so its visitors
+// can view the queue but never decide on it.
+func (s *Service) readProject(ctx context.Context) (uuid.UUID, error) {
+	authCtx, _ := contextvalues.GetAuthContext(ctx)
+	if authCtx == nil || authCtx.ProjectID == nil {
+		return uuid.Nil, oops.C(oops.CodeUnauthorized)
+	}
+
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).AdminRead()); err != nil {
+		return uuid.Nil, fmt.Errorf("authorize mcp approval read: %w", err)
+	}
+
+	return *authCtx.ProjectID, nil
+}
+
 // requireResearchEnabled enforces the research kill switch: affirmatively on
 // stops research everywhere.
 func (s *Service) requireResearchEnabled(ctx context.Context, organizationID string) error {
@@ -595,6 +612,9 @@ func (s *Service) CreateRequest(ctx context.Context, payload *gen.CreateRequestP
 	if err != nil {
 		return nil, err
 	}
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, err
+	}
 
 	return s.createRequest(ctx, projectID, authCtx.ActiveOrganizationID, authCtx.UserID, authCtx.Email, payload.TargetKind, payload.Target, payload.Note)
 }
@@ -794,7 +814,7 @@ func bypassServerURL(bypass repo.GetBypassRequestForPromotionRow) string {
 }
 
 func (s *Service) ListRequests(ctx context.Context, payload *gen.ListRequestsPayload) (*gen.ListApprovalRequestsResult, error) {
-	projectID, _, err := s.project(ctx)
+	projectID, err := s.readProject(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -822,7 +842,7 @@ func (s *Service) ListRequests(ctx context.Context, payload *gen.ListRequestsPay
 }
 
 func (s *Service) GetRequest(ctx context.Context, payload *gen.GetRequestPayload) (*gen.ApprovalRequestDetail, error) {
-	projectID, _, err := s.project(ctx)
+	projectID, err := s.readProject(ctx)
 	if err != nil {
 		return nil, err
 	}

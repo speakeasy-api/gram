@@ -7,7 +7,9 @@ import {
   Tabs,
   TabsContent,
 } from "@/components/ui/Tabs";
+import { useOrganization } from "@/contexts/Auth";
 import { useTelemetry } from "@/contexts/Telemetry";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { BudgetsContent } from "@/pages/budgets/Budgets";
 import { useMemo, useState, type JSX } from "react";
 import { useLocation } from "react-router";
@@ -38,21 +40,22 @@ function useCostsBreadcrumbSubstitutions(): Record<string, string> {
   }, [location.pathname]);
 }
 
-// New cost-taxonomy dashboard. Part of the Observe surface, gated on org:admin
-// so basic members (synced via directory/SCIM) don't see it by default.
+// New cost-taxonomy dashboard. Part of the Observe surface, gated on
+// org:demo_admin_read (implied by org:admin) so basic members (synced via
+// directory/SCIM) don't see it by default, while demo visitors can view it.
 function NewCostsPage(): JSX.Element {
   const breadcrumbSubstitutions = useCostsBreadcrumbSubstitutions();
+  const organization = useOrganization();
 
   return (
-    <WorkbenchPage
-      scope="org:admin"
-      breadcrumbSubstitutions={breadcrumbSubstitutions}
-    >
-      {/* WorkbenchPage owns overflow-hidden; the explorer expects its container
-          to scroll (matching the Costs tab in TabbedCostsPage). */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <CostsExplorer />
-      </div>
+    <WorkbenchPage breadcrumbSubstitutions={breadcrumbSubstitutions}>
+      <RequireScope check={orgAdminReadCheck(organization)} level="page">
+        {/* WorkbenchPage owns overflow-hidden; the explorer expects its container
+            to scroll (matching the Costs tab in TabbedCostsPage). */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <CostsExplorer />
+        </div>
+      </RequireScope>
     </WorkbenchPage>
   );
 }
@@ -66,6 +69,8 @@ function NewCostsPage(): JSX.Element {
 function TabbedCostsPage(): JSX.Element {
   const [activeTab, setActiveTab] = useState<CostsTab>("costs");
   const breadcrumbSubstitutions = useCostsBreadcrumbSubstitutions();
+  const organization = useOrganization();
+  const canView = orgAdminReadCheck(organization);
 
   return (
     <WorkbenchPage breadcrumbSubstitutions={breadcrumbSubstitutions}>
@@ -91,13 +96,13 @@ function TabbedCostsPage(): JSX.Element {
           </div>
         </div>
         <TabsContent value="costs" className="min-h-0 overflow-y-auto">
-          <RequireScope scope="org:admin" level="page">
+          <RequireScope check={canView} level="page">
             <CostsExplorer />
           </RequireScope>
         </TabsContent>
         <TabsContent value="budgets" className="min-h-0 overflow-y-auto">
           <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-8 pt-6 pb-24">
-            <RequireScope scope="org:admin" level="page">
+            <RequireScope check={canView} level="page">
               <BudgetsContent />
             </RequireScope>
           </div>

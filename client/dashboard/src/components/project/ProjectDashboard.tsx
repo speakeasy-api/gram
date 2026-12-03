@@ -13,7 +13,7 @@ import { getIdentityTint, useIsDarkTheme } from "@/components/gradient-colors";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useProject } from "@/contexts/Auth";
 import { useRBAC } from "@/hooks/useRBAC";
-import { useAssistantsAvailable } from "@/hooks/useAssistantsAvailability";
+import { useProjectAssistantAvailable } from "@/hooks/useAssistantsAvailability";
 import { useSlugs } from "@/contexts/Sdk";
 import { useOrgRoutes, useRoutes } from "@/routes";
 import { useGramContext } from "@gram/client/react-query/_context.js";
@@ -810,7 +810,7 @@ function CardActions({ children }: { children: ReactNode }) {
 function ExploreWithAIButton({ onClick }: { onClick: () => void }) {
   const project = useProject();
   const { hasScope } = useRBAC();
-  const assistantsAvailable = useAssistantsAvailable();
+  const assistantsAvailable = useProjectAssistantAvailable();
   if (
     !assistantsAvailable ||
     !hasScope("assistant:read", undefined, project.id)

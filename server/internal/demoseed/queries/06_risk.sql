@@ -131,10 +131,14 @@ VALUES
    TRUE, now() - interval '2 days', now() - interval '2 days');
 
 -- name: RiskCopyChats :copyfrom
+-- Each chat carries a stored summary built from the redacted transcript, so
+-- the read-only demo serves the Summary panel without generating one.
 INSERT INTO chats (id, project_id, organization_id, user_id, external_user_id,
-                   title, created_at, updated_at)
+                   title, summary, summary_generated_at, summary_redacted,
+                   created_at, updated_at)
 VALUES (@id, @project_id, @organization_id, @user_id, @external_user_id,
-        @title, @created_at, @updated_at);
+        @title, @summary, @summary_generated_at, @summary_redacted,
+        @created_at, @updated_at);
 
 -- name: RiskCopyChatMessages :copyfrom
 -- One COPY for both message shapes: tool rows leave message_id NULL and the

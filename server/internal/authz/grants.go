@@ -556,17 +556,38 @@ func allScopeGrants() []Grant {
 	return grants
 }
 
+// demoScopes is the read-only scope set every session in the shared demo
+// organization holds. It carries no permission that changes state: no
+// org:admin, no *:write, no mcp:connect, no inference or risk policy
+// decisions. org:demo_admin_read opens the pages an organization admin reads
+// (costs, insights, risk) without any admin write. Pages and handlers gated on
+// anything else are closed to demo visitors.
+var demoScopes = []Scope{
+	ScopeOrgRead,
+	ScopeOrgDemoAdminRead,
+	ScopeProjectRead,
+	ScopeMCPRead,
+	ScopeEnvironmentRead,
+	ScopeSkillRead,
+	ScopeAssistantRead,
+	ScopeChatRead,
+	ScopeChannelsReadAll,
+	ScopeLogRead,
+	ScopeMemoryRead,
+	ScopeAgentRead,
+	ScopeWorkloadRead,
+}
+
 // DemoScopeGrants returns the grant set for sessions pointed at the shared
-// demo organization: every user-visible scope, unrestricted — including
-// org:admin. It is the same set access.ListGrants reports to the dashboard, so
-// a demo visitor never sees a page or control the server then refuses to
-// serve.
-//
-// Demo visitors can therefore mutate demo data. That is intended: the demo
-// organization is a sandbox, and `gram demo-seed` deletes and reinserts its
-// data daily, so anything a visitor changes is reverted on the next run.
+// demo organization: the read-only demoScopes, unrestricted. It is the same
+// set access.ListGrants reports to the dashboard, so a demo visitor never
+// sees a page or control the server then refuses to serve.
 func DemoScopeGrants() []Grant {
-	return allScopeGrants()
+	grants := make([]Grant, 0, len(demoScopes))
+	for _, s := range demoScopes {
+		grants = append(grants, NewGrant(s, WildcardResource))
+	}
+	return grants
 }
 
 func roleGrantsForScopes(scopes []Scope) []*RoleGrant {

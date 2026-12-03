@@ -5,6 +5,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Stack } from "@/components/ui/Stack";
 import { Text } from "@/components/ui/Text";
 import { useOrganization } from "@/contexts/Auth";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { policyStatusLabel } from "@/pages/security/policy-enabled";
 import { SeverityBadge } from "@/pages/security/risk-ui";
 import {
@@ -58,7 +59,9 @@ export function GuardrailsTab({
     );
 
   return (
-    <RequireScope scope="org:admin" resourceId={organization.id} level="page">
+    // Viewing needs org:demo_admin_read, which org:admin implies and the
+    // read-only demo holds alone; adding a guardrail stays on org:admin.
+    <RequireScope check={orgAdminReadCheck(organization)} level="page">
       <RequireScope scope="mcp:read" resourceId={mcpServer.id} level="page">
         <Stack gap={6}>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -126,9 +129,11 @@ function PoliciesView({ mcpServer }: { mcpServer: McpServer }): JSX.Element {
           <h3 className="text-eyebrow">This server</h3>
           {/* The empty state carries the add action, so only one shows. */}
           {scoped.length > 0 && (
-            <Button size="sm" onClick={() => setAdding(true)}>
-              <Button.Text>Add guardrail</Button.Text>
-            </Button>
+            <RequireScope scope="org:admin" level="component">
+              <Button size="sm" onClick={() => setAdding(true)}>
+                <Button.Text>Add guardrail</Button.Text>
+              </Button>
+            </RequireScope>
           )}
         </div>
         {policiesQuery.isLoading ? (
@@ -161,9 +166,11 @@ function PoliciesView({ mcpServer }: { mcpServer: McpServer }): JSX.Element {
             heading="Protect this server's traffic"
             description="Add a guardrail to catch secrets, sensitive data and risky tool calls on this server."
             action={
-              <Button size="sm" onClick={() => setAdding(true)}>
-                <Button.Text>Add guardrail</Button.Text>
-              </Button>
+              <RequireScope scope="org:admin" level="component">
+                <Button size="sm" onClick={() => setAdding(true)}>
+                  <Button.Text>Add guardrail</Button.Text>
+                </Button>
+              </RequireScope>
             }
           />
         ) : (

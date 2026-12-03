@@ -39,8 +39,13 @@ func (s *Service) requireOrganizationAdmin(ctx context.Context) (*contextvalues.
 
 func (s *Service) ListAiScanTargets(ctx context.Context, _ *gen.ListAiScanTargetsPayload) (*gen.ListAiScanTargetsResult, error) {
 	catalog := s.aiCatalog.SnapshotFor(ctx)
-	authCtx, err := s.requireOrganizationAdmin(ctx)
-	if err != nil {
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil {
+		return nil, oops.C(oops.CodeUnauthorized)
+	}
+	// A read: org:admin implies demo_admin_read, which the read-only demo
+	// also holds.
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).AdminRead()); err != nil {
 		return nil, err
 	}
 	list, err := aitargets.LoadOrganizationList(ctx, s.repo, authCtx.ActiveOrganizationID, catalog)

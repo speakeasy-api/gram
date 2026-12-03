@@ -37,6 +37,7 @@ export const scopeResourceKinds: Readonly<Record<string, string>> = {
   "org:admin": "org",
   "org:blocked_admin": "org",
   "org:blocked_read": "org",
+  "org:demo_admin_read": "org",
   "org:device_agent_sync": "org",
   "org:hooks_ingest": "org",
   "org:read": "org",
@@ -255,6 +256,7 @@ function namesResource(id: string): boolean {
 export function org(id: string): {
   readonly read: () => Check;
   readonly admin: () => Check;
+  readonly demoAdminRead: () => Check;
   readonly deviceAgentSync: () => Check;
   readonly hooksIngest: (projectId: string) => Check;
 } {
@@ -265,6 +267,9 @@ export function org(id: string): {
     /** org:admin: Manage organization */
     admin: (): Check =>
       newCheck("org:admin", "org", id, {}, [id]),
+    /** org:demo_admin_read: View organization admin data (demo) */
+    demoAdminRead: (): Check =>
+      newCheck("org:demo_admin_read", "org", id, {}, [id]),
     /** org:device_agent_sync: Sync device agent plugins */
     deviceAgentSync: (): Check =>
       newCheck("org:device_agent_sync", "org", id, {}, [id]),

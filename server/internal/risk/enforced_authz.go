@@ -13,8 +13,7 @@ import (
 func (s *Service) rbacEnforced(ctx context.Context) (bool, error) {
 	enforced, err := s.authz.ShouldEnforce(ctx)
 	if err != nil {
-		var shared *oops.ShareableError
-		if errors.As(err, &shared) {
+		if _, ok := errors.AsType[*oops.ShareableError](err); ok {
 			return false, err
 		}
 		return false, oops.E(oops.CodeUnexpected, err, "check authorization enforcement").LogError(ctx, s.logger)

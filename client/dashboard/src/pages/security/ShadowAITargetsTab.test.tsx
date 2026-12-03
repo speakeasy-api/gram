@@ -5,6 +5,12 @@ import { ShadowAITargetsTab } from "./ShadowAITargetsTab";
 
 // An org admin: the gate lets the body through. The mock records what the
 // gate was asked for so the test can pin the scope.
+const org = vi.hoisted(() => ({ slug: "acme" }));
+
+vi.mock("@/contexts/Auth", () => ({
+  useOrganization: () => ({ id: "org-1", slug: org.slug }),
+}));
+
 vi.mock("@/components/require-scope", () => ({
   RequireScope: ({
     scope,
@@ -84,5 +90,14 @@ describe("ShadowAITargetsTab", () => {
     const gate = screen.getByTestId("gate");
     expect(gate.getAttribute("data-scope")).toBe("org:admin");
     expect(gate.getAttribute("data-level")).toBe("page");
+  });
+
+  it("lets the read-only demo view the library with its demo read scope", () => {
+    org.slug = "acme-demo";
+    render(<ShadowAITargetsTab />);
+
+    const gate = screen.getByTestId("gate");
+    expect(gate.getAttribute("data-scope")).toBe("org:demo_admin_read");
+    org.slug = "acme";
   });
 });

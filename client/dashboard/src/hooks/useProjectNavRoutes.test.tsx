@@ -32,6 +32,7 @@ vi.mock("@/contexts/Auth", () => ({
 
 vi.mock("./useAssistantsAvailability", () => ({
   useAssistantsAvailable: () => testState.assistantsAvailable,
+  useProjectAssistantAvailable: () => testState.assistantsAvailable,
 }));
 
 vi.mock("./useOrgMemoryDeveloperToggle", () => ({

@@ -449,6 +449,15 @@ func (s *Service) ListMembers(ctx context.Context, _ *gen.ListMembersPayload) (*
 // ListGrants returns the effective grants for the current user by combining
 // direct user grants with grants inherited from their currently assigned role.
 func (s *Service) ListGrants(ctx context.Context, _ *gen.ListGrantsPayload) (*gen.ListUserGrantsResult, error) {
+	// Sessions in the shared demo org have no membership rows and hold the
+	// read-only authz.DemoScopeGrants set, whatever else is on the request.
+	// This precedes scope overrides and the enforcement check, as the demo
+	// branch in authz.Engine.PrepareContext does, so the dashboard is told
+	// exactly the set the server enforces.
+	if ac, ok := contextvalues.GetAuthContext(ctx); ok && ac != nil && ac.ActiveOrganizationID == constants.DemoOrganizationID {
+		return &gen.ListUserGrantsResult{Grants: demoScopeGrants()}, nil
+	}
+
 	// Return override scopes when active so the frontend sees the same restricted
 	// set as the enforcement layer.
 	if overrides, ok := s.authz.GetScopeOverrides(ctx); ok {
@@ -478,14 +487,6 @@ func (s *Service) ListGrants(ctx context.Context, _ *gen.ListGrantsPayload) (*ge
 	// closed until registration or organization selection completes.
 	if acPre.ActiveOrganizationID == "" {
 		return &gen.ListUserGrantsResult{Grants: nil}, nil
-	}
-	// Sessions in the shared demo org have no membership rows. Return the
-	// full user-visible scope set so every dashboard page is browsable in the
-	// demo (page gates like Costs require org:admin). This is the same set
-	// authz.DemoScopeGrants installs on the request context;
-	// TestDemoGrantsMatchEnforcedScopes holds the two together.
-	if acPre.ActiveOrganizationID == constants.DemoOrganizationID {
-		return &gen.ListUserGrantsResult{Grants: userVisibleScopeGrants()}, nil
 	}
 	if contextvalues.IsSupportSession(ctx) {
 		trace.SpanFromContext(ctx).SetAttributes(
@@ -763,12 +764,25 @@ func scopedGrantToGenRoleGrant(g *authz.ScopedGrant) *gen.RoleGrant {
 	return &gen.RoleGrant{Scope: g.Scope, Selectors: selectors}
 }
 
+// demoScopeGrants reports authz.DemoScopeGrants in the shape
+// userVisibleScopeGrants uses: every scope unrestricted, no selectors.
+func demoScopeGrants() []*gen.ListRoleGrant {
+	grants := authz.DemoScopeGrants()
+	out := make([]*gen.ListRoleGrant, 0, len(grants))
+	for _, grant := range grants {
+		out = append(out, &gen.ListRoleGrant{Scope: string(grant.Scope), Selectors: nil, SubScopes: nil, DirectSelectors: nil})
+	}
+	return out
+}
+
 // userVisibleScopeGrants returns unrestricted grants for every first-class
 // permission scope. Used when RBAC is not enforced or for admin impersonation.
 func userVisibleScopeGrants() []*gen.ListRoleGrant {
 	return []*gen.ListRoleGrant{
 		{Scope: string(authz.ScopeOrgRead), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
-		{Scope: string(authz.ScopeOrgAdmin), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
+		// The dashboard learns that org:admin satisfies org:demo_admin_read
+		// only from sub_scopes, so this grant carries them.
+		{Scope: string(authz.ScopeOrgAdmin), Selectors: nil, SubScopes: authz.CalculateSubScopes(authz.ScopeOrgAdmin), DirectSelectors: nil},
 		{Scope: string(authz.ScopeProjectRead), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeProjectWrite), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
 		{Scope: string(authz.ScopeMCPRead), Selectors: nil, SubScopes: nil, DirectSelectors: nil},
@@ -1719,6 +1733,9 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 		attr.OrganizationID(ac.ActiveOrganizationID),
 		attr.UserID(ac.UserID),
 	)
+	if err := authz.RequireWritable(ctx); err != nil {
+		return nil, false, err
+	}
 
 	// Get the requester's info
 	requester, err := usersrepo.New(s.db).GetUser(ctx, ac.UserID)

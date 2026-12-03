@@ -3,7 +3,7 @@ import {
   INSIGHTS_DOCK_VT_CLASS,
   useInsightsDockCta,
 } from "@/hooks/useInsightsDockCta";
-import { useAssistantsAvailable } from "@/hooks/useAssistantsAvailability";
+import { useProjectAssistantAvailable } from "@/hooks/useAssistantsAvailability";
 import { Sparkles } from "lucide-react";
 import { ReleaseStageBadge } from "./release-stage-badge";
 import { SidebarFooterAction } from "./sidebar-footer-action";
@@ -17,7 +17,7 @@ import { SidebarFooterAction } from "./sidebar-footer-action";
  */
 export function InsightsDockResumeButton(): JSX.Element | null {
   const { dismissed, resume } = useInsightsDockCta();
-  const assistantsAvailable = useAssistantsAvailable();
+  const assistantsAvailable = useProjectAssistantAvailable();
 
   if (!dismissed || !assistantsAvailable) return null;
 

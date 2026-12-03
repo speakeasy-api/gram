@@ -50,6 +50,7 @@ vi.mock("@/hooks/useRBAC", () => ({
 }));
 vi.mock("@/hooks/useAssistantsAvailability", () => ({
   useAssistantsAvailable: () => mocks.assistantsAvailable,
+  useProjectAssistantAvailable: () => mocks.assistantsAvailable,
 }));
 vi.mock("@/contexts/Telemetry", () => ({
   useTelemetry: () => ({ capture: mocks.capture }),

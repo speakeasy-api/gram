@@ -191,7 +191,7 @@ func (d *Dataset) AccessCheck(organizationID string) (check authz.Check, ok bool
 		var none authz.Check
 		return none, false
 	}
-	return authz.Org(authz.OrgIDFrom(organizationID)).Admin(), true
+	return authz.Org(authz.OrgIDFrom(organizationID)).AdminRead(), true
 }
 
 // MaxTimeRangeDays is the longest window this dataset can answer honestly:

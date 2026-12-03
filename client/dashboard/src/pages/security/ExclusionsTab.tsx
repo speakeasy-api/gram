@@ -33,12 +33,16 @@ import { BuiltinLibrary } from "./builtin-library";
 export type { ExclusionSheetState } from "./exclusion-sheet";
 
 interface ExclusionsTabProps {
+  /** Whether the viewer may change exclusions (org:admin). The tab itself
+   * is readable with the demo read scope. */
+  canEdit: boolean;
   policies: RiskPolicy[];
   sheet: ExclusionSheetState | null;
   onSheetChange: (sheet: ExclusionSheetState | null) => void;
 }
 
 export function ExclusionsTab({
+  canEdit,
   policies,
   sheet,
   onSheetChange,
@@ -97,15 +101,18 @@ export function ExclusionsTab({
   const exclusionActions = (exclusion: RiskExclusion): Action[] => [
     {
       label: "Edit",
-      disabled: !isKnownEnumValue(
-        KnownUpdateRiskExclusionRequestBodyMatchType,
-        exclusion.matchType,
-      ),
+      disabled:
+        !canEdit ||
+        !isKnownEnumValue(
+          KnownUpdateRiskExclusionRequestBodyMatchType,
+          exclusion.matchType,
+        ),
       onClick: () => editExclusion(exclusion),
     },
     {
       label: "Delete",
       destructive: true,
+      disabled: !canEdit,
       onClick: () => {
         deleteMutation.mutate({ request: { id: exclusion.id } });
       },
@@ -149,6 +156,7 @@ export function ExclusionsTab({
         <div onClick={(e) => e.stopPropagation()}>
           <Switch
             disabled={
+              !canEdit ||
               !isKnownEnumValue(
                 KnownUpdateRiskExclusionRequestBodyMatchType,
                 exclusion.matchType,
@@ -188,6 +196,7 @@ export function ExclusionsTab({
   } else if (exclusions.length === 0) {
     body = (
       <ExclusionsEmptyState
+        canCreate={canEdit}
         onCreate={() => onSheetChange({ mode: "create" })}
       />
     );
@@ -197,7 +206,7 @@ export function ExclusionsTab({
         columns={columns}
         data={exclusions}
         rowKey={(exclusion) => exclusion.id}
-        onRowClick={editExclusion}
+        onRowClick={canEdit ? editExclusion : undefined}
         renderRow={(exclusion, rowElement) => (
           <TableRowContextMenu
             key={exclusion.id}
@@ -268,7 +277,13 @@ function ExclusionActionsMenu({ actions }: { actions: Action[] }): JSX.Element {
   );
 }
 
-function ExclusionsEmptyState({ onCreate }: { onCreate: () => void }) {
+function ExclusionsEmptyState({
+  canCreate,
+  onCreate,
+}: {
+  canCreate: boolean;
+  onCreate: () => void;
+}) {
   return (
     <div className="bg-background flex h-[360px] w-full flex-col items-center justify-center gap-4 border">
       <div className="space-y-1 text-center">
@@ -277,7 +292,7 @@ function ExclusionsEmptyState({ onCreate }: { onCreate: () => void }) {
           Create an exclusion to suppress false-positive findings.
         </Text>
       </div>
-      <Button onClick={onCreate}>
+      <Button onClick={onCreate} disabled={!canCreate}>
         <Button.LeftIcon>
           <Plus className="h-4 w-4" />
         </Button.LeftIcon>

@@ -123,6 +123,7 @@ import { EffectsView } from "./EffectsView";
 import { exportTraceDataAsJson } from "./chatExport";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Spinner } from "@/components/ui/Spinner";
+import { isDemoOrgPath } from "@/lib/demo";
 
 const PANEL_TELEMETRY_LOG_LIMIT = 100;
 
@@ -1142,6 +1143,8 @@ function SessionSummarySection({
           if (activeChatIdRef.current !== requestedChatId) {
             return;
           }
+          // The default mutation handler already explains a read-only demo.
+          if (isDemoOrgPath()) return;
           toast.error(error.message || "Failed to summarize session");
         },
       },
@@ -1895,6 +1898,7 @@ function ChatDetailPanel({
                 });
               },
               onError: (err) => {
+                if (isDemoOrgPath()) return;
                 toast.error(err.message || "Failed to update pin");
               },
             },

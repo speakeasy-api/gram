@@ -23,6 +23,9 @@ const (
 	ActionBlock     Action = "block"
 	ActionAuthorize Action = "authorize"
 	ActionTransfer  Action = "transfer"
+	// ActionDemoAdminRead views what an organization admin can view, and
+	// nothing more. Only the read-only demo organization holds it.
+	ActionDemoAdminRead Action = "demo_admin_read"
 )
 
 // Actions is the closed list of actions a permission may declare. A new verb
@@ -39,6 +42,7 @@ var Actions = []Action{
 	ActionBlock,
 	ActionAuthorize,
 	ActionTransfer,
+	ActionDemoAdminRead,
 }
 
 // Actions that are not a single verb. They predate the closed list: most name

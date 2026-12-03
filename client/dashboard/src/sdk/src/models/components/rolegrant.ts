@@ -23,6 +23,7 @@ export const Scope = {
   OrgBlockedRead: "org:blocked_read",
   OrgAdmin: "org:admin",
   OrgBlockedAdmin: "org:blocked_admin",
+  OrgDemoAdminRead: "org:demo_admin_read",
   OrgDeviceAgentSync: "org:device_agent_sync",
   OrgHooksIngest: "org:hooks_ingest",
   ChannelsConnect: "channels:connect",

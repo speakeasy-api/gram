@@ -47,7 +47,7 @@ type SkillsInsertActivationParams struct {
 	SyncedAt       pgtype.Timestamptz
 }
 
-// A reconciled activation on a bulk chat. raw_sha256 is the resolved
+// A reconciled activation on a bulk or refund chat. raw_sha256 is the resolved
 // version's canonical sha.
 func (q *Queries) SkillsInsertActivation(ctx context.Context, arg SkillsInsertActivationParams) error {
 	_, err := q.db.Exec(ctx, skillsInsertActivation,
@@ -180,14 +180,15 @@ func (q *Queries) SkillsInsertEditSuggestion(ctx context.Context, arg SkillsInse
 }
 
 const skillsInsertEditSuggestionChange = `-- name: SkillsInsertEditSuggestionChange :exec
-INSERT INTO skill_edit_suggestion_changes (project_id, suggestion_id, proposed_diff, rationale, position)
+INSERT INTO skill_edit_suggestion_changes (id, project_id, suggestion_id, proposed_diff, rationale, position)
 VALUES
-  ($1::uuid, $2::uuid,
-E'--- a/SKILL.md\n+++ b/SKILL.md\n@@ -6,4 +6,5 @@\n # Refund handling\n \n 1. Verify the order id and amount with the customer.\n+1a. If the customer pastes a card number, stop and ask them to remove it.\n 2. Use the process_refund tool with the confirmed amount.',
+  ($1::uuid, $2::uuid, $3::uuid,
+E'--- a/SKILL.md\n+++ b/SKILL.md\n@@ -6,4 +6,5 @@\n # Refund handling\n \n 1. Verify the order id and amount with the customer.\n+1a. If the customer pastes a card number, stop and ask them to remove it.\n 2. Use the process_refund tool with the confirmed amount.\n',
    'Make the PCI guardrail the first checkpoint instead of a trailing note.', 1)
 `
 
 type SkillsInsertEditSuggestionChangeParams struct {
+	ID           uuid.UUID
 	ProjectID    uuid.UUID
 	SuggestionID uuid.UUID
 }
@@ -195,8 +196,53 @@ type SkillsInsertEditSuggestionChangeParams struct {
 // The diff MUST carry ---/+++ file headers: gitdiff.Parse yields zero file
 // fragments for a bare hunk, skilldiff.Apply then fails and the dashboard
 // retires the suggestion as "no longer lines up with the manifest".
+// Every line of the hunk, the last context line included, ends in a newline:
+// the base content does, and skilldiff matches context lines exactly.
 func (q *Queries) SkillsInsertEditSuggestionChange(ctx context.Context, arg SkillsInsertEditSuggestionChangeParams) error {
-	_, err := q.db.Exec(ctx, skillsInsertEditSuggestionChange, arg.ProjectID, arg.SuggestionID)
+	_, err := q.db.Exec(ctx, skillsInsertEditSuggestionChange, arg.ID, arg.ProjectID, arg.SuggestionID)
+	return err
+}
+
+const skillsInsertFeedback = `-- name: SkillsInsertFeedback :exec
+INSERT INTO skill_feedback (id, project_id, skill_id, skill_version_id, skill_name,
+                            source, outcome, note, session_id, user_id, user_email,
+                            reviewed_at, created_at)
+VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text,
+        'claude-code', $6::text, $7::text, $8::text, $9::text,
+        $10::text, now(), $11::timestamptz)
+`
+
+type SkillsInsertFeedbackParams struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	SkillID        uuid.UUID
+	SkillVersionID uuid.UUID
+	SkillName      string
+	Outcome        string
+	Note           string
+	SessionID      string
+	UserID         string
+	UserEmail      string
+	CreatedAt      pgtype.Timestamptz
+}
+
+// Feedback an agent left on a skill after using it in a chat session. Every
+// row has been through the analysis that proposed the open suggested edit,
+// so it is reviewed.
+func (q *Queries) SkillsInsertFeedback(ctx context.Context, arg SkillsInsertFeedbackParams) error {
+	_, err := q.db.Exec(ctx, skillsInsertFeedback,
+		arg.ID,
+		arg.ProjectID,
+		arg.SkillID,
+		arg.SkillVersionID,
+		arg.SkillName,
+		arg.Outcome,
+		arg.Note,
+		arg.SessionID,
+		arg.UserID,
+		arg.UserEmail,
+		arg.CreatedAt,
+	)
 	return err
 }
 
@@ -332,6 +378,83 @@ func (q *Queries) SkillsInsertPromptTemplates(ctx context.Context, arg SkillsIns
 	return err
 }
 
+const skillsInsertRefundChat = `-- name: SkillsInsertRefundChat :exec
+INSERT INTO chats (id, project_id, organization_id, user_id, external_user_id,
+                   title, summary, summary_generated_at, summary_redacted,
+                   created_at, updated_at)
+VALUES ($1::uuid, $2::uuid, $3::text, $4::text,
+        $5::text, $6::text, $7::text,
+        $8::timestamptz, TRUE,
+        $9::timestamptz, $10::timestamptz)
+`
+
+type SkillsInsertRefundChatParams struct {
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	OrganizationID     string
+	UserID             string
+	ExternalUserID     string
+	Title              string
+	Summary            string
+	SummaryGeneratedAt pgtype.Timestamptz
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
+// A Claude Code chat that used Support Refunds, written for the feedback row
+// that links to it. The summary is hand-written from the same transcript.
+func (q *Queries) SkillsInsertRefundChat(ctx context.Context, arg SkillsInsertRefundChatParams) error {
+	_, err := q.db.Exec(ctx, skillsInsertRefundChat,
+		arg.ID,
+		arg.ProjectID,
+		arg.OrganizationID,
+		arg.UserID,
+		arg.ExternalUserID,
+		arg.Title,
+		arg.Summary,
+		arg.SummaryGeneratedAt,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const skillsInsertRefundChatMessage = `-- name: SkillsInsertRefundChatMessage :exec
+INSERT INTO chat_messages (id, chat_id, project_id, role, content, tool_calls,
+                           tool_call_id, source, model, created_at, risk_analyzed_at)
+VALUES ($1::uuid, $2::uuid, $3::uuid, $4::text, $5::text,
+        $6::jsonb, $7::text,
+        'claude-code', 'claude-sonnet-4-6', $8::timestamptz, now())
+`
+
+type SkillsInsertRefundChatMessageParams struct {
+	ID         uuid.UUID
+	ChatID     uuid.UUID
+	ProjectID  uuid.UUID
+	Role       string
+	Content    string
+	ToolCalls  []byte
+	ToolCallID pgtype.Text
+	CreatedAt  pgtype.Timestamptz
+}
+
+// One message of a Support Refunds chat. An assistant message that calls a
+// tool carries tool_calls; the tool message that answers it carries the same
+// tool_call_id.
+func (q *Queries) SkillsInsertRefundChatMessage(ctx context.Context, arg SkillsInsertRefundChatMessageParams) error {
+	_, err := q.db.Exec(ctx, skillsInsertRefundChatMessage,
+		arg.ID,
+		arg.ChatID,
+		arg.ProjectID,
+		arg.Role,
+		arg.Content,
+		arg.ToolCalls,
+		arg.ToolCallID,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const skillsInsertRunbookV2 = `-- name: SkillsInsertRunbookV2 :exec
 INSERT INTO skill_versions (id, skill_id, content, canonical_sha256, raw_sha256,
                             description, spec_valid, created_by_user_id, created_at, promoted_at)
@@ -446,4 +569,45 @@ type SkillsInsertVersionLineageParams struct {
 func (q *Queries) SkillsInsertVersionLineage(ctx context.Context, arg SkillsInsertVersionLineageParams) error {
 	_, err := q.db.Exec(ctx, skillsInsertVersionLineage, arg.SkillVersionID, arg.SkillID, arg.DerivedFromVersionID)
 	return err
+}
+
+const skillsLinkSuggestionFeedback = `-- name: SkillsLinkSuggestionFeedback :exec
+INSERT INTO skill_edit_suggestion_feedback (project_id, change_id, feedback_id)
+VALUES ($1::uuid, $2::uuid, $3::uuid)
+`
+
+type SkillsLinkSuggestionFeedbackParams struct {
+	ProjectID  uuid.UUID
+	ChangeID   uuid.UUID
+	FeedbackID uuid.UUID
+}
+
+// Links a feedback row to the suggested change it supports.
+func (q *Queries) SkillsLinkSuggestionFeedback(ctx context.Context, arg SkillsLinkSuggestionFeedbackParams) error {
+	_, err := q.db.Exec(ctx, skillsLinkSuggestionFeedback, arg.ProjectID, arg.ChangeID, arg.FeedbackID)
+	return err
+}
+
+const skillsSyncSeenCounts = `-- name: SkillsSyncSeenCounts :execrows
+UPDATE skills sk
+SET seen_count = o.n, first_seen_at = o.first_seen, last_seen_at = o.last_seen
+FROM (
+  SELECT skill_id, COUNT(*) AS n, MIN(seen_at) AS first_seen, MAX(seen_at) AS last_seen
+  FROM skill_observations
+  WHERE project_id = $1::uuid AND skill_id IS NOT NULL
+    AND reconciled_at IS NOT NULL AND reconcile_error_code IS NULL
+  GROUP BY skill_id
+) o
+WHERE sk.project_id = $1::uuid AND sk.id = o.skill_id
+`
+
+// The sidebar's all-time activation count and first/last seen are the
+// reconciled observations this phase inserted, so the sidebar and the skill
+// page's 30-day count (every seeded activation is inside 30 days) agree.
+func (q *Queries) SkillsSyncSeenCounts(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, skillsSyncSeenCounts, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

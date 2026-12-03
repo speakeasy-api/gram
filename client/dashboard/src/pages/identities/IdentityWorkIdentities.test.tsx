@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   options: vi.fn(),
   admin: false,
+  demo: false,
   loadingAccess: false,
   pending: false,
   error: false,
@@ -20,15 +21,26 @@ vi.mock("@/contexts/Auth", () => ({
   useSession: () => ({
     user: { id: "user_self", email: "self@demo.getgram.ai" },
   }),
-  useOrganization: () => ({ id: "org_example" }),
+  useOrganization: () =>
+    mocks.demo
+      ? { id: "org_example", slug: "acme-demo" }
+      : { id: "org_example", slug: "example" },
 }));
-vi.mock("@/hooks/useRBAC", () => ({
-  useRBAC: () => ({
-    hasScope: (scope: string, id: string) =>
-      scope === "org:admin" && id === "org_example" && mocks.admin,
-    isLoading: mocks.loadingAccess,
-  }),
-}));
+vi.mock("@/hooks/useRBAC", () => {
+  // The read-only demo holds org:demo_admin_read and never org:admin.
+  const holds = (scope: string, id: string) =>
+    id === "org_example" &&
+    (mocks.demo ? scope === "org:demo_admin_read" : scope === "org:admin") &&
+    (mocks.demo || mocks.admin);
+  return {
+    useRBAC: () => ({
+      can: (check: { scope: string; resourceId: string }) =>
+        holds(check.scope, check.resourceId),
+      hasScope: holds,
+      isLoading: mocks.loadingAccess,
+    }),
+  };
+});
 vi.mock("@/contexts/Sdk", () => ({
   useSlugs: () => ({ orgSlug: "example", projectSlug: "project" }),
 }));
@@ -106,6 +118,7 @@ function show(subject = identity) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.admin = false;
+  mocks.demo = false;
   mocks.loadingAccess = false;
   mocks.pending = false;
   mocks.error = false;
@@ -206,6 +219,20 @@ it("admins see all memberships and deep-link to the exact organization membershi
   expect(url.searchParams.get("slack_view")).toBe("members");
   expect(url.searchParams.get("tab")).toBe("slack-workspaces");
   expect(screen.getAllByText("UEXAMPLE01")).toHaveLength(2);
+});
+it("demo readers see another person's memberships without mapping actions", () => {
+  mocks.demo = true;
+  show({
+    ...identity,
+    canonicalUrn: "user:user_other",
+    userIds: ["user_other"],
+  });
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.objectContaining({ userId: "user_other" }),
+    expect.anything(),
+  );
+  expect(screen.getByText("Work identities")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Slack members/ })).toBeNull();
 });
 it("keeps source state, review finding and directory freshness distinct", () => {
   mocks.accounts = [

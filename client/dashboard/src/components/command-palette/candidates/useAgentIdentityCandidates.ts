@@ -4,7 +4,6 @@ import {
   useSdkClient,
   useSlugs,
 } from "@/contexts/Sdk";
-import { DEMO_ORG_SLUG } from "@/lib/demo";
 import { useRBACScopeOverride } from "@/hooks/useRBACScopeOverride";
 import { encodeIdentityUrn, withIdentityWindow } from "@/lib/identity-urn";
 import { fetchRegisteredAgents } from "@/pages/identities/identityRoster";
@@ -38,12 +37,11 @@ export function useAgentIdentityCandidates({
   const { search } = useLocation();
 
   // Keep this aligned with the registered-agent query on the identities index
-  // and the agent-management page. Those APIs deliberately reject support,
-  // impersonated, and demo sessions.
+  // and the agent-management page. Those APIs deliberately reject support and
+  // impersonated sessions.
   const queryEnabled =
     enabled &&
     (!routeProjectSlug || Boolean(projectId)) &&
-    organization.slug !== DEMO_ORG_SLUG &&
     !session.organizationOverride &&
     !session.impersonatorEmail;
 

@@ -82,7 +82,10 @@ func (s *Service) authorize(ctx context.Context) (*contextvalues.AuthContext, er
 	return s.authorizePerson(ctx, "")
 }
 
-// An empty subject requires organization administration; self access requires an exact ID.
+// An empty subject requires organization administration; self access requires
+// an exact ID. Reading another person's accounts asks for the admin-read check,
+// so read-only demo visitors can view a seeded person's accounts while
+// everywhere else it stays org:admin.
 func (s *Service) authorizePerson(ctx context.Context, userID string) (*contextvalues.AuthContext, error) {
 	ac, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || ac == nil || ac.SessionID == nil || *ac.SessionID == "" || ac.UserID == "" {
@@ -91,8 +94,14 @@ func (s *Service) authorizePerson(ctx context.Context, userID string) (*contextv
 	if _, byKey := contextvalues.APIKeyAuthorization(ctx); byKey || contextvalues.IsSupportSession(ctx) {
 		return nil, oops.C(oops.CodeForbidden)
 	}
-	if userID == "" || userID != ac.UserID {
-		if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).Admin()); err != nil {
+	org := authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID))
+	switch {
+	case userID == "":
+		if err := s.authz.Require(ctx, org.Admin()); err != nil {
+			return nil, err
+		}
+	case userID != ac.UserID:
+		if err := s.authz.Require(ctx, org.AdminRead()); err != nil {
 			return nil, err
 		}
 	}

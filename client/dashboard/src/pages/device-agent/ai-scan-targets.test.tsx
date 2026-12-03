@@ -186,6 +186,17 @@ vi.mock(
   }),
 );
 
+// The section edits only for org:admin; these tests act as one.
+vi.mock("@/hooks/useRBAC", () => ({
+  useRBAC: () => ({
+    can: () => true,
+    hasScope: () => true,
+    hasAnyScope: () => true,
+    hasAllScopes: () => true,
+    isLoading: false,
+  }),
+}));
+
 vi.mock("sonner", () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }));

@@ -10,6 +10,7 @@ import "github.com/speakeasy-api/gram/server/internal/authz"
 var constructors = []constructor{
 	{name: "org", method: "read", scope: "org:read", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Org(authz.OrgIDFrom(args[0])).Read() }},
 	{name: "org", method: "admin", scope: "org:admin", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Org(authz.OrgIDFrom(args[0])).Admin() }},
+	{name: "org", method: "demoAdminRead", scope: "org:demo_admin_read", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Org(authz.OrgIDFrom(args[0])).DemoAdminRead() }},
 	{name: "org", method: "deviceAgentSync", scope: "org:device_agent_sync", parent: "", ref: "", keys: []string{""}, build: func(args []string) authz.Check { return authz.Org(authz.OrgIDFrom(args[0])).DeviceAgentSync() }},
 	{name: "org", method: "hooksIngest", scope: "org:hooks_ingest", parent: "", ref: "", keys: []string{"", "project_id"}, build: func(args []string) authz.Check {
 		return authz.Org(authz.OrgIDFrom(args[0])).HooksIngest(authz.ProjectIDFrom(args[1]))

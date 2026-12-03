@@ -130,8 +130,11 @@ func (r Registry) Validate() error {
 			if p.Label == "" || p.Description == "" {
 				fail("%s: label and description are required", owner)
 			}
-			if p.Source != GrantSourceRoles && p.Source != GrantSourceRiskPolicy {
-				fail("%s: Source must be GrantSourceRoles or GrantSourceRiskPolicy, got %q", owner, p.Source)
+			if p.Source != GrantSourceRoles && p.Source != GrantSourceRiskPolicy && p.Source != GrantSourceDemo {
+				fail("%s: Source must be GrantSourceRoles, GrantSourceRiskPolicy or GrantSourceDemo, got %q", owner, p.Source)
+			}
+			if p.Source == GrantSourceDemo && (p.Agent.SafeSinceVersion() != 0 || p.HasBlock()) {
+				fail("%s: a demo-only permission must be agent-unsafe and have no block", owner)
 			}
 			if c := t.CategoryFor(p); !slices.Contains(ScopeCategories, c) {
 				fail("%s: unknown category %q", owner, c)

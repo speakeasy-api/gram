@@ -179,7 +179,7 @@ function SignalWorkbench({
             ]}
           />
           <Button onClick={run} disabled={query.isFetching || !validThreshold}>
-            Run query
+            {query.isFetching ? "Running…" : "Run query"}
           </Button>
         </Page.Toolbar.Actions>
       </Page.Toolbar>

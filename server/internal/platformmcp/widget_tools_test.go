@@ -22,9 +22,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	dashboardsrepo "github.com/speakeasy-api/gram/server/internal/dashboards/repo"
 	"github.com/speakeasy-api/gram/server/internal/feature"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -661,4 +663,25 @@ func TestWidgetToolsHideUnexpectedFailures(t *testing.T) {
 	require.Equal(t, unavailableCode, refusal.Code)
 	require.NotContains(t, refusal.Message, "on fire")
 	require.Contains(t, f.logs.String(), "on fire", "the cause is logged for operators")
+}
+
+// TestWidgetRefusalsNameAReadOnlyOrganization: in the shared demo
+// organization a forbidden write is refused as read-only, not as the
+// creator-or-write rule, which a demo visitor could not satisfy.
+func TestWidgetRefusalsNameAReadOnlyOrganization(t *testing.T) {
+	t.Parallel()
+	forbidden := oops.E(oops.CodeForbidden, nil, "forbidden")
+	var service *WidgetService
+
+	demo := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: constants.DemoOrganizationID})
+	var refusal *widgetToolError
+	require.ErrorAs(t, service.boundaryError(demo, saveWidgetToolName, authz.RequireWritable(demo)), &refusal)
+	require.Equal(t, widgetReadOnlyOrganization, refusal.Code)
+	// Any other refusal in the demo keeps its own reason.
+	require.ErrorAs(t, service.boundaryError(demo, saveWidgetToolName, forbidden), &refusal)
+	require.Equal(t, widgetOwnerOrWriteRequired, refusal.Code)
+
+	ordinary := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{ActiveOrganizationID: "org_" + uuid.NewString()})
+	require.ErrorAs(t, service.boundaryError(ordinary, saveWidgetToolName, forbidden), &refusal)
+	require.Equal(t, widgetOwnerOrWriteRequired, refusal.Code)
 }

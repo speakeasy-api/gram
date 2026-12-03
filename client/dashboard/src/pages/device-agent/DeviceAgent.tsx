@@ -10,7 +10,9 @@ import {
   TabsContent,
 } from "@/components/ui/Tabs";
 import { Text } from "@/components/ui/Text";
+import { useOrganization } from "@/contexts/Auth";
 import { useRBAC } from "@/hooks/useRBAC";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { MdmIntegrationsTab } from "@/pages/org/device-integrations/DeviceIntegrations";
 import React from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
@@ -49,8 +51,13 @@ function DeviceAgentTabs() {
   // Fleet configuration is org-admin only. Org readers (plain members) can
   // reach the Setup tab but must not see or open the Configuration tab; the
   // server enforces the same org:admin gate on agent.getConfiguration.
-  const { hasScope, isLoading: rbacLoading } = useRBAC();
+  // Scan Targets is a read-only view of the library for anyone who may view
+  // admin data, which includes read-only demo visitors; changing the library
+  // stays on org:admin inside the tab.
+  const organization = useOrganization();
+  const { can, hasScope, isLoading: rbacLoading } = useRBAC();
   const canConfigure = hasScope("org:admin");
+  const canViewScanTargets = can(orgAdminReadCheck(organization));
 
   // filter(Boolean) normalizes trailing slashes so a bookmarked
   // /device-agent/mdm-integrations/ still lands on the MDM tab and tab
@@ -66,7 +73,7 @@ function DeviceAgentTabs() {
     currentTab = "devices";
   } else if (onConfigurationTab && canConfigure) {
     currentTab = "configuration";
-  } else if (onScanTargetsTab && canConfigure) {
+  } else if (onScanTargetsTab && canViewScanTargets) {
     currentTab = "scan-targets";
   } else if (onMdmTab) {
     currentTab = "mdm-integrations";
@@ -84,9 +91,9 @@ function DeviceAgentTabs() {
   // redirect once grants have resolved, so an admin refreshing the URL isn't
   // bounced while RBAC is still loading.
   if (
-    (onConfigurationTab || onScanTargetsTab) &&
     !rbacLoading &&
-    !canConfigure
+    ((onConfigurationTab && !canConfigure) ||
+      (onScanTargetsTab && !canViewScanTargets))
   ) {
     return <Navigate to={basePath} replace />;
   }
@@ -113,7 +120,7 @@ function DeviceAgentTabs() {
                 Configuration
               </PageTabsTrigger>
             )}
-            {canConfigure && (
+            {canViewScanTargets && (
               <PageTabsTrigger value="scan-targets">
                 <span className="inline-flex items-center gap-2">
                   Scan Targets
@@ -144,7 +151,7 @@ function DeviceAgentTabs() {
           </TabsContent>
         )}
 
-        {canConfigure && (
+        {canViewScanTargets && (
           <TabsContent value="scan-targets" className="mt-6">
             <AiScanTargetsSection />
           </TabsContent>

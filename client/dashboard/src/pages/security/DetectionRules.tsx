@@ -1,4 +1,6 @@
 import { RequireScope } from "@/components/require-scope";
+import { useOrganization } from "@/contexts/Auth";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { useRoutes } from "@/routes";
 import { Navigate, useSearchParams } from "react-router";
 import { Badge } from "@/components/ui/Badge";
@@ -90,8 +92,11 @@ export function DetectionRulesTab({
   createOpen: boolean;
   onCreateOpenChange: (open: boolean) => void;
 }): JSX.Element {
+  const organization = useOrganization();
+  // Viewing needs only the demo read scope, which org:admin implies; saving,
+  // deleting and test runs stay on org:admin.
   return (
-    <RequireScope scope="org:admin" level="component">
+    <RequireScope check={orgAdminReadCheck(organization)} level="component">
       <DetectionRulesContent
         createOpen={createOpen}
         onCreateOpenChange={onCreateOpenChange}
@@ -589,33 +594,37 @@ function CustomRuleDetail({
         />
       </div>
       <SheetFooter className="border-border flex-row items-center justify-between border-t px-6 py-4">
-        <Button
-          variant="tertiary"
-          size="sm"
-          onClick={onDelete}
-          className="text-destructive hover:text-destructive"
-        >
-          <Trash2 className="mr-2 h-4 w-4" />
-          Delete rule
-        </Button>
+        <RequireScope scope="org:admin" level="component">
+          <Button
+            variant="tertiary"
+            size="sm"
+            onClick={onDelete}
+            className="text-destructive hover:text-destructive"
+          >
+            <Trash2 className="mr-2 h-4 w-4" />
+            Delete rule
+          </Button>
+        </RequireScope>
         <div className="flex items-center gap-3">
           {saveState === "error" && (
             <span className="text-destructive text-xs">Could not save</span>
           )}
-          <Button
-            disabled={
-              !dirty ||
-              !!celError ||
-              celStatus.kind === "validating" ||
-              !title.trim() ||
-              saveState === "saving"
-            }
-            onClick={() => void handleSave()}
-          >
-            {saveState === "saving" && <Spinner />}
-            {saveState === "saved" && <Check className="mr-2 h-4 w-4" />}
-            {saveLabel}
-          </Button>
+          <RequireScope scope="org:admin" level="component">
+            <Button
+              disabled={
+                !dirty ||
+                !!celError ||
+                celStatus.kind === "validating" ||
+                !title.trim() ||
+                saveState === "saving"
+              }
+              onClick={() => void handleSave()}
+            >
+              {saveState === "saving" && <Spinner />}
+              {saveState === "saved" && <Check className="mr-2 h-4 w-4" />}
+              {saveLabel}
+            </Button>
+          </RequireScope>
         </div>
       </SheetFooter>
     </>
@@ -716,14 +725,16 @@ function SamplePlayground({
         placeholder="Paste a sample, an MCP payload, or a chat message snippet…"
       />
       <div className="mt-2 flex justify-end">
-        <Button
-          size="sm"
-          disabled={sample.trim().length === 0 || mutation.isPending}
-          onClick={handleRun}
-        >
-          {mutation.isPending ? <Spinner /> : null}
-          Run rule
-        </Button>
+        <RequireScope scope="org:admin" level="component">
+          <Button
+            size="sm"
+            disabled={sample.trim().length === 0 || mutation.isPending}
+            onClick={handleRun}
+          >
+            {mutation.isPending ? <Spinner /> : null}
+            Run rule
+          </Button>
+        </RequireScope>
       </div>
       {matches !== null && <MatchList matches={matches} reason={reason} />}
     </>
@@ -974,14 +985,16 @@ function ChatPlayground({
       )}
 
       <div className="flex items-center justify-between">
-        <Button
-          size="sm"
-          disabled={!selectedChat || running}
-          onClick={() => void handleRun()}
-        >
-          {running ? <Spinner /> : null}
-          Run on chat
-        </Button>
+        <RequireScope scope="org:admin" level="component">
+          <Button
+            size="sm"
+            disabled={!selectedChat || running}
+            onClick={() => void handleRun()}
+          >
+            {running ? <Spinner /> : null}
+            Run on chat
+          </Button>
+        </RequireScope>
         {overflowWarning && (
           <span className="text-muted-foreground text-xs">
             {overflowWarning}

@@ -10,6 +10,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -123,6 +124,34 @@ func TestService_UpdateSetupTaskRestrictsHideToPlatformAdmin(t *testing.T) {
 	result, err = ti.service.UpdateSetupTask(contextvalues.SetAuthContext(ctx, &platformAuth), &gen.UpdateSetupTaskPayload{TaskKey: "platform-mcp", Hidden: &hidden})
 	require.NoError(t, err)
 	require.True(t, result.Hidden)
+}
+
+// The own-task shortcut lets a member without org:admin move their own task,
+// which checks no write scope, so it must still refuse the read-only demo
+// organization.
+func TestService_UpdateSetupTaskOwnTaskRefusedInDemoOrganization(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestOrganizationsService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx.Email)
+	require.NoError(t, orgrepo.New(ti.conn).CreateOrganizationMetadata(ctx, orgrepo.CreateOrganizationMetadataParams{ID: constants.DemoOrganizationID, Name: "Demo organization", Slug: "demo-organization"}))
+	demoAuth := *authCtx
+	demoAuth.ActiveOrganizationID = constants.DemoOrganizationID
+	demoCtx := contextvalues.SetAuthContext(ctx, &demoAuth)
+
+	adminCtx := authztest.WithExactGrants(t, demoCtx, authz.NewGrant(authz.ScopeOrgAdmin, constants.DemoOrganizationID))
+	_, err := ti.service.UpdateSetupTask(adminCtx, &gen.UpdateSetupTaskPayload{
+		TaskKey: "instrument-agents", Assignee: &gen.SetupTaskAssigneeInput{UserID: nil, Email: authCtx.Email},
+	})
+	require.NoError(t, err)
+
+	readOnlyCtx := authztest.WithExactGrants(t, demoCtx, authz.NewGrant(authz.ScopeOrgRead, constants.DemoOrganizationID))
+	done := "done"
+	result, err := ti.service.UpdateSetupTask(readOnlyCtx, &gen.UpdateSetupTaskPayload{TaskKey: "instrument-agents", Status: &done})
+	require.Nil(t, result)
+	requireOopsCode(t, err, oops.CodeForbidden)
 }
 
 func TestService_UpdateSetupTaskWritesBoundedAuditSnapshotsAtomically(t *testing.T) {

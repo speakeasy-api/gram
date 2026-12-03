@@ -2,6 +2,7 @@ import { enumPresentation } from "@/lib/enum";
 import { IdentityLink } from "@/components/identity-link";
 import { StatTile, StatTileGroup } from "@/components/chart/stat-tile";
 import { Page } from "@/components/page-layout";
+import { RequireScope } from "@/components/require-scope";
 import { Button } from "@/components/ui/Button";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { SkeletonTable } from "@/components/ui/SkeletonTable";
@@ -55,7 +56,8 @@ type BudgetTab = "rules" | "events";
 
 /** The Budgets surface, rendered as a tab on the Costs page (see
  *  pages/costs/Costs.tsx, which owns the `gram-budgets` flag gate and the
- *  org:admin scope guard around this content). */
+ *  read guard around this content). Write controls stay on org:admin so
+ *  read-only viewers (the demo org) see them disabled. */
 export function BudgetsContent(): JSX.Element {
   const [activeTab, setActiveTab] = useState<BudgetTab>("rules");
   const [createOpen, setCreateOpen] = useState(false);
@@ -136,10 +138,12 @@ export function BudgetsContent(): JSX.Element {
           matching rule wins.
         </Page.Section.Description>
         <Page.Section.CTA>
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            New rule
-          </Button>
+          <RequireScope scope="org:admin" level="component">
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              New rule
+            </Button>
+          </RequireScope>
         </Page.Section.CTA>
         <Page.Section.Body>
           <div className="space-y-6">
@@ -346,10 +350,12 @@ function RulesTab({
         title="No budget rules"
         description="Budget rules give each matched person a fixed-window AI budget — flag overspend for review, or block requests until the window resets. Create your first rule to get started."
         action={
-          <Button onClick={onNew}>
-            <Plus className="mr-2 h-4 w-4" />
-            New rule
-          </Button>
+          <RequireScope scope="org:admin" level="component">
+            <Button onClick={onNew}>
+              <Plus className="mr-2 h-4 w-4" />
+              New rule
+            </Button>
+          </RequireScope>
         }
       />
     );
@@ -458,11 +464,13 @@ function buildRuleColumns({
       width: "0.4fr",
       render: (rule) => (
         <div onClick={(e) => e.stopPropagation()}>
-          <Switch
-            checked={rule.enabled}
-            onCheckedChange={(checked) => onToggle(rule, checked)}
-            aria-label={`Enable ${rule.name}`}
-          />
+          <RequireScope scope="org:admin" level="component">
+            <Switch
+              checked={rule.enabled}
+              onCheckedChange={(checked) => onToggle(rule, checked)}
+              aria-label={`Enable ${rule.name}`}
+            />
+          </RequireScope>
         </div>
       ),
     },

@@ -270,18 +270,22 @@ Access is by IMPERSONATION only — demo org never gets membership rows.
    only takes effect at the login callback). `sessions.Authenticate` accepts
    the membership-less demo session.
 2. DONE: `authz.Engine.PrepareContext` gives any demo session
-   `authz.DemoScopeGrants()` — every user-visible scope, unrestricted,
-   `org:admin` and `environment:read` included — for everyone, including
-   admins with the override cookie. It is the same set `access.listGrants`
-   reports to the dashboard, so no page is offered that its handler then
-   refuses. Visitors can mutate demo data; the daily reseed reverts it.
+   `authz.DemoScopeGrants()` — the read tier of every resource (`org:read`,
+   `project:read`, `mcp:read`, `environment:read`, `chat:read`, ...),
+   unrestricted, and nothing that changes state: no `org:admin`, no
+   `*:write`, no `mcp:connect` — for everyone, including admins with the
+   override cookie. It is the same set `access.listGrants`
+   reports to the dashboard, so pages gated on a scope match what the server
+   enforces. Pages gated on `org:admin` (Costs, Budgets, API keys, ...) are
+   closed in the demo. Writes that any member may make (chat, dashboards,
+   uploads) still show their controls and return 403 from
+   `authz.RequireWritable`.
 3. DONE (commit ae256351c1): transcript block lifted for the demo org in
    `chat.LoadChat` via `constants.DemoOrganizationID`.
 4. DONE: `authz.Engine.ShouldEnforce` forces enforcement for the demo org
-   regardless of its RBAC product feature. Mutations by demo sessions are
-   allowed to land: the daily `gram demo-seed` run deletes and reinserts the
-   org's data wholesale, so the seed staying idempotent and scoped — not an
-   access control — is what keeps the demo presentable.
+   regardless of its RBAC product feature, so every handler's write check
+   refuses demo sessions. The daily `gram demo-seed` run still deletes and
+   reinserts the org's data wholesale, as a backstop.
 5. DONE: `ImpersonationBanner` shows "Demo org — sample data" for any session
    whose active org slug is `acme-demo` (cookie no longer required); exit
    switches back to the user's own org via `auth.switchScopes`. Entry points:

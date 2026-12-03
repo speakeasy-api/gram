@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	projectsRepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 )
 
 func TestService_EnterDemo(t *testing.T) {
@@ -155,4 +156,53 @@ func TestService_EnterDemo(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, contextvalues.IsSupportSession(ctx))
 	})
+}
+
+// The demo organization is read-only, so listing it in auth.info must not
+// provision a default project there, while the user's own organization still
+// gets one.
+func TestService_Info_DemoOrgCreatesNoProject(t *testing.T) {
+	t.Parallel()
+
+	userInfo := defaultMockUserInfo()
+	ctx, instance := newTestAuthService(t, userInfo)
+
+	require.NoError(t, instance.createTestUser(ctx, userInfo))
+	require.NoError(t, instance.createTestOrganization(ctx, userInfo.Organizations[0], userInfo.UserID))
+	require.NoError(t, instance.createTestOrganization(ctx, MockOrganizationEntry{
+		ID:   constants.DemoOrganizationID,
+		Name: "Acme Demo Org",
+		Slug: "acme-demo",
+	}, ""))
+
+	session := sessions.Session{
+		SessionID:            uuid.NewString(),
+		UserID:               userInfo.UserID,
+		ActiveOrganizationID: constants.DemoOrganizationID,
+		WorkOSSessionID:      "",
+		ImpersonatorEmail:    "",
+	}
+	require.NoError(t, instance.sessionManager.StoreSession(ctx, session))
+	ctx = contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{
+		SessionID:            &session.SessionID,
+		UserID:               session.UserID,
+		ActiveOrganizationID: constants.DemoOrganizationID,
+		AccountType:          "test",
+		Email:                &userInfo.Email,
+	})
+
+	result, err := instance.service.Info(ctx, &gen.InfoPayload{SessionToken: nil})
+	require.NoError(t, err)
+
+	projectsByOrg := map[string]int{}
+	for _, org := range result.Organizations {
+		projectsByOrg[org.ID] = len(org.Projects)
+	}
+	require.Contains(t, projectsByOrg, constants.DemoOrganizationID)
+	require.Equal(t, 0, projectsByOrg[constants.DemoOrganizationID])
+	require.Equal(t, 1, projectsByOrg[userInfo.Organizations[0].ID])
+
+	demoProjects, err := projectsRepo.New(instance.conn).ListProjectsByOrganization(ctx, constants.DemoOrganizationID)
+	require.NoError(t, err)
+	require.Empty(t, demoProjects)
 }

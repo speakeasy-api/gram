@@ -16,7 +16,11 @@ vi.mock("@/contexts/Auth", () => ({
   useOrganization: () => ({ id: mocks.organizationId }),
 }));
 vi.mock("@/hooks/useRBAC", () => ({
-  useRBAC: () => ({ hasScope: () => false, isLoading: false }),
+  useRBAC: () => ({
+    can: () => false,
+    hasScope: () => false,
+    isLoading: false,
+  }),
 }));
 vi.mock("@/contexts/Sdk", () => ({
   useSlugs: () => ({ orgSlug: "example", projectSlug: "project" }),

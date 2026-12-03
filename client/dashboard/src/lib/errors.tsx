@@ -5,6 +5,11 @@ import { GramError } from "@gram/client/models/errors/gramerror.js";
 import { recordActivity } from "./activity-journal";
 import { describeApiError } from "./api-error";
 import { denialFromError, denialMessage } from "./denial";
+import {
+  DEMO_READ_ONLY_MESSAGE,
+  DEMO_READ_ONLY_TITLE,
+  isDemoOrgPath,
+} from "./demo";
 
 interface ErrorHandlerOptions {
   title?: string;
@@ -61,18 +66,25 @@ export function handleError(
 ): void {
   const { persist = false, customAction, silent = false } = options;
 
+  // Every refusal in the demo org is the demo being read-only, so it gets the
+  // same plain message instead of "permission denied" or a grant to ask for.
+  const readOnlyDemo = isForbiddenError(error) && isDemoOrgPath();
   // A refusal the authz engine explained is shown as the permission that is
   // missing, not as "permission denied".
-  const denial = denialFromError(error);
+  const denial = readOnlyDemo ? null : denialFromError(error);
   // The SDK's fallback message is a dump of the raw response ("API error
   // occurred: …"); describeApiError keeps the API's own message and swaps a
   // dump for plain fallback copy.
-  const errorMessage = denial
-    ? denialMessage(denial)
-    : typeof error === "string"
-      ? error
-      : describeApiError(error).message;
-  const title = options.title ?? (denial ? "Permission needed" : "Error");
+  const errorMessage = readOnlyDemo
+    ? DEMO_READ_ONLY_MESSAGE
+    : denial
+      ? denialMessage(denial)
+      : typeof error === "string"
+        ? error
+        : describeApiError(error).message;
+  const title = readOnlyDemo
+    ? DEMO_READ_ONLY_TITLE
+    : (options.title ?? (denial ? "Permission needed" : "Error"));
 
   // A 4xx from the API is the server answering a request it understood —
   // permission denied, not found, conflict — and the toast is the whole
@@ -99,6 +111,8 @@ export function handleError(
         </Text>
       </Stack>,
       {
+        // One read-only toast at a time, however many clicks were refused.
+        id: readOnlyDemo ? "demo-read-only" : undefined,
         duration: persist ? Infinity : 5000,
         action: customAction
           ? {
@@ -109,6 +123,22 @@ export function handleError(
       },
     );
   }
+}
+
+/** The read-only demo's toast, for a change refused before any request. */
+export function showDemoReadOnlyToast(): void {
+  recordActivity("error", `${DEMO_READ_ONLY_TITLE}: ${DEMO_READ_ONLY_MESSAGE}`);
+  toast.error(
+    <Stack gap={1}>
+      <Text variant="subheading" className="text-destructive!">
+        {DEMO_READ_ONLY_TITLE}
+      </Text>
+      <Text small muted>
+        {DEMO_READ_ONLY_MESSAGE}
+      </Text>
+    </Stack>,
+    { id: "demo-read-only", duration: 5000 },
+  );
 }
 
 export function handleAPIError(error: unknown, defaultMessage?: string): void {

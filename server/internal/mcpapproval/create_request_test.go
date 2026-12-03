@@ -11,6 +11,7 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_approval"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpapproval/evidence"
 	"github.com/speakeasy-api/gram/server/internal/mcpapproval/repo"
@@ -326,4 +327,23 @@ func TestCreateRequest_AssemblesEvidenceAtIntake(t *testing.T) {
 	// has no such package, distinct from a failed lookup.
 	require.Equal(t, true, doc["package_not_published"])
 	require.NotContains(t, doc, "gaps")
+}
+
+// Any member may ask for a server review without a write scope, so the
+// read-only demo organization must refuse it by organization.
+func TestCreateRequest_RefusedInDemoOrganization(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	demoAuthCtx := *authCtx
+	demoAuthCtx.ActiveOrganizationID = constants.DemoOrganizationID
+	ctx = contextvalues.SetAuthContext(ctx, &demoAuthCtx)
+
+	_, err := ti.service.CreateRequest(ctx, createPayload("server_url", "https://mcp.example.com/sse", ""))
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+	require.ErrorContains(t, err, "read-only")
 }

@@ -2,7 +2,7 @@ import { useInsightsState } from "@/components/insights-context";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { useProject } from "@/contexts/Auth";
-import { useAssistantsAvailable } from "@/hooks/useAssistantsAvailability";
+import { useProjectAssistantAvailable } from "@/hooks/useAssistantsAvailability";
 import { useRBAC } from "@/hooks/useRBAC";
 import { useRoutes } from "@/routes";
 import { useNavigate } from "react-router";
@@ -35,7 +35,7 @@ export function AskAiButton({
 }): JSX.Element | null {
   const project = useProject();
   const { hasScope } = useRBAC();
-  const assistantsAvailable = useAssistantsAvailable();
+  const assistantsAvailable = useProjectAssistantAvailable();
   const investigate = useInvestigate();
   // Without a project assistant to answer, the chat would only ask for an admin.
   const { assistantNeedsAdmin } = useInsightsState();

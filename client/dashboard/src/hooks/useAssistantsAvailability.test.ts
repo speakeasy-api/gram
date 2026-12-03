@@ -3,13 +3,15 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   useAssistantsAvailability,
   useAssistantsAvailable,
+  useProjectAssistantAvailable,
 } from "./useAssistantsAvailability";
 
 const mocks = vi.hoisted(() => ({
   features: vi.fn(),
+  orgSlug: "org-one",
 }));
 vi.mock("@/contexts/Auth", () => ({
-  useOrganization: () => ({ id: "org-one" }),
+  useOrganization: () => ({ id: "org-one", slug: mocks.orgSlug }),
 }));
 vi.mock("@gram/client/react-query/productFeatures.js", () => ({
   useProductFeatures: mocks.features,
@@ -38,3 +40,18 @@ it.each([
     );
   },
 );
+
+// The read-only demo cannot run a Project Assistant, so its entry points are
+// hidden there even though the deployment runs assistants.
+it.each([
+  ["org-one", true],
+  ["acme-demo", false],
+])("offers the Project Assistant in %s: %s", (slug, available) => {
+  mocks.orgSlug = slug;
+  mocks.features.mockReturnValue({ data: { assistantsAvailable: true } });
+  expect(renderHook(() => useProjectAssistantAvailable()).result.current).toBe(
+    available,
+  );
+  expect(renderHook(() => useAssistantsAvailable()).result.current).toBe(true);
+  mocks.orgSlug = "org-one";
+});

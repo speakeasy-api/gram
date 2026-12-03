@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useOrganization, useSession } from "@/contexts/Auth";
 import { useRBAC } from "@/hooks/useRBAC";
+import { orgAdminReadCheck } from "@/lib/demo";
 import { HumanizeDateTime } from "@/lib/dates";
 import { useOrgRoutes } from "@/routes";
 import { Badge } from "@/components/ui/Badge";
@@ -28,16 +29,19 @@ export function IdentityWorkIdentities({
 }): JSX.Element | null {
   const { user } = useSession();
   const organization = useOrganization();
-  const { hasScope, isLoading } = useRBAC();
+  const { can, hasScope, isLoading } = useRBAC();
   const userId =
     identity.userIds.length === 1 ? identity.userIds[0] : undefined;
+  // Reading another person's accounts uses the admin-read check, so read-only
+  // demo visitors can view them. Mapping changes stay on org:admin.
+  const canRead = !isLoading && can(orgAdminReadCheck(organization));
   const canReview = !isLoading && hasScope("org:admin", organization.id);
   // The resolver must identify one person. Email and telemetry identifiers never authorize this read.
   if (
     identity.kind !== "user" ||
     !userId ||
     identity.canonicalUrn !== `user:${userId}` ||
-    (!canReview && user.id !== userId)
+    (!canRead && user.id !== userId)
   )
     return null;
   return (

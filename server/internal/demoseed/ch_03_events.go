@@ -55,6 +55,7 @@ func (s *seeder) chCheckArgs() []any {
 		clickhouse.Named("owner_agent", s.ownerAgentID().String()),
 		clickhouse.Named("owner_user", s.userID(demoAgentOwner.handle)),
 		clickhouse.Named("health_issuer", s.healthIssuer().String()),
+		clickhouse.Named("refunds_skill", s.skillID(1).String()),
 	}
 }
 
@@ -262,6 +263,12 @@ func (s *seeder) chTelemetryChecks() []chCheck {
 			cond:     `(SELECT count() FROM skill_session_versions WHERE organization_id = @org) < 90`,
 			settings: "",
 			msg:      "demo seed postflight: skill_session_versions missing rows",
+		},
+		{
+			cond: `(SELECT count() FROM skill_session_versions WHERE organization_id = @org
+     AND skill_id = toUUID(@refunds_skill)) != ` + strconv.Itoa(chfSkillMappingCount(1)),
+			settings: "",
+			msg:      "demo seed postflight: Support Refunds skill_session_versions do not match its " + strconv.Itoa(chfSkillMappingCount(1)) + " activations",
 		},
 		{
 			cond:     `(SELECT count() FROM skill_efficacy_scores WHERE organization_id = @org) < 90`,

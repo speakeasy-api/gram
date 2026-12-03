@@ -92,6 +92,21 @@ func (s *Service) requireOrgAdmin(ctx context.Context) (*contextvalues.AuthConte
 	return ac, nil
 }
 
+// requireOrgAdminRead gates the Shadow MCP inventory reads. org:admin implies
+// org:demo_admin_read, so an admin passes unchanged; the read-only demo
+// organization holds it without org:admin, so its visitors can view the
+// inventory but never change it.
+func (s *Service) requireOrgAdminRead(ctx context.Context) (*contextvalues.AuthContext, error) {
+	ac, err := s.authContext(ctx)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
+	}
+	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(ac.ActiveOrganizationID)).AdminRead()); err != nil {
+		return nil, err
+	}
+	return ac, nil
+}
+
 func (s *Service) requireProjectInOrganization(ctx context.Context, organizationID string, projectID uuid.UUID) error {
 	_, err := projectsrepo.New(s.db).GetProjectByIDAndOrganizationID(ctx, projectsrepo.GetProjectByIDAndOrganizationIDParams{
 		ID:             projectID,
@@ -139,7 +154,7 @@ type ShadowMCPInventoryTargetInput struct {
 }
 
 func (s *Service) ListShadowMCPInventory(ctx context.Context, payload *gen.ListShadowMCPInventoryPayload) (*gen.ListShadowMCPInventoryResult, error) {
-	ac, err := s.requireOrgAdmin(ctx)
+	ac, err := s.requireOrgAdminRead(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -450,7 +465,7 @@ func buildShadowMCPRequestOnlyServer(request mcpapprovalrepo.ListApprovalRequest
 }
 
 func (s *Service) GetShadowMCPInventoryServer(ctx context.Context, payload *gen.GetShadowMCPInventoryServerPayload) (*gen.ShadowMCPInventoryServer, error) {
-	ac, err := s.requireOrgAdmin(ctx)
+	ac, err := s.requireOrgAdminRead(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -634,7 +649,7 @@ func (s *Service) UpdateShadowMCPInventoryServerName(ctx context.Context, payloa
 }
 
 func (s *Service) ListShadowMCPInventoryUsers(ctx context.Context, payload *gen.ListShadowMCPInventoryUsersPayload) (*gen.ListShadowMCPInventoryUsersResult, error) {
-	ac, err := s.requireOrgAdmin(ctx)
+	ac, err := s.requireOrgAdminRead(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -702,7 +717,7 @@ func (s *Service) ListShadowMCPInventoryUsers(ctx context.Context, payload *gen.
 // reaches a handful of servers, and a bounded page keeps the derived URL set
 // and the policy state it feeds consistent within a single response.
 func (s *Service) ListShadowMCPInventoryServersForUser(ctx context.Context, payload *gen.ListShadowMCPInventoryServersForUserPayload) (*gen.ListShadowMCPInventoryResult, error) {
-	ac, err := s.requireOrgAdmin(ctx)
+	ac, err := s.requireOrgAdminRead(ctx)
 	if err != nil {
 		return nil, err
 	}

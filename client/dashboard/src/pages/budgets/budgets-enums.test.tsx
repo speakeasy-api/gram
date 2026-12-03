@@ -35,6 +35,16 @@ const mocks = vi.hoisted(() => ({
     isError: boolean;
   },
 }));
+// The rule sheet's write controls are gated on org:admin; render as an admin.
+vi.mock("@/hooks/useRBAC", () => ({
+  useRBAC: () => ({
+    can: () => true,
+    hasScope: () => true,
+    hasAnyScope: () => true,
+    hasAllScopes: () => true,
+    isLoading: false,
+  }),
+}));
 vi.mock("@gram/client/react-query/spendRulesListRules.js", () => ({
   useSpendRulesListRules: () => ({
     data: { rules: mocks.rules },

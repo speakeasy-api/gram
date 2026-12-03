@@ -16,6 +16,8 @@ const (
 	ScopeOrgAdmin Scope = "org:admin"
 	// ScopeOrgBlockedAdmin stores exceptions for organization admin access. Internal: granted, never checked directly.
 	ScopeOrgBlockedAdmin Scope = "org:blocked_admin"
+	// ScopeOrgDemoAdminRead is "View organization admin data (demo)": View what an organization admin can view, such as costs and risk findings, without changing anything. Only the read-only demo organization holds it.
+	ScopeOrgDemoAdminRead Scope = "org:demo_admin_read"
 	// ScopeOrgDeviceAgentSync is "Sync device agent plugins": Let an agent's device agent sync the plugins assigned to it.
 	ScopeOrgDeviceAgentSync Scope = "org:device_agent_sync"
 	// ScopeOrgHooksIngest is "Send hook events": Let an agent send AI-tool hook events and telemetry.

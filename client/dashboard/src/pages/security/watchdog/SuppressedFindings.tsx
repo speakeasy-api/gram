@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/Button";
+import { RequireScope } from "@/components/require-scope";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Icon } from "@/components/ui/Icon";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -264,14 +265,16 @@ function SuppressedToolbar({
       </span>
       {selection.selectedCount > 0 && (
         <span className="flex items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={disabled}
-            onClick={onRestoreSelected}
-          >
-            <Button.Text>Restore</Button.Text>
-          </Button>
+          <RequireScope scope="org:admin" level="component">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={disabled}
+              onClick={onRestoreSelected}
+            >
+              <Button.Text>Restore</Button.Text>
+            </Button>
+          </RequireScope>
           <Button variant="secondary" size="sm" onClick={selection.clear}>
             <Button.Text>Clear</Button.Text>
           </Button>
@@ -462,14 +465,16 @@ function SuppressedRow({
       </div>
       <div className="flex w-32 shrink-0 items-center justify-start px-4 py-3">
         {restorable ? (
-          <Button
-            variant="tertiary"
-            size="sm"
-            disabled={disabled}
-            onClick={() => onRestore(result.id)}
-          >
-            <Button.Text>Restore</Button.Text>
-          </Button>
+          <RequireScope scope="org:admin" level="component">
+            <Button
+              variant="tertiary"
+              size="sm"
+              disabled={disabled}
+              onClick={() => onRestore(result.id)}
+            >
+              <Button.Text>Restore</Button.Text>
+            </Button>
+          </RequireScope>
         ) : (
           // A rule suppression is undone by editing the exclusion, not per
           // finding, so the row points at the Exclusion rules tab instead.

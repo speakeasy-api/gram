@@ -1,6 +1,7 @@
 import { useOrganization } from "@/contexts/Auth";
 import { getHttpStatusCode } from "@/lib/route-errors";
 import { useProductFeatures } from "@gram/client/react-query/productFeatures.js";
+import { DEMO_ORG_SLUG } from "@/lib/demo";
 
 export type AssistantsAvailability = "loading" | "available" | "unavailable";
 
@@ -37,4 +38,17 @@ export function useAssistantsAvailability(): AssistantsAvailability {
 /** True only once the deployment is confirmed to run assistants. */
 export function useAssistantsAvailable(): boolean {
   return useAssistantsAvailability() === "available";
+}
+
+/**
+ * Whether the Project Assistant can be offered: assistants run here and the
+ * organization is not the read-only demo. The demo has no Project Assistant
+ * and cannot start one (every turn is a write), so its entry points are hidden
+ * there rather than opening a panel that cannot answer. Other assistant pages,
+ * such as the assistants list, stay on useAssistantsAvailable.
+ */
+export function useProjectAssistantAvailable(): boolean {
+  const organization = useOrganization();
+  const available = useAssistantsAvailable();
+  return available && organization.slug !== DEMO_ORG_SLUG;
 }
