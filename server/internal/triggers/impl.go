@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -185,6 +186,9 @@ func (s *Service) CreateTriggerInstance(ctx context.Context, payload *gen.Create
 	if err != nil {
 		return nil, err
 	}
+	if err := s.requireAssistantTargetWrite(ctx, authCtx, payload.TargetKind, payload.TargetRef); err != nil {
+		return nil, err
+	}
 
 	var envID uuid.NullUUID
 	if payload.EnvironmentID != nil {
@@ -254,6 +258,12 @@ func (s *Service) UpdateTriggerInstance(ctx context.Context, payload *gen.Update
 		return nil, toTriggerError(ctx, s.logger, err, "get trigger instance")
 	}
 
+	targetKind := valueOrDefault(payload.TargetKind, existing.TargetKind)
+	targetRef := valueOrDefault(payload.TargetRef, existing.TargetRef)
+	if err := s.requireAssistantTargetWrite(ctx, authCtx, targetKind, targetRef); err != nil {
+		return nil, err
+	}
+
 	if payload.EnvironmentID != nil && payload.AuthClientID != nil {
 		return nil, oops.E(oops.CodeBadRequest, nil, "trigger cannot specify both environment_id and auth_client_id").LogWarn(ctx, s.logger)
 	}
@@ -296,8 +306,8 @@ func (s *Service) UpdateTriggerInstance(ctx context.Context, payload *gen.Update
 		Name:           valueOrDefault(payload.Name, existing.Name),
 		EnvironmentID:  uuid.NullUUID{UUID: environmentID, Valid: environmentID != uuid.Nil},
 		AuthClientID:   uuid.NullUUID{UUID: authClientID, Valid: authClientID != uuid.Nil},
-		TargetKind:     valueOrDefault(payload.TargetKind, existing.TargetKind),
-		TargetRef:      valueOrDefault(payload.TargetRef, existing.TargetRef),
+		TargetKind:     targetKind,
+		TargetRef:      targetRef,
 		TargetDisplay:  valueOrDefault(payload.TargetDisplay, existing.TargetDisplay),
 		Config:         configMap,
 		Status:         valueOrDefault(payload.Status, existing.Status),
@@ -385,7 +395,13 @@ func (s *Service) ResumeTriggerInstance(ctx context.Context, payload *gen.Resume
 		return nil, err
 	}
 
+	// Resuming restores automatic turns on the target, so it needs the same
+	// assistant grant as create and update. The check runs on the locked row,
+	// before commit.
 	return s.setTriggerStatus(ctx, authCtx, payload.ID, bgtriggers.StatusActive, func(ctx context.Context, dbtx pgx.Tx, instance triggerrepo.TriggerInstance) error {
+		if err := s.requireAssistantTargetWrite(ctx, authCtx, instance.TargetKind, instance.TargetRef); err != nil {
+			return err
+		}
 		return s.audit.LogTriggerInstanceResume(ctx, dbtx, audit.LogTriggerInstanceResumeEvent{
 			OrganizationID:     authCtx.ActiveOrganizationID,
 			ProjectID:          *authCtx.ProjectID,
@@ -406,6 +422,11 @@ func (s *Service) setTriggerStatus(ctx context.Context, authCtx *contextvalues.A
 	}
 
 	item, err := s.app.SetStatus(ctx, *authCtx.ProjectID, triggerID, status, hooks...)
+	if shareable, ok := errors.AsType[*oops.ShareableError](err); ok {
+		// A hook already mapped this error, such as an authz denial. Keep its
+		// code and do not log it again as an unexpected failure.
+		return nil, shareable
+	}
 	if err != nil {
 		return nil, toTriggerError(ctx, s.logger, err, "set trigger status")
 	}
@@ -465,6 +486,25 @@ func (s *Service) requireAccess(ctx context.Context, permission func(authz.Proje
 		return nil, err
 	}
 	return authCtx, nil
+}
+
+// requireAssistantTargetWrite requires assistant:write on the assistant a
+// trigger targets, because the trigger starts turns on that assistant. The
+// background app separately refuses an assistant outside the project.
+func (s *Service) requireAssistantTargetWrite(ctx context.Context, authCtx *contextvalues.AuthContext, targetKind, targetRef string) error {
+	if targetKind != bgtriggers.TargetKindAssistant {
+		return nil
+	}
+
+	assistantID, err := uuid.Parse(strings.TrimSpace(targetRef))
+	if err != nil {
+		return oops.E(oops.CodeBadRequest, err, "invalid target assistant id").LogWarn(ctx, s.logger)
+	}
+	if assistantID == uuid.Nil {
+		return oops.E(oops.CodeBadRequest, nil, "invalid target assistant id").LogWarn(ctx, s.logger)
+	}
+
+	return s.authz.Require(ctx, authz.Assistant(authz.AssistantIDOf(assistantID), authz.ProjectIDOf(*authCtx.ProjectID)).Write())
 }
 
 func normalizeTriggerStatus(status *string) string {

@@ -2587,6 +2587,33 @@ func (s *ServiceCore) reapRuntimeRow(ctx context.Context, record assistantRuntim
 	return true
 }
 
+// triggerTargetsForeignAssistant reports whether the trigger that produced a
+// task belongs to a different project than the assistant the task names. A
+// trigger must only drive assistants in its own project; this catches rows
+// written before that rule was enforced at write time. The lookup includes
+// soft-deleted triggers, so a queued delivery from a deleted cross-project
+// trigger is refused too. A trigger id that resolves to no row is refused. A
+// task with no trigger is not refused here.
+func (s *ServiceCore) triggerTargetsForeignAssistant(ctx context.Context, triggerInstanceID string, assistantProjectID uuid.UUID) (bool, error) {
+	if triggerInstanceID == "" {
+		return false, nil
+	}
+
+	id, err := uuid.Parse(triggerInstanceID)
+	if err != nil {
+		return false, fmt.Errorf("parse dispatching trigger id: %w", err)
+	}
+
+	triggerProjectID, err := triggerrepo.New(s.db).GetTriggerInstanceProjectIncludingDeleted(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load dispatching trigger: %w", err)
+	}
+	return triggerProjectID != assistantProjectID, nil
+}
+
 func (s *ServiceCore) EnqueueTriggerTask(ctx context.Context, task bgtriggers.Task) (EnqueueResult, error) {
 	assistantID, err := uuid.Parse(task.TargetRef)
 	if err != nil {
@@ -2615,6 +2642,18 @@ func (s *ServiceCore) EnqueueTriggerTask(ctx context.Context, task bgtriggers.Ta
 		return EnqueueResult{AssistantID: uuid.Nil, ThreadID: uuid.Nil, ShouldSignal: false}, nil
 	case err != nil:
 		return EnqueueResult{}, err
+	}
+	foreign, err := s.triggerTargetsForeignAssistant(ctx, task.TriggerInstanceID, assistant.ProjectID)
+	if err != nil {
+		return EnqueueResult{}, err
+	}
+	if foreign {
+		// Retrying cannot make the projects match, so drop the dispatch.
+		s.logger.WarnContext(ctx, "skipping trigger dispatch: trigger is missing or in a different project from the assistant",
+			attr.SlogAssistantID(assistantID.String()),
+			attr.SlogTriggerInstanceID(task.TriggerInstanceID),
+		)
+		return EnqueueResult{AssistantID: uuid.Nil, ThreadID: uuid.Nil, ShouldSignal: false}, nil
 	}
 	if assistant.Status != StatusActive {
 		return EnqueueResult{

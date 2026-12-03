@@ -329,6 +329,12 @@ func (a *App) Create(ctx context.Context, params CreateParams, hooks ...Instance
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: %q triggers are system-managed and cannot be created directly", ErrBadRequest, params.DefinitionSlug)
 	}
 
+	targetRef, err := canonicalTargetRef(params.TargetKind, params.TargetRef)
+	if err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
+	params.TargetRef = targetRef
+
 	configJSON, err := marshalConfigJSON(params.Config)
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("marshal trigger config: %w", err)
@@ -339,6 +345,16 @@ func (a *App) Create(ctx context.Context, params CreateParams, hooks ...Instance
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin trigger create transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	// Share-lock the target before checking it, and hold the lock until
+	// commit, so a concurrent assistant delete either wins before the check
+	// or sees this trigger when it cleans up.
+	if err := a.identities.LockTarget(ctx, tx, params.ProjectID, params.TargetKind, params.TargetRef); err != nil {
+		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock trigger target: %w", err)
+	}
+	if err := requireAssistantTargetInProject(ctx, tx, params.ProjectID, params.TargetKind, params.TargetRef); err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
 
 	item, err := triggerrepo.New(tx).CreateTriggerInstance(ctx, triggerrepo.CreateTriggerInstanceParams{
 		OrganizationID: params.OrganizationID,
@@ -401,6 +417,12 @@ func (a *App) Update(ctx context.Context, params UpdateParams, hooks ...Instance
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: %q triggers are system-managed and cannot be updated directly", ErrBadRequest, params.DefinitionSlug)
 	}
 
+	targetRef, err := canonicalTargetRef(params.TargetKind, params.TargetRef)
+	if err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
+	params.TargetRef = targetRef
+
 	configJSON, err := marshalConfigJSON(params.Config)
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("marshal trigger config: %w", err)
@@ -415,12 +437,20 @@ func (a *App) Update(ctx context.Context, params UpdateParams, hooks ...Instance
 	if err := a.identities.LockTarget(ctx, tx, params.ProjectID, params.TargetKind, params.TargetRef); err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock trigger target: %w", err)
 	}
+	if err := requireAssistantTargetInProject(ctx, tx, params.ProjectID, params.TargetKind, params.TargetRef); err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
 	existing, err := triggerrepo.New(tx).GetTriggerInstanceByIDForUpdate(ctx, triggerrepo.GetTriggerInstanceByIDForUpdateParams{ID: params.ID, ProjectID: params.ProjectID})
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock trigger before update: %w", err)
 	}
 	if existing.DefinitionSlug != params.DefinitionSlug {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("trigger %s is %q, expected %q", existing.ID.String(), existing.DefinitionSlug, params.DefinitionSlug)
+	}
+	// Keep a legacy non-canonical spelling of the same assistant, because
+	// Slack thread routes are keyed by the exact stored target_ref.
+	if sameAssistantTarget(existing.TargetKind, existing.TargetRef, params.TargetKind, params.TargetRef) {
+		params.TargetRef = existing.TargetRef
 	}
 
 	item, err := triggerrepo.New(tx).UpdateTriggerInstance(ctx, triggerrepo.UpdateTriggerInstanceParams{
@@ -542,6 +572,12 @@ func (a *App) SetStatus(ctx context.Context, projectID uuid.UUID, id uuid.UUID, 
 	// never run; pausing stays allowed so it can be wound down.
 	if status == StatusActive {
 		if err := a.requireTargetAvailable(item.TargetKind); err != nil {
+			return triggerrepo.TriggerInstance{}, err
+		}
+		// A legacy row can target an assistant outside its project or one
+		// that was deleted. Dispatch would drop its events, so refuse to
+		// report it active. This is a plain read, so lock order is unchanged.
+		if err := requireAssistantTargetInProject(ctx, tx, item.ProjectID, item.TargetKind, item.TargetRef); err != nil {
 			return triggerrepo.TriggerInstance{}, err
 		}
 	}
@@ -1206,6 +1242,59 @@ func (a *App) IngestDirect(ctx context.Context, instanceID uuid.UUID, payload []
 
 func (a *App) RegisterDispatcher(dispatcher Dispatcher) {
 	a.dispatchers[dispatcher.Kind()] = dispatcher
+}
+
+// canonicalTargetRef returns an assistant target_ref as a canonical UUID
+// string, so dispatch, identity binding and cleanup queries that compare the
+// stored text all see the same value. Other target kinds are returned as is.
+func canonicalTargetRef(targetKind, targetRef string) (string, error) {
+	if targetKind != TargetKindAssistant {
+		return targetRef, nil
+	}
+
+	assistantID, err := uuid.Parse(strings.TrimSpace(targetRef))
+	if err != nil || assistantID == uuid.Nil {
+		return "", fmt.Errorf("%w: target_ref must be an assistant id", ErrBadRequest)
+	}
+	return assistantID.String(), nil
+}
+
+// sameAssistantTarget reports whether two assistant targets name the same
+// assistant. Each raw target_ref must parse as is, so a stored value that
+// dispatch cannot parse is never kept over a valid replacement.
+func sameAssistantTarget(kindA, refA, kindB, refB string) bool {
+	if kindA != TargetKindAssistant || kindB != TargetKindAssistant {
+		return false
+	}
+	a, errA := uuid.Parse(refA)
+	b, errB := uuid.Parse(refB)
+	return errA == nil && errB == nil && a == b
+}
+
+// requireAssistantTargetInProject refuses an assistant target that is not a
+// live assistant in the trigger's own project. Without it a trigger could name
+// an assistant from another project or organization and drive it on every
+// event. The error does not say whether the assistant exists elsewhere.
+// Callers share-lock the target first with LockTarget, so the live row read
+// here stays live until commit.
+func requireAssistantTargetInProject(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, targetKind, targetRef string) error {
+	if targetKind != TargetKindAssistant {
+		return nil
+	}
+
+	assistantID, err := uuid.Parse(strings.TrimSpace(targetRef))
+	if err != nil {
+		return fmt.Errorf("%w: target_ref must be an assistant id", ErrBadRequest)
+	}
+
+	_, err = assistantrepo.New(tx).GetAssistant(ctx, assistantrepo.GetAssistantParams{ProjectID: projectID, AssistantID: assistantID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: target assistant not found in this project", ErrBadRequest)
+	}
+	if err != nil {
+		return fmt.Errorf("resolve trigger target assistant: %w", err)
+	}
+	return nil
 }
 
 // requireTargetAvailable refuses a target kind whose registered dispatcher
