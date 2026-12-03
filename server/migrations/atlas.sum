@@ -1,4 +1,4 @@
-h1:DWE6sabJvr6KLvFnv+mcD7w8kVm//BURYSMO14xtVBM=
+h1:PYy9hT3ZsTeDqPkX41NlwuCr94heRdt0nm4I5hBjngw=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -579,3 +579,4 @@ h1:DWE6sabJvr6KLvFnv+mcD7w8kVm//BURYSMO14xtVBM=
 20261202172510_openrouter-usage-ledger.sql h1:T17c9vwnbhSxKm3BOmUJR7dsHN4Yqe+F8Wa0KlYTF3Q=
 20261203064600_device-agent-profiles.sql h1:gVvLGjMN7OlUhdhdPRJaaeLj3LWMEHUqwo5x8Atdv3s=
 20261203124213_openrouter-drop-key-columns.sql h1:l6f7v4Ac7HGoKI/YsEl/R3wVJ7MfwNEy0LkYEd6lweI=
+20261203130000_cimd-client-candidates.sql h1:lXUV5npsoWovijej7jZY4KcUV7JLIGgqDrwMBTRMErs=
