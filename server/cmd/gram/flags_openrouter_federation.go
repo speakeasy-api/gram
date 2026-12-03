@@ -38,12 +38,12 @@ func openRouterFederationFlags() []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:    openRouterFederationInferencePolicyFlag,
-			Usage:   "OpenRouter federation policy id for customer-facing inference. When set, organizations no longer use their own OpenRouter chat key, and OpenRouter no longer enforces their monthly limit.",
+			Usage:   "OpenRouter federation policy id for customer-facing inference. When set, organizations no longer use their own OpenRouter chat key; their monthly limit is enforced locally against metered usage instead of by OpenRouter.",
 			EnvVars: []string{"OPENROUTER_FEDERATION_INFERENCE_POLICY_ID"},
 		},
 		&cli.StringFlag{
 			Name:    openRouterFederationInternalPolicyFlag,
-			Usage:   "OpenRouter federation policy id for platform-initiated inference. When set, organizations no longer use their own OpenRouter internal key, and OpenRouter no longer enforces their monthly limit.",
+			Usage:   "OpenRouter federation policy id for platform-initiated inference. When set, organizations no longer use their own OpenRouter internal key; their monthly limit is enforced locally against metered usage instead of by OpenRouter.",
 			EnvVars: []string{"OPENROUTER_FEDERATION_INTERNAL_INFERENCE_POLICY_ID"},
 		},
 		&cli.StringFlag{
