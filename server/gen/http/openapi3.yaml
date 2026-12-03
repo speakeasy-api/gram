@@ -120914,7 +120914,7 @@ components:
                     $ref: '#/components/schemas/DeviceAgentConfiguration'
                 etag:
                     type: string
-                    description: Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, and organization-gateway set. The agent stores this to detect changes between polls.
+                    description: Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, tool configuration, and organization-gateway set. The agent stores this to detect changes between polls.
                 marketplaces:
                     type: array
                     items:
@@ -120936,6 +120936,12 @@ components:
                     description: 'Plugins for the caller: the observability plugin of each listed marketplace, when enabled, and the plugins assigned to the caller. Each entry''s install_mode says whether the agent installs it (`required`, `default`) or only offers it for the user to turn on (`available`). Each entry references one of the marketplaces above by name.'
                 principal:
                     $ref: '#/components/schemas/AgentPollingPrincipal'
+                tool_config:
+                    type: object
+                    description: User-layer settings for individual AI tools, keyed by stable tool id, resolved from the device config profiles whose rules match the caller. The claude_code value is merged into the user's Claude Code settings; the agent removes the leaves it wrote when they disappear from this map. Absent when no profile applies to the caller.
+                    additionalProperties:
+                        type: object
+                        additionalProperties: true
             required:
                 - etag
                 - marketplaces

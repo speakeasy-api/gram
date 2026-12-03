@@ -40,6 +40,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deviceagentversions"
 	"github.com/speakeasy-api/gram/server/internal/deviceidentity"
+	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/growthsignals"
 	"github.com/speakeasy-api/gram/server/internal/marketplace"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
@@ -134,6 +135,9 @@ type Service struct {
 	// crashReports counts forwarded crash reports. Nil only logs them.
 	crashReports metric.Int64Counter
 
+	// features evaluates rollout flags. Nil leaves every flagged behavior off.
+	features feature.Provider
+
 	// marketplaceTokens opens each served project's marketplace token into
 	// its install URL.
 	marketplaceTokens *marketplacetokens.Tokens
@@ -197,6 +201,7 @@ func NewService(aiCatalog *aivendors.Store,
 		stateReportLimiter:           nil,
 		newStateReportLimiter:        nil,
 		marketplaceTokens:            marketplaceTokens,
+		features:                     nil,
 	}
 }
 
@@ -204,6 +209,12 @@ func NewService(aiCatalog *aivendors.Store,
 // server's token endpoint.
 func (s *Service) WithWorkloadTokenTargets(targets WorkloadTokenTargets) *Service {
 	s.workloadTokens = targets
+	return s
+}
+
+// WithFeatures sets the rollout flag provider.
+func (s *Service) WithFeatures(features feature.Provider) *Service {
+	s.features = features
 	return s
 }
 
@@ -434,6 +445,9 @@ func (s *Service) GetPlugins(ctx context.Context, payload *gen.GetPluginsPayload
 
 	result, _, err := s.pluginSetFor(ctx, authCtx, principals)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.attachDeviceProfiles(ctx, authCtx, principals, result); err != nil {
 		return nil, err
 	}
 
