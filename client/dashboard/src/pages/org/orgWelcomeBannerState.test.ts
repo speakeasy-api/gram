@@ -2,7 +2,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  isOverviewZeroData,
+  decodeRememberedWelcomeBanner,
+  encodeRememberedWelcomeBanner,
+  isActivityZeroData,
+  isWelcomeBannerLoading,
   recommendedWelcomeCardId,
   selectWelcomeCardIds,
   welcomeHeadline,
@@ -114,30 +117,117 @@ describe("recommendedWelcomeCardId", () => {
   });
 });
 
-describe("isOverviewZeroData", () => {
-  it("treats a missing overview as zero data", () => {
-    expect(isOverviewZeroData(undefined)).toBe(true);
-    expect(isOverviewZeroData({})).toBe(true);
+describe("isActivityZeroData", () => {
+  it("treats a missing summary as zero data", () => {
+    expect(isActivityZeroData(undefined)).toBe(true);
+    expect(isActivityZeroData({})).toBe(true);
   });
 
-  it("is zero data when there are no servers and no tool calls", () => {
+  it("is zero data only with no tool calls, no chats and no telemetry", () => {
+    const empty = { totalToolCalls: 0, totalChats: 0, lastSeenUnixNano: "0" };
+    expect(isActivityZeroData({ metrics: empty })).toBe(true);
     expect(
-      isOverviewZeroData({
-        summary: { activeServersCount: 0, totalToolCalls: 0 },
+      isActivityZeroData({ metrics: { ...empty, totalToolCalls: 1 } }),
+    ).toBe(false);
+    expect(isActivityZeroData({ metrics: { ...empty, totalChats: 1 } })).toBe(
+      false,
+    );
+    expect(
+      isActivityZeroData({
+        metrics: { ...empty, lastSeenUnixNano: "1796333479000000000" },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("isWelcomeBannerLoading", () => {
+  const loaded = {
+    grantsLoading: false,
+    memberEligible: false,
+    onboardingPending: true,
+    isTrial: false,
+    hasStartProject: true,
+    featuresPending: false,
+    logsEnabled: true,
+    activityPending: false,
+  };
+
+  it("is false once every input has loaded", () => {
+    expect(isWelcomeBannerLoading(loaded)).toBe(false);
+  });
+
+  it("waits for grants, features, and the overview", () => {
+    expect(isWelcomeBannerLoading({ ...loaded, grantsLoading: true })).toBe(
+      true,
+    );
+    expect(isWelcomeBannerLoading({ ...loaded, featuresPending: true })).toBe(
+      true,
+    );
+    expect(isWelcomeBannerLoading({ ...loaded, activityPending: true })).toBe(
+      true,
+    );
+  });
+
+  it("ignores the overview when logs are off", () => {
+    expect(
+      isWelcomeBannerLoading({
+        ...loaded,
+        logsEnabled: false,
+        activityPending: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("waits for onboarding only for an eligible member", () => {
+    expect(isWelcomeBannerLoading({ ...loaded, memberEligible: true })).toBe(
+      true,
+    );
+  });
+
+  it("does not wait on features or the overview for a trial or an org with no project", () => {
+    const pending = { ...loaded, featuresPending: true, activityPending: true };
+    expect(isWelcomeBannerLoading({ ...pending, isTrial: true })).toBe(false);
+    expect(isWelcomeBannerLoading({ ...pending, hasStartProject: false })).toBe(
+      false,
+    );
+    expect(
+      isWelcomeBannerLoading({
+        ...pending,
+        isTrial: true,
+        grantsLoading: true,
       }),
     ).toBe(true);
   });
+});
 
-  it("is not zero data once either signal is non-zero", () => {
+describe("remembered welcome banner", () => {
+  it("round-trips the cards and the zero-data flag", () => {
+    const value = {
+      cardIds: ["platformMcp", "enterprise"] as const,
+      isZeroData: false,
+    };
     expect(
-      isOverviewZeroData({
-        summary: { activeServersCount: 1, totalToolCalls: 0 },
-      }),
-    ).toBe(false);
+      decodeRememberedWelcomeBanner(
+        encodeRememberedWelcomeBanner({
+          ...value,
+          cardIds: [...value.cardIds],
+        }),
+      ),
+    ).toEqual(value);
+  });
+
+  it("rejects anything it does not recognise", () => {
+    expect(decodeRememberedWelcomeBanner(undefined)).toBeUndefined();
+    expect(decodeRememberedWelcomeBanner("{oops")).toBeUndefined();
+    expect(decodeRememberedWelcomeBanner("null")).toBeUndefined();
     expect(
-      isOverviewZeroData({
-        summary: { activeServersCount: 0, totalToolCalls: 4 },
-      }),
-    ).toBe(false);
+      decodeRememberedWelcomeBanner('{"cardIds":[],"isZeroData":true}'),
+    ).toBeUndefined();
+    expect(
+      decodeRememberedWelcomeBanner('{"cardIds":["nope"],"isZeroData":true}'),
+    ).toBeUndefined();
+    expect(
+      decodeRememberedWelcomeBanner('{"cardIds":["guide"],"isZeroData":"no"}'),
+    ).toBeUndefined();
   });
 });
