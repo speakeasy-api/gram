@@ -31,9 +31,13 @@ export type GetPluginsResult = {
    */
   configuration?: DeviceAgentConfiguration | undefined;
   /**
-   * Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, tool configuration, and organization-gateway set. The agent stores this to detect changes between polls.
+   * Opaque revision identifier covering the marketplace, plugin, MCP server (including each server's token endpoint, audience and resource), remote-configuration, user and managed tool configuration, and organization-gateway set. The agent stores this to detect changes between polls.
    */
   etag: string;
+  /**
+   * Managed-layer settings for individual AI tools, keyed by stable tool id, resolved from the device config profiles whose rules match the caller. The agent writes the claude_code value to Claude Code's managed settings through its privileged helper, which users cannot override, and removes the leaves it wrote when they disappear from this map. Absent when no managed-layer profile applies to the caller.
+   */
+  managedToolConfig?: { [k: string]: { [k: string]: any } } | undefined;
   /**
    * Plugin marketplaces the agent should register with the tools it manages. Sorted by name.
    */
@@ -65,6 +69,9 @@ export const GetPluginsResult$inboundSchema: z.ZodMiniType<
   z.object({
     configuration: z.optional(DeviceAgentConfiguration$inboundSchema),
     etag: z.string(),
+    managed_tool_config: z.optional(
+      z.record(z.string(), z.record(z.string(), z.any())),
+    ),
     marketplaces: z.array(AgentMarketplace$inboundSchema),
     mcp_servers: z.array(AgentMCPServer$inboundSchema),
     organization_gateway_url: z.optional(z.string()),
@@ -76,6 +83,7 @@ export const GetPluginsResult$inboundSchema: z.ZodMiniType<
   }),
   z.transform((v) => {
     return remap$(v, {
+      "managed_tool_config": "managedToolConfig",
       "mcp_servers": "mcpServers",
       "organization_gateway_url": "organizationGatewayUrl",
       "tool_config": "toolConfig",
