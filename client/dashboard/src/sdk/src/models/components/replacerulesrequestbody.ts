@@ -3,6 +3,7 @@
  */
 
 import * as z from "zod/v4-mini";
+import { remap as remap$ } from "../../lib/primitives.js";
 import {
   DeviceProfileRuleInput,
   DeviceProfileRuleInput$Outbound,
@@ -11,13 +12,18 @@ import {
 
 export type ReplaceRulesRequestBody = {
   /**
-   * The new list, top first.
+   * The version the caller read. When set, a list that changed since is refused with a conflict.
+   */
+  expectedVersion?: string | undefined;
+  /**
+   * The new list, top first. A rule whose audience is already in the stored list is kept as is, even if that audience no longer resolves, so stale rules can be reordered or removed.
    */
   rules: Array<DeviceProfileRuleInput>;
 };
 
 /** @internal */
 export type ReplaceRulesRequestBody$Outbound = {
+  expected_version?: string | undefined;
   rules: Array<DeviceProfileRuleInput$Outbound>;
 };
 
@@ -25,9 +31,17 @@ export type ReplaceRulesRequestBody$Outbound = {
 export const ReplaceRulesRequestBody$outboundSchema: z.ZodMiniType<
   ReplaceRulesRequestBody$Outbound,
   ReplaceRulesRequestBody
-> = z.object({
-  rules: z.array(DeviceProfileRuleInput$outboundSchema),
-});
+> = z.pipe(
+  z.object({
+    expectedVersion: z.optional(z.string()),
+    rules: z.array(DeviceProfileRuleInput$outboundSchema),
+  }),
+  z.transform((v) => {
+    return remap$(v, {
+      expectedVersion: "expected_version",
+    });
+  }),
+);
 
 export function replaceRulesRequestBodyToJSON(
   replaceRulesRequestBody: ReplaceRulesRequestBody,

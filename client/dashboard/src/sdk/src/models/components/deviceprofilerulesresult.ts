@@ -21,6 +21,10 @@ export type DeviceProfileRulesResult = {
    */
   rules: Array<DeviceProfileRule>;
   /**
+   * Opaque version of the rule list. Pass it as expected_version to replaceRules to refuse the write if the list changed since it was read.
+   */
+  version: string;
+  /**
    * Problems with the list.
    */
   warnings: Array<DeviceProfileRuleWarning>;
@@ -32,6 +36,7 @@ export const DeviceProfileRulesResult$inboundSchema: z.ZodMiniType<
   unknown
 > = z.object({
   rules: z.array(DeviceProfileRule$inboundSchema),
+  version: z.string(),
   warnings: z.array(DeviceProfileRuleWarning$inboundSchema),
 });
 

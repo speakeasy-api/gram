@@ -3,6 +3,7 @@
  */
 
 import * as z from "zod/v4-mini";
+import { remap as remap$ } from "../../lib/primitives.js";
 import { ClosedEnum } from "../../types/enums.js";
 import {
   DeviceProfileConfiguration,
@@ -30,6 +31,10 @@ export type UpdateProfileRequestBody = {
    */
   configurations: Array<DeviceProfileConfiguration>;
   /**
+   * The version the caller read. When set, a profile that changed since is refused with a conflict.
+   */
+  expectedVersion?: string | undefined;
+  /**
    * Harnesses the profile configures. Supported: claude_code.
    */
   harnesses: Array<string>;
@@ -55,6 +60,7 @@ export const UpdateProfileRequestBodyLayer$outboundSchema: z.ZodMiniEnum<
 /** @internal */
 export type UpdateProfileRequestBody$Outbound = {
   configurations: Array<DeviceProfileConfiguration$Outbound>;
+  expected_version?: string | undefined;
   harnesses: Array<string>;
   id: string;
   layer: string;
@@ -65,13 +71,21 @@ export type UpdateProfileRequestBody$Outbound = {
 export const UpdateProfileRequestBody$outboundSchema: z.ZodMiniType<
   UpdateProfileRequestBody$Outbound,
   UpdateProfileRequestBody
-> = z.object({
-  configurations: z.array(DeviceProfileConfiguration$outboundSchema),
-  harnesses: z.array(z.string()),
-  id: z.string(),
-  layer: UpdateProfileRequestBodyLayer$outboundSchema,
-  name: z.string(),
-});
+> = z.pipe(
+  z.object({
+    configurations: z.array(DeviceProfileConfiguration$outboundSchema),
+    expectedVersion: z.optional(z.string()),
+    harnesses: z.array(z.string()),
+    id: z.string(),
+    layer: UpdateProfileRequestBodyLayer$outboundSchema,
+    name: z.string(),
+  }),
+  z.transform((v) => {
+    return remap$(v, {
+      expectedVersion: "expected_version",
+    });
+  }),
+);
 
 export function updateProfileRequestBodyToJSON(
   updateProfileRequestBody: UpdateProfileRequestBody,

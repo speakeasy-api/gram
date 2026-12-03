@@ -16,6 +16,10 @@ export type DeleteDeviceProfileRequest = {
    */
   id: string;
   /**
+   * The version the caller read. When set, a profile that changed since is refused with a conflict.
+   */
+  expectedVersion?: string | undefined;
+  /**
    * API Key header
    */
   gramKey?: string | undefined;
@@ -61,6 +65,7 @@ export function deleteDeviceProfileSecurityToJSON(
 /** @internal */
 export type DeleteDeviceProfileRequest$Outbound = {
   id: string;
+  expected_version?: string | undefined;
   "Gram-Key"?: string | undefined;
   "Gram-Session"?: string | undefined;
 };
@@ -72,11 +77,13 @@ export const DeleteDeviceProfileRequest$outboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     id: z.string(),
+    expectedVersion: z.optional(z.string()),
     gramKey: z.optional(z.string()),
     gramSession: z.optional(z.string()),
   }),
   z.transform((v) => {
     return remap$(v, {
+      expectedVersion: "expected_version",
       gramKey: "Gram-Key",
       gramSession: "Gram-Session",
     });

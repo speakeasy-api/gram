@@ -103,6 +103,7 @@ async function $do(
   const path = pathToFunc("/rpc/deviceProfiles.deleteProfile")();
 
   const query = encodeFormQuery({
+    "expected_version": payload.expected_version,
     "id": payload.id,
   });
 

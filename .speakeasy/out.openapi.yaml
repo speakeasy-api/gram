@@ -25791,6 +25791,13 @@ paths:
             format: uuid
             type: string
         - allowEmptyValue: true
+          description: The version the caller read. When set, a profile that changed since is refused with a conflict.
+          in: query
+          name: expected_version
+          schema:
+            description: The version the caller read. When set, a profile that changed since is refused with a conflict.
+            type: string
+        - allowEmptyValue: true
           description: API Key header
           in: header
           name: Gram-Key
@@ -100399,6 +100406,9 @@ components:
         updated_at:
           type: string
           format: date-time
+        version:
+          type: string
+          description: Opaque version of the profile. Pass it as expected_version to updateProfile or deleteProfile to refuse the write if the profile changed since it was read.
       description: A named bundle of harness settings that rules assign to audiences.
       required:
         - id
@@ -100409,6 +100419,7 @@ components:
         - rule_count
         - created_at
         - updated_at
+        - version
     DeviceProfileConfiguration:
       type: object
       properties:
@@ -100534,6 +100545,9 @@ components:
           items:
             $ref: '#/components/schemas/DeviceProfileRule'
           description: The organization's rules, top first.
+        version:
+          type: string
+          description: Opaque version of the rule list. Pass it as expected_version to replaceRules to refuse the write if the list changed since it was read.
         warnings:
           type: array
           items:
@@ -100542,6 +100556,7 @@ components:
       required:
         - rules
         - warnings
+        - version
     DeviceProfileValueSource:
       type: object
       properties:
@@ -116365,11 +116380,14 @@ components:
     ReplaceRulesRequestBody:
       type: object
       properties:
+        expected_version:
+          type: string
+          description: The version the caller read. When set, a list that changed since is refused with a conflict.
         rules:
           type: array
           items:
             $ref: '#/components/schemas/DeviceProfileRuleInput'
-          description: The new list, top first.
+          description: The new list, top first. A rule whose audience is already in the stored list is kept as is, even if that audience no longer resolves, so stale rules can be reordered or removed.
       required:
         - rules
     ReportAIScanRequestBody:
@@ -128095,6 +128113,9 @@ components:
           items:
             $ref: '#/components/schemas/DeviceProfileConfiguration'
           description: Typed configurations, at most one of each type.
+        expected_version:
+          type: string
+          description: The version the caller read. When set, a profile that changed since is refused with a conflict.
         harnesses:
           type: array
           items:

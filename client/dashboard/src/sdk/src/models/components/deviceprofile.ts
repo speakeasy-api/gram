@@ -56,6 +56,10 @@ export type DeviceProfile = {
    */
   ruleCount: number;
   updatedAt: Date;
+  /**
+   * Opaque version of the profile. Pass it as expected_version to updateProfile or deleteProfile to refuse the write if the profile changed since it was read.
+   */
+  version: string;
 };
 
 /** @internal */
@@ -84,6 +88,7 @@ export const DeviceProfile$inboundSchema: z.ZodMiniType<
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
     ),
+    version: z.string(),
   }),
   z.transform((v) => {
     return remap$(v, {
