@@ -800,8 +800,9 @@ type GetPluginsPayload struct {
 type GetPluginsResult struct {
 	// Opaque revision identifier covering the marketplace, plugin, MCP server
 	// (including each server's token endpoint, audience and resource),
-	// remote-configuration, tool configuration, and organization-gateway set. The
-	// agent stores this to detect changes between polls.
+	// remote-configuration, user and managed tool configuration, and
+	// organization-gateway set. The agent stores this to detect changes between
+	// polls.
 	Etag string
 	// Plugin marketplaces the agent should register with the tools it manages.
 	// Sorted by name.
@@ -822,6 +823,13 @@ type GetPluginsResult struct {
 	// removes the leaves it wrote when they disappear from this map. Absent when
 	// no profile applies to the caller.
 	ToolConfig map[string]map[string]any
+	// Managed-layer settings for individual AI tools, keyed by stable tool id,
+	// resolved from the device config profiles whose rules match the caller. The
+	// agent writes the claude_code value to Claude Code's managed settings through
+	// its privileged helper, which users cannot override, and removes the leaves
+	// it wrote when they disappear from this map. Absent when no managed-layer
+	// profile applies to the caller.
+	ManagedToolConfig map[string]map[string]any
 	// URL of the active organization's gateway. Absent when the organization
 	// gateway is unavailable.
 	OrganizationGatewayURL *string

@@ -183,8 +183,9 @@ type RequestAccessRequestBody struct {
 type GetPluginsResponseBody struct {
 	// Opaque revision identifier covering the marketplace, plugin, MCP server
 	// (including each server's token endpoint, audience and resource),
-	// remote-configuration, tool configuration, and organization-gateway set. The
-	// agent stores this to detect changes between polls.
+	// remote-configuration, user and managed tool configuration, and
+	// organization-gateway set. The agent stores this to detect changes between
+	// polls.
 	Etag *string `form:"etag,omitempty" json:"etag,omitempty" xml:"etag,omitempty"`
 	// Plugin marketplaces the agent should register with the tools it manages.
 	// Sorted by name.
@@ -205,6 +206,13 @@ type GetPluginsResponseBody struct {
 	// removes the leaves it wrote when they disappear from this map. Absent when
 	// no profile applies to the caller.
 	ToolConfig map[string]map[string]any `form:"tool_config,omitempty" json:"tool_config,omitempty" xml:"tool_config,omitempty"`
+	// Managed-layer settings for individual AI tools, keyed by stable tool id,
+	// resolved from the device config profiles whose rules match the caller. The
+	// agent writes the claude_code value to Claude Code's managed settings through
+	// its privileged helper, which users cannot override, and removes the leaves
+	// it wrote when they disappear from this map. Absent when no managed-layer
+	// profile applies to the caller.
+	ManagedToolConfig map[string]map[string]any `form:"managed_tool_config,omitempty" json:"managed_tool_config,omitempty" xml:"managed_tool_config,omitempty"`
 	// URL of the active organization's gateway. Absent when the organization
 	// gateway is unavailable.
 	OrganizationGatewayURL *string `form:"organization_gateway_url,omitempty" json:"organization_gateway_url,omitempty" xml:"organization_gateway_url,omitempty"`
@@ -4791,6 +4799,19 @@ func NewGetPluginsResultOK(body *GetPluginsResponseBody) *agent.GetPluginsResult
 				tvb[tk] = tv
 			}
 			v.ToolConfig[tk] = tvb
+		}
+	}
+	if body.ManagedToolConfig != nil {
+		v.ManagedToolConfig = make(map[string]map[string]any, len(body.ManagedToolConfig))
+		for key, val := range body.ManagedToolConfig {
+			tk := key
+			tvb := make(map[string]any, len(val))
+			for key, val := range val {
+				tk := key
+				tv := val
+				tvb[tk] = tv
+			}
+			v.ManagedToolConfig[tk] = tvb
 		}
 	}
 	if body.Principal != nil {

@@ -7,32 +7,47 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/database"
 )
 
-// ToolConfig resolves the settings a person's devices receive at one layer,
-// keyed by harness (the device agent's stable tool id). principals are the
-// person's audience principals, as plugin delivery resolves them. It returns
-// nil when no profile applies at that layer.
-func ToolConfig(ctx context.Context, db database.DBTX, organizationID string, principals []string, layer Layer) (map[string]map[string]any, error) {
+// ToolConfigs holds the settings a person's devices receive, per layer, each
+// keyed by harness (the device agent's stable tool id). A layer no profile
+// applies to is nil.
+type ToolConfigs struct {
+	// User is merged into each tool's user settings.
+	User map[string]map[string]any
+
+	// Managed is written to each tool's managed settings, which users cannot
+	// override.
+	Managed map[string]map[string]any
+}
+
+// ToolConfig resolves the settings a person's devices receive. principals
+// are the person's audience principals, as plugin delivery resolves them.
+func ToolConfig(ctx context.Context, db database.DBTX, organizationID string, principals []string) (ToolConfigs, error) {
+	configs := ToolConfigs{User: nil, Managed: nil}
+
 	rules, err := LoadMatchingRules(ctx, db, organizationID, principals)
 	if err != nil {
-		return nil, fmt.Errorf("load matching device profile rules: %w", err)
+		return configs, fmt.Errorf("load matching device profile rules: %w", err)
 	}
 	if len(rules) == 0 {
-		return nil, nil
+		return configs, nil
 	}
 	resolutions, err := Resolve(rules)
 	if err != nil {
-		return nil, fmt.Errorf("resolve device profiles: %w", err)
+		return configs, fmt.Errorf("resolve device profiles: %w", err)
 	}
 
-	var config map[string]map[string]any
 	for _, resolution := range resolutions {
-		if resolution.Layer != layer || len(resolution.Settings) == 0 {
+		if len(resolution.Settings) == 0 {
 			continue
 		}
-		if config == nil {
-			config = make(map[string]map[string]any, len(resolutions))
+		target := &configs.User
+		if resolution.Layer == LayerManaged {
+			target = &configs.Managed
 		}
-		config[string(resolution.Harness)] = resolution.Settings
+		if *target == nil {
+			*target = make(map[string]map[string]any, len(resolutions))
+		}
+		(*target)[string(resolution.Harness)] = resolution.Settings
 	}
-	return config, nil
+	return configs, nil
 }

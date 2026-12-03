@@ -76,6 +76,7 @@ func TestGetPlugins_DeviceProfilesOffWithoutFlag(t *testing.T) {
 	after, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
 	require.NoError(t, err)
 	require.Nil(t, after.ToolConfig)
+	require.Nil(t, after.ManagedToolConfig)
 	require.Equal(t, before.Etag, after.Etag, "profiles change nothing until the organization's flag is on")
 }
 
@@ -88,6 +89,7 @@ func TestGetPlugins_ServesUserLayerDeviceProfiles(t *testing.T) {
 	baseline, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
 	require.NoError(t, err)
 	require.Nil(t, baseline.ToolConfig, "no profiles, no tool_config")
+	require.Nil(t, baseline.ManagedToolConfig)
 
 	bedrock := seedDeviceProfiles(t, ctx, ti, mockidp.MockUserEmail)
 
@@ -104,6 +106,11 @@ func TestGetPlugins_ServesUserLayerDeviceProfiles(t *testing.T) {
 			"awsAuthRefresh": "aws sso login --profile dev",
 		},
 	}, res.ToolConfig, "user-layer profiles merge into tool_config; the managed-layer profile stays out")
+	require.Equal(t, map[string]map[string]any{
+		"claude_code": {
+			"permissions": map[string]any{"disableBypassPermissionsMode": "disable"},
+		},
+	}, res.ManagedToolConfig, "managed-layer profiles fill managed_tool_config")
 	require.NotEqual(t, baseline.Etag, res.Etag, "tool_config is part of the etag")
 
 	again, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
@@ -149,4 +156,39 @@ func TestGetPlugins_DeviceProfilesMatchThePollingPerson(t *testing.T) {
 	require.True(t, ok)
 	require.NotContains(t, env, "DISABLE_TELEMETRY")
 	require.Equal(t, "us-east-1", env["AWS_REGION"])
+}
+
+func TestGetPlugins_ManagedDeviceProfilesAlone(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAgentService(t)
+	publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
+	enableDeviceProfiles(ti)
+
+	baseline, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
+	require.NoError(t, err)
+
+	profiles := deviceprofiles.NewService(testenv.NewLogger(t), testenv.NewTracerProvider(t), ti.conn, ti.sessions, ti.authz, audit.NewLogger())
+	created, err := profiles.CreateProfile(ctx, &profilesgen.CreateProfilePayload{
+		ApikeyToken:  nil,
+		SessionToken: nil,
+		Name:         "Vertex",
+		Layer:        "managed",
+		Harnesses:    []string{"claude_code"},
+		Configurations: []*profilesgen.DeviceProfileConfiguration{{
+			Type: "inference_endpoint",
+			Body: map[string]any{"provider": "vertex", "region": "us-east5", "vertex_project_id": "inference-prod"},
+		}},
+	})
+	require.NoError(t, err)
+	_, err = profiles.ReplaceRules(ctx, &profilesgen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, Rules: []*profilesgen.DeviceProfileRuleInput{
+		{PrincipalUrn: "*", ProfileID: created.ID},
+	}})
+	require.NoError(t, err)
+
+	res, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
+	require.NoError(t, err)
+	require.Nil(t, res.ToolConfig)
+	require.Contains(t, res.ManagedToolConfig, "claude_code")
+	require.Equal(t, "gcloud auth application-default login", res.ManagedToolConfig["claude_code"]["gcpAuthRefresh"])
+	require.NotEqual(t, baseline.Etag, res.Etag, "managed_tool_config is part of the etag")
 }

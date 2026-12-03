@@ -15,24 +15,27 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
-// attachDeviceProfiles fills tool_config from the user-layer device config
-// profiles whose rules match the polling person, when the organization has
-// device config profiles turned on.
+// attachDeviceProfiles fills tool_config and managed_tool_config from the
+// device config profiles whose rules match the polling person, when the
+// organization has device config profiles turned on.
 //
-// Trouble loading the profiles fails the poll rather than leaving tool_config
-// out: the device keeps its cached policy when a poll fails, but removes the
-// settings it wrote when a successful poll omits them.
+// Trouble loading the profiles fails the poll rather than leaving either
+// field out: the device keeps its cached policy when a poll fails, but
+// removes the settings it wrote when a successful poll omits them.
 func (s *Service) attachDeviceProfiles(ctx context.Context, authCtx *contextvalues.AuthContext, principals []string, result *gen.GetPluginsResult) error {
 	if !s.deviceProfilesEnabled(ctx, authCtx) {
 		return nil
 	}
 
-	toolConfig, err := deviceprofiles.ToolConfig(ctx, s.db, authCtx.ActiveOrganizationID, principals, deviceprofiles.LayerUser)
+	configs, err := deviceprofiles.ToolConfig(ctx, s.db, authCtx.ActiveOrganizationID, principals)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "error resolving device config profiles").LogError(ctx, s.logger)
 	}
-	if err := attachToolConfig(result, toolConfig); err != nil {
+	if err := attachToolConfig(result, configs.User); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "error encoding device config profiles").LogError(ctx, s.logger)
+	}
+	if err := attachManagedToolConfig(result, configs.Managed); err != nil {
+		return oops.E(oops.CodeUnexpected, err, "error encoding managed device config profiles").LogError(ctx, s.logger)
 	}
 	return nil
 }
@@ -62,14 +65,37 @@ func attachToolConfig(result *gen.GetPluginsResult, toolConfig map[string]map[st
 	if len(toolConfig) == 0 {
 		return nil
 	}
+	if err := foldToolConfigETag(result, "tool_config", toolConfig); err != nil {
+		return err
+	}
+	result.ToolConfig = toolConfig
+	return nil
+}
+
+// attachManagedToolConfig sets managed_tool_config and folds it into the
+// policy etag, leaving both untouched when the map is empty.
+func attachManagedToolConfig(result *gen.GetPluginsResult, toolConfig map[string]map[string]any) error {
+	if len(toolConfig) == 0 {
+		return nil
+	}
+	if err := foldToolConfigETag(result, "managed_tool_config", toolConfig); err != nil {
+		return err
+	}
+	result.ManagedToolConfig = toolConfig
+	return nil
+}
+
+// foldToolConfigETag hashes one tool configuration field into the policy
+// etag under its field name, so moving the same settings between layers
+// changes the etag.
+func foldToolConfigETag(result *gen.GetPluginsResult, field string, toolConfig map[string]map[string]any) error {
 	// json.Marshal sorts map keys, so equal settings always hash the same.
 	encoded, err := json.Marshal(toolConfig)
 	if err != nil {
-		return fmt.Errorf("encode tool configuration for etag: %w", err)
+		return fmt.Errorf("encode %s for etag: %w", field, err)
 	}
-	result.ToolConfig = toolConfig
 	hash := sha256.New()
-	_, _ = fmt.Fprintf(hash, "policy=%s\ntool_config=%s\n", result.Etag, encoded)
+	_, _ = fmt.Fprintf(hash, "policy=%s\n%s=%s\n", result.Etag, field, encoded)
 	result.Etag = hex.EncodeToString(hash.Sum(nil))
 	return nil
 }
