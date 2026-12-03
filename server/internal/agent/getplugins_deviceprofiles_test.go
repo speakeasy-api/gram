@@ -2,6 +2,7 @@ package agent_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -191,4 +192,28 @@ func TestGetPlugins_ManagedDeviceProfilesAlone(t *testing.T) {
 	require.Contains(t, res.ManagedToolConfig, "claude_code")
 	require.Equal(t, "gcloud auth application-default login", res.ManagedToolConfig["claude_code"]["gcpAuthRefresh"])
 	require.NotEqual(t, baseline.Etag, res.Etag, "managed_tool_config is part of the etag")
+}
+
+// erroringFlags fails every local flag evaluation.
+type erroringFlags struct{ feature.InMemory }
+
+func (*erroringFlags) IsFlagEnabledLocal(context.Context, feature.Flag, string, map[string]string, map[string]string) (bool, error) {
+	return false, errors.New("flag definitions unavailable")
+}
+
+func TestGetPlugins_FlagErrorKeepsDevicesSettings(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAgentService(t)
+	publishMarketplace(t, ctx, ti.conn, ti.projectID, "tok")
+	ti.service.WithFeatures(&erroringFlags{})
+
+	before, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
+	require.NoError(t, err, "with no profiles there is nothing to lose, so the poll goes on")
+	require.Nil(t, before.ToolConfig)
+	require.Nil(t, before.ManagedToolConfig)
+
+	seedDeviceProfiles(t, ctx, ti, mockidp.MockUserEmail)
+
+	_, err = ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new(mockidp.MockUserEmail)})
+	require.Error(t, err, "a failed poll keeps the settings devices already applied")
 }

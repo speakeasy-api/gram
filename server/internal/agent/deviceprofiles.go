@@ -8,7 +8,6 @@ import (
 	"fmt"
 
 	gen "github.com/speakeasy-api/gram/server/gen/agent"
-	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/deviceprofiles"
 	"github.com/speakeasy-api/gram/server/internal/feature"
@@ -21,15 +20,24 @@ import (
 //
 // Trouble loading the profiles fails the poll rather than leaving either
 // field out: the device keeps its cached policy when a poll fails, but
-// removes the settings it wrote when a successful poll omits them.
+// removes the settings it wrote when a successful poll omits them. For the
+// same reason a flag evaluation error fails the poll when the person has
+// settings to lose; with none, the poll goes on as if the flag were off.
 func (s *Service) attachDeviceProfiles(ctx context.Context, authCtx *contextvalues.AuthContext, principals []string, result *gen.GetPluginsResult) error {
-	if !s.deviceProfilesEnabled(ctx, authCtx) {
+	enabled, flagErr := s.deviceProfilesEnabled(ctx, authCtx)
+	if flagErr == nil && !enabled {
 		return nil
 	}
 
 	configs, err := deviceprofiles.ToolConfig(ctx, s.db, authCtx.ActiveOrganizationID, principals)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "error resolving device config profiles").LogError(ctx, s.logger)
+	}
+	if flagErr != nil {
+		if len(configs.User) == 0 && len(configs.Managed) == 0 {
+			return nil
+		}
+		return oops.E(oops.CodeUnexpected, flagErr, "error evaluating the device config profiles flag").LogError(ctx, s.logger)
 	}
 	if err := attachToolConfig(result, configs.User); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "error encoding device config profiles").LogError(ctx, s.logger)
@@ -41,21 +49,18 @@ func (s *Service) attachDeviceProfiles(ctx context.Context, authCtx *contextvalu
 }
 
 // deviceProfilesEnabled evaluates FlagDeviceConfigProfiles from locally cached
-// flag definitions only, because every device poll asks. It fails closed.
-func (s *Service) deviceProfilesEnabled(ctx context.Context, authCtx *contextvalues.AuthContext) bool {
+// flag definitions only, because every device poll asks. A missing flag or
+// an undecidable condition reads as off.
+func (s *Service) deviceProfilesEnabled(ctx context.Context, authCtx *contextvalues.AuthContext) (bool, error) {
 	if s.features == nil {
-		return false
+		return false, nil
 	}
 	groups := feature.OrgProjectGroups(authCtx.OrganizationSlug, "")
 	enabled, err := s.features.IsFlagEnabledLocal(ctx, feature.FlagDeviceConfigProfiles, authCtx.ActiveOrganizationID, groups, nil)
 	if err != nil {
-		s.logger.WarnContext(ctx, "evaluate device config profiles flag; serving no tool_config",
-			attr.SlogError(err),
-			attr.SlogOrganizationID(authCtx.ActiveOrganizationID),
-		)
-		return false
+		return false, fmt.Errorf("evaluate device config profiles flag: %w", err)
 	}
-	return enabled
+	return enabled, nil
 }
 
 // attachToolConfig sets tool_config and folds it into the policy etag. An
