@@ -7031,24 +7031,10 @@ CREATE TABLE IF NOT EXISTS openrouter_api_keys (
   -- and 402 the customer's chat surface.
   key_type TEXT NOT NULL DEFAULT 'chat',
 
-  -- Plaintext upstream OpenRouter key. Deprecated in favor of key_encrypted:
-  -- new rows dual-write both columns during the expand phase, and the
-  -- platform-admin encrypt action clears this column once the encrypted copy
-  -- is verified. Kept nullable until a later contract migration drops it.
+  -- Plaintext upstream OpenRouter key from before organization keys were
+  -- removed. Nothing reads or writes it; kept nullable until its contract
+  -- migration drops it (DNO-1571).
   key TEXT,
-  -- AES-256-GCM encrypted upstream OpenRouter key, encrypted at rest and
-  -- never returned by the API. Nullable while pre-encryption rows are
-  -- migrated; reads prefer this column and fall back to key.
-  key_encrypted TEXT,
-  -- The same upstream OpenRouter key sealed under the organization's own key
-  -- (orgencryption use case 'ai-provider-keys'). NULL until the organization
-  -- is enrolled. key_encrypted is cleared once the organization finishes
-  -- moving, so a row can hold either copy or both.
-  key_org_encrypted TEXT,
-  -- SHA-256 of the upstream OpenRouter key. NULL for a policy-only row: an
-  -- organization that authenticates with federated access tokens has no key
-  -- of its own, but its limit and disable causes still live in this row.
-  key_hash TEXT,
   monthly_credits BIGINT NOT NULL DEFAULT 0,
   disabled BOOLEAN NOT NULL DEFAULT FALSE,
   -- NULL is reserved for legacy rows awaiting provenance classification. New
@@ -7066,9 +7052,6 @@ CREATE TABLE IF NOT EXISTS openrouter_api_keys (
 COMMENT ON COLUMN openrouter_api_keys.organization_id IS '@access: confidential';
 COMMENT ON COLUMN openrouter_api_keys.key_type IS '@access: confidential';
 COMMENT ON COLUMN openrouter_api_keys.key IS '@access: secret-restricted';
-COMMENT ON COLUMN openrouter_api_keys.key_encrypted IS '@access: secret-restricted';
-COMMENT ON COLUMN openrouter_api_keys.key_org_encrypted IS '@access: secret-restricted';
-COMMENT ON COLUMN openrouter_api_keys.key_hash IS '@access: secret-restricted';
 COMMENT ON COLUMN openrouter_api_keys.monthly_credits IS '@access: restricted';
 COMMENT ON COLUMN openrouter_api_keys.disabled IS '@access: confidential';
 COMMENT ON COLUMN openrouter_api_keys.disable_causes IS '@access: confidential';
