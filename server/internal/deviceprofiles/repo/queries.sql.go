@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countRulesByProfile = `-- name: CountRulesByProfile :many
@@ -272,24 +273,40 @@ func (q *Queries) GetProfile(ctx context.Context, arg GetProfileParams) (DeviceA
 
 const getRuleListVersion = `-- name: GetRuleListVersion :one
 SELECT
-  COUNT(*)::bigint AS row_count,
-  COALESCE(array_agg(id ORDER BY position) FILTER (WHERE deleted IS FALSE), '{}')::uuid[] AS live_rule_ids
-FROM device_agent_profile_rules
-WHERE organization_id = $1
+  ARRAY(
+    SELECT r.id
+    FROM device_agent_profile_rules r
+    WHERE r.organization_id = $1
+      AND r.deleted IS FALSE
+    ORDER BY r.position
+  )::uuid[] AS live_rule_ids,
+  (
+    SELECT MAX(d.deleted_at)
+    FROM device_agent_profile_rules d
+    WHERE d.organization_id = $1
+      AND d.deleted IS TRUE
+      AND NOT EXISTS (
+        SELECT 1
+        FROM device_agent_profile_rules l
+        WHERE l.organization_id = $1
+          AND l.deleted IS FALSE
+      )
+  )::timestamptz AS last_cleared_at
 `
 
 type GetRuleListVersionRow struct {
-	RowCount    int64
-	LiveRuleIds []uuid.UUID
+	LiveRuleIds   []uuid.UUID
+	LastClearedAt pgtype.Timestamptz
 }
 
-// What the rule list version is computed from: every rule row the
-// organization ever had, deleted ones included, and the live rules in order.
-// Saves only add rows, so a version never comes back.
+// What the rule list version is computed from: the live rules in order, and,
+// only when there are none, when the list was last cleared. Every save
+// inserts rules with new ids, so a non-empty list never repeats an earlier
+// version; the clear time tells empty lists apart.
 func (q *Queries) GetRuleListVersion(ctx context.Context, organizationID string) (GetRuleListVersionRow, error) {
 	row := q.db.QueryRow(ctx, getRuleListVersion, organizationID)
 	var i GetRuleListVersionRow
-	err := row.Scan(&i.RowCount, &i.LiveRuleIds)
+	err := row.Scan(&i.LiveRuleIds, &i.LastClearedAt)
 	return i, err
 }
 

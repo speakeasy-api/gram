@@ -19235,8 +19235,8 @@ func deviceProfilesUsage() {
 	fmt.Fprintln(os.Stderr, `    update-profile: Replace a device profile's name, layer, harnesses and configurations. Requires org:admin.`)
 	fmt.Fprintln(os.Stderr, `    delete-profile: Delete a device profile. Refused while any rule applies it. Requires org:admin.`)
 	fmt.Fprintln(os.Stderr, `    list-rules: List the organization's device profile rules, top first, with warnings. Requires org:read.`)
-	fmt.Fprintln(os.Stderr, `    replace-rules: Replace the organization's whole rule list. Rules apply top first: a higher rule's top-level setting replaces a lower rule's, and env is combined per variable. Reorder by sending the list in its new order. Requires org:admin.`)
-	fmt.Fprintln(os.Stderr, `    check-person: Show the settings a person's devices receive for each harness and layer, where each value comes from, and which matching rules contribute nothing. Requires org:admin.`)
+	fmt.Fprintln(os.Stderr, `    replace-rules: Replace the organization's whole rule list. Rules apply top first: a higher rule's top-level setting replaces a lower rule's, and env is combined per variable, except that the highest inference endpoint for each harness and layer is taken whole and lower inference endpoints contribute nothing. Reorder by sending the list in its new order. Requires org:admin.`)
+	fmt.Fprintln(os.Stderr, `    check-person: Preview the settings the organization's rules select for a person, for each harness and layer: where each value comes from, and which matching rules contribute nothing. It evaluates the rules only and does not confirm that the person's devices receive the settings. Requires org:admin.`)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Additional help:")
 	fmt.Fprintf(os.Stderr, "    %s device-profiles COMMAND --help\n", os.Args[0])
@@ -19381,7 +19381,7 @@ func deviceProfilesReplaceRulesUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Replace the organization's whole rule list. Rules apply top first: a higher rule's top-level setting replaces a lower rule's, and env is combined per variable. Reorder by sending the list in its new order. Requires org:admin.`)
+	fmt.Fprintln(os.Stderr, `Replace the organization's whole rule list. Rules apply top first: a higher rule's top-level setting replaces a lower rule's, and env is combined per variable, except that the highest inference endpoint for each harness and layer is taken whole and lower inference endpoints contribute nothing. Reorder by sending the list in its new order. Requires org:admin.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)
@@ -19403,7 +19403,7 @@ func deviceProfilesCheckPersonUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Show the settings a person's devices receive for each harness and layer, where each value comes from, and which matching rules contribute nothing. Requires org:admin.`)
+	fmt.Fprintln(os.Stderr, `Preview the settings the organization's rules select for a person, for each harness and layer: where each value comes from, and which matching rules contribute nothing. It evaluates the rules only and does not confirm that the person's devices receive the settings. Requires org:admin.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -email STRING: `)

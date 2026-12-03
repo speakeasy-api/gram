@@ -2,11 +2,14 @@ package deviceprofiles_test
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+	goahttp "goa.design/goa/v3/http"
 
 	gen "github.com/speakeasy-api/gram/server/gen/device_profiles"
 	"github.com/speakeasy-api/gram/server/internal/audit"
@@ -410,6 +413,12 @@ func TestLegacyAPIKeysAreRefused(t *testing.T) {
 
 	_, err := ts.service.CheckPerson(legacy, &gen.CheckPersonPayload{ApikeyToken: nil, SessionToken: nil, Email: ts.email})
 	requireOopsCode(t, err, oops.CodeForbidden)
+	_, err = ts.service.ListProfiles(legacy, &gen.ListProfilesPayload{ApikeyToken: nil, SessionToken: nil})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	_, err = ts.service.GetProfile(legacy, &gen.GetProfilePayload{ApikeyToken: nil, SessionToken: nil, ID: uuid.NewString()})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	_, err = ts.service.ListRules(legacy, &gen.ListRulesPayload{ApikeyToken: nil, SessionToken: nil})
+	requireOopsCode(t, err, oops.CodeForbidden)
 	_, err = ts.service.CreateProfile(legacy, bedrockPayload("Bedrock"))
 	requireOopsCode(t, err, oops.CodeForbidden)
 	_, err = ts.service.ReplaceRules(legacy, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, Rules: []*gen.DeviceProfileRuleInput{}})
@@ -473,6 +482,15 @@ func TestWritesRefuseStaleVersions(t *testing.T) {
 	emptied, err := ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, ExpectedVersion: &current.Version, Rules: []*gen.DeviceProfileRuleInput{}})
 	require.NoError(t, err)
 	require.NotEqual(t, read.Version, emptied.Version)
+	refilled, err := ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, ExpectedVersion: &emptied.Version, Rules: []*gen.DeviceProfileRuleInput{
+		{PrincipalUrn: "*", ProfileID: first.ID},
+	}})
+	require.NoError(t, err)
+	emptiedAgain, err := ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, ExpectedVersion: &refilled.Version, Rules: []*gen.DeviceProfileRuleInput{}})
+	require.NoError(t, err)
+	require.NotEqual(t, emptied.Version, emptiedAgain.Version)
+	_, err = ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, ExpectedVersion: &emptied.Version, Rules: []*gen.DeviceProfileRuleInput{}})
+	requireOopsCode(t, err, oops.CodeConflict)
 
 	// A profile edited since it was read is refused, for update and delete.
 	update := &gen.UpdateProfilePayload{ApikeyToken: nil, SessionToken: nil, ID: second.ID, Name: "Second", Layer: "user", Harnesses: []string{"claude_code"}, Configurations: second.Configurations, ExpectedVersion: &second.Version}
@@ -524,4 +542,20 @@ func TestReplaceRulesKeepsStoredAudiences(t *testing.T) {
 		{PrincipalUrn: goneA, ProfileID: profile.ID},
 	}})
 	requireOopsCode(t, err, oops.CodeBadRequest)
+}
+
+// An expected_version that is present but empty is refused before the
+// request reaches the service, so it can't skip the precondition.
+func TestEmptyExpectedVersionIsRefused(t *testing.T) {
+	t.Parallel()
+
+	_, ts := newTestService(t)
+	mux := goahttp.NewMuxer()
+	deviceprofiles.Attach(mux, ts.service)
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/rpc/deviceProfiles.deleteProfile?id="+uuid.NewString()+"&expected_version=", nil)
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+	require.Contains(t, recorder.Body.String(), "expected_version is empty")
 }

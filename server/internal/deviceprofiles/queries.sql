@@ -163,11 +163,27 @@ WHERE organization_id = @organization_id
 FOR UPDATE;
 
 -- name: GetRuleListVersion :one
--- What the rule list version is computed from: every rule row the
--- organization ever had, deleted ones included, and the live rules in order.
--- Saves only add rows, so a version never comes back.
+-- What the rule list version is computed from: the live rules in order, and,
+-- only when there are none, when the list was last cleared. Every save
+-- inserts rules with new ids, so a non-empty list never repeats an earlier
+-- version; the clear time tells empty lists apart.
 SELECT
-  COUNT(*)::bigint AS row_count,
-  COALESCE(array_agg(id ORDER BY position) FILTER (WHERE deleted IS FALSE), '{}')::uuid[] AS live_rule_ids
-FROM device_agent_profile_rules
-WHERE organization_id = @organization_id;
+  ARRAY(
+    SELECT r.id
+    FROM device_agent_profile_rules r
+    WHERE r.organization_id = @organization_id
+      AND r.deleted IS FALSE
+    ORDER BY r.position
+  )::uuid[] AS live_rule_ids,
+  (
+    SELECT MAX(d.deleted_at)
+    FROM device_agent_profile_rules d
+    WHERE d.organization_id = @organization_id
+      AND d.deleted IS TRUE
+      AND NOT EXISTS (
+        SELECT 1
+        FROM device_agent_profile_rules l
+        WHERE l.organization_id = @organization_id
+          AND l.deleted IS FALSE
+      )
+  )::timestamptz AS last_cleared_at;

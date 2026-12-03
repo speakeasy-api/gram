@@ -34,11 +34,14 @@ type Service interface {
 	ListRules(context.Context, *ListRulesPayload) (res *DeviceProfileRulesResult, err error)
 	// Replace the organization's whole rule list. Rules apply top first: a higher
 	// rule's top-level setting replaces a lower rule's, and env is combined per
-	// variable. Reorder by sending the list in its new order. Requires org:admin.
+	// variable, except that the highest inference endpoint for each harness and
+	// layer is taken whole and lower inference endpoints contribute nothing.
+	// Reorder by sending the list in its new order. Requires org:admin.
 	ReplaceRules(context.Context, *ReplaceRulesPayload) (res *DeviceProfileRulesResult, err error)
-	// Show the settings a person's devices receive for each harness and layer,
-	// where each value comes from, and which matching rules contribute nothing.
-	// Requires org:admin.
+	// Preview the settings the organization's rules select for a person, for each
+	// harness and layer: where each value comes from, and which matching rules
+	// contribute nothing. It evaluates the rules only and does not confirm that
+	// the person's devices receive the settings. Requires org:admin.
 	CheckPerson(context.Context, *CheckPersonPayload) (res *CheckDeviceProfilePersonResult, err error)
 }
 

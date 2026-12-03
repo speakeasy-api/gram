@@ -159,12 +159,14 @@ func profileVersion(row repo.DeviceAgentProfile) string {
 	return strconv.FormatInt(row.UpdatedAt.Time.UnixMicro(), 10)
 }
 
-// rulesVersion is the rule list's version, hashed from every rule row the
-// organization ever had and the live rules in order. Every save adds rows,
-// so an earlier version never matches again.
+// rulesVersion is the rule list's version, hashed from the live rules in
+// order, or for an empty list from when it was last cleared. Every save
+// inserts rules with new ids, so an earlier version never matches again.
 func rulesVersion(row repo.GetRuleListVersionRow) string {
 	hash := sha256.New()
-	_, _ = fmt.Fprintf(hash, "rows=%d\n", row.RowCount)
+	if row.LastClearedAt.Valid {
+		_, _ = fmt.Fprintf(hash, "cleared=%d\n", row.LastClearedAt.Time.UnixMicro())
+	}
 	for _, id := range row.LiveRuleIds {
 		_, _ = fmt.Fprintf(hash, "%s\n", id)
 	}

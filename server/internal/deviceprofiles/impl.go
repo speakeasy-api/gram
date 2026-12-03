@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -83,10 +85,24 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	endpoints := gen.NewEndpoints(service)
 	endpoints.Use(middleware.MapErrors())
 	endpoints.Use(middleware.TraceMethods(service.tracer))
-	srv.Mount(
-		mux,
-		srv.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil),
-	)
+	server := srv.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil)
+	server.Use(refuseEmptyExpectedVersion(service.logger))
+	srv.Mount(mux, server)
+}
+
+// refuseEmptyExpectedVersion refuses a request whose expected_version query
+// parameter is present but empty. The generated decoder reads an empty value
+// as no precondition, which would let a stale delete through.
+func refuseEmptyExpectedVersion(logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return oops.ErrHandle(logger, func(w http.ResponseWriter, r *http.Request) error {
+			if values, ok := r.URL.Query()["expected_version"]; ok && slices.Contains(values, "") {
+				return oops.E(oops.CodeBadRequest, nil, "expected_version is empty: pass the version you read, or leave it out")
+			}
+			next.ServeHTTP(w, r)
+			return nil
+		})
+	}
 }
 
 // APIKeyAuth implements gen.Auther.
@@ -102,7 +118,22 @@ func (s *Service) requireOrgRead(ctx context.Context) (*contextvalues.AuthContex
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Read()); err != nil {
 		return nil, err
 	}
+	// Legacy API keys skip grant checks and may be bound to one project, so
+	// they cannot read organization-wide profiles and audiences.
+	if authz.IsLegacyAPIKey(ctx) {
+		return nil, oops.E(oops.CodeForbidden, nil, "device profiles need a signed-in user or a principal API key").LogWarn(ctx, s.logger)
+	}
 	return authCtx, nil
+}
+
+// beginSnapshot starts a read-only repeatable-read transaction, so a read
+// that takes several statements sees one version of everything.
+func (s *Service) beginSnapshot(ctx context.Context) (pgx.Tx, error) {
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly, DeferrableMode: pgx.NotDeferrable, BeginQuery: "", CommitQuery: ""})
+	if err != nil {
+		return nil, fmt.Errorf("begin device profiles snapshot: %w", err)
+	}
+	return tx, nil
 }
 
 func (s *Service) requireOrgAdminMutation(ctx context.Context) (*contextvalues.AuthContext, error) {
@@ -127,7 +158,12 @@ func (s *Service) ListProfiles(ctx context.Context, _ *gen.ListProfilesPayload) 
 		return nil, err
 	}
 	organizationID := authCtx.ActiveOrganizationID
-	queries := repo.New(s.db)
+	dbtx, err := s.beginSnapshot(ctx)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "begin device profiles read").LogError(ctx, s.logger)
+	}
+	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
+	queries := repo.New(dbtx)
 
 	rows, err := queries.ListProfiles(ctx, organizationID)
 	if err != nil {
@@ -137,7 +173,7 @@ func (s *Service) ListProfiles(ctx context.Context, _ *gen.ListProfilesPayload) 
 	for _, row := range rows {
 		profileIDs = append(profileIDs, row.ID)
 	}
-	configurations, err := loadConfigurations(ctx, s.db, organizationID, profileIDs)
+	configurations, err := loadConfigurations(ctx, dbtx, organizationID, profileIDs)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list device profile configurations").LogError(ctx, s.logger)
 	}
@@ -172,7 +208,12 @@ func (s *Service) GetProfile(ctx context.Context, payload *gen.GetProfilePayload
 		return nil, err
 	}
 
-	return s.describeProfile(ctx, s.db, authCtx.ActiveOrganizationID, profileID)
+	dbtx, err := s.beginSnapshot(ctx)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "begin device profile read").LogError(ctx, s.logger)
+	}
+	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
+	return s.describeProfile(ctx, dbtx, authCtx.ActiveOrganizationID, profileID)
 }
 
 // describeProfile loads one live profile and builds its view.
@@ -422,7 +463,7 @@ func (s *Service) ListRules(ctx context.Context, _ *gen.ListRulesPayload) (*gen.
 
 	// The rules and their version come from one snapshot, so the version
 	// describes exactly the list returned.
-	dbtx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly, DeferrableMode: pgx.NotDeferrable, BeginQuery: "", CommitQuery: ""})
+	dbtx, err := s.beginSnapshot(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "begin device profile rules read").LogError(ctx, s.logger)
 	}
