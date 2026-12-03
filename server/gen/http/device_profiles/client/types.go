@@ -38,13 +38,21 @@ type UpdateProfileRequestBody struct {
 	Harnesses []string `form:"harnesses" json:"harnesses" xml:"harnesses"`
 	// Typed configurations, at most one of each type.
 	Configurations []*DeviceProfileConfigurationRequestBody `form:"configurations" json:"configurations" xml:"configurations"`
+	// The version the caller read. When set, a profile that changed since is
+	// refused with a conflict.
+	ExpectedVersion *string `form:"expected_version,omitempty" json:"expected_version,omitempty" xml:"expected_version,omitempty"`
 }
 
 // ReplaceRulesRequestBody is the type of the "deviceProfiles" service
 // "replaceRules" endpoint HTTP request body.
 type ReplaceRulesRequestBody struct {
-	// The new list, top first.
+	// The new list, top first. A rule whose audience is already in the stored list
+	// is kept as is, even if that audience no longer resolves, so stale rules can
+	// be reordered or removed.
 	Rules []*DeviceProfileRuleInputRequestBody `form:"rules" json:"rules" xml:"rules"`
+	// The version the caller read. When set, a list that changed since is refused
+	// with a conflict.
+	ExpectedVersion *string `form:"expected_version,omitempty" json:"expected_version,omitempty" xml:"expected_version,omitempty"`
 }
 
 // ListProfilesResponseBody is the type of the "deviceProfiles" service
@@ -72,6 +80,10 @@ type GetProfileResponseBody struct {
 	RuleCount *int    `form:"rule_count,omitempty" json:"rule_count,omitempty" xml:"rule_count,omitempty"`
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+	// Opaque version of the profile. Pass it as expected_version to updateProfile
+	// or deleteProfile to refuse the write if the profile changed since it was
+	// read.
+	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
 }
 
 // CreateProfileResponseBody is the type of the "deviceProfiles" service
@@ -92,6 +104,10 @@ type CreateProfileResponseBody struct {
 	RuleCount *int    `form:"rule_count,omitempty" json:"rule_count,omitempty" xml:"rule_count,omitempty"`
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+	// Opaque version of the profile. Pass it as expected_version to updateProfile
+	// or deleteProfile to refuse the write if the profile changed since it was
+	// read.
+	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
 }
 
 // UpdateProfileResponseBody is the type of the "deviceProfiles" service
@@ -112,6 +128,10 @@ type UpdateProfileResponseBody struct {
 	RuleCount *int    `form:"rule_count,omitempty" json:"rule_count,omitempty" xml:"rule_count,omitempty"`
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+	// Opaque version of the profile. Pass it as expected_version to updateProfile
+	// or deleteProfile to refuse the write if the profile changed since it was
+	// read.
+	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
 }
 
 // ListRulesResponseBody is the type of the "deviceProfiles" service
@@ -119,6 +139,9 @@ type UpdateProfileResponseBody struct {
 type ListRulesResponseBody struct {
 	// The organization's rules, top first.
 	Rules []*DeviceProfileRuleResponseBody `form:"rules,omitempty" json:"rules,omitempty" xml:"rules,omitempty"`
+	// Opaque version of the rule list. Pass it as expected_version to replaceRules
+	// to refuse the write if the list changed since it was read.
+	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
 	// Problems with the list.
 	Warnings []*DeviceProfileRuleWarningResponseBody `form:"warnings,omitempty" json:"warnings,omitempty" xml:"warnings,omitempty"`
 }
@@ -128,6 +151,9 @@ type ListRulesResponseBody struct {
 type ReplaceRulesResponseBody struct {
 	// The organization's rules, top first.
 	Rules []*DeviceProfileRuleResponseBody `form:"rules,omitempty" json:"rules,omitempty" xml:"rules,omitempty"`
+	// Opaque version of the rule list. Pass it as expected_version to replaceRules
+	// to refuse the write if the list changed since it was read.
+	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
 	// Problems with the list.
 	Warnings []*DeviceProfileRuleWarningResponseBody `form:"warnings,omitempty" json:"warnings,omitempty" xml:"warnings,omitempty"`
 }
@@ -1646,6 +1672,10 @@ type DeviceProfileResponseBody struct {
 	RuleCount *int    `form:"rule_count,omitempty" json:"rule_count,omitempty" xml:"rule_count,omitempty"`
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+	// Opaque version of the profile. Pass it as expected_version to updateProfile
+	// or deleteProfile to refuse the write if the profile changed since it was
+	// read.
+	Version *string `form:"version,omitempty" json:"version,omitempty" xml:"version,omitempty"`
 }
 
 // DeviceProfileConfigurationResponseBody is used to define fields on response
@@ -1777,9 +1807,10 @@ func NewCreateProfileRequestBody(p *deviceprofiles.CreateProfilePayload) *Create
 // the "updateProfile" endpoint of the "deviceProfiles" service.
 func NewUpdateProfileRequestBody(p *deviceprofiles.UpdateProfilePayload) *UpdateProfileRequestBody {
 	body := &UpdateProfileRequestBody{
-		ID:    p.ID,
-		Name:  p.Name,
-		Layer: p.Layer,
+		ID:              p.ID,
+		Name:            p.Name,
+		Layer:           p.Layer,
+		ExpectedVersion: p.ExpectedVersion,
 	}
 	if p.Harnesses != nil {
 		body.Harnesses = make([]string, len(p.Harnesses))
@@ -1807,7 +1838,9 @@ func NewUpdateProfileRequestBody(p *deviceprofiles.UpdateProfilePayload) *Update
 // NewReplaceRulesRequestBody builds the HTTP request body from the payload of
 // the "replaceRules" endpoint of the "deviceProfiles" service.
 func NewReplaceRulesRequestBody(p *deviceprofiles.ReplaceRulesPayload) *ReplaceRulesRequestBody {
-	body := &ReplaceRulesRequestBody{}
+	body := &ReplaceRulesRequestBody{
+		ExpectedVersion: p.ExpectedVersion,
+	}
 	if p.Rules != nil {
 		body.Rules = make([]*DeviceProfileRuleInputRequestBody, len(p.Rules))
 		for i, val := range p.Rules {
@@ -1999,6 +2032,7 @@ func NewGetProfileDeviceProfileOK(body *GetProfileResponseBody) *deviceprofiles.
 		RuleCount: *body.RuleCount,
 		CreatedAt: *body.CreatedAt,
 		UpdatedAt: *body.UpdatedAt,
+		Version:   *body.Version,
 	}
 	v.Harnesses = make([]string, len(body.Harnesses))
 	for i, val := range body.Harnesses {
@@ -2176,6 +2210,7 @@ func NewCreateProfileDeviceProfileOK(body *CreateProfileResponseBody) *devicepro
 		RuleCount: *body.RuleCount,
 		CreatedAt: *body.CreatedAt,
 		UpdatedAt: *body.UpdatedAt,
+		Version:   *body.Version,
 	}
 	v.Harnesses = make([]string, len(body.Harnesses))
 	for i, val := range body.Harnesses {
@@ -2353,6 +2388,7 @@ func NewUpdateProfileDeviceProfileOK(body *UpdateProfileResponseBody) *devicepro
 		RuleCount: *body.RuleCount,
 		CreatedAt: *body.CreatedAt,
 		UpdatedAt: *body.UpdatedAt,
+		Version:   *body.Version,
 	}
 	v.Harnesses = make([]string, len(body.Harnesses))
 	for i, val := range body.Harnesses {
@@ -2673,7 +2709,9 @@ func NewDeleteProfileGatewayError(body *DeleteProfileGatewayErrorResponseBody) *
 // NewListRulesDeviceProfileRulesResultOK builds a "deviceProfiles" service
 // "listRules" endpoint result from a HTTP "OK" response.
 func NewListRulesDeviceProfileRulesResultOK(body *ListRulesResponseBody) *deviceprofiles.DeviceProfileRulesResult {
-	v := &deviceprofiles.DeviceProfileRulesResult{}
+	v := &deviceprofiles.DeviceProfileRulesResult{
+		Version: *body.Version,
+	}
 	v.Rules = make([]*deviceprofiles.DeviceProfileRule, len(body.Rules))
 	for i, val := range body.Rules {
 		if val == nil {
@@ -2847,7 +2885,9 @@ func NewListRulesGatewayError(body *ListRulesGatewayErrorResponseBody) *goa.Serv
 // NewReplaceRulesDeviceProfileRulesResultOK builds a "deviceProfiles" service
 // "replaceRules" endpoint result from a HTTP "OK" response.
 func NewReplaceRulesDeviceProfileRulesResultOK(body *ReplaceRulesResponseBody) *deviceprofiles.DeviceProfileRulesResult {
-	v := &deviceprofiles.DeviceProfileRulesResult{}
+	v := &deviceprofiles.DeviceProfileRulesResult{
+		Version: *body.Version,
+	}
 	v.Rules = make([]*deviceprofiles.DeviceProfileRule, len(body.Rules))
 	for i, val := range body.Rules {
 		if val == nil {
@@ -3229,6 +3269,9 @@ func ValidateGetProfileResponseBody(body *GetProfileResponseBody) (err error) {
 	if body.UpdatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
 	}
+	if body.Version == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("version", "body"))
+	}
 	if body.ID != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
 	}
@@ -3279,6 +3322,9 @@ func ValidateCreateProfileResponseBody(body *CreateProfileResponseBody) (err err
 	}
 	if body.UpdatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.Version == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("version", "body"))
 	}
 	if body.ID != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
@@ -3331,6 +3377,9 @@ func ValidateUpdateProfileResponseBody(body *UpdateProfileResponseBody) (err err
 	if body.UpdatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
 	}
+	if body.Version == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("version", "body"))
+	}
 	if body.ID != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
 	}
@@ -3364,6 +3413,9 @@ func ValidateListRulesResponseBody(body *ListRulesResponseBody) (err error) {
 	if body.Warnings == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("warnings", "body"))
 	}
+	if body.Version == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("version", "body"))
+	}
 	for _, e := range body.Rules {
 		if e != nil {
 			if err2 := ValidateDeviceProfileRuleResponseBody(e); err2 != nil {
@@ -3389,6 +3441,9 @@ func ValidateReplaceRulesResponseBody(body *ReplaceRulesResponseBody) (err error
 	}
 	if body.Warnings == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("warnings", "body"))
+	}
+	if body.Version == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("version", "body"))
 	}
 	for _, e := range body.Rules {
 		if e != nil {
@@ -5372,6 +5427,9 @@ func ValidateDeviceProfileResponseBody(body *DeviceProfileResponseBody) (err err
 	}
 	if body.UpdatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.Version == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("version", "body"))
 	}
 	if body.ID != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))

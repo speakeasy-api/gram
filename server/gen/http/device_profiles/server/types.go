@@ -38,13 +38,21 @@ type UpdateProfileRequestBody struct {
 	Harnesses []string `form:"harnesses,omitempty" json:"harnesses,omitempty" xml:"harnesses,omitempty"`
 	// Typed configurations, at most one of each type.
 	Configurations []*DeviceProfileConfigurationRequestBody `form:"configurations,omitempty" json:"configurations,omitempty" xml:"configurations,omitempty"`
+	// The version the caller read. When set, a profile that changed since is
+	// refused with a conflict.
+	ExpectedVersion *string `form:"expected_version,omitempty" json:"expected_version,omitempty" xml:"expected_version,omitempty"`
 }
 
 // ReplaceRulesRequestBody is the type of the "deviceProfiles" service
 // "replaceRules" endpoint HTTP request body.
 type ReplaceRulesRequestBody struct {
-	// The new list, top first.
+	// The new list, top first. A rule whose audience is already in the stored list
+	// is kept as is, even if that audience no longer resolves, so stale rules can
+	// be reordered or removed.
 	Rules []*DeviceProfileRuleInputRequestBody `form:"rules,omitempty" json:"rules,omitempty" xml:"rules,omitempty"`
+	// The version the caller read. When set, a list that changed since is refused
+	// with a conflict.
+	ExpectedVersion *string `form:"expected_version,omitempty" json:"expected_version,omitempty" xml:"expected_version,omitempty"`
 }
 
 // ListProfilesResponseBody is the type of the "deviceProfiles" service
@@ -72,6 +80,10 @@ type GetProfileResponseBody struct {
 	RuleCount int    `form:"rule_count" json:"rule_count" xml:"rule_count"`
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the profile. Pass it as expected_version to updateProfile
+	// or deleteProfile to refuse the write if the profile changed since it was
+	// read.
+	Version string `form:"version" json:"version" xml:"version"`
 }
 
 // CreateProfileResponseBody is the type of the "deviceProfiles" service
@@ -92,6 +104,10 @@ type CreateProfileResponseBody struct {
 	RuleCount int    `form:"rule_count" json:"rule_count" xml:"rule_count"`
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the profile. Pass it as expected_version to updateProfile
+	// or deleteProfile to refuse the write if the profile changed since it was
+	// read.
+	Version string `form:"version" json:"version" xml:"version"`
 }
 
 // UpdateProfileResponseBody is the type of the "deviceProfiles" service
@@ -112,6 +128,10 @@ type UpdateProfileResponseBody struct {
 	RuleCount int    `form:"rule_count" json:"rule_count" xml:"rule_count"`
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the profile. Pass it as expected_version to updateProfile
+	// or deleteProfile to refuse the write if the profile changed since it was
+	// read.
+	Version string `form:"version" json:"version" xml:"version"`
 }
 
 // ListRulesResponseBody is the type of the "deviceProfiles" service
@@ -119,6 +139,9 @@ type UpdateProfileResponseBody struct {
 type ListRulesResponseBody struct {
 	// The organization's rules, top first.
 	Rules []*DeviceProfileRuleResponseBody `form:"rules" json:"rules" xml:"rules"`
+	// Opaque version of the rule list. Pass it as expected_version to replaceRules
+	// to refuse the write if the list changed since it was read.
+	Version string `form:"version" json:"version" xml:"version"`
 	// Problems with the list.
 	Warnings []*DeviceProfileRuleWarningResponseBody `form:"warnings" json:"warnings" xml:"warnings"`
 }
@@ -128,6 +151,9 @@ type ListRulesResponseBody struct {
 type ReplaceRulesResponseBody struct {
 	// The organization's rules, top first.
 	Rules []*DeviceProfileRuleResponseBody `form:"rules" json:"rules" xml:"rules"`
+	// Opaque version of the rule list. Pass it as expected_version to replaceRules
+	// to refuse the write if the list changed since it was read.
+	Version string `form:"version" json:"version" xml:"version"`
 	// Problems with the list.
 	Warnings []*DeviceProfileRuleWarningResponseBody `form:"warnings" json:"warnings" xml:"warnings"`
 }
@@ -1646,6 +1672,10 @@ type DeviceProfileResponseBody struct {
 	RuleCount int    `form:"rule_count" json:"rule_count" xml:"rule_count"`
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// Opaque version of the profile. Pass it as expected_version to updateProfile
+	// or deleteProfile to refuse the write if the profile changed since it was
+	// read.
+	Version string `form:"version" json:"version" xml:"version"`
 }
 
 // DeviceProfileConfigurationResponseBody is used to define fields on response
@@ -1772,6 +1802,7 @@ func NewGetProfileResponseBody(res *deviceprofiles.DeviceProfile) *GetProfileRes
 		RuleCount: res.RuleCount,
 		CreatedAt: res.CreatedAt,
 		UpdatedAt: res.UpdatedAt,
+		Version:   res.Version,
 	}
 	if res.Harnesses != nil {
 		body.Harnesses = make([]string, len(res.Harnesses))
@@ -1806,6 +1837,7 @@ func NewCreateProfileResponseBody(res *deviceprofiles.DeviceProfile) *CreateProf
 		RuleCount: res.RuleCount,
 		CreatedAt: res.CreatedAt,
 		UpdatedAt: res.UpdatedAt,
+		Version:   res.Version,
 	}
 	if res.Harnesses != nil {
 		body.Harnesses = make([]string, len(res.Harnesses))
@@ -1840,6 +1872,7 @@ func NewUpdateProfileResponseBody(res *deviceprofiles.DeviceProfile) *UpdateProf
 		RuleCount: res.RuleCount,
 		CreatedAt: res.CreatedAt,
 		UpdatedAt: res.UpdatedAt,
+		Version:   res.Version,
 	}
 	if res.Harnesses != nil {
 		body.Harnesses = make([]string, len(res.Harnesses))
@@ -1867,7 +1900,9 @@ func NewUpdateProfileResponseBody(res *deviceprofiles.DeviceProfile) *UpdateProf
 // NewListRulesResponseBody builds the HTTP response body from the result of
 // the "listRules" endpoint of the "deviceProfiles" service.
 func NewListRulesResponseBody(res *deviceprofiles.DeviceProfileRulesResult) *ListRulesResponseBody {
-	body := &ListRulesResponseBody{}
+	body := &ListRulesResponseBody{
+		Version: res.Version,
+	}
 	if res.Rules != nil {
 		body.Rules = make([]*DeviceProfileRuleResponseBody, len(res.Rules))
 		for i, val := range res.Rules {
@@ -1898,7 +1933,9 @@ func NewListRulesResponseBody(res *deviceprofiles.DeviceProfileRulesResult) *Lis
 // NewReplaceRulesResponseBody builds the HTTP response body from the result of
 // the "replaceRules" endpoint of the "deviceProfiles" service.
 func NewReplaceRulesResponseBody(res *deviceprofiles.DeviceProfileRulesResult) *ReplaceRulesResponseBody {
-	body := &ReplaceRulesResponseBody{}
+	body := &ReplaceRulesResponseBody{
+		Version: res.Version,
+	}
 	if res.Rules != nil {
 		body.Rules = make([]*DeviceProfileRuleResponseBody, len(res.Rules))
 		for i, val := range res.Rules {
@@ -3129,9 +3166,10 @@ func NewCreateProfilePayload(body *CreateProfileRequestBody, apikeyToken *string
 // endpoint payload.
 func NewUpdateProfilePayload(body *UpdateProfileRequestBody, apikeyToken *string, sessionToken *string) *deviceprofiles.UpdateProfilePayload {
 	v := &deviceprofiles.UpdateProfilePayload{
-		ID:    *body.ID,
-		Name:  *body.Name,
-		Layer: *body.Layer,
+		ID:              *body.ID,
+		Name:            *body.Name,
+		Layer:           *body.Layer,
+		ExpectedVersion: body.ExpectedVersion,
 	}
 	v.Harnesses = make([]string, len(body.Harnesses))
 	for i, val := range body.Harnesses {
@@ -3153,9 +3191,10 @@ func NewUpdateProfilePayload(body *UpdateProfileRequestBody, apikeyToken *string
 
 // NewDeleteProfilePayload builds a deviceProfiles service deleteProfile
 // endpoint payload.
-func NewDeleteProfilePayload(id string, apikeyToken *string, sessionToken *string) *deviceprofiles.DeleteProfilePayload {
+func NewDeleteProfilePayload(id string, expectedVersion *string, apikeyToken *string, sessionToken *string) *deviceprofiles.DeleteProfilePayload {
 	v := &deviceprofiles.DeleteProfilePayload{}
 	v.ID = id
+	v.ExpectedVersion = expectedVersion
 	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 
@@ -3175,7 +3214,9 @@ func NewListRulesPayload(apikeyToken *string, sessionToken *string) *deviceprofi
 // NewReplaceRulesPayload builds a deviceProfiles service replaceRules endpoint
 // payload.
 func NewReplaceRulesPayload(body *ReplaceRulesRequestBody, apikeyToken *string, sessionToken *string) *deviceprofiles.ReplaceRulesPayload {
-	v := &deviceprofiles.ReplaceRulesPayload{}
+	v := &deviceprofiles.ReplaceRulesPayload{
+		ExpectedVersion: body.ExpectedVersion,
+	}
 	v.Rules = make([]*deviceprofiles.DeviceProfileRuleInput, len(body.Rules))
 	for i, val := range body.Rules {
 		if val == nil {

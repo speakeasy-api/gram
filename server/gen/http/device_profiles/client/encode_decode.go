@@ -998,6 +998,9 @@ func EncodeDeleteProfileRequest(encoder func(*http.Request) goahttp.Encoder) fun
 		}
 		values := req.URL.Query()
 		values.Add("id", p.ID)
+		if p.ExpectedVersion != nil {
+			values.Add("expected_version", *p.ExpectedVersion)
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}
@@ -1909,6 +1912,7 @@ func unmarshalDeviceProfileResponseBodyToDeviceprofilesDeviceProfile(v *DevicePr
 		RuleCount: *v.RuleCount,
 		CreatedAt: *v.CreatedAt,
 		UpdatedAt: *v.UpdatedAt,
+		Version:   *v.Version,
 	}
 	res.Harnesses = make([]string, len(v.Harnesses))
 	for i, val := range v.Harnesses {

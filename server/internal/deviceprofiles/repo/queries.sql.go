@@ -270,6 +270,29 @@ func (q *Queries) GetProfile(ctx context.Context, arg GetProfileParams) (DeviceA
 	return i, err
 }
 
+const getRuleListVersion = `-- name: GetRuleListVersion :one
+SELECT
+  COUNT(*)::bigint AS row_count,
+  COALESCE(array_agg(id ORDER BY position) FILTER (WHERE deleted IS FALSE), '{}')::uuid[] AS live_rule_ids
+FROM device_agent_profile_rules
+WHERE organization_id = $1
+`
+
+type GetRuleListVersionRow struct {
+	RowCount    int64
+	LiveRuleIds []uuid.UUID
+}
+
+// What the rule list version is computed from: every rule row the
+// organization ever had, deleted ones included, and the live rules in order.
+// Saves only add rows, so a version never comes back.
+func (q *Queries) GetRuleListVersion(ctx context.Context, organizationID string) (GetRuleListVersionRow, error) {
+	row := q.db.QueryRow(ctx, getRuleListVersion, organizationID)
+	var i GetRuleListVersionRow
+	err := row.Scan(&i.RowCount, &i.LiveRuleIds)
+	return i, err
+}
+
 const listProfileConfigurations = `-- name: ListProfileConfigurations :many
 SELECT c.id, c.organization_id, c.profile_id, c.type, c.body, c.created_at, c.updated_at, c.deleted_at, c.deleted
 FROM device_agent_profile_configurations c

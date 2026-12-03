@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deviceprofiles"
+	"github.com/speakeasy-api/gram/server/internal/deviceprofiles/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
@@ -439,4 +440,88 @@ func TestCheckPersonIgnoresPlatformBlocks(t *testing.T) {
 	blocked, err := ts.service.CheckPerson(ctx, &gen.CheckPersonPayload{ApikeyToken: nil, SessionToken: nil, Email: "outsider@example.com"})
 	require.NoError(t, err)
 	require.Equal(t, open, blocked)
+}
+
+func TestWritesRefuseStaleVersions(t *testing.T) {
+	t.Parallel()
+
+	ctx, ts := newTestService(t)
+	first, err := ts.service.CreateProfile(ctx, bedrockPayload("First"))
+	require.NoError(t, err)
+	second, err := ts.service.CreateProfile(ctx, bedrockPayload("Second"))
+	require.NoError(t, err)
+
+	// Two replacements confirmed against the same list: one wins.
+	read, err := ts.service.ListRules(ctx, &gen.ListRulesPayload{ApikeyToken: nil, SessionToken: nil})
+	require.NoError(t, err)
+	saved, err := ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, ExpectedVersion: &read.Version, Rules: []*gen.DeviceProfileRuleInput{
+		{PrincipalUrn: "*", ProfileID: first.ID},
+	}})
+	require.NoError(t, err)
+	require.NotEqual(t, read.Version, saved.Version)
+	_, err = ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, ExpectedVersion: &read.Version, Rules: []*gen.DeviceProfileRuleInput{
+		{PrincipalUrn: "*", ProfileID: second.ID},
+	}})
+	requireOopsCode(t, err, oops.CodeConflict)
+	current, err := ts.service.ListRules(ctx, &gen.ListRulesPayload{ApikeyToken: nil, SessionToken: nil})
+	require.NoError(t, err)
+	require.Equal(t, saved.Version, current.Version)
+	require.Len(t, current.Rules, 1)
+	require.Equal(t, first.ID, current.Rules[0].ProfileID, "the winner's list is kept")
+
+	// Emptying the list and filling it again never brings an old version back.
+	emptied, err := ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, ExpectedVersion: &current.Version, Rules: []*gen.DeviceProfileRuleInput{}})
+	require.NoError(t, err)
+	require.NotEqual(t, read.Version, emptied.Version)
+
+	// A profile edited since it was read is refused, for update and delete.
+	update := &gen.UpdateProfilePayload{ApikeyToken: nil, SessionToken: nil, ID: second.ID, Name: "Second", Layer: "user", Harnesses: []string{"claude_code"}, Configurations: second.Configurations, ExpectedVersion: &second.Version}
+	updated, err := ts.service.UpdateProfile(ctx, update)
+	require.NoError(t, err)
+	require.NotEqual(t, second.Version, updated.Version)
+	_, err = ts.service.UpdateProfile(ctx, update)
+	requireOopsCode(t, err, oops.CodeConflict)
+	err = ts.service.DeleteProfile(ctx, &gen.DeleteProfilePayload{ApikeyToken: nil, SessionToken: nil, ID: second.ID, ExpectedVersion: &second.Version})
+	requireOopsCode(t, err, oops.CodeConflict)
+	err = ts.service.DeleteProfile(ctx, &gen.DeleteProfilePayload{ApikeyToken: nil, SessionToken: nil, ID: second.ID, ExpectedVersion: &updated.Version})
+	require.NoError(t, err)
+}
+
+// Rules whose audience no longer resolves, such as a deleted directory
+// group, stay in the list and can be reordered or removed in one save.
+func TestReplaceRulesKeepsStoredAudiences(t *testing.T) {
+	t.Parallel()
+
+	ctx, ts := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	profile, err := ts.service.CreateProfile(ctx, bedrockPayload("Bedrock"))
+	require.NoError(t, err)
+	profileID := uuid.MustParse(profile.ID)
+
+	goneA := "role:organization:0193f0a0-0000-7000-8000-00000000000a"
+	goneB := "role:organization:0193f0a0-0000-7000-8000-00000000000b"
+	for i, audience := range []string{goneA, goneB} {
+		_, err := repo.New(ts.conn).CreateRule(ctx, repo.CreateRuleParams{OrganizationID: authCtx.ActiveOrganizationID, Position: int32(i), PrincipalUrn: audience, ProfileID: profileID})
+		require.NoError(t, err)
+	}
+
+	reordered, err := ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, Rules: []*gen.DeviceProfileRuleInput{
+		{PrincipalUrn: "*", ProfileID: profile.ID},
+		{PrincipalUrn: goneB, ProfileID: profile.ID},
+		{PrincipalUrn: goneA, ProfileID: profile.ID},
+	}})
+	require.NoError(t, err, "stored audiences are kept even though they no longer resolve")
+	require.Len(t, reordered.Rules, 3)
+
+	pruned, err := ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, Rules: []*gen.DeviceProfileRuleInput{
+		{PrincipalUrn: "*", ProfileID: profile.ID},
+	}})
+	require.NoError(t, err)
+	require.Len(t, pruned.Rules, 1)
+
+	_, err = ts.service.ReplaceRules(ctx, &gen.ReplaceRulesPayload{ApikeyToken: nil, SessionToken: nil, Rules: []*gen.DeviceProfileRuleInput{
+		{PrincipalUrn: goneA, ProfileID: profile.ID},
+	}})
+	requireOopsCode(t, err, oops.CodeBadRequest)
 }

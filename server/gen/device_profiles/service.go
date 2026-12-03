@@ -104,6 +104,9 @@ type DeleteProfilePayload struct {
 	SessionToken *string
 	// Profile ID.
 	ID string
+	// The version the caller read. When set, a profile that changed since is
+	// refused with a conflict.
+	ExpectedVersion *string
 }
 
 // DeviceProfile is the result type of the deviceProfiles service getProfile
@@ -124,6 +127,10 @@ type DeviceProfile struct {
 	RuleCount int
 	CreatedAt string
 	UpdatedAt string
+	// Opaque version of the profile. Pass it as expected_version to updateProfile
+	// or deleteProfile to refuse the write if the profile changed since it was
+	// read.
+	Version string
 }
 
 // One typed configuration of a device profile. A profile holds at most one
@@ -194,6 +201,9 @@ type DeviceProfileRuleWarning struct {
 type DeviceProfileRulesResult struct {
 	// The organization's rules, top first.
 	Rules []*DeviceProfileRule
+	// Opaque version of the rule list. Pass it as expected_version to replaceRules
+	// to refuse the write if the list changed since it was read.
+	Version string
 	// Problems with the list.
 	Warnings []*DeviceProfileRuleWarning
 }
@@ -247,8 +257,13 @@ type ListRulesPayload struct {
 type ReplaceRulesPayload struct {
 	ApikeyToken  *string
 	SessionToken *string
-	// The new list, top first.
+	// The new list, top first. A rule whose audience is already in the stored list
+	// is kept as is, even if that audience no longer resolves, so stale rules can
+	// be reordered or removed.
 	Rules []*DeviceProfileRuleInput
+	// The version the caller read. When set, a list that changed since is refused
+	// with a conflict.
+	ExpectedVersion *string
 }
 
 // UpdateProfilePayload is the payload type of the deviceProfiles service
@@ -266,6 +281,9 @@ type UpdateProfilePayload struct {
 	Harnesses []string
 	// Typed configurations, at most one of each type.
 	Configurations []*DeviceProfileConfiguration
+	// The version the caller read. When set, a profile that changed since is
+	// refused with a conflict.
+	ExpectedVersion *string
 }
 
 // MakeUnauthorized builds a goa.ServiceError from an error.

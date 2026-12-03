@@ -1337,10 +1337,11 @@ func ParseEndpoint(
 		deviceProfilesUpdateProfileApikeyTokenFlag  = deviceProfilesUpdateProfileFlags.String("apikey-token", "", "")
 		deviceProfilesUpdateProfileSessionTokenFlag = deviceProfilesUpdateProfileFlags.String("session-token", "", "")
 
-		deviceProfilesDeleteProfileFlags            = flag.NewFlagSet("delete-profile", flag.ExitOnError)
-		deviceProfilesDeleteProfileIDFlag           = deviceProfilesDeleteProfileFlags.String("id", "REQUIRED", "")
-		deviceProfilesDeleteProfileApikeyTokenFlag  = deviceProfilesDeleteProfileFlags.String("apikey-token", "", "")
-		deviceProfilesDeleteProfileSessionTokenFlag = deviceProfilesDeleteProfileFlags.String("session-token", "", "")
+		deviceProfilesDeleteProfileFlags               = flag.NewFlagSet("delete-profile", flag.ExitOnError)
+		deviceProfilesDeleteProfileIDFlag              = deviceProfilesDeleteProfileFlags.String("id", "REQUIRED", "")
+		deviceProfilesDeleteProfileExpectedVersionFlag = deviceProfilesDeleteProfileFlags.String("expected-version", "", "")
+		deviceProfilesDeleteProfileApikeyTokenFlag     = deviceProfilesDeleteProfileFlags.String("apikey-token", "", "")
+		deviceProfilesDeleteProfileSessionTokenFlag    = deviceProfilesDeleteProfileFlags.String("session-token", "", "")
 
 		deviceProfilesListRulesFlags            = flag.NewFlagSet("list-rules", flag.ExitOnError)
 		deviceProfilesListRulesApikeyTokenFlag  = deviceProfilesListRulesFlags.String("apikey-token", "", "")
@@ -11591,7 +11592,7 @@ func ParseEndpoint(
 				data, err = deviceprofilesc.BuildUpdateProfilePayload(*deviceProfilesUpdateProfileBodyFlag, *deviceProfilesUpdateProfileApikeyTokenFlag, *deviceProfilesUpdateProfileSessionTokenFlag)
 			case "delete-profile":
 				endpoint = c.DeleteProfile()
-				data, err = deviceprofilesc.BuildDeleteProfilePayload(*deviceProfilesDeleteProfileIDFlag, *deviceProfilesDeleteProfileApikeyTokenFlag, *deviceProfilesDeleteProfileSessionTokenFlag)
+				data, err = deviceprofilesc.BuildDeleteProfilePayload(*deviceProfilesDeleteProfileIDFlag, *deviceProfilesDeleteProfileExpectedVersionFlag, *deviceProfilesDeleteProfileApikeyTokenFlag, *deviceProfilesDeleteProfileSessionTokenFlag)
 			case "list-rules":
 				endpoint = c.ListRules()
 				data, err = deviceprofilesc.BuildListRulesPayload(*deviceProfilesListRulesApikeyTokenFlag, *deviceProfilesListRulesSessionTokenFlag)
@@ -19323,13 +19324,14 @@ func deviceProfilesUpdateProfileUsage() {
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles update-profile --body '{\n      \"configurations\": [\n         {\n            \"body\": {\n               \"abc123\": \"abc123\"\n            },\n            \"type\": \"hard_coded_config\"\n         }\n      ],\n      \"harnesses\": [\n         \"abc123\"\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"layer\": \"managed\",\n      \"name\": \"abc123\"\n   }' --apikey-token \"abc123\" --session-token \"abc123\"")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles update-profile --body '{\n      \"configurations\": [\n         {\n            \"body\": {\n               \"abc123\": \"abc123\"\n            },\n            \"type\": \"hard_coded_config\"\n         }\n      ],\n      \"expected_version\": \"abc123\",\n      \"harnesses\": [\n         \"abc123\"\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"layer\": \"managed\",\n      \"name\": \"abc123\"\n   }' --apikey-token \"abc123\" --session-token \"abc123\"")
 }
 
 func deviceProfilesDeleteProfileUsage() {
 	// Header with flags
 	fmt.Fprintf(os.Stderr, "%s [flags] device-profiles delete-profile", os.Args[0])
 	fmt.Fprint(os.Stderr, " -id STRING")
+	fmt.Fprint(os.Stderr, " -expected-version STRING")
 	fmt.Fprint(os.Stderr, " -apikey-token STRING")
 	fmt.Fprint(os.Stderr, " -session-token STRING")
 	fmt.Fprintln(os.Stderr)
@@ -19340,12 +19342,13 @@ func deviceProfilesDeleteProfileUsage() {
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -expected-version STRING: `)
 	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles delete-profile --id \"550e8400-e29b-41d4-a716-446655440000\" --apikey-token \"abc123\" --session-token \"abc123\"")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles delete-profile --id \"550e8400-e29b-41d4-a716-446655440000\" --expected-version \"abc123\" --apikey-token \"abc123\" --session-token \"abc123\"")
 }
 
 func deviceProfilesListRulesUsage() {
@@ -19387,7 +19390,7 @@ func deviceProfilesReplaceRulesUsage() {
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles replace-rules --body '{\n      \"rules\": [\n         {\n            \"principal_urn\": \"abc123\",\n            \"profile_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n         }\n      ]\n   }' --apikey-token \"abc123\" --session-token \"abc123\"")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "device-profiles replace-rules --body '{\n      \"expected_version\": \"abc123\",\n      \"rules\": [\n         {\n            \"principal_urn\": \"abc123\",\n            \"profile_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n         }\n      ]\n   }' --apikey-token \"abc123\" --session-token \"abc123\"")
 }
 
 func deviceProfilesCheckPersonUsage() {

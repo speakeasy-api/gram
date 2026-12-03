@@ -18,7 +18,7 @@ var Configuration = Type("DeviceProfileConfiguration", func() {
 
 var Profile = Type("DeviceProfile", func() {
 	Description("A named bundle of harness settings that rules assign to audiences.")
-	Required("id", "name", "layer", "harnesses", "configurations", "rule_count", "created_at", "updated_at")
+	Required("id", "name", "layer", "harnesses", "configurations", "rule_count", "created_at", "updated_at", "version")
 	Attribute("id", String, "Profile ID.", func() {
 		Format(FormatUUID)
 	})
@@ -35,6 +35,7 @@ var Profile = Type("DeviceProfile", func() {
 	Attribute("updated_at", String, func() {
 		Format(FormatDateTime)
 	})
+	Attribute("version", String, "Opaque version of the profile. Pass it as expected_version to updateProfile or deleteProfile to refuse the write if the profile changed since it was read.")
 })
 
 var ListProfilesResult = Type("ListDeviceProfilesResult", func() {
@@ -79,8 +80,9 @@ var Warning = Type("DeviceProfileRuleWarning", func() {
 })
 
 var RulesResult = Type("DeviceProfileRulesResult", func() {
-	Required("rules", "warnings")
+	Required("rules", "warnings", "version")
 	Attribute("rules", ArrayOf(Rule), "The organization's rules, top first.")
+	Attribute("version", String, "Opaque version of the rule list. Pass it as expected_version to replaceRules to refuse the write if the list changed since it was read.")
 	Attribute("warnings", ArrayOf(Warning), "Problems with the list.")
 })
 
@@ -229,6 +231,7 @@ var _ = Service("deviceProfiles", func() {
 				Format(FormatUUID)
 			})
 			profileFields()
+			Attribute("expected_version", String, "The version the caller read. When set, a profile that changed since is refused with a conflict.")
 			Required("id", "name", "layer", "harnesses", "configurations")
 		})
 
@@ -260,12 +263,14 @@ var _ = Service("deviceProfiles", func() {
 			Attribute("id", String, "Profile ID.", func() {
 				Format(FormatUUID)
 			})
+			Attribute("expected_version", String, "The version the caller read. When set, a profile that changed since is refused with a conflict.")
 			Required("id")
 		})
 
 		HTTP(func() {
 			DELETE("/rpc/deviceProfiles.deleteProfile")
 			Param("id")
+			Param("expected_version")
 			security.ByKeyHeader()
 			security.SessionHeader()
 			Response(StatusNoContent)
@@ -309,7 +314,8 @@ var _ = Service("deviceProfiles", func() {
 		Payload(func() {
 			security.ByKeyPayload()
 			security.SessionPayload()
-			Attribute("rules", ArrayOf(RuleInput), "The new list, top first.")
+			Attribute("rules", ArrayOf(RuleInput), "The new list, top first. A rule whose audience is already in the stored list is kept as is, even if that audience no longer resolves, so stale rules can be reordered or removed.")
+			Attribute("expected_version", String, "The version the caller read. When set, a list that changed since is refused with a conflict.")
 			Required("rules")
 		})
 

@@ -290,6 +290,9 @@ func (s *Service) UpdateProfile(ctx context.Context, payload *gen.UpdateProfileP
 	case err != nil:
 		return nil, oops.E(oops.CodeUnexpected, err, "lock device profile").LogError(ctx, s.logger)
 	}
+	if err := s.requireVersion(ctx, payload.ExpectedVersion, profileVersion(before), "profile"); err != nil {
+		return nil, err
+	}
 	beforeConfigurations, err := loadConfigurations(ctx, dbtx, organizationID, []uuid.UUID{profileID})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list device profile configurations").LogError(ctx, s.logger)
@@ -370,6 +373,9 @@ func (s *Service) DeleteProfile(ctx context.Context, payload *gen.DeleteProfileP
 	case err != nil:
 		return oops.E(oops.CodeUnexpected, err, "lock device profile").LogError(ctx, s.logger)
 	}
+	if err := s.requireVersion(ctx, payload.ExpectedVersion, profileVersion(before), "profile"); err != nil {
+		return err
+	}
 	ruleCount, err := queries.CountRulesForProfile(ctx, repo.CountRulesForProfileParams{OrganizationID: organizationID, ProfileID: profileID})
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "count device profile rules").LogError(ctx, s.logger)
@@ -414,11 +420,23 @@ func (s *Service) ListRules(ctx context.Context, _ *gen.ListRulesPayload) (*gen.
 		return nil, err
 	}
 
-	rules, err := LoadRules(ctx, s.db, authCtx.ActiveOrganizationID)
+	// The rules and their version come from one snapshot, so the version
+	// describes exactly the list returned.
+	dbtx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly, DeferrableMode: pgx.NotDeferrable, BeginQuery: "", CommitQuery: ""})
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "begin device profile rules read").LogError(ctx, s.logger)
+	}
+	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
+
+	rules, err := LoadRules(ctx, dbtx, authCtx.ActiveOrganizationID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "load device profile rules").LogError(ctx, s.logger)
 	}
-	return s.rulesResult(ctx, rules)
+	version, err := repo.New(dbtx).GetRuleListVersion(ctx, authCtx.ActiveOrganizationID)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "get device profile rules version").LogError(ctx, s.logger)
+	}
+	return s.rulesResult(ctx, rules, rulesVersion(version))
 }
 
 // ReplaceRules implements gen.Service.
@@ -443,9 +461,24 @@ func (s *Service) ReplaceRules(ctx context.Context, payload *gen.ReplaceRulesPay
 	if err := queries.LockOrganizationRules(ctx, organizationID); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock device profile rules").LogError(ctx, s.logger)
 	}
+	beforeVersion, err := queries.GetRuleListVersion(ctx, organizationID)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "get device profile rules version").LogError(ctx, s.logger)
+	}
+	if err := s.requireVersion(ctx, payload.ExpectedVersion, rulesVersion(beforeVersion), "rule list"); err != nil {
+		return nil, err
+	}
 	before, err := LoadRules(ctx, dbtx, organizationID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "load device profile rules").LogError(ctx, s.logger)
+	}
+	// Audiences already in the list are kept as stored, even when they no
+	// longer resolve (a deleted directory group), so a list holding stale
+	// rules can still be reordered and pruned. Only new audiences are
+	// validated.
+	storedAudiences := make(map[string]bool, len(before))
+	for _, rule := range before {
+		storedAudiences[rule.PrincipalURN] = true
 	}
 
 	type ruleInput struct {
@@ -457,12 +490,15 @@ func (s *Service) ReplaceRules(ctx context.Context, payload *gen.ReplaceRulesPay
 		if rule == nil {
 			return nil, oops.E(oops.CodeBadRequest, nil, "rule %d: an entry is empty", i+1).LogInfo(ctx, s.logger)
 		}
-		principalURN, err := assignments.NormalizeAudience(ctx, dbtx, organizationID, strings.TrimSpace(rule.PrincipalUrn))
-		switch {
-		case errors.Is(err, assignments.ErrInvalid):
-			return nil, oops.E(oops.CodeBadRequest, err, "rule %d: %q is not an audience in this organization", i+1, rule.PrincipalUrn).LogInfo(ctx, s.logger)
-		case err != nil:
-			return nil, oops.E(oops.CodeUnexpected, err, "validate device profile rule audience").LogError(ctx, s.logger)
+		principalURN := strings.TrimSpace(rule.PrincipalUrn)
+		if !storedAudiences[principalURN] {
+			principalURN, err = assignments.NormalizeAudience(ctx, dbtx, organizationID, principalURN)
+			switch {
+			case errors.Is(err, assignments.ErrInvalid):
+				return nil, oops.E(oops.CodeBadRequest, err, "rule %d: %q is not an audience in this organization", i+1, rule.PrincipalUrn).LogInfo(ctx, s.logger)
+			case err != nil:
+				return nil, oops.E(oops.CodeUnexpected, err, "validate device profile rule audience").LogError(ctx, s.logger)
+			}
 		}
 
 		profileID, err := uuid.Parse(rule.ProfileID)
@@ -498,7 +534,11 @@ func (s *Service) ReplaceRules(ctx context.Context, payload *gen.ReplaceRulesPay
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "load device profile rules").LogError(ctx, s.logger)
 	}
-	result, err := s.rulesResult(ctx, after)
+	afterVersion, err := queries.GetRuleListVersion(ctx, organizationID)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "get device profile rules version").LogError(ctx, s.logger)
+	}
+	result, err := s.rulesResult(ctx, after, rulesVersion(afterVersion))
 	if err != nil {
 		return nil, err
 	}
@@ -520,7 +560,17 @@ func (s *Service) ReplaceRules(ctx context.Context, payload *gen.ReplaceRulesPay
 	return result, nil
 }
 
-func (s *Service) rulesResult(ctx context.Context, rules []Rule) (*gen.DeviceProfileRulesResult, error) {
+// requireVersion refuses a write whose expected version, when given, is not
+// the current one. Callers hold the lock that serializes writes to what the
+// version describes.
+func (s *Service) requireVersion(ctx context.Context, expected *string, current string, what string) error {
+	if expected == nil || *expected == current {
+		return nil
+	}
+	return oops.E(oops.CodeConflict, nil, "the %s changed since it was read; read it again and retry", what).LogInfo(ctx, s.logger)
+}
+
+func (s *Service) rulesResult(ctx context.Context, rules []Rule, version string) (*gen.DeviceProfileRulesResult, error) {
 	warnings, err := CheckRules(rules)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "check device profile rules").LogError(ctx, s.logger)
@@ -529,6 +579,7 @@ func (s *Service) rulesResult(ctx context.Context, rules []Rule) (*gen.DevicePro
 	result := &gen.DeviceProfileRulesResult{
 		Rules:    make([]*gen.DeviceProfileRule, 0, len(rules)),
 		Warnings: make([]*gen.DeviceProfileRuleWarning, 0, len(warnings)),
+		Version:  version,
 	}
 	for _, rule := range rules {
 		result.Rules = append(result.Rules, &gen.DeviceProfileRule{

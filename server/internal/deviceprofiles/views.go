@@ -1,8 +1,11 @@
 package deviceprofiles
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"fmt"
 	"maps"
 	"slices"
@@ -145,8 +148,32 @@ func profileView(row repo.DeviceAgentProfile, configurations []repo.DeviceAgentP
 		RuleCount:      int(ruleCount),
 		CreatedAt:      row.CreatedAt.Time.Format(time.RFC3339),
 		UpdatedAt:      row.UpdatedAt.Time.Format(time.RFC3339),
+		Version:        profileVersion(row),
 	}, nil
 }
+
+// profileVersion is a profile's version: its last change time to the
+// microsecond. Saves set it from clock_timestamp() while holding the row
+// lock, so it moves forward on every save.
+func profileVersion(row repo.DeviceAgentProfile) string {
+	return strconv.FormatInt(row.UpdatedAt.Time.UnixMicro(), 10)
+}
+
+// rulesVersion is the rule list's version, hashed from every rule row the
+// organization ever had and the live rules in order. Every save adds rows,
+// so an earlier version never matches again.
+func rulesVersion(row repo.GetRuleListVersionRow) string {
+	hash := sha256.New()
+	_, _ = fmt.Fprintf(hash, "rows=%d\n", row.RowCount)
+	for _, id := range row.LiveRuleIds {
+		_, _ = fmt.Fprintf(hash, "%s\n", id)
+	}
+	return hex.EncodeToString(hash.Sum(nil))[:rulesVersionLength]
+}
+
+// rulesVersionLength is how many hex digits of the hash a rule list version
+// keeps: 128 bits, ample to tell versions of one list apart.
+const rulesVersionLength = 32
 
 func sourceView(source Source, pointer *string) *gen.DeviceProfileValueSource {
 	return &gen.DeviceProfileValueSource{

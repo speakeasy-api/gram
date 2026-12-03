@@ -904,16 +904,22 @@ func DecodeDeleteProfileRequest(mux goahttp.Muxer, decoder func(*http.Request) g
 	return func(r *http.Request) (*deviceprofiles.DeleteProfilePayload, error) {
 		var payload *deviceprofiles.DeleteProfilePayload
 		var (
-			id           string
-			apikeyToken  *string
-			sessionToken *string
-			err          error
+			id              string
+			expectedVersion *string
+			apikeyToken     *string
+			sessionToken    *string
+			err             error
 		)
-		id = r.URL.Query().Get("id")
+		qp := r.URL.Query()
+		id = qp.Get("id")
 		if id == "" {
 			err = goa.MergeErrors(err, goa.MissingFieldError("id", "query string"))
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
+		expectedVersionRaw := qp.Get("expected_version")
+		if expectedVersionRaw != "" {
+			expectedVersion = &expectedVersionRaw
+		}
 		apikeyTokenRaw := r.Header.Get("Gram-Key")
 		if apikeyTokenRaw != "" {
 			apikeyToken = &apikeyTokenRaw
@@ -925,7 +931,7 @@ func DecodeDeleteProfileRequest(mux goahttp.Muxer, decoder func(*http.Request) g
 		if err != nil {
 			return payload, err
 		}
-		payload = NewDeleteProfilePayload(id, apikeyToken, sessionToken)
+		payload = NewDeleteProfilePayload(id, expectedVersion, apikeyToken, sessionToken)
 		if payload.ApikeyToken != nil {
 			if strings.Contains(*payload.ApikeyToken, " ") {
 				// Remove authorization scheme prefix (e.g. "Bearer")
@@ -1757,6 +1763,7 @@ func marshalDeviceprofilesDeviceProfileToDeviceProfileResponseBody(v *deviceprof
 		RuleCount: v.RuleCount,
 		CreatedAt: v.CreatedAt,
 		UpdatedAt: v.UpdatedAt,
+		Version:   v.Version,
 	}
 	if v.Harnesses != nil {
 		res.Harnesses = make([]string, len(v.Harnesses))

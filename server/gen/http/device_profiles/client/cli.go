@@ -149,7 +149,7 @@ func BuildUpdateProfilePayload(deviceProfilesUpdateProfileBody string, devicePro
 	{
 		err = json.Unmarshal([]byte(deviceProfilesUpdateProfileBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"configurations\": [\n         {\n            \"body\": {\n               \"abc123\": \"abc123\"\n            },\n            \"type\": \"hard_coded_config\"\n         }\n      ],\n      \"harnesses\": [\n         \"abc123\"\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"layer\": \"managed\",\n      \"name\": \"abc123\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"configurations\": [\n         {\n            \"body\": {\n               \"abc123\": \"abc123\"\n            },\n            \"type\": \"hard_coded_config\"\n         }\n      ],\n      \"expected_version\": \"abc123\",\n      \"harnesses\": [\n         \"abc123\"\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"layer\": \"managed\",\n      \"name\": \"abc123\"\n   }'")
 		}
 		if body.Harnesses == nil {
 			err = goa.MergeErrors(err, goa.MissingFieldError("harnesses", "body"))
@@ -185,9 +185,10 @@ func BuildUpdateProfilePayload(deviceProfilesUpdateProfileBody string, devicePro
 		}
 	}
 	v := &deviceprofiles.UpdateProfilePayload{
-		ID:    body.ID,
-		Name:  body.Name,
-		Layer: body.Layer,
+		ID:              body.ID,
+		Name:            body.Name,
+		Layer:           body.Layer,
+		ExpectedVersion: body.ExpectedVersion,
 	}
 	if body.Harnesses != nil {
 		v.Harnesses = make([]string, len(body.Harnesses))
@@ -217,7 +218,7 @@ func BuildUpdateProfilePayload(deviceProfilesUpdateProfileBody string, devicePro
 
 // BuildDeleteProfilePayload builds the payload for the deviceProfiles
 // deleteProfile endpoint from CLI flags.
-func BuildDeleteProfilePayload(deviceProfilesDeleteProfileID string, deviceProfilesDeleteProfileApikeyToken string, deviceProfilesDeleteProfileSessionToken string) (*deviceprofiles.DeleteProfilePayload, error) {
+func BuildDeleteProfilePayload(deviceProfilesDeleteProfileID string, deviceProfilesDeleteProfileExpectedVersion string, deviceProfilesDeleteProfileApikeyToken string, deviceProfilesDeleteProfileSessionToken string) (*deviceprofiles.DeleteProfilePayload, error) {
 	var err error
 	var id string
 	{
@@ -225,6 +226,12 @@ func BuildDeleteProfilePayload(deviceProfilesDeleteProfileID string, deviceProfi
 		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
 		if err != nil {
 			return nil, err
+		}
+	}
+	var expectedVersion *string
+	{
+		if deviceProfilesDeleteProfileExpectedVersion != "" {
+			expectedVersion = &deviceProfilesDeleteProfileExpectedVersion
 		}
 	}
 	var apikeyToken *string
@@ -241,6 +248,7 @@ func BuildDeleteProfilePayload(deviceProfilesDeleteProfileID string, deviceProfi
 	}
 	v := &deviceprofiles.DeleteProfilePayload{}
 	v.ID = id
+	v.ExpectedVersion = expectedVersion
 	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 
@@ -277,7 +285,7 @@ func BuildReplaceRulesPayload(deviceProfilesReplaceRulesBody string, deviceProfi
 	{
 		err = json.Unmarshal([]byte(deviceProfilesReplaceRulesBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"rules\": [\n         {\n            \"principal_urn\": \"abc123\",\n            \"profile_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n         }\n      ]\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"expected_version\": \"abc123\",\n      \"rules\": [\n         {\n            \"principal_urn\": \"abc123\",\n            \"profile_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n         }\n      ]\n   }'")
 		}
 		if body.Rules == nil {
 			err = goa.MergeErrors(err, goa.MissingFieldError("rules", "body"))
@@ -305,7 +313,9 @@ func BuildReplaceRulesPayload(deviceProfilesReplaceRulesBody string, deviceProfi
 			sessionToken = &deviceProfilesReplaceRulesSessionToken
 		}
 	}
-	v := &deviceprofiles.ReplaceRulesPayload{}
+	v := &deviceprofiles.ReplaceRulesPayload{
+		ExpectedVersion: body.ExpectedVersion,
+	}
 	if body.Rules != nil {
 		v.Rules = make([]*deviceprofiles.DeviceProfileRuleInput, len(body.Rules))
 		for i, val := range body.Rules {

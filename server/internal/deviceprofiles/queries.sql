@@ -161,3 +161,13 @@ WHERE organization_id = @organization_id
   AND id = @id
   AND deleted IS FALSE
 FOR UPDATE;
+
+-- name: GetRuleListVersion :one
+-- What the rule list version is computed from: every rule row the
+-- organization ever had, deleted ones included, and the live rules in order.
+-- Saves only add rows, so a version never comes back.
+SELECT
+  COUNT(*)::bigint AS row_count,
+  COALESCE(array_agg(id ORDER BY position) FILTER (WHERE deleted IS FALSE), '{}')::uuid[] AS live_rule_ids
+FROM device_agent_profile_rules
+WHERE organization_id = @organization_id;
