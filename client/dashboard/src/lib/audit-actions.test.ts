@@ -214,6 +214,24 @@ describe("AUDIT_ACTIONS", () => {
     );
   });
 
+  it("describes device config profile and org-wide rule replacement actions", () => {
+    expect(
+      (
+        [
+          "device_profile:create",
+          "device_profile:update",
+          "device_profile:delete",
+          "device_profile_rules:replace",
+        ] as const
+      ).map((action) => staticActionPhrase(action)),
+    ).toEqual([
+      "created device config profile",
+      "updated device config profile",
+      "deleted device config profile",
+      "replaced device config profile rules",
+    ]);
+  });
+
   it("rejects actions it doesn't know", () => {
     expect(isAuditAction("risk_policy:delete")).toBe(true);
     expect(isAuditAction("not_a_resource:not_a_verb")).toBe(false);
