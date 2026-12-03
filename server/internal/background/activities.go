@@ -440,7 +440,7 @@ func NewActivities(
 		auditLogger:                      auditLogger,
 		logger:                           logger,
 		temporalEnv:                      temporalEnv,
-		collectOpenRouterCreditsMetrics:  activities.NewCollectOpenRouterCreditsMetrics(logger, db, openrouterProvisioner, aiProviderKeys),
+		collectOpenRouterCreditsMetrics:  activities.NewCollectOpenRouterCreditsMetrics(logger, db, openrouterProvisioner),
 		collectOpenRouterDailySpend:      activities.NewCollectOpenRouterDailySpend(logger, db, openrouterSpendClient),
 		compareOpenRouterUsageLedger:     activities.NewCompareOpenRouterUsageLedger(logger, db, openrouterSpendClient),
 		settleStripeInvoiceAllocations:   activities.NewSettleStripeInvoiceAllocations(logger, db, stripeClient),

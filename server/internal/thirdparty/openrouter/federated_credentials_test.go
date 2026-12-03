@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -156,44 +155,6 @@ func TestGetDailySpend_ManagementReadIdentityReplacesProvisioningKey(t *testing.
 	)
 	require.NoError(t, err)
 	require.Equal(t, []DailySpendDay{{Day: time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC), SpendUSD: "2.5"}}, result.Days)
-}
-
-func TestGetCreditsUsed_ManagementReadIdentityReadsUsageByHash(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	orgID := "org-" + uuid.NewString()[:8]
-	provisioner, _, _ := newDisableTestProvisioner(t, orgID)
-
-	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-
-	var mu sync.Mutex
-	var paths, bearers []string
-	usage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		paths = append(paths, r.URL.Path)
-		bearers = append(bearers, r.Header.Get("Authorization"))
-		mu.Unlock()
-
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"limit":100,"usage_monthly":3.21}}`))
-	}))
-	t.Cleanup(usage.Close)
-	provisioner.inferenceURL = usage.URL
-	provisioner.managementURL = usage.URL
-
-	WithFederation(newTestFederation(t, federation.PolicyIDs{ManagementRead: "policy-management"}))(provisioner)
-
-	used, limit, err := provisioner.GetCreditsUsed(ctx, orgID, KeyTypeChat)
-	require.NoError(t, err)
-	require.InDelta(t, 3.21, used, 0.001)
-	require.Equal(t, 5, limit, "the limit is the organization's local policy, not the upstream response")
-
-	mu.Lock()
-	defer mu.Unlock()
-	require.Equal(t, []string{"/v1/keys/hash-1"}, paths)
-	require.Equal(t, []string{"Bearer access-policy-management"}, bearers)
 }
 
 func TestGetDailySpend_CredentialFailureSkipsTheFallback(t *testing.T) {

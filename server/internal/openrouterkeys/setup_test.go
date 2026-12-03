@@ -123,7 +123,9 @@ func (s *stubAdminCoordinator) Begins() []openrouterkeys.AdminReconciliationScop
 // upstream state mirror the real implementation's local writes so handlers
 // can re-read the row after acting, without any upstream HTTP.
 type stubProvisioner struct {
-	mu sync.Mutex
+	// metered is the ledger usage GetCreditsUsed reports.
+	metered float64
+	mu      sync.Mutex
 
 	logger *slog.Logger
 	conn   *pgxpool.Pool
@@ -296,7 +298,9 @@ func (s *stubProvisioner) DisableAPIKey(ctx context.Context, orgID string, keyTy
 }
 
 func (s *stubProvisioner) GetCreditsUsed(ctx context.Context, orgID string, keyType openrouter.KeyType) (float64, int, error) {
-	return 0, 0, nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.metered, 0, nil
 }
 
 func (s *stubProvisioner) GetKeyUsage(ctx context.Context, apiKey string) (float64, *int64, error) {

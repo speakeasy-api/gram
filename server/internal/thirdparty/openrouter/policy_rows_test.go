@@ -136,3 +136,22 @@ func TestPolicyRow_WithoutFederationIsRefused(t *testing.T) {
 	require.Zero(t, upstream.requestCount(), "no key is minted for a policy-only row")
 	require.False(t, readPolicyRow(t, queries, orgID).KeyHash.Valid)
 }
+
+func TestGetCreditsUsed_ReadsTheLedgerForOrganizationKeys(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	orgID := "org-" + uuid.NewString()[:8]
+	provisioner, upstream, _ := newDisableTestProvisioner(t, orgID)
+	_, err := provisioner.ProvisionAPIKey(ctx, orgID, KeyTypeChat)
+	require.NoError(t, err)
+	requestsAfterMint := upstream.requestCount()
+
+	require.NoError(t, provisioner.RecordUsage(ctx, usageRecord(orgID, "gen-1", KeyTypeChat, 2.5, time.Now())))
+
+	used, limit, err := provisioner.GetCreditsUsed(ctx, orgID, KeyTypeChat)
+	require.NoError(t, err)
+	require.InDelta(t, 2.5, used, 1e-9)
+	require.Equal(t, 5, limit)
+	require.Equal(t, requestsAfterMint, upstream.requestCount(), "usage is not read from OpenRouter")
+}

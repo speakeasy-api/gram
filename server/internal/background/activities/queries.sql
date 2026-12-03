@@ -110,14 +110,13 @@ SELECT
     k.monthly_credits,
     (extract(epoch FROM k.updated_at) * 1000000)::bigint AS limit_generation,
     k.key_encrypted AS api_key_encrypted,
-    k.key_org_encrypted AS api_key_org_encrypted
+    k.key_org_encrypted AS api_key_org_encrypted,
+    k.key_hash
 FROM organization_metadata om
 JOIN openrouter_api_keys k ON k.organization_id = om.id
 WHERE om.disabled_at IS NULL
   AND CASE WHEN k.disable_causes IS NULL THEN k.disabled ELSE cardinality(k.disable_causes) > 0 END = FALSE
   AND k.deleted = FALSE
-  -- A policy-only row has no key of its own to poll.
-  AND k.key_hash IS NOT NULL
   AND om.gram_account_type = ANY(@account_types::text[])
 ORDER BY om.slug;
 
@@ -125,8 +124,8 @@ ORDER BY om.slug;
 -- Every live platform-managed key is a billing input, including disabled keys:
 -- disabling a key stops future usage but does not erase spend already reported
 -- by OpenRouter. The key hash identifies the management-API analytics filter;
--- plaintext key material never crosses this activity boundary. Policy-only
--- rows have no upstream key, so OpenRouter has no spend to report for them.
+-- plaintext key material never crosses this activity boundary. A policy-only
+-- row has no key hash: its spend comes from the usage ledger.
 SELECT
     organization_id,
     key_type,
@@ -134,7 +133,6 @@ SELECT
     created_at
 FROM openrouter_api_keys
 WHERE deleted = FALSE
-  AND key_hash IS NOT NULL
 ORDER BY organization_id, key_type;
 
 -- name: UpsertOpenRouterDailySpend :exec
@@ -1286,3 +1284,30 @@ FROM openrouter_usage_ledger AS l
 WHERE l.day = @day::date AND l.credential = 'federated'
 GROUP BY l.key_type
 ORDER BY key_type;
+
+-- name: ListOpenRouterUsageDays :many
+-- Metered daily usage for one organization and key type over the half-open
+-- UTC day range [start_day, end_day), rounded to the six fractional digits
+-- openrouter_spend_daily stores. Days without usage have no row.
+SELECT d.day, ROUND(d.cost_usd, 6)::numeric AS spend_usd
+FROM openrouter_usage_daily AS d
+WHERE d.organization_id = @organization_id
+  AND d.key_type = @key_type
+  AND d.day >= @start_day::date
+  AND d.day < @end_day::date
+ORDER BY d.day;
+
+-- name: ListOpenRouterFederatedUsageDays :many
+-- Metered daily usage sent with federated access tokens, for one
+-- organization and key type over the half-open UTC day range
+-- [start_day, end_day). OpenRouter's record of an organization's own key never
+-- includes this traffic. Days without usage have no row.
+SELECT l.day, SUM(l.cost_usd)::text AS spend_usd
+FROM openrouter_usage_ledger AS l
+WHERE l.organization_id = @organization_id
+  AND l.key_type = @key_type
+  AND l.credential = 'federated'
+  AND l.day >= @start_day::date
+  AND l.day < @end_day::date
+GROUP BY l.day
+ORDER BY l.day;

@@ -229,6 +229,7 @@ func TestGetKeyUsage_DecryptsStoredCiphertext(t *testing.T) {
 	orgID := seedKey(t, ctx, ti, "usage", "chat", "sk-or-usage")
 
 	ti.provisioner.usage = 3.21
+	ti.provisioner.metered = 4.567891
 	limit := int64(5)
 	ti.provisioner.usageLimit = &limit
 
@@ -238,12 +239,12 @@ func TestGetKeyUsage_DecryptsStoredCiphertext(t *testing.T) {
 		KeyType:        "chat",
 	})
 	require.NoError(t, err)
-	require.InDelta(t, 3.21, res.CreditsUsed, 0.001)
+	require.InDelta(t, 4.57, res.CreditsUsed, 1e-9, "usage is the ledger's, rounded to cents")
 	require.Equal(t, int64(5), res.MonthlyCredits)
 	require.NotNil(t, res.UpstreamLimit)
 	require.Equal(t, int64(5), *res.UpstreamLimit)
 
-	// The upstream call must use the decrypted key material.
+	// The upstream limit is still read with the decrypted key material.
 	require.Equal(t, []string{"sk-or-usage"}, ti.provisioner.UsageCalls())
 }
 

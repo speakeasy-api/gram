@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/big"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.temporal.io/sdk/activity"
@@ -81,6 +83,11 @@ func (c *CollectOpenRouterDailySpend) DoWithResult(ctx context.Context, args Col
 		return CollectOpenRouterDailySpendResult{}, fmt.Errorf("list openrouter daily spend targets: %w", err)
 	}
 
+	ledgerCutover, err := c.ledgerCutover(ctx, queries, endDay)
+	if err != nil {
+		return CollectOpenRouterDailySpendResult{}, err
+	}
+
 	var failures []error
 	billableTargets := make(map[string]int)
 	readyBillableTargets := make(map[string]int)
@@ -130,7 +137,7 @@ func (c *CollectOpenRouterDailySpend) DoWithResult(ctx context.Context, args Col
 
 		// Network access intentionally finishes before the transaction begins.
 		// A slow management API must not hold a database connection or locks.
-		result, err := c.spendClient.GetDailySpend(ctx, target.KeyHash.String, targetStart, endDay)
+		spendByDay, err := c.targetSpend(ctx, queries, target.OrganizationID, canonicalKeyType, target.KeyHash, targetStart, endDay, ledgerCutover)
 		if err != nil {
 			wrapped := fmt.Errorf("collect spend for organization %s key type %s: %w", target.OrganizationID, canonicalKeyType, err)
 			failures = append(failures, wrapped)
@@ -139,13 +146,6 @@ func (c *CollectOpenRouterDailySpend) DoWithResult(ctx context.Context, args Col
 				attr.SlogOpenRouterKeyType(canonicalKeyType),
 				attr.SlogError(err),
 			)
-			c.recordHeartbeat(ctx, i+1, len(targets))
-			continue
-		}
-
-		spendByDay, err := validateDailySpendResult(result, targetStart, endDay)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("validate spend for organization %s key type %s: %w", target.OrganizationID, canonicalKeyType, err))
 			c.recordHeartbeat(ctx, i+1, len(targets))
 			continue
 		}
@@ -195,6 +195,138 @@ func (c *CollectOpenRouterDailySpend) DoWithResult(ctx context.Context, args Col
 			attr.SlogError(errors.Join(failures...)))
 	}
 	return result, nil
+}
+
+// ledgerCutover returns the first UTC day the usage ledger is complete for:
+// the day after it first recorded anything, since that first day is partial.
+// Spend for an organization's own key comes from the ledger only from then
+// on, so earlier spend OpenRouter reported is never replaced with the
+// ledger's absence of it. With no ledger, it is endDay.
+func (c *CollectOpenRouterDailySpend) ledgerCutover(ctx context.Context, queries *repo.Queries, endDay time.Time) (time.Time, error) {
+	firstDay, err := queries.GetOpenRouterUsageLedgerFirstDay(ctx)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return endDay, nil
+	case err != nil:
+		return time.Time{}, fmt.Errorf("read first usage ledger day: %w", err)
+	}
+	return startOfUTCDay(firstDay.Time).AddDate(0, 0, 1), nil
+}
+
+// targetSpend returns a key's daily spend over [startDay, endDay), keyed by
+// UTC date. It comes from the usage ledger, which meters every generation
+// whichever credential sent it. Only for an organization key's days before
+// ledgerCutover, which the ledger does not cover, does it come from
+// OpenRouter's record of that key.
+func (c *CollectOpenRouterDailySpend) targetSpend(
+	ctx context.Context,
+	queries *repo.Queries,
+	organizationID string,
+	keyType string,
+	keyHash pgtype.Text,
+	startDay time.Time,
+	endDay time.Time,
+	ledgerCutover time.Time,
+) (map[string]pgtype.Numeric, error) {
+	ledgerStart := startDay
+	if keyHash.Valid && ledgerCutover.After(ledgerStart) {
+		ledgerStart = ledgerCutover
+	}
+	if ledgerStart.After(endDay) {
+		ledgerStart = endDay
+	}
+
+	spendByDay := make(map[string]pgtype.Numeric)
+	if startDay.Before(ledgerStart) {
+		result, err := c.spendClient.GetDailySpend(ctx, keyHash.String, startDay, ledgerStart)
+		if err != nil {
+			return nil, fmt.Errorf("read openrouter spend: %w", err)
+		}
+		upstream, err := validateDailySpendResult(result, startDay, ledgerStart)
+		if err != nil {
+			return nil, fmt.Errorf("validate spend: %w", err)
+		}
+		maps.Copy(spendByDay, upstream)
+
+		// OpenRouter's record of the organization's own key never includes
+		// what it sent with federated access tokens, which the ledger did
+		// meter on these days (the ledger's partial first day in particular).
+		if err := c.addFederatedSpend(ctx, queries, organizationID, keyType, startDay, ledgerStart, spendByDay); err != nil {
+			return nil, err
+		}
+	}
+
+	if ledgerStart.Before(endDay) {
+		days, err := queries.ListOpenRouterUsageDays(ctx, repo.ListOpenRouterUsageDaysParams{
+			OrganizationID: organizationID,
+			KeyType:        keyType,
+			StartDay:       pgtype.Date{Time: ledgerStart, InfinityModifier: pgtype.Finite, Valid: true},
+			EndDay:         pgtype.Date{Time: endDay, InfinityModifier: pgtype.Finite, Valid: true},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("read metered daily usage: %w", err)
+		}
+		for _, day := range days {
+			if err := validateDailySpendNumeric(day.SpendUsd); err != nil {
+				return nil, fmt.Errorf("metered usage for %s: %w", day.Day.Time.Format(time.DateOnly), err)
+			}
+			spendByDay[startOfUTCDay(day.Day.Time).Format(time.DateOnly)] = day.SpendUsd
+		}
+	}
+
+	return spendByDay, nil
+}
+
+// addFederatedSpend adds the ledger's federated usage over [startDay, endDay)
+// to spendByDay, rounded to the six fractional digits it is stored with.
+func (c *CollectOpenRouterDailySpend) addFederatedSpend(
+	ctx context.Context,
+	queries *repo.Queries,
+	organizationID string,
+	keyType string,
+	startDay time.Time,
+	endDay time.Time,
+	spendByDay map[string]pgtype.Numeric,
+) error {
+	days, err := queries.ListOpenRouterFederatedUsageDays(ctx, repo.ListOpenRouterFederatedUsageDaysParams{
+		OrganizationID: organizationID,
+		KeyType:        keyType,
+		StartDay:       pgtype.Date{Time: startDay, InfinityModifier: pgtype.Finite, Valid: true},
+		EndDay:         pgtype.Date{Time: endDay, InfinityModifier: pgtype.Finite, Valid: true},
+	})
+	if err != nil {
+		return fmt.Errorf("read federated daily usage: %w", err)
+	}
+
+	for _, day := range days {
+		dayKey := startOfUTCDay(day.Day.Time).Format(time.DateOnly)
+		total, ok := new(big.Rat).SetString(day.SpendUsd)
+		if !ok {
+			return fmt.Errorf("parse federated usage for %s", dayKey)
+		}
+		if existing, ok := spendByDay[dayKey]; ok {
+			value, err := existing.Value()
+			if err != nil {
+				return fmt.Errorf("read spend for %s: %w", dayKey, err)
+			}
+			text, _ := value.(string)
+			upstream, ok := new(big.Rat).SetString(text)
+			if !ok {
+				return fmt.Errorf("parse spend for %s", dayKey)
+			}
+			total.Add(total, upstream)
+		}
+
+		var combined pgtype.Numeric
+		if err := combined.Scan(total.FloatString(6)); err != nil {
+			return fmt.Errorf("represent spend for %s: %w", dayKey, err)
+		}
+		if err := validateDailySpendNumeric(combined); err != nil {
+			return fmt.Errorf("spend for %s: %w", dayKey, err)
+		}
+		spendByDay[dayKey] = combined
+	}
+	return nil
 }
 
 func (c *CollectOpenRouterDailySpend) storeTargetDays(

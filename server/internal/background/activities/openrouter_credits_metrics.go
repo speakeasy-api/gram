@@ -2,7 +2,6 @@ package activities
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
@@ -10,11 +9,9 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/speakeasy-api/gram/server/internal/aiproviderkeys"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	repo "github.com/speakeasy-api/gram/server/internal/background/activities/repo"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
-	openrouterrepo "github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter/repo"
 )
 
 const (
@@ -26,24 +23,19 @@ const (
 
 type CollectOpenRouterCreditsMetrics struct {
 	logger     *slog.Logger
-	db         *pgxpool.Pool
 	repo       *repo.Queries
 	openRouter openrouter.Provisioner
-	keys       *aiproviderkeys.Keys
 }
 
 func NewCollectOpenRouterCreditsMetrics(
 	logger *slog.Logger,
 	db *pgxpool.Pool,
 	openRouterProvisioner openrouter.Provisioner,
-	keys *aiproviderkeys.Keys,
 ) *CollectOpenRouterCreditsMetrics {
 	return &CollectOpenRouterCreditsMetrics{
 		logger:     logger.With(attr.SlogComponent("collect_openrouter_credits_metrics")),
-		db:         db,
 		repo:       repo.New(db),
 		openRouter: openRouterProvisioner,
-		keys:       keys,
 	}
 }
 
@@ -80,81 +72,26 @@ func (c *CollectOpenRouterCreditsMetrics) Do(ctx context.Context, args CollectOp
 	g.SetLimit(openRouterCreditsPollConcurrency)
 	for i, row := range rows {
 		g.Go(func() error {
-			// Resolution failures are logged and skipped so one bad row does
-			// not blank the batch.
-			stored := aiproviderkeys.Stored(row.ApiKeyEncrypted, row.ApiKeyOrgEncrypted)
-			if !aiproviderkeys.Has(stored) {
-				c.logger.ErrorContext(gctx, "openrouter key row holds no encrypted key material",
-					attr.SlogOrganizationID(row.OrganizationID),
-					attr.SlogOrganizationSlug(row.OrganizationSlug),
-				)
-				return nil
-			}
-			plaintext, decErr := c.keys.Open(gctx, nil, row.OrganizationID, aiproviderkeys.OpenRouterAPIKeys, stored)
-			if decErr != nil {
-				c.logger.ErrorContext(gctx, "decrypt openrouter key for usage polling",
-					attr.SlogOrganizationID(row.OrganizationID),
-					attr.SlogOrganizationSlug(row.OrganizationSlug),
-					attr.SlogError(decErr),
-				)
-				return nil
-			}
-			apiKey := string(plaintext)
-			if apiKey == "" {
-				c.logger.ErrorContext(gctx, "openrouter key row holds no key material",
-					attr.SlogOrganizationID(row.OrganizationID),
-					attr.SlogOrganizationSlug(row.OrganizationSlug),
-				)
-				return nil
-			}
-
-			keyType := openrouter.KeyType(row.KeyType)
-			if err := withOpenRouterKeyBillingConnectionLock(gctx, c.logger, c.db, row.OrganizationID, keyType, func(conn *pgxpool.Conn, _ *repo.Queries) error {
-				dbProvisioner, ok := c.openRouter.(openRouterKeyBillingDBProvisioner)
-				if !ok {
-					return errors.New("OpenRouter key provisioner cannot use the locked database session")
-				}
-				currentKey, err := openrouterrepo.New(conn).GetOpenRouterAPIKey(gctx, openrouterrepo.GetOpenRouterAPIKeyParams{
-					OrganizationID: row.OrganizationID,
-					KeyType:        row.KeyType,
-				})
-				if err != nil {
-					return fmt.Errorf("refresh openrouter key snapshot: %w", err)
-				}
-				if openrouter.EffectiveDisabled(currentKey.Disabled, currentKey.DisableCauses) {
-					return nil
-				}
-
-				// Re-read the key after taking the lock, then keep the lock across the
-				// upstream read and mirror reconciliation. A batch snapshot taken
-				// before a cap PATCH therefore cannot overwrite the newer cap or erase
-				// the generation used to finish the operation's audit.
-				used, upstreamLimit, err := c.openRouter.GetKeyUsage(gctx, apiKey)
-				if err != nil {
-					return fmt.Errorf("fetch openrouter key usage: %w", err)
-				}
-				effectiveLimit, err := dbProvisioner.ReconcileMonthlyCreditsWithDB(gctx, conn, row.OrganizationID, keyType, currentKey.MonthlyCredits, currentKey.UpdatedAt.Time.UnixMicro(), upstreamLimit)
-				if err != nil {
-					return fmt.Errorf("reconcile openrouter monthly credits: %w", err)
-				}
-
-				results[i] = OpenRouterCreditsMetric{
-					OrganizationID:   row.OrganizationID,
-					OrganizationSlug: row.OrganizationSlug,
-					AccountType:      row.GramAccountType,
-					KeyType:          row.KeyType,
-					CreditsUsed:      used,
-					CreditLimit:      effectiveLimit,
-				}
-				return nil
-			}); err != nil {
+			// The usage ledger is the organization's complete usage, and the
+			// row's limit is the limit it is held to.
+			used, limit, err := c.openRouter.GetCreditsUsed(gctx, row.OrganizationID, openrouter.KeyType(row.KeyType))
+			if err != nil {
 				// Skip on a per-key failure so one bad row does not blank the
 				// whole batch. The next five-minute tick retries it.
-				c.logger.ErrorContext(gctx, "collect openrouter key credits",
+				c.logger.ErrorContext(gctx, "read metered openrouter usage",
 					attr.SlogOrganizationID(row.OrganizationID),
 					attr.SlogOrganizationSlug(row.OrganizationSlug),
 					attr.SlogError(err),
 				)
+				return nil
+			}
+			results[i] = OpenRouterCreditsMetric{
+				OrganizationID:   row.OrganizationID,
+				OrganizationSlug: row.OrganizationSlug,
+				AccountType:      row.GramAccountType,
+				KeyType:          row.KeyType,
+				CreditsUsed:      used,
+				CreditLimit:      int64(limit),
 			}
 			return nil
 		})
