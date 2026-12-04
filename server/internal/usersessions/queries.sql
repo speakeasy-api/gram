@@ -1670,6 +1670,20 @@ RETURNING c.*
 )
 SELECT * FROM revoked;
 
+-- name: LockLiveUserSessionClientForChildWrite :one
+-- After locking the issuer, take this lock before any child row that client
+-- revocation can update (for example the old session during refresh). SHARE
+-- conflicts with the client's soft-delete while allowing concurrent issuance.
+SELECT client.id
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+WHERE client.id = @user_session_client_id
+  AND issuer.id = @user_session_issuer_id
+  AND (issuer.project_id = @project_id::uuid OR (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text))
+  AND client.deleted IS FALSE
+  AND issuer.deleted IS FALSE
+FOR SHARE OF client;
+
 -- name: GetUserSessionClientByID :one
 SELECT cli.*
 FROM user_session_clients AS cli
@@ -2381,6 +2395,11 @@ RETURNING *;
 -- LockLiveUserSessionIssuerForChildWrite first so this wait never sits behind
 -- a lock the migration is queued on.
 --
+-- A non-null client must still be live and belong to this issuer. FOR SHARE
+-- conflicts with a soft-delete, unlike the foreign key's KEY SHARE. If
+-- issuance locks first, revocation's subsequent cascade sees the session;
+-- if revocation locks first, this read rechecks liveness after the wait.
+--
 -- The sign-in link is kept only for a sign-in of the same organization
 -- and user, read FOR SHARE so a concurrent revocation waits for this insert
 -- and then soft-deletes it. A sign-in revoked other than by a single
@@ -2393,6 +2412,14 @@ WITH issuer AS (
     WHERE issuer.id = @user_session_issuer_id
       AND issuer.deleted IS FALSE
     FOR KEY SHARE OF issuer
+),
+client AS (
+    SELECT client.id
+    FROM user_session_clients AS client
+    JOIN issuer ON issuer.id = client.user_session_issuer_id
+    WHERE client.id = sqlc.narg('user_session_client_id')::uuid
+      AND client.deleted IS FALSE
+    FOR SHARE OF client
 ),
 sign_in AS (
     SELECT
@@ -2434,7 +2461,7 @@ SELECT
     issuer.project_id,
     issuer.organization_id,
     issuer.id,
-    @user_session_client_id,
+    sqlc.narg('user_session_client_id')::uuid,
     @subject_urn,
     @authorizer_user_id,
     @delegated_grants,
@@ -2448,7 +2475,8 @@ SELECT
     (SELECT sign_in.id FROM sign_in),
     sqlc.narg('credential_id')
 FROM issuer
-WHERE NOT EXISTS (
+WHERE (sqlc.narg('user_session_client_id')::uuid IS NULL OR EXISTS (SELECT 1 FROM client))
+  AND NOT EXISTS (
     SELECT 1
     FROM sign_in
     WHERE sign_in.fenced

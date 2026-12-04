@@ -54,7 +54,7 @@ func newAuthenticationHostHarness(t *testing.T, ti *testInstance) authentication
 	return authenticationHostHarness{handler: authenticationHost.Middleware(next), passedThrough: &passed}
 }
 
-func (h authenticationHostHarness) serve(t *testing.T, method, host, path string, form url.Values) *httptest.ResponseRecorder {
+func (h authenticationHostHarness) serve(t *testing.T, method, host, path string, form url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
 
 	var body *strings.Reader
@@ -66,6 +66,9 @@ func (h authenticationHostHarness) serve(t *testing.T, method, host, path string
 	req := httptest.NewRequestWithContext(t.Context(), method, path, body)
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
 	}
 	return h.serveRequest(host, req)
 }
@@ -781,7 +784,7 @@ func seedAuthenticationHostEndpointIssuer(t *testing.T, ctx context.Context, ti 
 
 // authorizeOnAuthenticationHost starts a flow for slug on the authentication
 // host and returns the challenge its consent page serves there.
-func authorizeOnAuthenticationHost(t *testing.T, ctx context.Context, ti *testInstance, harness authenticationHostHarness, f sharedIssuerFixture, slug string) mcp.AuthnChallengeState {
+func authorizeOnAuthenticationHost(t *testing.T, ctx context.Context, ti *testInstance, harness authenticationHostHarness, f sharedIssuerFixture, slug string) (mcp.AuthnChallengeState, []*http.Cookie) {
 	t.Helper()
 
 	query := url.Values{
@@ -799,7 +802,7 @@ func authorizeOnAuthenticationHost(t *testing.T, ctx context.Context, ti *testIn
 	require.Equal(t, testAuthenticationHostURL+"/mcp/"+slug+"/connect", consentURL.Scheme+"://"+consentURL.Host+consentURL.Path)
 	stored, err := ti.authnChallengeCache.Get(ctx, "authnChallenge:"+consentURL.Query().Get("state"))
 	require.NoError(t, err)
-	return stored
+	return stored, authorized.Result().Cookies()
 }
 
 // A remote session connect from the consent page on the authentication host
@@ -813,11 +816,21 @@ func TestAuthenticationHost_RemoteConnectReturnsToAuthenticationHostConsent(t *t
 	harness := newAuthenticationHostHarness(t, ti)
 	remoteClientID := createConsentRemoteClient(t, ctx, ti.conn, *authCtx.ProjectID, authCtx.ActiveOrganizationID, "authn-host-rc-"+uuid.NewString()[:8], "")
 	placeHostedConsentRegistration(t, ctx, ti, f.slugA, remoteClientID)
-	stored := authorizeOnAuthenticationHost(t, ctx, ti, harness, f, f.slugA)
+	stored, cookies := authorizeOnAuthenticationHost(t, ctx, ti, harness, f, f.slugA)
 
-	w := harness.serve(t, http.MethodPost, "auth.example.com", "/mcp/"+f.slugA+"/connect/remote-session", url.Values{"state": {stored.ID}, "csrf_token": {stored.CSRFToken}, "action": {"connect"}, "client_id": {remoteClientID.String()}})
+	w := harness.serve(t, http.MethodPost, "auth.example.com", "/mcp/"+f.slugA+"/connect/remote-session", url.Values{"state": {stored.ID}, "csrf_token": {stored.CSRFToken}, "action": {"connect"}, "client_id": {remoteClientID.String()}}, cookies...)
 	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
-	upstream, err := url.Parse(w.Header().Get("Location"))
+	bind := httptest.NewRecorder()
+	require.NoError(t, ti.service.HandleRemoteLoginBind(bind, httptest.NewRequest(http.MethodGet, w.Header().Get("Location"), nil)))
+	confirm, err := url.Parse(bind.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "auth.example.com", confirm.Host)
+	refused := harness.serve(t, http.MethodGet, confirm.Host, confirm.RequestURI(), nil)
+	require.Equal(t, http.StatusBadRequest, refused.Code)
+	require.Empty(t, refused.Header().Get("Location"))
+	confirmed := harness.serve(t, http.MethodGet, confirm.Host, confirm.RequestURI(), nil, cookies...)
+	require.Equal(t, http.StatusFound, confirmed.Code, confirmed.Body.String())
+	upstream, err := url.Parse(confirmed.Header().Get("Location"))
 	require.NoError(t, err)
 
 	loginCache := cache.NewTypedObjectCache[remotesessions.RemoteLoginState](ti.logger, ti.cacheAdapter, cache.SuffixNone)
@@ -835,7 +848,7 @@ func TestAuthenticationHost_ToggleClosesInFlightFlows(t *testing.T) {
 	ctx, ti := newTestMCPService(t)
 	f := seedAuthenticationHostEndpointIssuer(t, ctx, ti)
 	harness := newAuthenticationHostHarness(t, ti)
-	stored := authorizeOnAuthenticationHost(t, ctx, ti, harness, f, f.slugA)
+	stored, cookies := authorizeOnAuthenticationHost(t, ctx, ti, harness, f, f.slugA)
 
 	updated, err := testrepo.New(ti.conn).SetUserSessionIssuerUseAuthenticationHostFixture(ctx, testrepo.SetUserSessionIssuerUseAuthenticationHostFixtureParams{
 		UseAuthenticationHost: false,
@@ -848,6 +861,9 @@ func TestAuthenticationHost_ToggleClosesInFlightFlows(t *testing.T) {
 	form := url.Values{"state": {stored.ID}, "csrf_token": {stored.CSRFToken}, "action": {"approve"}}
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/mcp/"+f.slugA+"/connect", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
 	routeCtx := chi.NewRouteContext()
 	routeCtx.URLParams.Add("mcpSlug", f.slugA)
 	err = ti.service.HandleConsent(httptest.NewRecorder(), req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, routeCtx)))

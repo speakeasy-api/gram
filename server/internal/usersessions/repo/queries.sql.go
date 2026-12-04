@@ -685,6 +685,14 @@ WITH issuer AS (
       AND issuer.deleted IS FALSE
     FOR KEY SHARE OF issuer
 ),
+client AS (
+    SELECT client.id
+    FROM user_session_clients AS client
+    JOIN issuer ON issuer.id = client.user_session_issuer_id
+    WHERE client.id = $1::uuid
+      AND client.deleted IS FALSE
+    FOR SHARE OF client
+),
 sign_in AS (
     SELECT
         si.id,
@@ -725,7 +733,7 @@ SELECT
     issuer.project_id,
     issuer.organization_id,
     issuer.id,
-    $1,
+    $1::uuid,
     $2,
     $3,
     $4,
@@ -739,7 +747,8 @@ SELECT
     (SELECT sign_in.id FROM sign_in),
     $12
 FROM issuer
-WHERE NOT EXISTS (
+WHERE ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM client))
+  AND NOT EXISTS (
     SELECT 1
     FROM sign_in
     WHERE sign_in.fenced
@@ -777,6 +786,11 @@ type CreateUserSessionParams struct {
 // Transactions that lock other rows before minting take
 // LockLiveUserSessionIssuerForChildWrite first so this wait never sits behind
 // a lock the migration is queued on.
+//
+// A non-null client must still be live and belong to this issuer. FOR SHARE
+// conflicts with a soft-delete, unlike the foreign key's KEY SHARE. If
+// issuance locks first, revocation's subsequent cascade sees the session;
+// if revocation locks first, this read rechecks liveness after the wait.
 //
 // The sign-in link is kept only for a sign-in of the same organization
 // and user, read FOR SHARE so a concurrent revocation waits for this insert
@@ -5291,6 +5305,40 @@ func (q *Queries) ListWorkloadSessionLabels(ctx context.Context, arg ListWorkloa
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockLiveUserSessionClientForChildWrite = `-- name: LockLiveUserSessionClientForChildWrite :one
+SELECT client.id
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+WHERE client.id = $1
+  AND issuer.id = $2
+  AND (issuer.project_id = $3::uuid OR (issuer.project_id IS NULL AND issuer.organization_id = $4::text))
+  AND client.deleted IS FALSE
+  AND issuer.deleted IS FALSE
+FOR SHARE OF client
+`
+
+type LockLiveUserSessionClientForChildWriteParams struct {
+	UserSessionClientID uuid.UUID
+	UserSessionIssuerID uuid.UUID
+	ProjectID           uuid.UUID
+	OrganizationID      string
+}
+
+// After locking the issuer, take this lock before any child row that client
+// revocation can update (for example the old session during refresh). SHARE
+// conflicts with the client's soft-delete while allowing concurrent issuance.
+func (q *Queries) LockLiveUserSessionClientForChildWrite(ctx context.Context, arg LockLiveUserSessionClientForChildWriteParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockLiveUserSessionClientForChildWrite,
+		arg.UserSessionClientID,
+		arg.UserSessionIssuerID,
+		arg.ProjectID,
+		arg.OrganizationID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockLiveUserSessionIssuerForChildWrite = `-- name: LockLiveUserSessionIssuerForChildWrite :one

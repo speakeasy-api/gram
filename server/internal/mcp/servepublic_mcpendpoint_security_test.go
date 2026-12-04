@@ -444,7 +444,12 @@ func TestAttach_OAuthFullDance_PublicRemoteBackend(t *testing.T) {
 	challengeID := consentLoc.Query().Get("state")
 	require.NotEmpty(t, challengeID)
 
-	consentGetW := serveAttached(t, ctx, mux, http.MethodGet, consentLoc.RequestURI(), "", nil, nil)
+	consentGetReq := httptest.NewRequestWithContext(ctx, http.MethodGet, consentLoc.RequestURI(), nil)
+	for _, cookie := range authW.Result().Cookies() {
+		consentGetReq.AddCookie(cookie)
+	}
+	consentGetW := httptest.NewRecorder()
+	mux.ServeHTTP(consentGetW, consentGetReq)
 	require.Equal(t, http.StatusOK, consentGetW.Code, "consent GET; body=%s", consentGetW.Body.String())
 	stored, err := ti.authnChallengeCache.Get(ctx, "authnChallenge:"+challengeID)
 	require.NoError(t, err)
@@ -453,6 +458,9 @@ func TestAttach_OAuthFullDance_PublicRemoteBackend(t *testing.T) {
 	consentForm := url.Values{"state": {challengeID}, "csrf_token": {stored.CSRFToken}, "action": {"approve"}}
 	consentReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/mcp/"+slug+"/connect", strings.NewReader(consentForm.Encode()))
 	consentReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, cookie := range authW.Result().Cookies() {
+		consentReq.AddCookie(cookie)
+	}
 	consentPostW := httptest.NewRecorder()
 	mux.ServeHTTP(consentPostW, consentReq)
 	require.Equal(t, http.StatusSeeOther, consentPostW.Code, "consent POST; body=%s", consentPostW.Body.String())

@@ -58,6 +58,9 @@ func (f sharedConsentFlow) inventory(t *testing.T, ctx context.Context, ti *test
 	req.Header.Set("Gram-Consent-State", f.state.ID)
 	req.Header.Set("Gram-Consent-Csrf", f.state.CSRFToken)
 	req.Header.Set("Gram-Consent-Inventory-Attempt", attempt)
+	if f.cookie != nil {
+		req.AddCookie(f.cookie)
+	}
 	w := httptest.NewRecorder()
 	require.NoError(t, ti.service.HandleSharedConsentMCP(w, req))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -161,14 +164,12 @@ func TestSharedConsentReuseRequiresInitiatingBrowser(t *testing.T) {
 	first := sharedIdentifiedConsent(t, ctx, ti, issuer, issuer.slugA)
 	first.submit(t, ctx, ti, "approve", first.inventory(t, ctx, ti), "off")
 	second := sharedIdentifiedConsent(t, ctx, ti, issuer, issuer.slugA)
-	second.cookie = nil
-	require.NotContains(t, second.page(t, ctx, ti), `id="consent-reuse"`)
-	redirect, err := url.Parse(second.submit(t, ctx, ti, "reuse", second.inventory(t, ctx, ti), "off"))
-	require.NoError(t, err)
-	require.Empty(t, redirect.Query().Get("code"))
-	require.Equal(t, "required", redirect.Query().Get("consent"))
-	_, err = ti.authnChallengeCache.Get(ctx, "authnChallenge:"+second.state.ID)
-	require.NoError(t, err, "fallback keeps the explicit consent challenge usable")
+	form := url.Values{"state": {second.state.ID}, "csrf_token": {second.state.CSRFToken}, "action": {"reuse"}}
+	req := sharedRequest(ctx, http.MethodPost, "/oauth/usi/"+second.state.UserSessionIssuerID.String()+"/connect", second.state.UserSessionIssuerID.String(), strings.NewReader(form.Encode()))
+	require.ErrorContains(t, ti.service.HandleSharedConsent(httptest.NewRecorder(), req), "invalid consent browser binding")
+	_, err := ti.authnChallengeCache.Get(ctx, "authnChallenge:"+second.state.ID)
+	require.NoError(t, err, "rejection leaves the owner's challenge usable")
+	require.Contains(t, second.page(t, ctx, ti), `id="consent-reuse"`)
 }
 
 func TestSharedConsentReuseWithdrawalDuringInventory(t *testing.T) {
@@ -343,7 +344,7 @@ func TestSharedConsentPerEndpointApprovalSupersedesEvidence(t *testing.T) {
 	state.AuthorizerUserID = first.state.AuthorizerUserID
 	state.AuthorizerImpersonated = new(false)
 	require.NoError(t, ti.authnChallengeCache.Store(ctx, state))
-	require.NotContains(t, consentGetPageWithContext(t, ctx, ti, slug, state.ID), `id="consent-reuse"`)
+	require.NotContains(t, consentGetPageWithContext(t, ctx, ti, slug, state.ID, authorized.Result().Cookies()...), `id="consent-reuse"`)
 
 	attempt := uuid.NewString()
 	inventoryRequest := httptest.NewRequestWithContext(endpointCtx, http.MethodPost, "/mcp/"+slug+"/connect/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
@@ -352,6 +353,9 @@ func TestSharedConsentPerEndpointApprovalSupersedesEvidence(t *testing.T) {
 	inventoryRequest.Header.Set("Gram-Consent-State", state.ID)
 	inventoryRequest.Header.Set("Gram-Consent-Csrf", state.CSRFToken)
 	inventoryRequest.Header.Set("Gram-Consent-Inventory-Attempt", attempt)
+	for _, cookie := range authorized.Result().Cookies() {
+		inventoryRequest.AddCookie(cookie)
+	}
 	inventoryResponse := httptest.NewRecorder()
 	require.NoError(t, ti.service.HandleConsentMCP(inventoryResponse, inventoryRequest))
 	require.Equal(t, http.StatusOK, inventoryResponse.Code)
@@ -359,6 +363,9 @@ func TestSharedConsentPerEndpointApprovalSupersedesEvidence(t *testing.T) {
 	form := url.Values{"state": {state.ID}, "csrf_token": {state.CSRFToken}, "action": {"approve"}, "tool_filtering": {"on"}, "tool_inventory_id": {attempt}}
 	request := httptest.NewRequestWithContext(endpointCtx, http.MethodPost, "/mcp/"+slug+"/connect", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, cookie := range authorized.Result().Cookies() {
+		request.AddCookie(cookie)
+	}
 	response := httptest.NewRecorder()
 	require.NoError(t, ti.service.HandleConsent(response, request))
 	require.Equal(t, http.StatusSeeOther, response.Code)

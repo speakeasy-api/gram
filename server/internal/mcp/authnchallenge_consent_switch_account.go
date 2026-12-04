@@ -77,7 +77,7 @@ func accountSwitchAllowed(state AuthnChallengeState) bool {
 
 // accountSwitchTooLate reports an attempt without time left for a fresh sign-in.
 func accountSwitchTooLate(state AuthnChallengeState, now time.Time) bool {
-	return state.CreatedAt.IsZero() || now.After(state.CreatedAt.Add(state.TTL()-switchAccountMinRemaining))
+	return browserBindingRemaining(state, now) < switchAccountMinRemaining
 }
 
 // accountSwitchOffered is the one predicate both the check's offer and the
@@ -106,7 +106,7 @@ func (s *Service) accountSwitchOffered(r *http.Request, endpoint *ResolvedMcpEnd
 // action was checked against.
 func sameAccountSwitch(consumed, checked AuthnChallengeState) bool {
 	return consumed.ID == checked.ID && consumed.FlowID == checked.FlowID &&
-		consumed.CSRFToken == checked.CSRFToken && consumed.ConsentBrowserHash == checked.ConsentBrowserHash &&
+		consumed.CSRFToken == checked.CSRFToken &&
 		consumed.AuthorizerUserID == checked.AuthorizerUserID &&
 		consumed.Subject != nil && *consumed.Subject == *checked.Subject &&
 		consumed.SignInID != nil && *consumed.SignInID == *checked.SignInID &&
@@ -187,7 +187,7 @@ func (s *Service) switchSignInAccount(w http.ResponseWriter, r *http.Request, en
 	case err != nil:
 		return switchRefused(oops.E(oops.CodeUnavailable, err, switchAccountRetry).LogError(ctx, logger))
 	}
-	if !sameAccountSwitch(consumed, state) {
+	if !sameAccountSwitch(consumed, state) || !consentBrowserMatches(r, consumed, time.Now()) {
 		s.restoreConsentChallenge(r, logger, consumed)
 		return switchRefused(oops.E(oops.CodeBadRequest, nil, switchAccountChanged).LogWarn(ctx, logger))
 	}

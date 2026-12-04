@@ -16,7 +16,7 @@ func TestWorkloadReconnectOwnerBinding(t *testing.T) {
 	owner := urn.NewUserSubject("test-owner")
 	other := urn.NewUserSubject("other-owner")
 	no := false
-	base := AuthnChallengeState{Subject: &owner, AuthorizerUserID: owner.ID, AuthorizerImpersonated: &no, WorkloadReconnect: &WorkloadReconnectBinding{OwnerUserID: owner.ID, ClientID: uuid.New(), ExpiresAt: now.Add(time.Minute)}}
+	base := AuthnChallengeState{FirstParty: true, Subject: &owner, AuthorizerUserID: owner.ID, AuthorizerImpersonated: &no, WorkloadReconnect: &WorkloadReconnectBinding{OwnerUserID: owner.ID, ClientID: uuid.New(), ExpiresAt: now.Add(time.Minute)}}
 	require.NoError(t, validateChallengeBrowser(httptest.NewRequest("GET", "/", nil), base, false))
 	require.NoError(t, base.WorkloadReconnect.authorize(owner.ID, false, now))
 	require.Error(t, base.WorkloadReconnect.authorize(other.ID, false, now))

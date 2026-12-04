@@ -79,6 +79,10 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 		defer func() { retErr = s.firstPartyBrowserError(retErr) }()
 	}
 
+	if managedRestartAtConsent(challengeState) {
+		return invalidManagedRestartBrowser()
+	}
+
 	if challengeState.Subject != nil || challengeState.AuthorizerUserID != "" {
 		// Resolved identities cannot be replaced, even in malformed legacy state.
 		// Consume the invalid callback key before rejecting it.
@@ -679,7 +683,13 @@ func (s *Service) restartSignIn(w http.ResponseWriter, r *http.Request, logger *
 	// The person's browser is here: its binding starts over, so the restart
 	// does not inherit the time already spent.
 	handoff := ""
-	if challengeState.FirstParty && challengeState.Federation == nil && challengeState.Browser != nil {
+	var renewedCookie *http.Cookie
+	if !challengeState.FirstParty && challengeState.Federation == nil {
+		renewedCookie, handoff, err = s.prepareManagedRestart(r, endpoint, &challengeState, restart, time.Now())
+		if err != nil {
+			return err
+		}
+	} else if challengeState.FirstParty && challengeState.Federation == nil && challengeState.Browser != nil {
 		if handoff, err = s.rebindFirstPartyBrowser(w, endpoint, &challengeState, time.Now()); err != nil {
 			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, stage)
 			return oops.E(oops.CodeUnexpected, err, "rebind sign-in browser").LogError(ctx, logger)
@@ -696,6 +706,11 @@ func (s *Service) restartSignIn(w http.ResponseWriter, r *http.Request, logger *
 		http.Redirect(w, r, handoff, http.StatusFound)
 		return nil
 	}
+	return s.redirectRestartedSignIn(ctx, w, r, logger, endpoint, challengeState, restart, renewedCookie)
+}
+
+func (s *Service) redirectRestartedSignIn(ctx context.Context, w http.ResponseWriter, r *http.Request, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, restart signInRestart, cookie *http.Cookie) error {
+	issuerID, mcpSlug, stage := challengeState.UserSessionIssuerID.String(), endpoint.Slug, restart.Stage
 	callbackURL, err := endpoint.IDPCallbackURL(s.outboundOrigin().String())
 	if err != nil {
 		s.dropRestartedChallenge(ctx, logger, challengeState.ID)
@@ -723,7 +738,11 @@ func (s *Service) restartSignIn(w http.ResponseWriter, r *http.Request, logger *
 	if r.Method == http.MethodPost {
 		status = http.StatusSeeOther
 	}
+	if cookie != nil {
+		http.SetCookie(w, cookie)
+	}
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	http.Redirect(w, r, idpURL.String(), status)
 	return nil
 }

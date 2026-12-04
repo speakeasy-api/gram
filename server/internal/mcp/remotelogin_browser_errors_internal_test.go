@@ -30,7 +30,7 @@ func TestRemoteLoginBrowserCacheFailures(t *testing.T) {
 				s.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 				parent := browserTestState()
 				remote := remotesessions.RemoteLoginState{ID: uuid.NewString(), ParentChallengeID: parent.ID, Subject: parent.Subject, UserSessionIssuerID: parent.UserSessionIssuerID, BrowserCookieID: parent.Browser.CookieID, BrowserHash: sha256Hex("remote-browser")}
-				hop := remoteLoginHop{ID: uuid.NewString(), Phase: remoteLoginHopConfirm, ParentChallengeID: parent.ID, CreatedAt: time.Now()}
+				hop := remoteLoginHop{ID: uuid.NewString(), Phase: remoteLoginHopConfirm, ParentChallengeID: parent.ID, ConfirmURL: "http://example.com" + remoteLoginBindPath, CreatedAt: time.Now()}
 				if stage != "remote" {
 					require.NoError(t, s.remoteLoginCache.Store(t.Context(), remote))
 				}

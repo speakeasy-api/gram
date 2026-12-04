@@ -127,13 +127,18 @@ func createTunneledServer(t *testing.T, ctx context.Context, ti *testInstance, p
 
 // render GETs the consent page: the rendered html, or the auto-connect
 // redirect the page issues once per challenge when its sole card is unlinked.
-func render(t *testing.T, fx consentActionFixture) (int, string, *url.URL) {
+func render(t *testing.T, fx consentActionFixture, cookies ...*http.Cookie) (int, string, *url.URL) {
 	t.Helper()
 	target := "/mcp/" + fx.endpoint.Slug + "/connect?state=" + url.QueryEscape(fx.stateID)
 	if fx.server != "" {
 		target += "&server=" + url.QueryEscape(fx.server)
 	}
 	req := httptest.NewRequest(http.MethodGet, target, nil)
+	for _, cookie := range cookies {
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+	}
 	w := httptest.NewRecorder()
 	require.NoError(t, fx.ti.service.ServeConsent(w, req, fx.endpoint))
 	if w.Code == http.StatusOK {

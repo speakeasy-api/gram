@@ -756,9 +756,8 @@ func (s *Service) handleTokenJWTBearerGrant(
 		Catalog:                nil,
 	}, logger)
 	if err != nil {
-		// The issuer was retired after the assertion was checked.
 		if errors.Is(err, pgx.ErrNoRows) {
-			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Detail("issuer_retired"))
+			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
 		} else {
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		}
@@ -921,7 +920,8 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 		return writeTokenError(ctx, w, logger, http.StatusBadRequest, "invalid_grant", description)
 	}
 
-	if grant.ClientID != clientRow.ClientID {
+	// A public client identifier can outlive the registration that received consent.
+	if grant.ClientID != clientRow.ClientID || grant.UserSessionClientID != clientRow.ID {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "code_client_mismatch")
 		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
 		return rejectGrant(mcpconnectionattempts.CodeClientAuthFailed, "code was issued to a different client", mcpconnectionattempts.Detail("code_client_mismatch"))
@@ -1143,7 +1143,11 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 			t.Refuse(ctx, mcpconnectionattempts.CodeSignInRevoked)
 			return writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "the sign-in that authorized this grant was revoked; sign in again")
 		}
-		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		if errors.Is(err, pgx.ErrNoRows) {
+			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+		} else {
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		}
 		return err
 	}
 	if err := admissionTx.Commit(ctx); err != nil {
@@ -1454,6 +1458,24 @@ func (s *Service) rotateRefreshToken(
 			return true, writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, "temporarily_unavailable", "the identity provider changed during rotation; retry")
 		}
 		return true, oops.E(oops.CodeUnexpected, err, "lock user session issuer for refresh token rotation").LogError(ctx, logger)
+	}
+	// Client revocation locks the registration before sweeping its sessions.
+	// Take the same lock order before claiming the old refresh token.
+	if _, err := txRepo.LockLiveUserSessionClientForChildWrite(ctx, usersessions_repo.LockLiveUserSessionClientForChildWriteParams{
+		UserSessionClientID: clientRow.ID, UserSessionIssuerID: endpoint.UserSessionIssuerID,
+		ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,
+	}); err != nil {
+		var pgErr *pgconn.PgError
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			tracker.Refuse(ctx, mcpconnectionattempts.CodeRefreshTokenRevoked, mcpconnectionattempts.Detail("client_revoked"), mcpconnectionattempts.FromRequest(r))
+			return true, writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, "client registration is no longer available")
+		case errors.As(err, &pgErr) && pgErr.Code == pgerrcode.SerializationFailure:
+			tracker.Continue()
+			return true, writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, "temporarily_unavailable", "client registration changed during rotation; retry")
+		default:
+			return true, oops.E(oops.CodeUnexpected, err, "lock client registration for refresh token rotation").LogError(ctx, logger)
+		}
 	}
 	// Sign-in before session row, the order revocation locks in, so a
 	// revocation either waits for this rotation and then soft-deletes the
@@ -2497,7 +2519,9 @@ func (s *Service) issueSession(
 			if revoked, rerr := signInRevokedForGrant(ctx, queries, issuance); rerr == nil && revoked {
 				return nil, oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "the sign-in that authorized this grant was revoked; sign in again", errSignInRevoked)
 			}
-			return nil, oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "authorization issuer is no longer available", err)
+			// The atomic insert also checks issuer and client liveness; no row
+			// does not identify which authorization condition was lost.
+			return nil, oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "authorization is no longer available; start authorization again", err)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "persist user session").LogError(ctx, logger)
 	}

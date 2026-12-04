@@ -167,8 +167,12 @@ func sharedAuthorizationCode(t *testing.T, ctx context.Context, ti *testInstance
 	require.True(t, stored.Endpoint.SharedAuthorizationServer)
 
 	form := url.Values{"state": {stateID}, "csrf_token": {stored.CSRFToken}, "action": {"approve"}}
+	req := sharedRequest(ctx, http.MethodPost, "/oauth/usi/"+f.issuer.ID.String()+"/connect", f.issuer.ID.String(), strings.NewReader(form.Encode()))
+	for _, cookie := range authorized.Result().Cookies() {
+		req.AddCookie(cookie)
+	}
 	w := httptest.NewRecorder()
-	require.NoError(t, ti.service.HandleSharedConsent(w, sharedRequest(ctx, http.MethodPost, "/oauth/usi/"+f.issuer.ID.String()+"/connect", f.issuer.ID.String(), strings.NewReader(form.Encode()))))
+	require.NoError(t, ti.service.HandleSharedConsent(w, req))
 	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
 	redirect, err := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, err)
@@ -853,8 +857,12 @@ func TestSharedAuthorizationServer_RemoteConnectReturnsToSharedConsent(t *testin
 	require.NoError(t, err)
 
 	form := url.Values{"state": {stored.ID}, "csrf_token": {stored.CSRFToken}, "action": {"connect"}, "client_id": {remoteClientID.String()}}
+	req := sharedRequest(ctx, http.MethodPost, "/oauth/usi/"+f.issuer.ID.String()+"/connect/remote-session", f.issuer.ID.String(), strings.NewReader(form.Encode()))
+	for _, cookie := range authorized.Result().Cookies() {
+		req.AddCookie(cookie)
+	}
 	w := httptest.NewRecorder()
-	require.NoError(t, ti.service.HandleSharedConsentAction(w, sharedRequest(ctx, http.MethodPost, "/oauth/usi/"+f.issuer.ID.String()+"/connect/remote-session", f.issuer.ID.String(), strings.NewReader(form.Encode()))))
+	require.NoError(t, ti.service.HandleSharedConsentAction(w, req))
 	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
 	upstream, err := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, err)

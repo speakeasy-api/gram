@@ -841,6 +841,9 @@ func TestPrivateOAuthAuthorizeCallbackConsentTokenFlow(t *testing.T) {
 	consentRequest := func(requestCtx context.Context) *http.Request {
 		req := httptest.NewRequest(http.MethodPost, "/mcp/"+toolset.McpSlug.String+"/connect", strings.NewReader(consentForm.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for _, cookie := range authorizeResp.Result().Cookies() {
+			req.AddCookie(cookie)
+		}
 		routeCtx := chi.NewRouteContext()
 		routeCtx.URLParams.Add("mcpSlug", toolset.McpSlug.String)
 		return req.WithContext(context.WithValue(requestCtx, chi.RouteCtxKey, routeCtx))

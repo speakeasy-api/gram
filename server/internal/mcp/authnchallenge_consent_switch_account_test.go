@@ -191,7 +191,7 @@ func armSwitch(t *testing.T, fx *switchFixture, remoteIssuer uuid.UUID, upstream
 	fx.store(t, func(state *mcp.AuthnChallengeState) {
 		state.FlowID = uuid.NewString()
 		state.CreatedAt = time.Now()
-		browser, err := mcp.BindConsentBrowser(state)
+		browser, err := mcp.BindConsentBrowser(state, ti.serverURL.String())
 		require.NoError(t, err)
 		fx.browser = browser
 		state.State = switchClientState
@@ -251,8 +251,6 @@ func (fx *switchFixture) store(t *testing.T, edit func(*mcp.AuthnChallengeState)
 	require.NoError(t, fx.ti.authnChallengeCache.Store(fx.ctx, state))
 }
 
-const switchExpired = "This page expired; start connecting again."
-
 func postSwitchAccount(t *testing.T, fx *switchFixture, edit func(url.Values)) (*httptest.ResponseRecorder, error) {
 	t.Helper()
 	form := url.Values{"state": {fx.stateID}, "csrf_token": {"csrf-token"}, "action": {"switch_account"}, "client_id": {fx.clientA.String()}}
@@ -288,6 +286,9 @@ func switchAccount(t *testing.T, fx *switchFixture) mcp.AuthnChallengeState {
 	require.Equal(t, "https://idp.example.com/authorize", w.Header().Get("Location"), "only ever to the sign-in page")
 	require.Equal(t, "login", fx.mock.buildAuthURLParams.Prompt, "the old sign-in can't be reused silently")
 	require.Equal(t, "sign-in", fx.mock.buildAuthURLParams.ScreenHint, "a restarted sign-in lands on the sign-in screen")
+	cookies := w.Result().Cookies()
+	require.Len(t, cookies, 1)
+	fx.browser = cookies[0]
 	restarted, err := fx.ti.authnChallengeCache.Get(fx.ctx, "authnChallenge:"+fx.mock.buildAuthURLParams.State)
 	require.NoError(t, err)
 	return restarted
@@ -308,6 +309,9 @@ func signInAs(t *testing.T, fx *switchFixture, stateID, userID, workosSessionID,
 	}
 	q := url.Values{"state": {stateID}, "code": {"idp-auth-code-" + uuid.NewString()}}
 	req := httptest.NewRequest(http.MethodGet, "/mcp/"+fx.endpoint.Slug+"/idp_callback?"+q.Encode(), nil)
+	if fx.browser != nil {
+		req.AddCookie(fx.browser)
+	}
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", fx.endpoint.Slug)
 	w := httptest.NewRecorder()
@@ -388,6 +392,7 @@ func TestConsentSwitchAccount_OfferedOnlyForAPersonalAccount(t *testing.T) {
 	reset := func(s *mcp.AuthnChallengeState) {
 		no := false
 		s.AccountSwitches, s.FirstParty, s.AuthorizerImpersonated, s.CreatedAt = 0, false, &no, time.Now()
+		s.Browser.BoundAt = s.CreatedAt
 	}
 	for name, tc := range map[string]struct {
 		edit    func(*mcp.AuthnChallengeState)
@@ -396,7 +401,7 @@ func TestConsentSwitchAccount_OfferedOnlyForAPersonalAccount(t *testing.T) {
 		"switches used up":  {func(s *mcp.AuthnChallengeState) { s.AccountSwitches = 3 }, "This page can't start a new sign-in. Go back and use your own account."},
 		"dashboard connect": {func(s *mcp.AuthnChallengeState) { s.FirstParty = true }, ""},
 		"support session":   {func(s *mcp.AuthnChallengeState) { yes := true; s.AuthorizerImpersonated = &yes }, "This page can't start a new sign-in. Go back and use your own account."},
-		"too old to finish": {func(s *mcp.AuthnChallengeState) { s.CreatedAt = time.Now().Add(-9 * time.Minute) }, "It's too late to switch accounts on this page. Go back and use your own account, or start connecting again."},
+		"too old to finish": {func(s *mcp.AuthnChallengeState) { s.Browser.BoundAt = time.Now().Add(-9 * time.Minute) }, "It's too late to switch accounts on this page. Go back and use your own account, or start connecting again."},
 	} {
 		fx.store(t, func(s *mcp.AuthnChallengeState) { reset(s); tc.edit(s) })
 		body := checkCard(t, fx)
@@ -457,6 +462,8 @@ func TestConsentSwitchAccount_RestartsTheSameAuthorizationRequest(t *testing.T) 
 	want.AuthorizerImpersonated = nil
 	want.SignInID = nil
 	want.AccountSwitches = 1
+	want.Browser = restarted.Browser
+	require.NotEqual(t, before.Browser.CookieID, restarted.Browser.CookieID)
 	require.NotEqual(t, before.ID, restarted.ID)
 	require.Equal(t, want, restarted, "client, redirect URI, PKCE, state, endpoint and flow survive unchanged")
 	require.False(t, restarted.FreshLoginForced, "a revoked sign-in later still gets its one restart")
@@ -530,15 +537,13 @@ func TestConsentSwitchAccount_OnlyFromTheStartingBrowser(t *testing.T) {
 	other.Value = "another-browser"
 	for name, browser := range map[string]*http.Cookie{"no cookie": nil, "another browser": &other} {
 		fx.browser = browser
-		require.NotContains(t, checkCard(t, fx), "action", name)
-		_, err := postSwitchAccount(t, fx, nil)
-		requireSwitchRefused(t, err, oops.CodeBadRequest, switchExpired)
-		requireRefusedSwitchPage(t, fx, switchExpired)
+		_, err := fx.serveAction(url.Values{"state": {fx.stateID}, "csrf_token": {"csrf-token"}, "action": {"identity_chaining_check"}, "client_id": {fx.clientA.String()}})
+		require.ErrorContains(t, err, "invalid consent browser binding", name)
+		_, err = postSwitchAccount(t, fx, nil)
+		require.ErrorContains(t, err, "invalid consent browser binding", name)
 		require.Empty(t, fx.revoker.sessions(), name+": the person's session is not ended")
 		require.Equal(t, before, fx.state(t), name+": the page's challenge is untouched")
 		require.False(t, fx.ti.service.ConsentSwitched(fx.ctx, before.ID), name+": the page is not marked as switched")
-		code, _, _ := render(t, fx.consentActionFixture)
-		require.Equal(t, http.StatusOK, code, name+": the page still loads")
 	}
 
 	fx.browser = starting
@@ -547,23 +552,17 @@ func TestConsentSwitchAccount_OnlyFromTheStartingBrowser(t *testing.T) {
 	require.Equal(t, []string{fx.session}, fx.revoker.sessions())
 }
 
-// A challenge minted before authorize bound its browser offers no switch and changes nothing.
+// A challenge minted before authorize bound its browser cannot be completed.
 func TestConsentSwitchAccount_UnboundChallengeOffersNoSwitch(t *testing.T) {
 	t.Parallel()
-
 	fx := seedSwitchConsent(t, "aim852-unbound", nil)
-	fx.store(t, func(s *mcp.AuthnChallengeState) { s.ConsentBrowserHash = "" })
 	before := fx.state(t)
-	body := checkCard(t, fx)
-	require.Equal(t, "rejected", body["status"])
-	require.NotContains(t, body, "action")
+	before.Browser = nil
+	require.NoError(t, fx.ti.authnChallengeCache.TypedCacheObject.Store(fx.ctx, before))
 	_, err := postSwitchAccount(t, fx, nil)
-	requireSwitchRefused(t, err, oops.CodeBadRequest, switchExpired)
+	require.ErrorContains(t, err, "invalid consent browser binding")
 	require.Empty(t, fx.revoker.sessions())
 	require.Equal(t, before, fx.state(t))
-	code, page, _ := render(t, fx.consentActionFixture)
-	require.Equal(t, http.StatusOK, code)
-	require.Contains(t, page, "data-connect-fallback > Use your own account </button>", "the own-account sign-in still works")
 }
 
 // If the session can't be ended, nothing changes and the person sees a plain error.
@@ -672,7 +671,7 @@ func TestConsentSwitchAccount_FreshSignInIsCheckedAgain(t *testing.T) {
 	fx.managed[*consent.SignInID] = true
 	require.Equal(t, map[string]string{"status": "connected", "message": "Connected through your identity provider"}, checkCard(t, fx))
 
-	loc := postConsentAction(t, fx.ctx, fx.ti, fx.endpoint.Slug, fx.stateID, "approve", chainedConsentChoice(t, fx.consentActionFixture))
+	loc := postConsentActionWithBrowser(t, fx.ctx, fx.ti, fx.endpoint.Slug, fx.stateID, "approve", fx.browser, chainedConsentChoice(t, fx.consentActionFixture, fx.browser))
 	require.Equal(t, "example.com", loc.Host)
 	require.Equal(t, "/cb", loc.Path, "back to the client's own redirect URI")
 	require.Equal(t, switchClientState, loc.Query().Get("state"), "with the client's state")
@@ -729,7 +728,7 @@ func TestConsentSwitchAccount_BoundedPerAttempt(t *testing.T) {
 	requireSwitchRefused(t, err, oops.CodeBadRequest, "This page can't start a new sign-in. Go back and use your own account.")
 	require.Len(t, fx.revoker.sessions(), 3)
 
-	code, page, _ := render(t, fx.consentActionFixture)
+	code, page, _ := render(t, fx.consentActionFixture, fx.browser)
 	require.Equal(t, http.StatusOK, code)
 	require.Contains(t, page, "data-connect-fallback > Use your own account </button>", "the own-account button is still there")
 }
@@ -828,7 +827,7 @@ func TestConsentSwitchAccount_PageCarriesHiddenAction(t *testing.T) {
 	t.Parallel()
 
 	fx := seedSwitchConsent(t, "aim852-page", nil)
-	code, page, _ := render(t, fx.consentActionFixture)
+	code, page, _ := render(t, fx.consentActionFixture, fx.browser)
 	require.Equal(t, http.StatusOK, code)
 	require.Contains(t, page, `value="switch_account"`)
 	require.Contains(t, page, `data-switch-account hidden`)
@@ -881,7 +880,7 @@ func TestConsentSwitchAccount_FlagOffBehavesAsBefore(t *testing.T) {
 	fx := seedSwitchConsent(t, "aim852-off", nil)
 	setAccountSwitch(fx, false)
 
-	code, page, _ := render(t, fx.consentActionFixture)
+	code, page, _ := render(t, fx.consentActionFixture, fx.browser)
 	require.Equal(t, http.StatusOK, code)
 	require.NotContains(t, page, "switch_account")
 	require.NotContains(t, page, "data-switch-account")
@@ -912,7 +911,7 @@ func TestConsentSwitchAccount_TurnedOffBeforeTheClick(t *testing.T) {
 	t.Parallel()
 
 	fx := seedSwitchConsent(t, "aim852-off-mid", nil)
-	_, page, _ := render(t, fx.consentActionFixture)
+	_, page, _ := render(t, fx.consentActionFixture, fx.browser)
 	require.Contains(t, page, "data-switch-account hidden")
 	require.Equal(t, "switch_account", checkCard(t, fx)["action"])
 	before := fx.state(t)

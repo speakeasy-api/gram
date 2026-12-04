@@ -9,7 +9,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -437,14 +436,8 @@ func (s *Service) MarkConsentSwitched(ctx context.Context, stateID string, issue
 }
 
 // BindConsentBrowser binds state to a new browser, as authorize does, and returns that browser's cookie.
-func BindConsentBrowser(state *AuthnChallengeState) (*http.Cookie, error) {
-	w := httptest.NewRecorder()
-	if err := bindConsentBrowser(w, state); err != nil {
-		return nil, err
-	}
-	res := w.Result()
-	defer func() { _ = res.Body.Close() }()
-	return res.Cookies()[0], nil
+func BindConsentBrowser(state *AuthnChallengeState, origin string) (*http.Cookie, error) {
+	return bindConsentBrowser(state, state.mintOriginOr(origin), time.Now())
 }
 
 // ConsentBrowserMatches reports whether r comes from the browser state is bound to.

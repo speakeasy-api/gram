@@ -1,15 +1,19 @@
 package mcp_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -116,6 +120,29 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// fixtureAuthnCache binds handcrafted third-party consent states and records
+// their browser cookie. Real /authorize flows bypass this cache adapter and
+// must forward their Set-Cookie explicitly.
+type fixtureAuthnCache struct {
+	cache.TypedCacheObject[mcp.AuthnChallengeState]
+	browsers *sync.Map // challenge ID to cookie
+	origin   string
+}
+
+func (c fixtureAuthnCache) Store(ctx context.Context, state mcp.AuthnChallengeState) error {
+	if !state.FirstParty && state.Federation == nil && state.Browser == nil && state.Subject != nil {
+		cookie, err := mcp.BindConsentBrowser(&state, c.origin)
+		if err != nil {
+			return fmt.Errorf("bind fixture browser: %w", err)
+		}
+		c.browsers.Store(state.ID, cookie)
+	}
+	if err := c.TypedCacheObject.Store(ctx, state); err != nil {
+		return fmt.Errorf("store fixture challenge: %w", err)
+	}
+	return nil
+}
+
 type testInstance struct {
 	principalCredentials *principalcredential.Issuer
 	// assistantTokens mints and authorizes assistant turn credentials.
@@ -129,7 +156,7 @@ type testInstance struct {
 	tracerProvider      trace.TracerProvider
 	cacheAdapter        cache.Cache
 	chatSessionsManager *chatsessions.Manager
-	authnChallengeCache cache.TypedCacheObject[mcp.AuthnChallengeState]
+	authnChallengeCache fixtureAuthnCache
 	enc                 *encryption.Client
 	authzEngine         *authz.Engine
 	audit               *audit.Logger
@@ -182,8 +209,10 @@ func (t *testSlackTransport) RoundTrip(req *http.Request) (*http.Response, error
 // server offer but don't exercise credential issuance themselves.
 type migratedService struct {
 	*mcp.Service
-	conn  *pgxpool.Pool
-	orgID string
+	conn             *pgxpool.Pool
+	orgID            string
+	authnCache       fixtureAuthnCache
+	remoteLoginCache cache.TypedCacheObject[remotesessions.RemoteLoginState]
 	// manual leaves associations and choices to the test, for tests of how
 	// serving treats a missing or particular choice.
 	manual bool
@@ -209,17 +238,61 @@ func (s *migratedService) ServeOrganizationGateway(w http.ResponseWriter, r *htt
 	return s.Service.ServeOrganizationGateway(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
 }
 
+// carryFixtureBrowser simulates the browser for handcrafted fixtures only.
+func (s *migratedService) carryFixtureBrowser(r *http.Request, stateID string) {
+	if stateID == "" {
+		return
+	}
+	if value, ok := s.authnCache.browsers.Load(stateID); ok {
+		cookie, ok := value.(*http.Cookie)
+		if !ok {
+			panic("invalid fixture browser cookie")
+		}
+		if _, err := r.Cookie(cookie.Name); errors.Is(err, http.ErrNoCookie) {
+			r.AddCookie(cookie)
+		}
+	}
+}
+
+func (s *migratedService) carryConsentBrowser(r *http.Request) {
+	stateID := r.Header.Get("Gram-Consent-State")
+	if stateID == "" {
+		stateID = r.URL.Query().Get("state")
+	}
+	if stateID == "" && r.Method == http.MethodPost && r.Body != nil {
+		if r.PostForm != nil {
+			stateID = r.PostForm.Get("state")
+		} else {
+			body, err := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			if err != nil {
+				return
+			}
+			for field := range strings.SplitSeq(string(body), "&") {
+				if value, found := strings.CutPrefix(field, "state="); found {
+					stateID, _ = url.QueryUnescape(value)
+					break
+				}
+			}
+		}
+	}
+	s.carryFixtureBrowser(r, stateID)
+}
+
 func (s *migratedService) ServeConsent(w http.ResponseWriter, r *http.Request, endpoint *mcp.ResolvedMcpEndpoint) error {
+	s.carryConsentBrowser(r)
 	s.migrate(r.Context())
 	return s.Service.ServeConsent(w, r, endpoint) //nolint:wrapcheck // a transparent wrapper returns the service's own error
 }
 
 func (s *migratedService) ServeConsentAction(w http.ResponseWriter, r *http.Request, endpoint *mcp.ResolvedMcpEndpoint) error {
+	s.carryConsentBrowser(r)
 	s.migrate(r.Context())
 	return s.Service.ServeConsentAction(w, r, endpoint) //nolint:wrapcheck // a transparent wrapper returns the service's own error
 }
 
 func (s *migratedService) ServeConsentMCP(w http.ResponseWriter, r *http.Request, endpoint *mcp.ResolvedMcpEndpoint) error {
+	s.carryConsentBrowser(r)
 	s.migrate(r.Context())
 	return s.Service.ServeConsentMCP(w, r, endpoint) //nolint:wrapcheck // a transparent wrapper returns the service's own error
 }
@@ -230,8 +303,42 @@ func (s *migratedService) HandleToken(w http.ResponseWriter, r *http.Request) er
 }
 
 func (s *migratedService) HandleConsent(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
 	s.migrate(r.Context())
 	return s.Service.HandleConsent(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleConsentAction(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
+	return s.Service.HandleConsentAction(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleConsentMCP(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
+	return s.Service.HandleConsentMCP(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleSharedConsent(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
+	return s.Service.HandleSharedConsent(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleSharedConsentAction(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
+	return s.Service.HandleSharedConsentAction(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleSharedConsentMCP(w http.ResponseWriter, r *http.Request) error {
+	s.carryConsentBrowser(r)
+	return s.Service.HandleSharedConsentMCP(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
+}
+
+func (s *migratedService) HandleRemoteLoginCallback(w http.ResponseWriter, r *http.Request) error {
+	remote, err := s.remoteLoginCache.Get(r.Context(), "remoteLogin:"+r.URL.Query().Get("state"))
+	if err == nil {
+		s.carryFixtureBrowser(r, remote.ParentChallengeID)
+	}
+	return s.Service.HandleRemoteLoginCallback(w, r) //nolint:wrapcheck // a transparent wrapper returns the service's own error
 }
 
 func (s *migratedService) ApplyIssuerGate(ctx context.Context, w http.ResponseWriter, authToken, baseURL string, endpoint *mcp.ResolvedMcpEndpoint) (context.Context, map[uuid.UUID]remotesessions.UpstreamToken, *toolfilter.SessionPolicy, error) {
@@ -766,12 +873,17 @@ func buildTestMCPService(
 	chainer.SetCachedResourceResolver(remoteChallengeMgr.CachedEMAResource)
 	svc.SetIdentityChainer(chainer)
 
-	authnCache := cache.NewTypedObjectCache[mcp.AuthnChallengeState](logger, cacheAdapter, cache.SuffixNone)
+	authnCache := fixtureAuthnCache{
+		TypedCacheObject: cache.NewTypedObjectCache[mcp.AuthnChallengeState](logger, cacheAdapter, cache.SuffixNone),
+		browsers:         &sync.Map{},
+		origin:           serverURL.String(),
+	}
+	remoteLoginCache := cache.NewTypedObjectCache[remotesessions.RemoteLoginState](logger, cacheAdapter, cache.SuffixNone)
 
 	return ctx, &testInstance{
 		principalCredentials: principalCredentials,
 		assistantTokens:      assistantTokens,
-		service:              &migratedService{Service: svc, conn: conn, orgID: fixtureAuth.ActiveOrganizationID, manual: false},
+		service:              &migratedService{Service: svc, conn: conn, orgID: fixtureAuth.ActiveOrganizationID, authnCache: authnCache, remoteLoginCache: remoteLoginCache, manual: false},
 		conn:                 conn,
 		sessionManager:       sessionManager,
 		serverURL:            serverURL,

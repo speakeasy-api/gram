@@ -2534,6 +2534,10 @@ SET created_at = @created_at, last_used_at = sqlc.narg('last_used_at'),
 FROM remote_session_clients c
 WHERE s.id = @id AND c.id = s.remote_session_client_id AND c.organization_id = @organization_id;
 
+-- name: SetLegacySessionClientFixture :exec
+-- Models a session written before client and issuer scope were checked together.
+UPDATE user_sessions SET user_session_client_id = @user_session_client_id WHERE id = @id;
+
 -- name: SetGatewaySessionListFixture :exec
 -- Test fixture for endpoint, ordering, and expiry boundaries.
 UPDATE user_sessions

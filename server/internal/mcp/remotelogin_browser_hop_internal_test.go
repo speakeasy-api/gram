@@ -73,7 +73,7 @@ func (f *hopFixture) start(t *testing.T, callbackOrigin string) (string, bool, r
 	origin, err := url.Parse(callbackOrigin)
 	require.NoError(t, err)
 	var remote remotesessions.RemoteLoginState
-	target, hop, err := f.s.startRemoteLogin(t.Context(), f.parent, origin, remotesessions.ParentChallenge{ID: f.parent.ID, Subject: f.parent.Subject, UserSessionIssuerID: f.parent.UserSessionIssuerID}, func(p remotesessions.ParentChallenge) (string, error) {
+	target, hop, err := f.s.startRemoteLogin(t.Context(), f.parent, origin, "", remotesessions.ParentChallenge{ID: f.parent.ID, Subject: f.parent.Subject, UserSessionIssuerID: f.parent.UserSessionIssuerID}, func(p remotesessions.ParentChallenge) (string, error) {
 		remote = remotesessions.RemoteLoginState{ID: uuid.NewString(), ParentChallengeID: p.ID, Subject: p.Subject, UserSessionIssuerID: p.UserSessionIssuerID, BrowserCookieID: p.BrowserCookieID, BrowserHash: p.BrowserHash}
 		require.NoError(t, f.s.remoteLoginCache.Store(t.Context(), remote))
 		return "https://idp.example/authorize?state=" + remote.ID, nil
@@ -148,11 +148,62 @@ func TestRemoteLoginHop_CopiedBindLinkNeverReachesUpstream(t *testing.T) {
 	require.ErrorContains(t, err, "invalid remote login browser")
 	require.Error(t, f.s.validateRemoteLoginBrowser(attacker.request(remoteCallback(remote, "ai.example"))))
 
-	// The owner cannot resume a hop another browser consumed.
+	// Binding still consumes its own stop, even if the confirmation is rejected.
 	_, err = f.owner.get(t, f.s, bind)
 	require.ErrorContains(t, err, "expired")
-	_, err = f.owner.get(t, f.s, confirm)
-	require.ErrorContains(t, err, "expired")
+}
+
+func TestRemoteLoginHop_RejectedConsentConfirmationRemainsUsable(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ port, browserPort string }{{":443", ""}, {":0443", ""}, {":08443", ":8443"}} {
+		t.Run(tc.port, func(t *testing.T) {
+			t.Parallel()
+			const consentOrigin = "https://consent.example"
+			const authorizationURL = "https://idp.example/authorize"
+			s := browserTestService(t)
+			parent := browserTestState()
+			cookie, err := bindConsentBrowser(&parent, consentOrigin, parent.CreatedAt)
+			require.NoError(t, err)
+			require.NoError(t, s.authnChallengeCache.Store(t.Context(), parent))
+			owner := hopBrowser{"consent.example": {cookie}}
+
+			callbackOrigin, err := url.Parse("https://callback.example")
+			require.NoError(t, err)
+			consentURL := consentOrigin + tc.port + "/mcp/example/connect?state=" + parent.ID
+			bind, hopped, err := s.startRemoteLogin(t.Context(), parent, callbackOrigin, consentURL, remotesessions.ParentChallenge{ID: parent.ID}, func(remotesessions.ParentChallenge) (string, error) {
+				return authorizationURL, nil
+			})
+			require.NoError(t, err)
+			require.True(t, hopped)
+			confirmURL, err := owner.get(t, s, bind)
+			require.NoError(t, err)
+			confirm := owner.request(confirmURL)
+			confirm.Host = "consent.example" + tc.browserPort
+			confirm.AddCookie(cookie)
+			confirmID := confirm.URL.Query().Get(remoteLoginConfirmParam)
+			require.NotEmpty(t, confirmID)
+
+			otherParent := parent
+			otherParent.ID = uuid.NewString()
+			refused := httptest.NewRecorder()
+			require.ErrorContains(t, s.continueRemoteLoginHop(refused, confirm, confirmID, &otherParent), "invalid remote login handoff")
+			require.Empty(t, refused.Header().Get("Location"))
+			wrongRoute := owner.request(consentOrigin + remoteLoginBindPath + "?state=" + confirmID)
+			require.ErrorContains(t, s.HandleRemoteLoginBind(refused, wrongRoute), "invalid remote login handoff")
+			require.Empty(t, refused.Header().Get("Location"))
+			noProof := httptest.NewRequest(http.MethodGet, confirmURL, nil)
+			require.ErrorContains(t, s.continueRemoteLoginHop(refused, noProof, confirmID, &parent), "invalid remote login browser")
+			require.Empty(t, refused.Header().Get("Location"))
+
+			wrongPort := confirm.Clone(t.Context())
+			wrongPort.Host = "consent.example:9443"
+			require.ErrorContains(t, s.continueRemoteLoginHop(refused, wrongPort, confirmID, &parent), "invalid remote login handoff")
+			confirmed := httptest.NewRecorder()
+			require.NoError(t, s.continueRemoteLoginHop(confirmed, confirm, confirmID, &parent))
+			require.Equal(t, authorizationURL, confirmed.Header().Get("Location"))
+			require.ErrorContains(t, s.continueRemoteLoginHop(httptest.NewRecorder(), confirm, confirmID, &parent), "expired")
+		})
+	}
 }
 
 func TestRemoteLoginHop_StopsAreSingleUse(t *testing.T) {
@@ -189,7 +240,7 @@ func TestRemoteLoginHop_SameHostClientIsUnchanged(t *testing.T) {
 	require.NoError(t, f.s.validateRemoteLoginBrowser(f.owner.request(remoteCallback(remote, "gram.example"))))
 }
 
-func TestRemoteLoginHop_NonFederatedParentIsUnchanged(t *testing.T) {
+func TestRemoteLoginHop_UnboundThirdPartyParentCannotFinish(t *testing.T) {
 	t.Parallel()
 	f := newHopFixture(t)
 	f.parent.Browser = nil
@@ -199,7 +250,7 @@ func TestRemoteLoginHop_NonFederatedParentIsUnchanged(t *testing.T) {
 	require.False(t, hop)
 	require.Equal(t, "https://idp.example/authorize?state="+remote.ID, target)
 	require.Empty(t, remote.BrowserHash)
-	require.NoError(t, f.s.validateRemoteLoginBrowser(hopBrowser{}.request(remoteCallback(remote, "ai.example"))))
+	require.ErrorContains(t, f.s.validateRemoteLoginBrowser(hopBrowser{}.request(remoteCallback(remote, "ai.example"))), "invalid remote login browser binding")
 }
 
 // newPinnedHopFixture pins the outbound origin to app.example while the server

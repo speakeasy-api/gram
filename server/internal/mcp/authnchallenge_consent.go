@@ -566,11 +566,19 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		}
 		return oauthAuthorityError(err).LogError(ctx, logger)
 	}
+	if confirmID := r.URL.Query().Get(remoteLoginConfirmParam); confirmID != "" && challengeState.remoteLoginConfirmOnConsent() {
+		return s.continueRemoteLoginHop(w, r, confirmID, &challengeState)
+	}
 	// One snapshot covers admission and consent lookups; attempt labelling reads the store per call.
 	clientCatalog := s.aiCatalog.SnapshotFor(ctx)
 	t := s.connections.Track(connectionScope(endpoint, mcpconnectionattempts.AppOf(clientCatalog, challengeState.ClientID, mcpconnectionattempts.ClientIDAdmitted)), mcpconnectionattempts.StepInboundConsent, mcpconnectionattempts.Subject(challengeState.Subject), mcpconnectionattempts.FromRequest(r))
 	t.Attach(challengeState.connectionAttempt(clientCatalog, endpoint))
 	defer t.Finish(ctx)
+
+	if managedRestartAtConsent(challengeState) {
+		t.Continue()
+		return s.completeManagedRestart(w, r, logger, endpoint, challengeState)
+	}
 
 	if challengeState.Federation != nil || browserHandoffAtOrigin(challengeState) {
 		t.Continue()
@@ -1250,13 +1258,16 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		// preserving the original state. The user reached the consent screen
 		// and chose "no" — a decline, not an errant config. A lost consume
 		// race (double submit) reads as expired state.
-		if _, err := s.consumeChallenge(ctx, stateID, attempt); err != nil {
+		if consumed, err := s.consumeChallenge(ctx, stateID, attempt); err != nil {
 			if errors.Is(err, redisCache.ErrCacheMiss) {
 				t.Continue()
 			} else {
 				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			}
 			return consentChallengeCacheError(ctx, logger, err)
+		} else if err := validateChallengeBrowser(r, consumed, false); err != nil {
+			t.Refuse(ctx, mcpconnectionattempts.CodeSessionChanged)
+			return s.consentBrowserError(r, endpoint, consumed, err)
 		}
 		t.Consumed()
 		s.evictConsentToolInventory(ctx, stateID)
@@ -1600,9 +1611,9 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return err.LogError(ctx, logger)
 	}
-	if reuse && !consentBrowserMatches(r, challengeState, time.Now()) {
+	if err := validateChallengeBrowser(r, challengeState, false); err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeSessionChanged)
-		return fmt.Errorf("validate consent request: %w", oops.WithBrowserReason(oops.E(oops.CodeBadRequest, nil, "invalid consent browser binding").LogWarn(ctx, logger), oauthui.ReasonSessionChanged))
+		return s.consentBrowserError(r, endpoint, challengeState, err)
 	}
 	subject := *challengeState.Subject
 

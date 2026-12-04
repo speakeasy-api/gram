@@ -7891,6 +7891,21 @@ func (q *Queries) SetHostedToolsetVisibilityFixture(ctx context.Context, arg Set
 	return result.RowsAffected(), nil
 }
 
+const setLegacySessionClientFixture = `-- name: SetLegacySessionClientFixture :exec
+UPDATE user_sessions SET user_session_client_id = $1 WHERE id = $2
+`
+
+type SetLegacySessionClientFixtureParams struct {
+	UserSessionClientID uuid.NullUUID
+	ID                  uuid.UUID
+}
+
+// Models a session written before client and issuer scope were checked together.
+func (q *Queries) SetLegacySessionClientFixture(ctx context.Context, arg SetLegacySessionClientFixtureParams) error {
+	_, err := q.db.Exec(ctx, setLegacySessionClientFixture, arg.UserSessionClientID, arg.ID)
+	return err
+}
+
 const setLocalLockTimeoutFixture = `-- name: SetLocalLockTimeoutFixture :one
 SELECT set_config('lock_timeout', $1::text, true)
 `

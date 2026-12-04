@@ -81,12 +81,20 @@ func seedAttemptChallenge(t *testing.T, ctx context.Context, ti *testInstance, t
 
 func postConsentAction(t *testing.T, ctx context.Context, ti *testInstance, slug, stateID, action string, authClient ...string) *url.URL {
 	t.Helper()
+	return postConsentActionWithBrowser(t, ctx, ti, slug, stateID, action, nil, authClient...)
+}
+
+func postConsentActionWithBrowser(t *testing.T, ctx context.Context, ti *testInstance, slug, stateID, action string, cookie *http.Cookie, authClient ...string) *url.URL {
+	t.Helper()
 	form := url.Values{"state": {stateID}, "csrf_token": {"csrf-token"}, "action": {action}}
 	if len(authClient) > 0 {
 		form.Set("auth_client", authClient[0])
 	}
 	req := httptest.NewRequest(http.MethodPost, "/mcp/"+slug+"/connect", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
 	w := serveConsentRoute(t, ctx, ti, slug, req)
 	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
 	loc, err := url.Parse(w.Header().Get("Location"))

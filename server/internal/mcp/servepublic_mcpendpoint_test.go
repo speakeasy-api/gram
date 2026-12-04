@@ -359,7 +359,7 @@ func mintIssuerBearerForEndpointSubject(
 
 	clientID := "test-client-" + uuid.NewString()
 	redirectURI := "http://localhost:3000/callback"
-	_, err = usersessionsrepo.New(ti.conn).CreateUserSessionClient(ctx, usersessionsrepo.CreateUserSessionClientParams{
+	client, err := usersessionsrepo.New(ti.conn).CreateUserSessionClient(ctx, usersessionsrepo.CreateUserSessionClientParams{
 		UserSessionIssuerID:     mcpServer.UserSessionIssuerID.UUID,
 		ClientID:                clientID,
 		ClientName:              "servepublic test client",
@@ -376,7 +376,7 @@ func mintIssuerBearerForEndpointSubject(
 	require.NoError(t, grantCache.Store(ctx, mcp.UserSessionGrant{
 		Code:                code,
 		UserSessionIssuerID: mcpServer.UserSessionIssuerID.UUID,
-		UserSessionClientID: uuid.Nil,
+		UserSessionClientID: client.ID,
 		ClientID:            clientID,
 		RedirectURI:         redirectURI,
 		CodeChallenge:       codeChallenge,

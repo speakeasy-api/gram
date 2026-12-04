@@ -48,6 +48,9 @@ func TestSharedAuthorizationServer_ConsentHeadersPreserveClientRedirects(t *test
 				handler := middleware.CORSMiddleware("prod", ti.serverURL.String(), nil, nil)(oops.ErrHandle(ti.logger, ti.service.HandleSharedConsent))
 				page := httptest.NewRecorder()
 				req := sharedRequest(ctx, http.MethodGet, consentURL.String(), f.issuer.ID.String(), nil)
+				for _, cookie := range authorized.Result().Cookies() {
+					req.AddCookie(cookie)
+				}
 				req.Header.Set("Origin", "https://client.example")
 				handler.ServeHTTP(page, req)
 				require.Equal(t, http.StatusOK, page.Code, page.Body.String())
@@ -60,7 +63,11 @@ func TestSharedAuthorizationServer_ConsentHeadersPreserveClientRedirects(t *test
 
 				form := url.Values{oauthwire.ParamState: {stateID}, "csrf_token": {state.CSRFToken}, "action": {action}}
 				posted := httptest.NewRecorder()
-				handler.ServeHTTP(posted, sharedRequest(ctx, http.MethodPost, f.issuerURL+"/connect", f.issuer.ID.String(), strings.NewReader(form.Encode())))
+				req = sharedRequest(ctx, http.MethodPost, f.issuerURL+"/connect", f.issuer.ID.String(), strings.NewReader(form.Encode()))
+				for _, cookie := range authorized.Result().Cookies() {
+					req.AddCookie(cookie)
+				}
+				handler.ServeHTTP(posted, req)
 				require.Equal(t, http.StatusSeeOther, posted.Code, posted.Body.String())
 				location, err := url.Parse(posted.Header().Get("Location"))
 				require.NoError(t, err)

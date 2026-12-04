@@ -282,7 +282,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 		return oops.E(oops.CodeBadRequest, err, "capture OAuth endpoint authority").LogWarn(ctx, logger)
 	}
 	agentTarget, _ := agentAuthorizationTarget(endpoint)
-	challengeState := AuthnChallengeState{ConnectPendingSignIn: false, CodeReconnect: nil, WorkloadReconnect: nil, ConsentBrowserHash: "", FederatedBinding: nil, DelegationRetryUsed: false,
+	challengeState := AuthnChallengeState{ConnectPendingSignIn: false, CodeReconnect: nil, WorkloadReconnect: nil, FederatedBinding: nil, DelegationRetryUsed: false,
 		Browser:                  nil,
 		Federation:               nil,
 		ID:                       challengeID,
@@ -312,11 +312,10 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 		FocusServer:     "",
 	}
 
-	if endpoint.servingSharedAuthorizationServer() != nil {
-		if err := bindConsentBrowser(w, &challengeState); err != nil {
-			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-			return oops.E(oops.CodeUnexpected, err, "bind consent browser").LogError(ctx, logger)
-		}
+	consentCookie, err := bindConsentBrowser(&challengeState, s.challengeAuthorizationServerBaseURL(endpoint, challengeState), challengeState.CreatedAt)
+	if err != nil {
+		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		return oops.E(oops.CodeUnexpected, err, "bind consent browser").LogError(ctx, logger)
 	}
 
 	if err := s.authnChallengeCache.Store(ctx, challengeState); err != nil {
@@ -338,6 +337,8 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 		mcpconnectionattempts.Subject(subject),
 	)
 
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	if forceIDP {
 		federatedURL, err := s.prepareFederatedLogin(w, r, endpoint, &challengeState)
 		if err != nil {
@@ -347,26 +348,11 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 			return s.finishFederatedFailure(w, r, endpoint, challengeState, mcpmetrics.OAuthFlowStageAuthorize, failureCode, cause, "Federated login configuration is unavailable. Restart login or contact your administrator", false)
 		}
 		if federatedURL != nil {
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("Referrer-Policy", "no-referrer")
 			t.Continue()
 			http.Redirect(w, r, federatedURL.String(), http.StatusFound)
 			return nil
 		}
-		if endpoint.servingSharedAuthorizationServer() == nil && s.accountSwitchEnabled(ctx, endpoint.OrganizationID) {
-			if err := bindConsentBrowser(w, &challengeState); err != nil {
-				_, _ = s.authnChallengeCache.GetAndDelete(ctx, "authnChallenge:"+challengeState.ID)
-				s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageAuthorize)
-				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-				return oops.E(oops.CodeUnexpected, err, "bind consent browser").LogError(ctx, logger)
-			}
-			if err := s.authnChallengeCache.Store(ctx, challengeState); err != nil {
-				_, _ = s.authnChallengeCache.GetAndDelete(ctx, "authnChallenge:"+challengeState.ID)
-				s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageAuthorize)
-				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-				return oops.E(oops.CodeUnexpected, err, "store authn challenge state").LogError(ctx, logger)
-			}
-		}
+
 		callbackURL, err := endpoint.IDPCallbackURL(s.outboundOrigin().String())
 		if err != nil {
 			s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageAuthorize)
@@ -390,6 +376,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "build IDP authorization URL").LogError(ctx, logger)
 		}
+		http.SetCookie(w, consentCookie)
 		t.Continue()
 		http.Redirect(w, r, idpURL.String(), http.StatusFound)
 		return nil
@@ -403,6 +390,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "build consent URL").LogError(ctx, logger)
 	}
+	http.SetCookie(w, consentCookie)
 	t.Continue()
 	http.Redirect(w, r, consentURL, http.StatusFound)
 	return nil

@@ -525,7 +525,15 @@ func (s *Service) buildRemoteConnectURL(
 		ClientRequest:       mcpconnectionattempts.FromRequest(r),
 		ClientName:          s.forwardedClientName(ctx, logger, endpoint, challengeState, client),
 	}
-	challengeURL, hop, berr := s.startRemoteLogin(ctx, challengeState, s.remoteChallengeMgr.RemoteLoginCallbackOrigin(client), parent, func(parent remotesessions.ParentChallenge) (string, error) {
+	confirmConsentURL := ""
+	if challengeState.remoteLoginConfirmOnConsent() {
+		confirmConsentURL, err = s.challengeConsentURL(endpoint, challengeState)
+		if err != nil {
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			return "", false, oops.E(oops.CodeUnexpected, err, "build remote login confirmation URL").LogError(ctx, logger)
+		}
+	}
+	challengeURL, hop, berr := s.startRemoteLogin(ctx, challengeState, s.remoteChallengeMgr.RemoteLoginCallbackOrigin(client), confirmConsentURL, parent, func(parent remotesessions.ParentChallenge) (string, error) {
 		return s.remoteChallengeMgr.BuildAuthorizationUrl(ctx, parent, client)
 	})
 	if errors.Is(berr, remotesessions.ErrIssuerNoAuthorizationEndpoint) {

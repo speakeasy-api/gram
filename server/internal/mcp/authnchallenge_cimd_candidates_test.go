@@ -41,8 +41,8 @@ func signInAndDrain(t *testing.T, ti *testInstance, slug, clientID string) {
 	require.NotEmpty(t, stateID)
 	require.Contains(t, loc.Path, "/connect")
 
-	cw := httptest.NewRecorder()
-	require.NoError(t, ti.service.HandleConsent(cw, withMCPSlug(t, httptest.NewRequest(http.MethodGet, "/mcp/"+slug+"/connect?state="+stateID, nil), slug)))
+	cookies := w.Result().Cookies()
+	cw := doCIMDConsentGet(t, ti, slug, stateID, cookies...)
 	require.Equal(t, http.StatusOK, cw.Code)
 
 	stored, err := ti.authnChallengeCache.Get(t.Context(), "authnChallenge:"+stateID)
@@ -50,6 +50,9 @@ func signInAndDrain(t *testing.T, ti *testInstance, slug, clientID string) {
 	form := url.Values{"state": {stateID}, "csrf_token": {stored.CSRFToken}, "action": {"approve"}}
 	approve := httptest.NewRequest(http.MethodPost, "/mcp/"+slug+"/connect", strings.NewReader(form.Encode()))
 	approve.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, cookie := range cookies {
+		approve.AddCookie(cookie)
+	}
 	aw := httptest.NewRecorder()
 	require.NoError(t, ti.service.HandleConsent(aw, withMCPSlug(t, approve, slug)))
 	require.Equal(t, http.StatusSeeOther, aw.Code)

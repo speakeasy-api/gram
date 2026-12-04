@@ -98,20 +98,20 @@ func TestConsentRemoteFingerprintBindsIssuerAndResource(t *testing.T) {
 func TestConsentBrowserProofCannotBeTransferredBetweenFlows(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	state := AuthnChallengeState{FlowID: "first", CreatedAt: now}
+	state := AuthnChallengeState{ID: "first", CreatedAt: now}
 	req := httptest.NewRequest("GET", "https://issuer.example.com/authorize", nil)
-	response := httptest.NewRecorder()
-	require.NoError(t, bindConsentBrowser(response, &state))
-	cookies := response.Result().Cookies()
-	require.Len(t, cookies, 1)
-	require.True(t, cookies[0].Secure)
-	require.True(t, cookies[0].HttpOnly)
+	cookie, err := bindConsentBrowser(&state, "https://issuer.example.com", now)
+	require.NoError(t, err)
+	require.True(t, cookie.Secure)
+	require.True(t, cookie.HttpOnly)
 	require.False(t, consentBrowserMatches(req, state, now))
-	req.AddCookie(cookies[0])
+	req.AddCookie(cookie)
 	require.True(t, consentBrowserMatches(req, state, now))
 	require.False(t, consentBrowserMatches(req, state, now.Add(state.TTL()+time.Second)))
-	state.FlowID = "second"
-	require.False(t, consentBrowserMatches(req, state, now))
+	other := AuthnChallengeState{ID: "second", CreatedAt: now}
+	_, err = bindConsentBrowser(&other, "https://issuer.example.com", now)
+	require.NoError(t, err)
+	require.False(t, consentBrowserMatches(req, other, now))
 }
 
 func TestRenderConsentReuse(t *testing.T) {

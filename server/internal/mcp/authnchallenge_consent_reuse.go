@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"crypto/subtle"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -39,27 +38,9 @@ func consentEvidenceHash(value any) string {
 	return "v1:" + sha256Hex(string(data))
 }
 
-func bindConsentBrowser(w http.ResponseWriter, state *AuthnChallengeState) error {
-	secret, err := generateOpaqueToken()
-	if err != nil {
-		return fmt.Errorf("generate consent browser secret: %w", err)
-	}
-	state.ConsentBrowserHash = sha256Hex(secret)
-	http.SetCookie(w, &http.Cookie{
-		Name: "__Host-speakeasy_consent_" + state.FlowID, Value: secret, Path: "/",
-		Quoted: false, Domain: "", Expires: time.Time{}, RawExpires: "", Partitioned: false, Raw: "", Unparsed: nil,
-		MaxAge: int(state.TTL().Seconds()), HttpOnly: true,
-		Secure: true, SameSite: http.SameSiteLaxMode,
-	})
-	return nil
-}
-
 func consentBrowserMatches(r *http.Request, state AuthnChallengeState, now time.Time) bool {
-	if state.ConsentBrowserHash == "" || state.FlowID == "" || state.CreatedAt.IsZero() || state.CreatedAt.After(now) || now.Sub(state.CreatedAt) > state.TTL() {
-		return false
-	}
-	cookie, err := r.Cookie("__Host-speakeasy_consent_" + state.FlowID)
-	return err == nil && subtle.ConstantTimeCompare([]byte(sha256Hex(cookie.Value)), []byte(state.ConsentBrowserHash)) == 1
+	return state.Browser != nil && !browserBindingExpired(state, now) &&
+		browserCookieMatches(r, state.Browser.CookieID, state.Browser.OriginHash)
 }
 
 func consentReuseEligible(endpoint *ResolvedMcpEndpoint, state AuthnChallengeState) bool {

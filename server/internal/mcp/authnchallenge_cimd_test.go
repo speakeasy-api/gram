@@ -276,6 +276,9 @@ func TestOAuthCIMD_FullFlow(t *testing.T) {
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", mcpSlug)
 	consentReq = consentReq.WithContext(context.WithValue(t.Context(), chi.RouteCtxKey, rctx))
+	for _, cookie := range w.Result().Cookies() {
+		consentReq.AddCookie(cookie)
+	}
 	cw := httptest.NewRecorder()
 	require.NoError(t, ti.service.HandleConsent(cw, consentReq))
 	require.Equal(t, http.StatusOK, cw.Code)
@@ -297,6 +300,9 @@ func TestOAuthCIMD_FullFlow(t *testing.T) {
 	rctx = chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", mcpSlug)
 	approveReq = approveReq.WithContext(context.WithValue(t.Context(), chi.RouteCtxKey, rctx))
+	for _, cookie := range w.Result().Cookies() {
+		approveReq.AddCookie(cookie)
+	}
 	aw := httptest.NewRecorder()
 	require.NoError(t, ti.service.HandleConsent(aw, approveReq))
 	require.Equal(t, http.StatusSeeOther, aw.Code)
@@ -477,13 +483,16 @@ func TestOAuthCIMD_ASMetadataAdvertisesSupport(t *testing.T) {
 	require.Equal(t, []any{"authorization"}, meta["refresh_token_expiration_types_supported"])
 }
 
-func doCIMDConsentGet(t *testing.T, ti *testInstance, mcpSlug, stateID string) *httptest.ResponseRecorder {
+func doCIMDConsentGet(t *testing.T, ti *testInstance, mcpSlug, stateID string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
 
 	req := httptest.NewRequest(http.MethodGet, "/mcp/"+mcpSlug+"/connect?state="+stateID, nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", mcpSlug)
 	req = req.WithContext(context.WithValue(t.Context(), chi.RouteCtxKey, rctx))
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
 	w := httptest.NewRecorder()
 	require.NoError(t, ti.service.HandleConsent(w, req))
 	return w
@@ -870,7 +879,7 @@ func TestOAuthCIMD_ConsentEscapesHostileClientName(t *testing.T) {
 	consentLoc, err := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, err)
 
-	cw := doCIMDConsentGet(t, ti, toolset.McpSlug.String, consentLoc.Query().Get("state"))
+	cw := doCIMDConsentGet(t, ti, toolset.McpSlug.String, consentLoc.Query().Get("state"), w.Result().Cookies()...)
 	require.Equal(t, http.StatusOK, cw.Code)
 	require.NotContains(t, cw.Body.String(), "<img src=x")
 	require.Contains(t, cw.Body.String(), "&lt;img src=x onerror=alert(1)&gt; Client")
@@ -891,7 +900,7 @@ func TestOAuthCIMD_ConsentNoLoopbackWarningForSameOriginRedirect(t *testing.T) {
 	consentLoc, err := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, err)
 
-	cw := doCIMDConsentGet(t, ti, toolset.McpSlug.String, consentLoc.Query().Get("state"))
+	cw := doCIMDConsentGet(t, ti, toolset.McpSlug.String, consentLoc.Query().Get("state"), w.Result().Cookies()...)
 	require.Equal(t, http.StatusOK, cw.Code)
 	require.Contains(t, cw.Body.String(), "Client verified from")
 	require.NotContains(t, cw.Body.String(), "local address on your")

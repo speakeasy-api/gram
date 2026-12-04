@@ -18,28 +18,26 @@ import (
 
 // ChallengeBrowserBinding survives ID rotation and identity verification. The
 // two hosts have independent, host-only cookies; no browser proof travels in a URL.
-// Federated and first-party challenges are bound; MCP client challenges without
-// federation, and first-party ones minted before their binding, are not.
+// Third-party and federated challenges require a binding; older first-party
+// challenges may have none.
 type ChallengeBrowserBinding struct {
 	CookieID     string `json:"cookie_id"`
 	OriginHash   string `json:"origin_hash"`
 	CallbackHash string `json:"callback_hash"`
-	// CallbackOrigin is the origin of the federated IdP callback this challenge
-	// was minted with, which holds the callback cookie. It outlives the
-	// Federation state so the remote login hop can find that host. Empty on
-	// challenges minted before it was recorded.
+	// CallbackOrigin is the origin holding the proof used for remote login.
+	// It may be the IdP callback origin or, for third-party challenges
+	// without federation, the consent origin. It outlives Federation state.
 	CallbackOrigin string `json:"callback_origin,omitempty"`
 
-	// ConsentOrigin is the origin of a first-party challenge's consent page,
+	// ConsentOrigin is the origin of the challenge's consent page,
 	// which holds the origin cookie. Empty on federated challenges.
 	ConsentOrigin string `json:"consent_origin,omitempty"`
 
-	// Handoff is the step a first-party sign-in whose consent and IdP callback
-	// hosts differ has reached in proving one browser holds both cookies:
-	// bootstrap, origin, ready, then login. Empty when one host holds both.
+	// Handoff tracks a first-party split-host sign-in (bootstrap, origin,
+	// ready, login) or a third-party managed restart awaiting consent proof.
 	Handoff string `json:"handoff,omitempty"`
 
-	// BoundAt starts a first-party binding's time limit, which a restarted
+	// BoundAt starts the binding's time limit, which a restarted
 	// sign-in renews. Zero means the challenge's CreatedAt.
 	BoundAt time.Time `json:"bound_at,omitzero"`
 }
@@ -89,6 +87,9 @@ func validateChallengeBrowser(r *http.Request, state AuthnChallengeState, callba
 	if state.Browser == nil {
 		if state.Federation != nil {
 			return errors.New("missing federated browser binding")
+		}
+		if !state.FirstParty {
+			return errors.New("missing consent browser binding")
 		}
 		return nil
 	}
@@ -151,6 +152,34 @@ func (s *Service) continueFirstPartyBrowserHandoff(w http.ResponseWriter, r *htt
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	http.Redirect(w, r, target.String(), http.StatusFound)
 	return nil
+}
+
+// remoteLoginConfirmOnConsent reports when the original consent page holds
+// the proof for the remote callback rather than a separate IdP callback host.
+func (a AuthnChallengeState) remoteLoginConfirmOnConsent() bool {
+	return !a.FirstParty && a.Browser != nil && a.Browser.ConsentOrigin != "" &&
+		a.Browser.CallbackOrigin == a.Browser.ConsentOrigin
+}
+
+// bindConsentBrowser gives a non-federated third-party flow one host-only
+// proof on its consent origin. A remote login on another origin uses the
+// existing bind-and-confirm hop to prove that the browser holds both cookies.
+func bindConsentBrowser(state *AuthnChallengeState, baseURL string, now time.Time) (*http.Cookie, error) {
+	origin, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse consent origin: %w", err)
+	}
+	if origin.Scheme == "" || origin.Hostname() == "" {
+		return nil, errors.New("missing consent origin")
+	}
+	base := origin.Scheme + "://" + origin.Host
+	state.Browser = &ChallengeBrowserBinding{CookieID: state.ID, OriginHash: "", CallbackHash: "", CallbackOrigin: base, ConsentOrigin: base, Handoff: "", BoundAt: now}
+	cookie, err := rebindBrowserCookie(state, true, now)
+	if err != nil {
+		return nil, err
+	}
+	state.Browser.CallbackHash = state.Browser.OriginHash
+	return cookie, nil
 }
 
 // bindFirstPartyBrowser binds a first-party challenge to the browser starting
