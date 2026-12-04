@@ -388,13 +388,7 @@ func (l *LocalRunner) invokeLocalRunner(ctx context.Context, functionID uuid.UUI
 		return nil, fmt.Errorf("close local runner address file: %w", err)
 	}
 
-	env := append(os.Environ(),
-		"GRAM_SERVER_URL="+l.serverURL.String(),
-		functionAuthSecretVar+"="+deployment.BearerSecret,
-		"GRAM_PROJECT_ID="+deployment.ProjectID,
-		"GRAM_DEPLOYMENT_ID="+deployment.DeploymentID,
-		"GRAM_FUNCTION_ID="+deployment.FunctionID,
-	)
+	env := localRunnerEnv(os.Environ(), l.serverURL, deployment)
 
 	codePath := filepath.Join(l.functionDir(functionID), localRunnerCodeZipName)
 	language, err := localRuntimeLanguage(deployment.Runtime)
@@ -472,6 +466,45 @@ func (l *LocalRunner) invokeLocalRunner(ctx context.Context, functionID uuid.UUI
 	}
 
 	return resp, nil
+}
+
+// localRunnerParentEnvAllowlist names the server process variables that the
+// local runner process receives. The runner resolves the language runtime
+// through PATH, creates its IPC pipes in the temporary directory, may verify
+// the local server's TLS certificate, and reads its own logging and
+// concurrency settings. No other server variable reaches the runner, so server
+// credentials stay out of the process that loads tenant function code.
+var localRunnerParentEnvAllowlist = []string{
+	"PATH",
+	"HOME",
+	"TMPDIR",
+	"TMP",
+	"TEMP",
+	"SSL_CERT_FILE",
+	"SSL_CERT_DIR",
+	"GRAM_LOG_PRETTY",
+	"GRAM_FUNCTION_MAX_CONCURRENCY",
+}
+
+// localRunnerEnv builds the local runner's environment from the allowlisted
+// entries of parent, a list in os.Environ form, followed by the function
+// identity the runner reads at startup.
+func localRunnerEnv(parent []string, serverURL *url.URL, deployment localRunnerDeployment) []string {
+	env := make([]string, 0, len(localRunnerParentEnvAllowlist)+5)
+	for _, entry := range parent {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok && slices.Contains(localRunnerParentEnvAllowlist, key) {
+			env = append(env, entry)
+		}
+	}
+
+	return append(env,
+		"GRAM_SERVER_URL="+serverURL.String(),
+		functionAuthSecretVar+"="+deployment.BearerSecret,
+		"GRAM_PROJECT_ID="+deployment.ProjectID,
+		"GRAM_DEPLOYMENT_ID="+deployment.DeploymentID,
+		"GRAM_FUNCTION_ID="+deployment.FunctionID,
+	)
 }
 
 func localRunnerCleanup(

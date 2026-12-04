@@ -2,6 +2,7 @@ package gram
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 
@@ -14,7 +15,7 @@ func functionsFlags() []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{
 			Name:     "functions-provider",
-			Usage:    "Determines what provider to use to deploy and call Speakeasy Functions. Allowed values: local, flyio, disabled. With disabled, no Fly.io or Tigris settings are needed and Functions APIs report that Functions are not available on this deployment.",
+			Usage:    "Determines what provider to use to deploy and call Speakeasy Functions. Allowed values: local, flyio, disabled. With local, function code runs as a process on this host with no isolation from the server, so local is accepted only when --environment is local. With disabled, no Fly.io or Tigris settings are needed and Functions APIs report that Functions are not available on this deployment.",
 			EnvVars:  []string{"GRAM_FUNCTIONS_PROVIDER"},
 			Required: false,
 		},
@@ -69,11 +70,26 @@ func functionsFlags() []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:     "functions-local-runner-root",
-			Usage:    "Path to the functions package containing the entrypoints for various runtimes.",
+			Usage:    "Directory where the local Functions provider stores deployed function code and the runner binary it builds. Used only with --functions-provider=local.",
 			EnvVars:  []string{"GRAM_FUNCTIONS_LOCAL_RUNNER_ROOT"},
 			Required: false,
 		},
 	}
+}
+
+// errLocalFunctionsEnvironment rejects the local Functions provider outside
+// the local environment.
+var errLocalFunctionsEnvironment = errors.New("the local Functions provider requires the local environment")
+
+// requireLocalFunctionsEnvironment accepts the local Functions provider only
+// when --environment is local. That provider runs tenant function code as a
+// process on the server host, without the isolation a Fly.io machine gives.
+func requireLocalFunctionsEnvironment(c *cli.Context) error {
+	if c.String("environment") != "local" {
+		return errLocalFunctionsEnvironment
+	}
+
+	return nil
 }
 
 // warnIgnoredFunctionsFlags logs, by environment variable name only, each

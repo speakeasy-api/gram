@@ -1036,6 +1036,10 @@ func newTigrisStore(ctx context.Context, c *cli.Context, logger *slog.Logger) (*
 		warnIgnoredFunctionsFlags(ctx, c, logger, "functions-tigris-bucket-uri", "functions-tigris-key", "functions-tigris-secret")
 		return nil, nilShutdown, nil
 	case functions.ProviderLocal:
+		if err := requireLocalFunctionsEnvironment(c); err != nil {
+			return nil, nilShutdown, err
+		}
+
 		tmpDir, err := os.MkdirTemp("", "gram-tigris-")
 		if err != nil {
 			return nil, nilShutdown, fmt.Errorf("create temp dir for mock tigris store: %w", err)
@@ -1107,6 +1111,10 @@ func newFunctionOrchestrator(
 		warnIgnoredFunctionsFlags(c.Context, c, logger, "functions-flyio-api-token", "functions-flyio-org")
 		return functions.Disabled{}, nilShutdown, nil
 	case functions.ProviderLocal:
+		if err := requireLocalFunctionsEnvironment(c); err != nil {
+			return nil, nilShutdown, err
+		}
+
 		codeRootDir := filepath.Clean(c.String("functions-local-runner-root"))
 		if codeRootDir == "" {
 			return nil, nilShutdown, fmt.Errorf("--functions-local-runner-root must be set in local environment")
