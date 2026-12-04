@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -45,6 +46,24 @@ func TestRequireOrgAdminMutation_AllowsSessionAdmin(t *testing.T) {
 
 	require.False(t, IsLegacyAPIKey(ctx))
 	require.NoError(t, engine.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID))
+}
+
+func TestRequireOrgAdminMutation_RefusesDemoOrganization(t *testing.T) {
+	t.Parallel()
+
+	ctx := enterpriseTestCtx(t.Context())
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	authCtx.ActiveOrganizationID = constants.DemoOrganizationID
+	ctx = contextvalues.SetAuthContext(ctx, authCtx)
+	ctx = GrantsToContext(ctx, DemoScopeGrants())
+	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+
+	err := engine.RequireOrgAdminMutation(ctx, constants.DemoOrganizationID)
+	var shareable *oops.ShareableError
+	require.ErrorAs(t, err, &shareable)
+	require.Equal(t, oops.CodeForbidden, shareable.Code)
+	require.ErrorIs(t, err, ErrReadOnlyOrganization)
 }
 
 func TestRequireOrgAdminMutation_RefusesSessionWithoutOrgAdmin(t *testing.T) {

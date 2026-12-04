@@ -220,6 +220,15 @@ func newStripeWebhookService(t *testing.T, customerID string, handler stripeWebh
 	}, db
 }
 
+// stripeWebhookServiceWithClient is a webhook service with a test database and
+// the given Stripe client, for tests that only exercise request validation.
+func stripeWebhookServiceWithClient(t *testing.T, client stripeclient.Client) *Service {
+	t.Helper()
+	service, _ := newStripeWebhookService(t, "customer_placeholder", nil)
+	service.stripeClient = client
+	return service
+}
+
 func serveStripeWebhook(service *Service, body string) *httptest.ResponseRecorder {
 	return serveStripeWebhookWithContext(context.Background(), service, body)
 }
@@ -2537,14 +2546,17 @@ func TestStripeSubscriptionDeletionRejectsMissingObjectSubscription(t *testing.T
 			SubscriptionID: "subscription_payload_must_not_be_used",
 		}, nil
 	}}
-	service := &Service{logger: testenv.NewLogger(t), stripeClient: client, stripeHandler: testStripeWebhookHandler}
+	service := stripeWebhookServiceWithClient(t, client)
 	require.Equal(t, http.StatusBadRequest, serveStripeWebhook(service, "malformed").Code)
 }
 
 func TestStripeCheckoutRejectsMalformedIdentifiers(t *testing.T) {
 	t.Parallel()
 
-	client := &fakeStripeWebhookClient{verify: func(_ []byte, _ string) (*stripeclient.WebhookEvent, error) {
+	service, _ := newStripeWebhookService(t, "customer_placeholder", nil)
+	client, ok := service.stripeClient.(*fakeStripeWebhookClient)
+	require.True(t, ok)
+	client.verify = func(_ []byte, _ string) (*stripeclient.WebhookEvent, error) {
 		return &stripeclient.WebhookEvent{
 			ID:             "event_malformed",
 			Type:           "checkout.session.completed",
@@ -2553,8 +2565,7 @@ func TestStripeCheckoutRejectsMalformedIdentifiers(t *testing.T) {
 			CustomerID:     "customer_placeholder",
 			SubscriptionID: "",
 		}, nil
-	}}
-	service := &Service{logger: testenv.NewLogger(t), stripeClient: client, stripeHandler: testStripeWebhookHandler}
+	}
 	require.Equal(t, http.StatusBadRequest, serveStripeWebhook(service, "malformed").Code)
 }
 

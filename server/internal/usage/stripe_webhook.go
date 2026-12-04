@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/billing"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -88,6 +89,11 @@ func (s *Service) handleStripeWebhook(w http.ResponseWriter, r *http.Request) er
 	if _, ok := acceptedStripeWebhookEvents[event.Type]; !ok {
 		logger.InfoContext(ctx, "skipping unsupported Stripe webhook event")
 		return nil
+	}
+	if event.CustomerID != "" {
+		if demo, err := s.isDemoStripeCustomer(ctx, logger, event.CustomerID); err != nil || demo {
+			return err
+		}
 	}
 	// A setup Checkout that saves a trial card carries no subscription.
 	if event.Type == "checkout.session.completed" && event.SubscriptionID == "" && event.ObjectID != "" && event.CustomerID != "" {
@@ -179,6 +185,13 @@ func (s *Service) handleStripeWebhook(w http.ResponseWriter, r *http.Request) er
 		return nil
 	case err != nil:
 		return oops.E(oops.CodeUnexpected, err, "failed to resolve Stripe webhook customer").LogError(ctx, logger)
+	}
+
+	// Checked again under the transaction in case the customer link changed
+	// after the early check.
+	if organizationID == constants.DemoOrganizationID {
+		logger.WarnContext(ctx, "skipping Stripe webhook event for the demo organization")
+		return nil
 	}
 
 	if checkoutState != nil && checkoutState.OrganizationID != "" && checkoutState.OrganizationID != organizationID {
@@ -275,7 +288,31 @@ func (s *Service) handleStripeWebhook(w http.ResponseWriter, r *http.Request) er
 	return nil
 }
 
+// isDemoStripeCustomer reports whether customerID is linked to the shared demo
+// organization. The demo organization has no billing relationship of its own:
+// its plan comes from the demo seed, so the webhook acknowledges its events
+// before any branch reads Stripe or writes state. The transactions that write
+// billing state check the owner they resolve again.
+func (s *Service) isDemoStripeCustomer(ctx context.Context, logger *slog.Logger, customerID string) (bool, error) {
+	ownerID, err := repo.New(s.db).GetBillingMetadataOrganizationByStripeCustomerID(ctx, pgtype.Text{String: customerID, Valid: true})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, oops.E(oops.CodeUnexpected, err, "failed to resolve Stripe webhook customer").LogError(ctx, logger)
+	case ownerID == constants.DemoOrganizationID:
+		logger.WarnContext(ctx, "skipping Stripe webhook event for the demo organization")
+		return true, nil
+	default:
+		return false, nil
+	}
+}
+
 func (s *Service) repairCommittedStripeLifecycleEvent(ctx context.Context, logger *slog.Logger, receipt repo.GetStripeWebhookReceiptRow) error {
+	if receipt.OrganizationID == constants.DemoOrganizationID {
+		logger.WarnContext(ctx, "skipping Stripe lifecycle repair for the demo organization")
+		return nil
+	}
 	logger.InfoContext(ctx, "repairing duplicate Stripe lifecycle event from committed state")
 	var err error
 	switch {
