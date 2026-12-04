@@ -37,7 +37,6 @@ var orgAdminChecksOpenToLegacyKeys = map[string]string{
 	"mcpApproval.getRequest":                                 "read",
 	"mcpApproval.listRequests":                               "read",
 	"organizationRemoteSessionIssuers.fetchIssuerMetadata":   "read: fetches a discovery document and saves nothing",
-	"projects.setOrganizationWhitelist":                      "staff organization API key by design; refuses every other organization",
 	"remoteSessions.commitServerIdentityConfiguration":       "project-tier write: refuses a legacy key on the branch that changes an organization-wide binding (TestCommitServerIdentityConfiguration_LegacyAPIKeyRefusedOnOrgWideBinding)",
 	"remoteSessions.getServerIdentityImpact":                 "read: previews a change and saves nothing",
 	"risk.compileExpr":                                       "read: compiles an expression and saves nothing",

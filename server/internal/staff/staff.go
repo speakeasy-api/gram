@@ -7,8 +7,8 @@ package staff
 
 // Organization is the deployment's Speakeasy staff organization. Its members
 // are Speakeasy staff: customer audit feeds mask them, and the organization
-// itself bypasses standard OpenRouter credit limits, gets new hooks releases
-// first, and may set organization whitelist status.
+// itself bypasses standard OpenRouter credit limits and gets new hooks
+// releases first.
 //
 // The zero value is an unconfigured staff organization, which matches no
 // organization, so every staff behavior is off.

@@ -606,7 +606,6 @@ trackedFiles:
   src/funcs/projectsListAllowedOrigins.ts: {}
   src/funcs/projectsRead.ts: {}
   src/funcs/projectsSetLogo.ts: {}
-  src/funcs/projectsSetOrganizationWhitelist.ts: {}
   src/funcs/projectsUpdate.ts: {}
   src/funcs/projectsUpsertAllowedOrigin.ts: {}
   src/funcs/registryDiscoveryDiscoverServers.ts: {}
@@ -2055,7 +2054,6 @@ trackedFiles:
   src/models/components/setissuanceprofilerequestbody.ts: {}
   src/models/components/setmcpmetadatarequestbody.ts: {}
   src/models/components/setmcpserverupstreamauthrequirementrequestbody.ts: {}
-  src/models/components/setorganizationwhitelistrequestbody.ts: {}
   src/models/components/setpinnedrequestbody.ts: {}
   src/models/components/setpluginassignmentsform.ts: {}
   src/models/components/setpluginassignmentsresponsebody.ts: {}
@@ -3154,7 +3152,6 @@ trackedFiles:
   src/models/operations/setmcpserverupstreamauthrequirement.ts: {}
   src/models/operations/setorganizationremotesessionissueremaproviders.ts: {}
   src/models/operations/setorganizationusersessionissuerauthenticationhost.ts: {}
-  src/models/operations/setorganizationwhitelist.ts: {}
   src/models/operations/setpluginassignments.ts: {}
   src/models/operations/setproductfeature.ts: {}
   src/models/operations/setprojectlogo.ts: {}
@@ -4078,7 +4075,6 @@ trackedFiles:
   src/react-query/project.ts: {}
   src/react-query/projectGateway.core.ts: {}
   src/react-query/projectGateway.ts: {}
-  src/react-query/projectsSetOrganizationWhitelist.ts: {}
   src/react-query/promoteMcpApprovalRequest.ts: {}
   src/react-query/publishJsonWebKey.ts: {}
   src/react-query/publishPlugins.ts: {}

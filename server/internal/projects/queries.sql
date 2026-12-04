@@ -157,12 +157,6 @@ WHERE id = @id
   AND deleted_at IS NULL
 RETURNING id;
 
--- name: SetOrganizationWhitelist :exec
-UPDATE organization_metadata
-SET whitelisted = @whitelisted,
-    updated_at = clock_timestamp()
-WHERE id = @organization_id;
-
 -- name: LockProjectForEMADeletion :one
 SELECT id FROM projects WHERE id = @project_id AND organization_id = @organization_id AND deleted IS FALSE FOR UPDATE;
 

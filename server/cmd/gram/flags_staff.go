@@ -31,7 +31,7 @@ func staffFlags() []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{
 			Name:     staffOrganizationIDFlag,
-			Usage:    "ID of this deployment's Speakeasy staff organization (speakeasy-team in the US). Customer audit feeds mask its members, and it bypasses standard OpenRouter credit limits, gets new hooks releases first, and may set organization whitelist status. Required in every environment except local.",
+			Usage:    "ID of this deployment's Speakeasy staff organization (speakeasy-team in the US). Customer audit feeds mask its members, and it bypasses standard OpenRouter credit limits and gets new hooks releases first. Required in every environment except local.",
 			EnvVars:  []string{"GRAM_STAFF_ORGANIZATION_ID"},
 			Required: false,
 		},

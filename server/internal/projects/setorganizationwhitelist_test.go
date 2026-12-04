@@ -1,84 +1,41 @@
 package projects_test
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	goahttp "goa.design/goa/v3/http"
 
 	gen "github.com/speakeasy-api/gram/server/gen/projects"
-	"github.com/speakeasy-api/gram/server/internal/audit"
-	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/authztest"
-	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/projects"
-	"github.com/speakeasy-api/gram/server/internal/staff"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
-	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 )
 
-// whitelistStaffOrganizationID is the staff organization newWhitelistService
-// configures in tests that need one.
-const whitelistStaffOrganizationID = "org-staff"
-
-func newWhitelistService(t *testing.T, ti *testInstance, staffOrg staff.Organization) *projects.Service {
-	t.Helper()
-
-	logger := testenv.NewLogger(t)
-	engine := authz.NewEngine(logger, ti.conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
-	return projects.NewService(logger, testenv.NewTracerProvider(t), ti.conn, ti.sessionManager, engine, audit.NewLogger(), nil, false, staffOrg)
-}
-
-func TestSetOrganizationWhitelist_RejectsWithoutStaffOrganization(t *testing.T) {
+// The organization whitelist is a staff operation served by the admin API
+// (admin.updateOrganization and the Admin MCP set_organization_whitelist tool),
+// which records an audit event in the same transaction as the change. The
+// projects service exposes no route that changes it.
+func TestProjectsServiceHasNoOrganizationWhitelistMethod(t *testing.T) {
 	t.Parallel()
 
-	// newTestProjectsService configures no staff organization.
-	ctx, ti := newTestProjectsService(t)
-
-	err := ti.service.SetOrganizationWhitelist(ctx, &gen.SetOrganizationWhitelistPayload{OrganizationID: "org-customer", Whitelisted: true, ApikeyToken: nil})
-
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeUnauthorized, oopsErr.Code)
+	require.False(t, slices.Contains(gen.MethodNames[:], "setOrganizationWhitelist"))
 }
 
-func TestSetOrganizationWhitelist_RejectsNonStaffCaller(t *testing.T) {
+func TestProjectsServiceDoesNotServeOrganizationWhitelistRoute(t *testing.T) {
 	t.Parallel()
 
-	ctx, ti := newTestProjectsService(t)
-	svc := newWhitelistService(t, ti, staff.NewOrganization(whitelistStaffOrganizationID))
+	_, ti := newTestProjectsService(t)
+	mux := goahttp.NewMuxer()
+	projects.Attach(mux, ti.service)
 
-	err := svc.SetOrganizationWhitelist(ctx, &gen.SetOrganizationWhitelistPayload{OrganizationID: "org-customer", Whitelisted: true, ApikeyToken: nil})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/rpc/projects.setOrganizationWhitelist", strings.NewReader(`{"organization_id":"org-target","whitelisted":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Gram-Key", "placeholder-key")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
 
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeUnauthorized, oopsErr.Code)
-}
-
-// The caller acts in the staff organization and changes another organization.
-// The permission checked is admin of the caller's own organization, because the
-// engine refuses an org check about any organization but the caller's.
-func TestSetOrganizationWhitelist_ChecksAdminOfTheCallersOrganization(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestProjectsService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-	target := authCtx.ActiveOrganizationID
-	svc := newWhitelistService(t, ti, staff.NewOrganization(whitelistStaffOrganizationID))
-
-	staffAuth := *authCtx
-	staffAuth.ActiveOrganizationID = whitelistStaffOrganizationID
-	staffCtx := contextvalues.SetAuthContext(ctx, &staffAuth)
-	payload := &gen.SetOrganizationWhitelistPayload{OrganizationID: target, Whitelisted: true, ApikeyToken: nil}
-
-	admin := authz.GrantsToContext(staffCtx, []authz.Grant{authz.NewGrant(authz.ScopeOrgAdmin, whitelistStaffOrganizationID)})
-	require.NoError(t, svc.SetOrganizationWhitelist(admin, payload))
-
-	// Admin of the target organization is not the permission asked for.
-	other := authz.GrantsToContext(staffCtx, []authz.Grant{authz.NewGrant(authz.ScopeOrgAdmin, target)})
-	err := svc.SetOrganizationWhitelist(other, payload)
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+	require.Equal(t, http.StatusNotFound, rec.Code)
 }
