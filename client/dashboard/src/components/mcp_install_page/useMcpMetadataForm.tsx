@@ -12,6 +12,10 @@ import {
 } from "react";
 import { AssetImage } from "../asset-image";
 import { useAssetImageUploadHandler } from "@/components/useAssetImageUploadHandler";
+import {
+  installationOverrideUrlError,
+  withoutInvalidInstallationOverrideUrl,
+} from "./installationOverrideUrl";
 
 interface MetadataParams {
   logoAssetId: string | undefined;
@@ -252,7 +256,7 @@ export function useMcpMetadataMetadataForm(
       request: {
         setMcpMetadataRequestBody: {
           ...backendRequestFields,
-          ...metadataParams,
+          ...withoutInvalidInstallationOverrideUrl(metadataParams),
         },
       },
     });
@@ -263,7 +267,7 @@ export function useMcpMetadataMetadataForm(
       request: {
         setMcpMetadataRequestBody: {
           ...backendRequestFields,
-          ...metadataParams,
+          ...withoutInvalidInstallationOverrideUrl(metadataParams),
         },
       },
     });
@@ -311,6 +315,9 @@ export function useMcpMetadataMetadataForm(
     },
     installationOverrideUrlInputHandlers: {
       value: metadataParams.installationOverrideUrl ?? "",
+      error:
+        installationOverrideUrlError(metadataParams.installationOverrideUrl) !==
+        undefined,
       onChange: (e) =>
         setMetadataParams((prev) => ({
           ...prev,

@@ -15,7 +15,9 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -364,6 +366,12 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 		attr.SlogProjectID(authCtx.ProjectID.String()),
 		attr.SlogProjectSlug(conv.PtrValOr(authCtx.ProjectSlug, "")),
 	)
+
+	if payload.InstallationOverrideURL != nil && *payload.InstallationOverrideURL != "" {
+		if err := validateInstallationOverrideURL(*payload.InstallationOverrideURL); err != nil {
+			return nil, oops.E(oops.CodeBadRequest, err, "invalid installation override URL: %s", err.Error()).LogWarn(ctx, logger)
+		}
+	}
 
 	// A user-provided variable is supplied through an MCP-<name> request
 	// header (or MCP-<display name>), and the hosted runtime never reads a
@@ -1094,6 +1102,69 @@ func (ic *installContext) organizationID() string {
 	return ic.organization.ID
 }
 
+// serverReadChecks returns the checks the management API applies to read the
+// install target: project:read on its project, and mcp:read on the server's
+// grant id (its toolset for a hosted server) for an mcp_server, or on every
+// server in the project for a gateway, as metaMcp.getMetaMcpServer asks. It
+// returns nil when the install target has neither.
+func (ic *installContext) serverReadChecks() []authz.Check {
+	switch {
+	case ic.mcpServer != nil:
+		grantID := ic.mcpServer.ID
+		if ic.mcpServer.ToolsetID.Valid {
+			grantID = ic.mcpServer.ToolsetID.UUID
+		}
+		project := authz.ProjectIDOf(ic.mcpServer.ProjectID)
+		return []authz.Check{
+			authz.Project(project).Read(),
+			authz.MCPServer(authz.MCPServerIDOf(grantID), project).Read(),
+		}
+	case ic.metaServer != nil:
+		project := authz.ProjectIDOf(ic.metaServer.ProjectID)
+		return []authz.Check{
+			authz.Project(project).Read(),
+			authz.MCPServers(project).Read(),
+		}
+	default:
+		return nil
+	}
+}
+
+// installationOverrideURLChars is the character set an override may use:
+// printable ASCII other than space and backslash, with every "%" starting a
+// two-digit hex escape. Non-ASCII hosts and paths are written in their
+// punycode and percent-encoded forms.
+var installationOverrideURLChars = regexp.MustCompile(`^(?:[!-$&-\[\]-~]|%[0-9A-Fa-f]{2})+$`)
+
+// installationOverrideURLPrefix matches the scheme and authority of an
+// override: https, a DNS host name whose last label starts with a letter (so
+// no IP literal, userinfo or escape), and an optional port.
+var installationOverrideURLPrefix = regexp.MustCompile(`^[Hh][Tt][Tt][Pp][Ss]://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?::([0-9]{1,5}))?(?:[/?#]|$)`)
+
+// validateInstallationOverrideURL accepts an install page override only as an
+// https URL on a DNS host name with a port of at most 65535. The dashboard
+// applies the same two patterns (installationOverrideUrl.ts), so both sides
+// accept the same values without depending on either URL parser. The install
+// page redirects to the validated string as stored.
+func validateInstallationOverrideURL(raw string) error {
+	if !installationOverrideURLChars.MatchString(raw) {
+		return errors.New("the URL must use printable ASCII characters without spaces or backslashes, and valid percent escapes")
+	}
+	prefix := installationOverrideURLPrefix.FindStringSubmatch(raw)
+	if prefix == nil {
+		return errors.New("the URL must start with https:// followed by a host name")
+	}
+	if port := prefix[1]; port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n > 65535 {
+			return errors.New("the URL port must be at most 65535")
+		}
+	}
+	if _, err := url.Parse(raw); err != nil {
+		return errors.New("the URL could not be parsed")
+	}
+	return nil
+}
+
 func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
@@ -1168,6 +1239,20 @@ func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error
 			s.logger.InfoContext(ctx, "serving not found page: wrong org or no auth", attr.SlogToolsetMCPSlug(mcpSlug))
 			return s.serveNotFoundPage(w, mcpSlug)
 		}
+
+		// The same grants the management API asks for to read this server.
+		readChecks := ic.serverReadChecks()
+		if len(readChecks) == 0 {
+			s.logger.InfoContext(ctx, "serving not found page: install target has no server", attr.SlogToolsetMCPSlug(mcpSlug))
+			return s.serveNotFoundPage(w, mcpSlug)
+		}
+		if err := s.authz.Require(ctx, readChecks...); err != nil {
+			if shareable, isShareable := errors.AsType[*oops.ShareableError](err); isShareable && (shareable.Code == oops.CodeForbidden || shareable.Code == oops.CodeUnauthorized) {
+				s.logger.InfoContext(ctx, "serving not found page: no read grant on server", attr.SlogToolsetMCPSlug(mcpSlug))
+				return s.serveNotFoundPage(w, mcpSlug)
+			}
+			return err
+		}
 	}
 
 	// Load metadata from the server's row, falling back to the backing
@@ -1183,20 +1268,13 @@ func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error
 	// an external override cannot securely derive the live organization ingress.
 	if !privateNetworkInstall && metadataRecord != nil {
 		if overrideURL := conv.FromPGText[string](metadataRecord.InstallationOverrideUrl); overrideURL != nil && *overrideURL != "" {
-			redirectURL, err := url.Parse(*overrideURL)
-			if err != nil {
-				return oops.E(oops.CodeUnexpected, err, "parse installation override URL").LogError(ctx, s.logger)
+			// A stored value that fails the check renders the default page.
+			err := validateInstallationOverrideURL(*overrideURL)
+			if err == nil {
+				http.Redirect(w, r, *overrideURL, http.StatusFound)
+				return nil
 			}
-			if r.URL.RawQuery != "" {
-				if redirectURL.RawQuery != "" {
-					redirectURL.RawQuery += "&" + r.URL.RawQuery
-				} else {
-					redirectURL.RawQuery = r.URL.RawQuery
-				}
-			}
-
-			http.Redirect(w, r, redirectURL.String(), http.StatusFound)
-			return nil
+			s.logger.WarnContext(ctx, "ignoring invalid installation override URL", attr.SlogToolsetMCPSlug(mcpSlug), attr.SlogError(err))
 		}
 	}
 

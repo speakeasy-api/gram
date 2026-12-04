@@ -1524,8 +1524,8 @@ func TestServeInstallPage_McpServer_FallsBackToToolsetMetadata(t *testing.T) {
 }
 
 // TestServeInstallPage_McpServer_InstallationOverrideURL ensures the override
-// redirect honors mcp_server-keyed metadata and preserves request query
-// parameters, including explicit referrer attribution.
+// redirect honors mcp_server-keyed metadata and redirects to the stored URL
+// without the request's query parameters.
 func TestServeInstallPage_McpServer_InstallationOverrideURL(t *testing.T) {
 	t.Parallel()
 
@@ -1577,10 +1577,7 @@ func TestServeInstallPage_McpServer_InstallationOverrideURL(t *testing.T) {
 	require.Equal(t, "custom-install-page.example.com", location.Host)
 	require.Equal(t, "/install", location.Path)
 	require.Equal(t, "setup", location.Fragment)
-	require.Equal(t, []string{"1", "caller"}, location.Query()["configured"])
-	require.Equal(t, "directory", location.Query().Get("utm_source"))
-	require.Equal(t, []string{"spring", "summer"}, location.Query()["campaign"])
-	require.Equal(t, "https://directory.example.com/catalog?category=ai", location.Query().Get("referrer"))
+	require.Equal(t, url.Values{"configured": {"1"}}, location.Query())
 }
 
 // TestServeInstallPage_CustomDomain_RootEndpointRendersBareDomainURL verifies
