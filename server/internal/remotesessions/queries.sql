@@ -1241,6 +1241,15 @@ WHERE id = @id
   AND deleted IS FALSE
 FOR SHARE;
 
+-- name: LockOrganizationForRemoteSessionWrite :one
+-- Lock the organization row before storing a remote session grant. FOR SHARE
+-- conflicts with serving-state updates so a grant cannot commit for an
+-- unserved organization.
+SELECT id, whitelisted, disabled_at
+FROM organization_metadata
+WHERE id = @id
+FOR SHARE;
+
 -- name: ListRemoteSessionClientsByProjectID :many
 SELECT
     sqlc.embed(c),

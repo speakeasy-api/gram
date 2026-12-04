@@ -88,6 +88,9 @@ func (s *Service) HandleSharedAuthorizationServerMetadata(w http.ResponseWriter,
 	if err != nil {
 		return err
 	}
+	if err := s.requireOrganizationServed(ctx, issuer.organizationID); err != nil {
+		return err
+	}
 	urls, err := issuer.authorizationServer.urls()
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "build OAuth server URLs").LogError(ctx, issuer.logger)
@@ -135,6 +138,9 @@ func (s *Service) HandleSharedRegister(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return err
 	}
+	if err := s.requireOrganizationServed(r.Context(), issuer.organizationID); err != nil {
+		return err
+	}
 	// A shared authorization server names no server, so a refusal has no row to land on.
 	return s.serveRegister(w, r, issuer.logger, issuer.authorizationServer.issuerID, func(ctx context.Context, code string) {
 		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_"+code)
@@ -164,6 +170,9 @@ func (s *Service) HandleSharedAuthorize(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	issuer, err := s.sharedIssuerForRequest(r)
 	if err != nil {
+		return err
+	}
+	if err := s.requireOrganizationServed(ctx, issuer.organizationID); err != nil {
 		return err
 	}
 	resources := r.URL.Query()[oauthwire.ParamResource]

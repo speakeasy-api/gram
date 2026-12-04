@@ -13384,6 +13384,29 @@ func (q *Queries) LockLiveUserSessionIssuerForRemoteSessionWrite(ctx context.Con
 	return id, err
 }
 
+const lockOrganizationForRemoteSessionWrite = `-- name: LockOrganizationForRemoteSessionWrite :one
+SELECT id, whitelisted, disabled_at
+FROM organization_metadata
+WHERE id = $1
+FOR SHARE
+`
+
+type LockOrganizationForRemoteSessionWriteRow struct {
+	ID          string
+	Whitelisted bool
+	DisabledAt  pgtype.Timestamptz
+}
+
+// Lock the organization row before storing a remote session grant. FOR SHARE
+// conflicts with serving-state updates so a grant cannot commit for an
+// unserved organization.
+func (q *Queries) LockOrganizationForRemoteSessionWrite(ctx context.Context, id string) (LockOrganizationForRemoteSessionWriteRow, error) {
+	row := q.db.QueryRow(ctx, lockOrganizationForRemoteSessionWrite, id)
+	var i LockOrganizationForRemoteSessionWriteRow
+	err := row.Scan(&i.ID, &i.Whitelisted, &i.DisabledAt)
+	return i, err
+}
+
 const lockOrganizationMCPServerForDetach = `-- name: LockOrganizationMCPServerForDetach :one
 SELECT s.id FROM mcp_servers s WHERE s.id = $1 AND s.deleted IS FALSE
 AND s.project_id = $2 AND s.user_session_issuer_id = $3

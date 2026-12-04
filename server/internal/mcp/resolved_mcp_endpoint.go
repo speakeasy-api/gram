@@ -29,6 +29,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgserving"
 	projects_repo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -647,6 +649,24 @@ func (s *Service) loadResolvedMcpEndpointByRef(ctx context.Context, ref Endpoint
 	return endpoint, nil
 }
 
+// requireOrganizationServed verifies that organizationID exists and passes
+// orgserving.Check. Unserved organizations get CodeNotFound, matching
+// mcpendpoints.Resolve.
+func (s *Service) requireOrganizationServed(ctx context.Context, organizationID string) error {
+	organization, err := orgrepo.New(s.db).GetOrganizationMetadata(ctx, organizationID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return oops.E(oops.CodeNotFound, err, "organization not found")
+	case err != nil:
+		return oops.E(oops.CodeUnexpected, err, "load organization").LogError(ctx, s.logger)
+	}
+	if refusal := orgserving.Check(organization); refusal != orgserving.RefusalNone {
+		s.logger.InfoContext(ctx, "mcp endpoint organization is not served", attr.SlogOrganizationID(organization.ID), attr.SlogReason(string(refusal)))
+		return oops.E(oops.CodeNotFound, nil, "not found")
+	}
+	return nil
+}
+
 func (s *Service) buildResolvedMcpEndpointByRef(ctx context.Context, ref EndpointRef) (*ResolvedMcpEndpoint, error) {
 	routeBase, ok := ref.RouteBase.Resolve()
 	if !ok {
@@ -685,6 +705,19 @@ func (s *Service) buildResolvedMcpEndpointByRef(ctx context.Context, ref Endpoin
 		if !mcpEndpoint.McpServerID.Valid {
 			return nil, oops.E(oops.CodeNotFound, nil, "mcp server not found")
 		}
+		project, err := projects_repo.New(s.db).GetProjectByID(ctx, mcpEndpoint.ProjectID)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return nil, oops.E(oops.CodeNotFound, err, "project not found")
+		case err != nil:
+			return nil, oops.E(oops.CodeUnexpected, err, "load project").LogError(ctx, s.logger)
+		}
+		if ref.Authority.IsPrivate() && project.OrganizationID != ref.Authority.OrganizationID {
+			return nil, oops.E(oops.CodeNotFound, mcpendpoints.ErrPolicyDenied, "not found")
+		}
+		if err := s.requireOrganizationServed(ctx, project.OrganizationID); err != nil {
+			return nil, err
+		}
 		mcpServer, err := mcpservers_repo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpservers_repo.GetMCPServerByIDAndProjectIDParams{
 			ID:        mcpEndpoint.McpServerID.UUID,
 			ProjectID: mcpEndpoint.ProjectID,
@@ -714,16 +747,6 @@ func (s *Service) buildResolvedMcpEndpointByRef(ctx context.Context, ref Endpoin
 		// original server, not the one the endpoint currently resolves to.
 		if mcpServer.ID != ref.McpServerID.UUID {
 			return nil, errToolsetEndpointMismatch
-		}
-		project, err := projects_repo.New(s.db).GetProjectByID(ctx, mcpEndpoint.ProjectID)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return nil, oops.E(oops.CodeNotFound, err, "project not found")
-		case err != nil:
-			return nil, oops.E(oops.CodeUnexpected, err, "load project").LogError(ctx, s.logger)
-		}
-		if ref.Authority.IsPrivate() && project.OrganizationID != ref.Authority.OrganizationID {
-			return nil, oops.E(oops.CodeNotFound, mcpendpoints.ErrPolicyDenied, "not found")
 		}
 		endpoint := NewResolvedMcpEndpointFromMcpServer(&mcpEndpoint, &mcpServer, project.OrganizationID, ref.RouteBase)
 		upstreamResource, err := s.resolveUpstreamResource(ctx, s.logger, mcpEndpoint.ProjectID, &mcpServer)
@@ -759,6 +782,17 @@ func (s *Service) buildResolvedMetaMcpEndpointByRef(ctx context.Context, ref End
 		// whatever the endpoint currently resolves to.
 		return nil, errToolsetEndpointMismatch
 	}
+	// A deleted project or unserved organization closes in-flight challenges.
+	project, err := projects_repo.New(s.db).GetProjectByID(ctx, mcpEndpoint.ProjectID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil, oops.E(oops.CodeNotFound, err, "project not found")
+	case err != nil:
+		return nil, oops.E(oops.CodeUnexpected, err, "load project").LogError(ctx, s.logger)
+	}
+	if err := s.requireOrganizationServed(ctx, project.OrganizationID); err != nil {
+		return nil, err
+	}
 	metaServer, err := metamcp_repo.New(s.db).GetMetaMCPServerByIDAndProjectID(ctx, metamcp_repo.GetMetaMCPServerByIDAndProjectIDParams{
 		ID:        mcpEndpoint.MetaMcpServerID.UUID,
 		ProjectID: mcpEndpoint.ProjectID,
@@ -788,13 +822,6 @@ func (s *Service) buildResolvedMetaMcpEndpointByRef(ctx context.Context, ref End
 	}
 	if ref.Authority.IsPrivate() && metaServer.OrganizationID != ref.Authority.OrganizationID {
 		return nil, oops.E(oops.CodeNotFound, mcpendpoints.ErrPolicyDenied, "not found")
-	}
-	// A project deleted mid-flow closes in-flight challenges.
-	switch _, err := projects_repo.New(s.db).GetProjectByID(ctx, mcpEndpoint.ProjectID); {
-	case errors.Is(err, pgx.ErrNoRows):
-		return nil, oops.E(oops.CodeNotFound, err, "project not found")
-	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "load project").LogError(ctx, s.logger)
 	}
 
 	// The denormalized org id is authoritative — the composite FK on

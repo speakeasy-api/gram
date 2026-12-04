@@ -70,6 +70,7 @@ import (
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orggateway"
+	"github.com/speakeasy-api/gram/server/internal/orgserving"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/interceptors"
@@ -574,7 +575,32 @@ func (s RemoteLoginState) validateHostedPlacement(ctx context.Context, db remote
 	return nil
 }
 
+// errRemoteLoginOrganizationLookup marks a database error while checking the
+// organization's serving eligibility, so callers report it as an operational
+// failure rather than revoked authorization.
+var errRemoteLoginOrganizationLookup = errors.New("load remote login organization")
+
+func remoteLoginAuthorizationError(ctx context.Context, logger *slog.Logger, t *mcpconnectionattempts.Tracker, err error) error {
+	if errors.Is(err, errRemoteLoginOrganizationLookup) {
+		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		return oops.E(oops.CodeUnexpected, err, "load remote login organization").LogError(ctx, logger)
+	}
+	t.Refuse(ctx, TypedAuthorizationHappened(err))
+	return oops.E(oops.CodeUnauthorized, err, "connection authorization is no longer valid").LogWarn(ctx, logger)
+}
+
 func (m *ChallengeManager) validateRemoteLoginAuthorization(ctx context.Context, state RemoteLoginState) error {
+	organization, err := organizationsrepo.New(m.db).GetOrganizationMetadata(ctx, state.OrganizationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrTypedAuthorizationChanged
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errRemoteLoginOrganizationLookup, err)
+	}
+	if refusal := orgserving.Check(organization); refusal != orgserving.RefusalNone {
+		m.logger.InfoContext(ctx, "remote login organization is not served", attr.SlogOrganizationID(organization.ID), attr.SlogReason(string(refusal)))
+		return ErrTypedAuthorizationChanged
+	}
 	if state.HostedPlacement != nil {
 		if err := state.validateHostedPlacementState(); err != nil {
 			return err
@@ -2137,8 +2163,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	}
 
 	if err := m.validateRemoteLoginAuthorization(ctx, state); err != nil {
-		t.Refuse(ctx, TypedAuthorizationHappened(err))
-		return none, oops.E(oops.CodeUnauthorized, err, "connection authorization is no longer valid").LogWarn(ctx, logger)
+		return none, remoteLoginAuthorizationError(ctx, logger, t, err)
 	}
 
 	queries := remotesessions_repo.New(m.db)
@@ -2314,8 +2339,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 	// locks. The exact typed binding or hosted placement is then locked through
 	// grant commit below.
 	if err := m.validateRemoteLoginAuthorization(ctx, state); err != nil {
-		t.Refuse(ctx, TypedAuthorizationHappened(err))
-		return none, oops.E(oops.CodeUnauthorized, err, "connection authorization is no longer valid").LogWarn(ctx, logger)
+		return none, remoteLoginAuthorizationError(ctx, logger, t, err)
 	}
 	dbtx, err := m.db.Begin(ctx)
 	if err != nil {
@@ -2452,6 +2476,27 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (RemoteLoginResu
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return none, oops.E(oops.CodeUnexpected, err, "recheck hosted gateway issuer").LogError(ctx, logger)
 		}
+	}
+
+	// Lock the organization row through commit so serving-state updates
+	// serialize with grant publication.
+	lockedOrg, err := txQueries.LockOrganizationForRemoteSessionWrite(ctx, state.OrganizationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+		return none, oops.E(oops.CodeUnauthorized, ErrTypedAuthorizationChanged, "connection authorization is no longer valid").LogWarn(ctx, logger)
+	}
+	if err != nil {
+		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		return none, oops.E(oops.CodeUnexpected, err, "lock remote login organization").LogError(ctx, logger)
+	}
+	var servingOrg organizationsrepo.OrganizationMetadatum
+	servingOrg.ID = lockedOrg.ID
+	servingOrg.Whitelisted = lockedOrg.Whitelisted
+	servingOrg.DisabledAt = lockedOrg.DisabledAt
+	if refusal := orgserving.Check(servingOrg); refusal != orgserving.RefusalNone {
+		logger.InfoContext(ctx, "remote login organization is not served", attr.SlogOrganizationID(servingOrg.ID), attr.SlogReason(string(refusal)))
+		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+		return none, oops.E(oops.CodeUnauthorized, ErrTypedAuthorizationChanged, "connection authorization is no longer valid").LogWarn(ctx, logger)
 	}
 
 	storedSession, err := storeRemoteSessionGrant(ctx, dbtx, m.tokens, state.OrganizationID, remotesessions_repo.UpsertRemoteSessionGrantParams{
@@ -2737,8 +2782,7 @@ func (m *ChallengeManager) retryWithoutResource(r *http.Request, t *mcpconnectio
 	}
 
 	if err := m.validateRemoteLoginAuthorization(ctx, state); err != nil {
-		t.Refuse(ctx, TypedAuthorizationHappened(err))
-		return none, oops.E(oops.CodeUnauthorized, err, "connection authorization is no longer valid")
+		return none, remoteLoginAuthorizationError(ctx, logger, t, err)
 	}
 	var clients []Client
 	var err error
