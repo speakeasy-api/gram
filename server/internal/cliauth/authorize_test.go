@@ -388,9 +388,6 @@ func TestAuthorizeHTTP_RejectsNonLoopbackCallbackAndMissingPKCE(t *testing.T) {
 	require.True(t, ok)
 	require.NotNil(t, authCtx.SessionID)
 
-	mux := goahttp.NewMuxer()
-	cliauth.Attach(mux, ti.service)
-
 	_, challenge := pkcePair(t)
 
 	tests := []struct {
@@ -428,6 +425,11 @@ func TestAuthorizeHTTP_RejectsNonLoopbackCallbackAndMissingPKCE(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+
+			// Each subtest attaches its own muxer: goa's generated error
+			// encoder is not safe for concurrent use across requests.
+			mux := goahttp.NewMuxer()
+			cliauth.Attach(mux, ti.service)
 
 			raw, err := json.Marshal(tc.body)
 			require.NoError(t, err)
