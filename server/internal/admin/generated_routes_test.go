@@ -139,6 +139,10 @@ func TestGeneratedAdminRoutes_AuthenticateBeforeDecode(t *testing.T) {
 		"customer usage":   httptest.NewRequest(http.MethodGet, "/admin/organizations.customerUsage?interval=yearly", nil),
 		"analysis trigger": httptest.NewRequest(http.MethodPost, "/admin/organization.chatAnalysisTrigger", bytes.NewBufferString(`{`)),
 		"open dashboard":   httptest.NewRequest(http.MethodPost, "/admin/organization.open-dashboard", nil),
+		// Malformed candidate requests must read as unauthenticated too.
+		"candidate list":   httptest.NewRequest(http.MethodGet, "/admin/cimdClientCandidates.list?status=bogus", nil),
+		"candidate get":    httptest.NewRequest(http.MethodGet, "/admin/cimdClientCandidates.get?id=not-a-uuid", nil),
+		"candidate decide": httptest.NewRequest(http.MethodPost, "/admin/cimdClientCandidates.decide", bytes.NewBufferString(`{`)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

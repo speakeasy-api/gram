@@ -105,3 +105,123 @@ func aiCatalogMethods() {
 		})
 	})
 }
+
+func cimdClientCandidateStatusEnum() {
+	Enum("pending", "approved", "dismissed", "customer_specific")
+}
+
+// Only the list's query parameter uses the named type: on an object property
+// the SDK name override would also rename the property.
+var AdminCIMDClientCandidateStatus = Type("AdminCIMDClientCandidateStatus", String, func() {
+	Description("A candidate's review state.")
+	cimdClientCandidateStatusEnum()
+	Meta("openapi:extension:x-speakeasy-name-override", "AdminCIMDClientCandidateStatus")
+})
+
+var AdminCIMDClientCandidateDecision = Type("AdminCIMDClientCandidateDecision", String, func() {
+	Description("A decision staff can record from the review queue.")
+	Enum("dismissed", "customer_specific")
+	Meta("openapi:extension:x-speakeasy-name-override", "AdminCIMDClientCandidateDecision")
+})
+
+var AdminCIMDClientCandidate = Type("AdminCIMDClientCandidate", func() {
+	Description("A CIMD client that sign-in admitted although no catalog document covers it, as the review queue lists it.")
+	Required("id", "url", "status", "first_seen_at", "last_seen_at", "issuer_count", "organization_count", "platform_wide")
+
+	Attribute("id", String, func() { Format(FormatUUID) })
+	Attribute("url", String, "The client_id the client presented.")
+	Attribute("client_name", String, "client_name from the fetched document. Absent when the document had none.")
+	Attribute("status", String, "A candidate's review state.", cimdClientCandidateStatusEnum)
+	Attribute("first_seen_at", String, func() { Format(FormatDateTime) })
+	Attribute("last_seen_at", String, func() { Format(FormatDateTime) })
+	Attribute("reviewed_at", String, "When staff decided. Absent while pending.", func() { Format(FormatDateTime) })
+	Attribute("issuer_count", Int, "Distinct issuers that saw the client and still exist.")
+	Attribute("organization_count", Int, "Distinct organizations whose issuers saw the client and still exist.")
+	Attribute("platform_wide", Boolean, "Whether a platform-wide issuer, one with no organization, saw the client and still exists.")
+})
+
+var AdminCIMDClientCandidateSighting = Type("AdminCIMDClientCandidateSighting", func() {
+	Description("One issuer that saw a candidate.")
+	Required("user_session_issuer_id", "issuer_slug", "issuer_deleted", "last_seen_at")
+
+	Attribute("user_session_issuer_id", String, func() { Format(FormatUUID) })
+	Attribute("issuer_slug", String)
+	Attribute("issuer_deleted", Boolean)
+	Attribute("organization_id", String, "Absent for a platform-wide issuer.")
+	Attribute("organization_name", String)
+	Attribute("organization_slug", String)
+	Attribute("last_seen_at", String, func() { Format(FormatDateTime) })
+})
+
+var AdminCIMDClientCandidateDetail = Type("AdminCIMDClientCandidateDetail", func() {
+	Description("One candidate with its decision and the issuers that saw it.")
+	Required("candidate", "sightings", "sightings_truncated")
+
+	Attribute("candidate", AdminCIMDClientCandidate)
+	Attribute("reason", String, "Staff note recorded with the decision.")
+	Attribute("reviewed_by", String, "Staff subject who decided. Absent while pending.")
+	Attribute("document_id", String, "Catalog document created on approval.", func() { Format(FormatUUID) })
+	Attribute("sightings", ArrayOf(AdminCIMDClientCandidateSighting), "Most recent first.")
+	Attribute("sightings_truncated", Boolean, "Whether more issuers saw the client than the list returns.")
+})
+
+// MCP parity: Staff Admin MCP read tools for the candidate queue land with
+// AIM-454. Not a Platform MCP tool: the queue is global.
+func cimdClientCandidateMethods() {
+	Method("listCIMDClientCandidates", func() {
+		Meta("openapi:operationId", "adminListCIMDClientCandidates")
+		Meta("openapi:extension:x-speakeasy-name-override", "listCIMDClientCandidates")
+		Description("Staff-only: list CIMD clients no catalog document covers. Pending clients come widest reach first; decided ones most recently decided first.")
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("status", AdminCIMDClientCandidateStatus, "Review state to list. Absent means pending.")
+			Attribute("query", String, "Matches part of the URL or client name, ignoring case.", func() { MaxLength(256) })
+		})
+		Result(func() {
+			Attribute("candidates", ArrayOf(AdminCIMDClientCandidate))
+			Attribute("truncated", Boolean, "Whether more candidates matched than the list returns.")
+			Required("candidates", "truncated")
+		})
+		HTTP(func() {
+			GET("/admin/cimdClientCandidates.list")
+			Param("status")
+			Param("query:q")
+			Response(StatusOK)
+		})
+	})
+
+	Method("getCIMDClientCandidate", func() {
+		Meta("openapi:operationId", "adminGetCIMDClientCandidate")
+		Meta("openapi:extension:x-speakeasy-name-override", "getCIMDClientCandidate")
+		Description("Staff-only: get one CIMD client candidate with the issuers that saw it.")
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("id", String, func() { Format(FormatUUID) })
+			Required("id")
+		})
+		Result(AdminCIMDClientCandidateDetail)
+		HTTP(func() {
+			GET("/admin/cimdClientCandidates.get")
+			Param("id")
+			Response(StatusOK)
+		})
+	})
+
+	Method("decideCIMDClientCandidate", func() {
+		Meta("openapi:operationId", "adminDecideCIMDClientCandidate")
+		Meta("openapi:extension:x-speakeasy-name-override", "decideCIMDClientCandidate")
+		Description("Staff-only: dismiss a pending candidate or mark it customer-specific. A decision is final; a different or second staff decision is a conflict, while the same staff member repeating their own decision gets it back.")
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("id", String, func() { Format(FormatUUID) })
+			Attribute("decision", AdminCIMDClientCandidateDecision)
+			Attribute("reason", String, "Why. Required to dismiss.", func() { MaxLength(1000) })
+			Required("id", "decision")
+		})
+		Result(AdminCIMDClientCandidateDetail)
+		HTTP(func() {
+			POST("/admin/cimdClientCandidates.decide")
+			Response(StatusOK)
+		})
+	})
+}

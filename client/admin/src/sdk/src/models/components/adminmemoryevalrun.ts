@@ -16,7 +16,7 @@ import {
 /**
  * Where the run is.
  */
-export const Status = {
+export const AdminMemoryEvalRunStatus = {
   Queued: "queued",
   Running: "running",
   Succeeded: "succeeded",
@@ -25,7 +25,9 @@ export const Status = {
 /**
  * Where the run is.
  */
-export type Status = ClosedEnum<typeof Status>;
+export type AdminMemoryEvalRunStatus = ClosedEnum<
+  typeof AdminMemoryEvalRunStatus
+>;
 
 /**
  * One Organizational Memory eval run and, once it succeeded, its scored report.
@@ -61,13 +63,13 @@ export type AdminMemoryEvalRun = {
   /**
    * Where the run is.
    */
-  status: Status;
+  status: AdminMemoryEvalRunStatus;
 };
 
 /** @internal */
-export const Status$inboundSchema: z.ZodMiniEnum<typeof Status> = z.enum(
-  Status,
-);
+export const AdminMemoryEvalRunStatus$inboundSchema: z.ZodMiniEnum<
+  typeof AdminMemoryEvalRunStatus
+> = z.enum(AdminMemoryEvalRunStatus);
 
 /** @internal */
 export const AdminMemoryEvalRun$inboundSchema: z.ZodMiniType<
@@ -91,7 +93,7 @@ export const AdminMemoryEvalRun$inboundSchema: z.ZodMiniType<
     started_at: z.optional(
       z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
     ),
-    status: Status$inboundSchema,
+    status: AdminMemoryEvalRunStatus$inboundSchema,
   }),
   z.transform((v) => {
     return remap$(v, {

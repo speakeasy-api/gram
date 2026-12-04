@@ -1725,6 +1725,163 @@ FROM ai_product_cimd_documents
 WHERE ai_product_id = @ai_product_id
 ORDER BY deleted, url COLLATE "C", id;
 
+-- CIMD client candidates are global staff review data. Sightings carry an
+-- issuer's organization; a NULL organization is a platform-wide issuer.
+
+-- Pending candidates, widest reach first. Reach is the sort key, so it is
+-- computed for every pending candidate before the limit; the recorder caps
+-- pending candidates per issuer, which keeps that set small.
+-- name: AdminListPendingCIMDClientCandidates :many
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.first_seen_at,
+  c.last_seen_at,
+  c.reviewed_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM cimd_client_candidates AS c
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+WHERE c.status = 'pending'
+  AND (
+    sqlc.narg('query')::text IS NULL
+    OR strpos(lower(c.url), lower(sqlc.narg('query')::text)) > 0
+    OR strpos(lower(COALESCE(c.client_name, '')), lower(sqlc.narg('query')::text)) > 0
+  )
+ORDER BY
+  reach.organization_count DESC,
+  reach.platform_wide DESC,
+  reach.issuer_count DESC,
+  c.last_seen_at DESC,
+  c.id
+LIMIT @row_limit;
+
+-- Decided candidates, most recently decided first. Decided rows are never
+-- deleted, so the page is chosen first and reach is computed for it alone.
+-- name: AdminListDecidedCIMDClientCandidates :many
+WITH page AS (
+  SELECT c.id
+  FROM cimd_client_candidates AS c
+  WHERE c.status = @status::text
+    AND (
+      sqlc.narg('query')::text IS NULL
+      OR strpos(lower(c.url), lower(sqlc.narg('query')::text)) > 0
+      OR strpos(lower(COALESCE(c.client_name, '')), lower(sqlc.narg('query')::text)) > 0
+    )
+  ORDER BY c.reviewed_at DESC NULLS LAST, c.last_seen_at DESC, c.id
+  LIMIT @row_limit
+)
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.first_seen_at,
+  c.last_seen_at,
+  c.reviewed_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM page
+JOIN cimd_client_candidates AS c ON c.id = page.id
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+ORDER BY c.reviewed_at DESC NULLS LAST, c.last_seen_at DESC, c.id;
+
+-- name: AdminGetCIMDClientCandidate :one
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.reason,
+  c.reviewed_by,
+  c.reviewed_at,
+  c.document_id,
+  c.first_seen_at,
+  c.last_seen_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM cimd_client_candidates AS c
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+WHERE c.id = @id;
+
+-- Most recent first, soft-deleted issuers included. Filtered by
+-- cimd_client_candidate_sightings_candidate_issuer_key; the sort is in memory.
+-- name: AdminListCIMDClientCandidateSightings :many
+SELECT
+  s.user_session_issuer_id,
+  iss.slug AS issuer_slug,
+  -- Same liveness rule as reach: a deleted project takes its issuers with it.
+  (iss.deleted OR COALESCE(project.deleted, false))::boolean AS issuer_deleted,
+  s.organization_id,
+  om.name AS organization_name,
+  om.slug AS organization_slug,
+  s.last_seen_at
+FROM cimd_client_candidate_sightings AS s
+JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+LEFT JOIN projects AS project ON project.id = iss.project_id
+LEFT JOIN organization_metadata AS om ON om.id = s.organization_id
+WHERE s.candidate_id = @candidate_id
+ORDER BY s.last_seen_at DESC, s.user_session_issuer_id
+LIMIT @row_limit;
+
+-- Decides only a pending candidate, so two concurrent decisions cannot both
+-- land and a decision is never changed. Returns no row when it changed nothing.
+-- name: AdminDecideCIMDClientCandidate :one
+UPDATE cimd_client_candidates
+SET
+  status = @status::text,
+  reason = sqlc.narg('reason')::text,
+  reviewed_by = @reviewed_by::text,
+  reviewed_at = clock_timestamp(),
+  updated_at = clock_timestamp()
+WHERE id = @id
+  AND status = 'pending'
+RETURNING id, url;
+
 -- name: AdminTryLockSecretBackfill :one
 -- Takes the transaction-level lock that keeps two runs of one secret backfill
 -- from overlapping, on any admin replica. It reports false, without waiting,

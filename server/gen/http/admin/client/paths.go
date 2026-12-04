@@ -407,6 +407,21 @@ func GetAIProductAdminPath() string {
 	return "/admin/aiProducts.get"
 }
 
+// ListCIMDClientCandidatesAdminPath returns the URL path to the admin service listCIMDClientCandidates HTTP endpoint.
+func ListCIMDClientCandidatesAdminPath() string {
+	return "/admin/cimdClientCandidates.list"
+}
+
+// GetCIMDClientCandidateAdminPath returns the URL path to the admin service getCIMDClientCandidate HTTP endpoint.
+func GetCIMDClientCandidateAdminPath() string {
+	return "/admin/cimdClientCandidates.get"
+}
+
+// DecideCIMDClientCandidateAdminPath returns the URL path to the admin service decideCIMDClientCandidate HTTP endpoint.
+func DecideCIMDClientCandidateAdminPath() string {
+	return "/admin/cimdClientCandidates.decide"
+}
+
 // ListOnboardingStepsAdminPath returns the URL path to the admin service listOnboardingSteps HTTP endpoint.
 func ListOnboardingStepsAdminPath() string {
 	return "/admin/onboarding.steps"

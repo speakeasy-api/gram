@@ -29,6 +29,7 @@ import {
   RocketIcon,
   BotIcon,
   PowerIcon,
+  InboxIcon,
 } from "lucide-react";
 
 import { McpIcon } from "@/components/ui/mcp-icon";
@@ -81,6 +82,8 @@ export const ADMIN_NAV_GROUPS = [
         keywords:
           "ai client catalog products shadow ai cimd documents signatures vendors",
         icon: BotIcon,
+        // Lit for every view in the section, the review queue included.
+        activePrefix: "/ai-clients",
       },
       {
         to: "/integration-coverage",
@@ -216,4 +219,19 @@ export const ADMIN_NAV_GROUPS = [
   },
 ] as const;
 
-export const ADMIN_NAV = ADMIN_NAV_GROUPS.map((group) => group.items).flat();
+// Views the palette offers that have no sidebar entry of their own, because
+// they are a tab of a page the sidebar does list.
+const ADMIN_PALETTE_ONLY = [
+  {
+    to: "/ai-clients/review",
+    label: "AI client review queue",
+    keywords:
+      "ai clients review queue candidates uncovered cimd dismiss customer specific",
+    icon: InboxIcon,
+  },
+] as const;
+
+export const ADMIN_NAV = [
+  ...ADMIN_NAV_GROUPS.map((group) => group.items).flat(),
+  ...ADMIN_PALETTE_ONLY,
+];

@@ -38,6 +38,7 @@ import { Route as UpstreamOauthMigrationRouteImport } from './routes/upstream-oa
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as AiClientsIndexRouteImport } from './routes/ai-clients.index'
 import { Route as AiClientsProductsRouteImport } from './routes/ai-clients.products'
+import { Route as AiClientsReviewRouteImport } from './routes/ai-clients.review'
 import { Route as OrganizationsIndexRouteImport } from './routes/organizations.index'
 import { Route as OrganizationsIdOrSlugRouteImport } from './routes/organizations.$idOrSlug'
 import { Route as PlatformCredentialsIndexRouteImport } from './routes/platform-credentials.index'
@@ -52,6 +53,8 @@ import { Route as RemoteSessionIssuersIssuerIdRouteImport } from './routes/remot
 import { Route as UsersIndexRouteImport } from './routes/users.index'
 import { Route as AiClientsProductsIndexRouteImport } from './routes/ai-clients.products.index'
 import { Route as AiClientsProductsProductIdRouteImport } from './routes/ai-clients.products.$productId'
+import { Route as AiClientsReviewIndexRouteImport } from './routes/ai-clients.review.index'
+import { Route as AiClientsReviewCandidateIdRouteImport } from './routes/ai-clients.review.$candidateId'
 import { Route as OrganizationsIdOrSlugIndexRouteImport } from './routes/organizations.$idOrSlug.index'
 import { Route as OrganizationsIdOrSlugActivityRouteImport } from './routes/organizations.$idOrSlug.activity'
 import { Route as OrganizationsIdOrSlugAssistantsRouteImport } from './routes/organizations.$idOrSlug.assistants'
@@ -218,6 +221,11 @@ const AiClientsProductsRoute = AiClientsProductsRouteImport.update({
   path: '/products',
   getParentRoute: () => AiClientsRoute,
 } as any)
+const AiClientsReviewRoute = AiClientsReviewRouteImport.update({
+  id: '/review',
+  path: '/review',
+  getParentRoute: () => AiClientsRoute,
+} as any)
 const OrganizationsIndexRoute = OrganizationsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -292,6 +300,17 @@ const AiClientsProductsProductIdRoute =
     id: '/$productId',
     path: '/$productId',
     getParentRoute: () => AiClientsProductsRoute,
+  } as any)
+const AiClientsReviewIndexRoute = AiClientsReviewIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AiClientsReviewRoute,
+} as any)
+const AiClientsReviewCandidateIdRoute =
+  AiClientsReviewCandidateIdRouteImport.update({
+    id: '/$candidateId',
+    path: '/$candidateId',
+    getParentRoute: () => AiClientsReviewRoute,
   } as any)
 const OrganizationsIdOrSlugIndexRoute =
   OrganizationsIdOrSlugIndexRouteImport.update({
@@ -437,6 +456,7 @@ export interface FileRoutesByFullPath {
   '/upstream-oauth-migration': typeof UpstreamOauthMigrationRoute
   '/users': typeof UsersRouteWithChildren
   '/ai-clients/products': typeof AiClientsProductsRouteWithChildren
+  '/ai-clients/review': typeof AiClientsReviewRouteWithChildren
   '/organizations/$idOrSlug': typeof OrganizationsIdOrSlugRouteWithChildren
   '/platform-credentials/$credentialId': typeof PlatformCredentialsCredentialIdRoute
   '/projects/$idOrSlug': typeof ProjectsIdOrSlugRoute
@@ -451,6 +471,7 @@ export interface FileRoutesByFullPath {
   '/remote-session-issuers/': typeof RemoteSessionIssuersIndexRoute
   '/users/': typeof UsersIndexRoute
   '/ai-clients/products/$productId': typeof AiClientsProductsProductIdRoute
+  '/ai-clients/review/$candidateId': typeof AiClientsReviewCandidateIdRoute
   '/organizations/$idOrSlug/activity': typeof OrganizationsIdOrSlugActivityRoute
   '/organizations/$idOrSlug/assistants': typeof OrganizationsIdOrSlugAssistantsRoute
   '/organizations/$idOrSlug/billing': typeof OrganizationsIdOrSlugBillingRoute
@@ -465,6 +486,7 @@ export interface FileRoutesByFullPath {
   '/remote-session-issuers/$issuerId/convergence': typeof RemoteSessionIssuersIssuerIdConvergenceRoute
   '/remote-session-issuers/$issuerId/settings': typeof RemoteSessionIssuersIssuerIdSettingsRoute
   '/ai-clients/products/': typeof AiClientsProductsIndexRoute
+  '/ai-clients/review/': typeof AiClientsReviewIndexRoute
   '/organizations/$idOrSlug/': typeof OrganizationsIdOrSlugIndexRoute
   '/remote-session-issuers/$issuerId/': typeof RemoteSessionIssuersIssuerIdIndexRoute
   '/organizations/$idOrSlug/mcp-servers/$serverId': typeof OrganizationsIdOrSlugMcpServersServerIdRoute
@@ -505,6 +527,7 @@ export interface FileRoutesByTo {
   '/remote-session-issuers': typeof RemoteSessionIssuersIndexRoute
   '/users': typeof UsersIndexRoute
   '/ai-clients/products/$productId': typeof AiClientsProductsProductIdRoute
+  '/ai-clients/review/$candidateId': typeof AiClientsReviewCandidateIdRoute
   '/organizations/$idOrSlug/activity': typeof OrganizationsIdOrSlugActivityRoute
   '/organizations/$idOrSlug/assistants': typeof OrganizationsIdOrSlugAssistantsRoute
   '/organizations/$idOrSlug/billing': typeof OrganizationsIdOrSlugBillingRoute
@@ -518,6 +541,7 @@ export interface FileRoutesByTo {
   '/remote-session-issuers/$issuerId/convergence': typeof RemoteSessionIssuersIssuerIdConvergenceRoute
   '/remote-session-issuers/$issuerId/settings': typeof RemoteSessionIssuersIssuerIdSettingsRoute
   '/ai-clients/products': typeof AiClientsProductsIndexRoute
+  '/ai-clients/review': typeof AiClientsReviewIndexRoute
   '/organizations/$idOrSlug': typeof OrganizationsIdOrSlugIndexRoute
   '/remote-session-issuers/$issuerId': typeof RemoteSessionIssuersIssuerIdIndexRoute
   '/organizations/$idOrSlug/mcp-servers/$serverId': typeof OrganizationsIdOrSlugMcpServersServerIdRoute
@@ -555,6 +579,7 @@ export interface FileRoutesById {
   '/upstream-oauth-migration': typeof UpstreamOauthMigrationRoute
   '/users': typeof UsersRouteWithChildren
   '/ai-clients/products': typeof AiClientsProductsRouteWithChildren
+  '/ai-clients/review': typeof AiClientsReviewRouteWithChildren
   '/organizations/$idOrSlug': typeof OrganizationsIdOrSlugRouteWithChildren
   '/platform-credentials/$credentialId': typeof PlatformCredentialsCredentialIdRoute
   '/projects/$idOrSlug': typeof ProjectsIdOrSlugRoute
@@ -569,6 +594,7 @@ export interface FileRoutesById {
   '/remote-session-issuers/': typeof RemoteSessionIssuersIndexRoute
   '/users/': typeof UsersIndexRoute
   '/ai-clients/products/$productId': typeof AiClientsProductsProductIdRoute
+  '/ai-clients/review/$candidateId': typeof AiClientsReviewCandidateIdRoute
   '/organizations/$idOrSlug/activity': typeof OrganizationsIdOrSlugActivityRoute
   '/organizations/$idOrSlug/assistants': typeof OrganizationsIdOrSlugAssistantsRoute
   '/organizations/$idOrSlug/billing': typeof OrganizationsIdOrSlugBillingRoute
@@ -583,6 +609,7 @@ export interface FileRoutesById {
   '/remote-session-issuers/$issuerId/convergence': typeof RemoteSessionIssuersIssuerIdConvergenceRoute
   '/remote-session-issuers/$issuerId/settings': typeof RemoteSessionIssuersIssuerIdSettingsRoute
   '/ai-clients/products/': typeof AiClientsProductsIndexRoute
+  '/ai-clients/review/': typeof AiClientsReviewIndexRoute
   '/organizations/$idOrSlug/': typeof OrganizationsIdOrSlugIndexRoute
   '/remote-session-issuers/$issuerId/': typeof RemoteSessionIssuersIssuerIdIndexRoute
   '/organizations/$idOrSlug/mcp-servers/$serverId': typeof OrganizationsIdOrSlugMcpServersServerIdRoute
@@ -621,6 +648,7 @@ export interface FileRouteTypes {
     | '/upstream-oauth-migration'
     | '/users'
     | '/ai-clients/products'
+    | '/ai-clients/review'
     | '/organizations/$idOrSlug'
     | '/platform-credentials/$credentialId'
     | '/projects/$idOrSlug'
@@ -635,6 +663,7 @@ export interface FileRouteTypes {
     | '/remote-session-issuers/'
     | '/users/'
     | '/ai-clients/products/$productId'
+    | '/ai-clients/review/$candidateId'
     | '/organizations/$idOrSlug/activity'
     | '/organizations/$idOrSlug/assistants'
     | '/organizations/$idOrSlug/billing'
@@ -649,6 +678,7 @@ export interface FileRouteTypes {
     | '/remote-session-issuers/$issuerId/convergence'
     | '/remote-session-issuers/$issuerId/settings'
     | '/ai-clients/products/'
+    | '/ai-clients/review/'
     | '/organizations/$idOrSlug/'
     | '/remote-session-issuers/$issuerId/'
     | '/organizations/$idOrSlug/mcp-servers/$serverId'
@@ -689,6 +719,7 @@ export interface FileRouteTypes {
     | '/remote-session-issuers'
     | '/users'
     | '/ai-clients/products/$productId'
+    | '/ai-clients/review/$candidateId'
     | '/organizations/$idOrSlug/activity'
     | '/organizations/$idOrSlug/assistants'
     | '/organizations/$idOrSlug/billing'
@@ -702,6 +733,7 @@ export interface FileRouteTypes {
     | '/remote-session-issuers/$issuerId/convergence'
     | '/remote-session-issuers/$issuerId/settings'
     | '/ai-clients/products'
+    | '/ai-clients/review'
     | '/organizations/$idOrSlug'
     | '/remote-session-issuers/$issuerId'
     | '/organizations/$idOrSlug/mcp-servers/$serverId'
@@ -738,6 +770,7 @@ export interface FileRouteTypes {
     | '/upstream-oauth-migration'
     | '/users'
     | '/ai-clients/products'
+    | '/ai-clients/review'
     | '/organizations/$idOrSlug'
     | '/platform-credentials/$credentialId'
     | '/projects/$idOrSlug'
@@ -752,6 +785,7 @@ export interface FileRouteTypes {
     | '/remote-session-issuers/'
     | '/users/'
     | '/ai-clients/products/$productId'
+    | '/ai-clients/review/$candidateId'
     | '/organizations/$idOrSlug/activity'
     | '/organizations/$idOrSlug/assistants'
     | '/organizations/$idOrSlug/billing'
@@ -766,6 +800,7 @@ export interface FileRouteTypes {
     | '/remote-session-issuers/$issuerId/convergence'
     | '/remote-session-issuers/$issuerId/settings'
     | '/ai-clients/products/'
+    | '/ai-clients/review/'
     | '/organizations/$idOrSlug/'
     | '/remote-session-issuers/$issuerId/'
     | '/organizations/$idOrSlug/mcp-servers/$serverId'
@@ -1009,6 +1044,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AiClientsProductsRouteImport
       parentRoute: typeof AiClientsRoute
     }
+    '/ai-clients/review': {
+      id: '/ai-clients/review'
+      path: '/review'
+      fullPath: '/ai-clients/review'
+      preLoaderRoute: typeof AiClientsReviewRouteImport
+      parentRoute: typeof AiClientsRoute
+    }
     '/organizations/': {
       id: '/organizations/'
       path: '/'
@@ -1106,6 +1148,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/ai-clients/products/$productId'
       preLoaderRoute: typeof AiClientsProductsProductIdRouteImport
       parentRoute: typeof AiClientsProductsRoute
+    }
+    '/ai-clients/review/': {
+      id: '/ai-clients/review/'
+      path: '/'
+      fullPath: '/ai-clients/review/'
+      preLoaderRoute: typeof AiClientsReviewIndexRouteImport
+      parentRoute: typeof AiClientsReviewRoute
+    }
+    '/ai-clients/review/$candidateId': {
+      id: '/ai-clients/review/$candidateId'
+      path: '/$candidateId'
+      fullPath: '/ai-clients/review/$candidateId'
+      preLoaderRoute: typeof AiClientsReviewCandidateIdRouteImport
+      parentRoute: typeof AiClientsReviewRoute
     }
     '/organizations/$idOrSlug/': {
       id: '/organizations/$idOrSlug/'
@@ -1256,13 +1312,29 @@ const AiClientsProductsRouteChildren: AiClientsProductsRouteChildren = {
 const AiClientsProductsRouteWithChildren =
   AiClientsProductsRoute._addFileChildren(AiClientsProductsRouteChildren)
 
+interface AiClientsReviewRouteChildren {
+  AiClientsReviewCandidateIdRoute: typeof AiClientsReviewCandidateIdRoute
+  AiClientsReviewIndexRoute: typeof AiClientsReviewIndexRoute
+}
+
+const AiClientsReviewRouteChildren: AiClientsReviewRouteChildren = {
+  AiClientsReviewCandidateIdRoute: AiClientsReviewCandidateIdRoute,
+  AiClientsReviewIndexRoute: AiClientsReviewIndexRoute,
+}
+
+const AiClientsReviewRouteWithChildren = AiClientsReviewRoute._addFileChildren(
+  AiClientsReviewRouteChildren,
+)
+
 interface AiClientsRouteChildren {
   AiClientsProductsRoute: typeof AiClientsProductsRouteWithChildren
+  AiClientsReviewRoute: typeof AiClientsReviewRouteWithChildren
   AiClientsIndexRoute: typeof AiClientsIndexRoute
 }
 
 const AiClientsRouteChildren: AiClientsRouteChildren = {
   AiClientsProductsRoute: AiClientsProductsRouteWithChildren,
+  AiClientsReviewRoute: AiClientsReviewRouteWithChildren,
   AiClientsIndexRoute: AiClientsIndexRoute,
 }
 

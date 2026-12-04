@@ -206,7 +206,7 @@ func UsageCommands() []string {
 		"tunneled-mcp (create-server|list-servers|get-server|list-server-connections|get-server-metrics|update-server|rotate-server-key|delete-server)",
 		"unproxied-mcp (create-server|list-servers|get-server|delete-server)",
 		"usage (get-period-usage|get-meter-usage|get-spend-breakdown|get-tokens-under-management|set-billing-metadata|get-billing-email|set-billing-email|set-spend-cap|get-inference-spend-caps|get-usage-tiers|create-customer-session|get-stripe-checkout-status|create-stripe-checkout|create-trial-payment-method-checkout|get-stripe-subscription|get-payg-billing-summary|create-stripe-portal-session|cancel-stripe-subscription|resume-stripe-subscription|create-top-up-checkout)",
-		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-ai-products|get-ai-product|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|list-upstreamoauth-migration-organizations|get-upstreamoauth-migration-status|run-upstreamoauth-migration|enable-upstream-auth-enforcement|disable-upstream-auth-enforcement|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-secret-backfills|run-marketplace-token-backfill|run-runner-key-organization-backfill|get-project-redeploy-preview|redeploy-project|list-custom-domains|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|list-tailscaleoauth-migration|run-tailscaleoauth-migration-step|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository)",
+		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-ai-products|get-ai-product|list-cimd-client-candidates|get-cimd-client-candidate|decide-cimd-client-candidate|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|list-upstreamoauth-migration-organizations|get-upstreamoauth-migration-status|run-upstreamoauth-migration|enable-upstream-auth-enforcement|disable-upstream-auth-enforcement|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-secret-backfills|run-marketplace-token-backfill|run-runner-key-organization-backfill|get-project-redeploy-preview|redeploy-project|list-custom-domains|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|list-tailscaleoauth-migration|run-tailscaleoauth-migration-step|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository)",
 		"user-session-clients (create-user-session-client|update-user-session-client-redirect-ur-is|list-user-session-clients|get-user-session-client|refresh-user-session-client-cimd|revoke-user-session-client)",
 		"user-session-consents (list-user-session-consents|revoke-user-session-consent)",
 		"user-session-issuers-cimd-clients (list-presets|create-user-session-issuer-cimd-client|verify-url|list-user-session-issuer-cimd-clients|get-user-session-issuer-cimd-client|delete-user-session-issuer-cimd-client)",
@@ -4947,6 +4947,19 @@ func ParseEndpoint(
 		adminGetAIProductIDFlag                = adminGetAIProductFlags.String("id", "REQUIRED", "")
 		adminGetAIProductAdminSessionTokenFlag = adminGetAIProductFlags.String("admin-session-token", "", "")
 
+		adminListCIMDClientCandidatesFlags                 = flag.NewFlagSet("list-cimd-client-candidates", flag.ExitOnError)
+		adminListCIMDClientCandidatesStatusFlag            = adminListCIMDClientCandidatesFlags.String("status", "", "")
+		adminListCIMDClientCandidatesQueryFlag             = adminListCIMDClientCandidatesFlags.String("query", "", "")
+		adminListCIMDClientCandidatesAdminSessionTokenFlag = adminListCIMDClientCandidatesFlags.String("admin-session-token", "", "")
+
+		adminGetCIMDClientCandidateFlags                 = flag.NewFlagSet("get-cimd-client-candidate", flag.ExitOnError)
+		adminGetCIMDClientCandidateIDFlag                = adminGetCIMDClientCandidateFlags.String("id", "REQUIRED", "")
+		adminGetCIMDClientCandidateAdminSessionTokenFlag = adminGetCIMDClientCandidateFlags.String("admin-session-token", "", "")
+
+		adminDecideCIMDClientCandidateFlags                 = flag.NewFlagSet("decide-cimd-client-candidate", flag.ExitOnError)
+		adminDecideCIMDClientCandidateBodyFlag              = adminDecideCIMDClientCandidateFlags.String("body", "REQUIRED", "")
+		adminDecideCIMDClientCandidateAdminSessionTokenFlag = adminDecideCIMDClientCandidateFlags.String("admin-session-token", "", "")
+
 		adminListOnboardingStepsFlags                 = flag.NewFlagSet("list-onboarding-steps", flag.ExitOnError)
 		adminListOnboardingStepsAdminSessionTokenFlag = adminListOnboardingStepsFlags.String("admin-session-token", "", "")
 
@@ -6909,6 +6922,9 @@ func ParseEndpoint(
 	adminSetRegistryEntryPublishedFlags.Usage = adminSetRegistryEntryPublishedUsage
 	adminListAIProductsFlags.Usage = adminListAIProductsUsage
 	adminGetAIProductFlags.Usage = adminGetAIProductUsage
+	adminListCIMDClientCandidatesFlags.Usage = adminListCIMDClientCandidatesUsage
+	adminGetCIMDClientCandidateFlags.Usage = adminGetCIMDClientCandidateUsage
+	adminDecideCIMDClientCandidateFlags.Usage = adminDecideCIMDClientCandidateUsage
 	adminListOnboardingStepsFlags.Usage = adminListOnboardingStepsUsage
 	adminGetOnboardingStackOptionsFlags.Usage = adminGetOnboardingStackOptionsUsage
 	adminGetOrganizationOnboardingStackFlags.Usage = adminGetOrganizationOnboardingStackUsage
@@ -10272,6 +10288,15 @@ func ParseEndpoint(
 
 			case "get-ai-product":
 				epf = adminGetAIProductFlags
+
+			case "list-cimd-client-candidates":
+				epf = adminListCIMDClientCandidatesFlags
+
+			case "get-cimd-client-candidate":
+				epf = adminGetCIMDClientCandidateFlags
+
+			case "decide-cimd-client-candidate":
+				epf = adminDecideCIMDClientCandidateFlags
 
 			case "list-onboarding-steps":
 				epf = adminListOnboardingStepsFlags
@@ -13858,6 +13883,15 @@ func ParseEndpoint(
 			case "get-ai-product":
 				endpoint = c.GetAIProduct()
 				data, err = adminc.BuildGetAIProductPayload(*adminGetAIProductIDFlag, *adminGetAIProductAdminSessionTokenFlag)
+			case "list-cimd-client-candidates":
+				endpoint = c.ListCIMDClientCandidates()
+				data, err = adminc.BuildListCIMDClientCandidatesPayload(*adminListCIMDClientCandidatesStatusFlag, *adminListCIMDClientCandidatesQueryFlag, *adminListCIMDClientCandidatesAdminSessionTokenFlag)
+			case "get-cimd-client-candidate":
+				endpoint = c.GetCIMDClientCandidate()
+				data, err = adminc.BuildGetCIMDClientCandidatePayload(*adminGetCIMDClientCandidateIDFlag, *adminGetCIMDClientCandidateAdminSessionTokenFlag)
+			case "decide-cimd-client-candidate":
+				endpoint = c.DecideCIMDClientCandidate()
+				data, err = adminc.BuildDecideCIMDClientCandidatePayload(*adminDecideCIMDClientCandidateBodyFlag, *adminDecideCIMDClientCandidateAdminSessionTokenFlag)
 			case "list-onboarding-steps":
 				endpoint = c.ListOnboardingSteps()
 				data, err = adminc.BuildListOnboardingStepsPayload(*adminListOnboardingStepsAdminSessionTokenFlag)
@@ -33923,6 +33957,9 @@ func adminUsage() {
 	fmt.Fprintln(os.Stderr, `    set-registry-entry-published: Staff-only registry administration.`)
 	fmt.Fprintln(os.Stderr, `    list-ai-products: Staff-only: list products in the AI client catalog.`)
 	fmt.Fprintln(os.Stderr, `    get-ai-product: Staff-only: get one product in the AI client catalog, deleted or not.`)
+	fmt.Fprintln(os.Stderr, `    list-cimd-client-candidates: Staff-only: list CIMD clients no catalog document covers. Pending clients come widest reach first; decided ones most recently decided first.`)
+	fmt.Fprintln(os.Stderr, `    get-cimd-client-candidate: Staff-only: get one CIMD client candidate with the issuers that saw it.`)
+	fmt.Fprintln(os.Stderr, `    decide-cimd-client-candidate: Staff-only: dismiss a pending candidate or mark it customer-specific. A decision is final; a different or second staff decision is a conflict, while the same staff member repeating their own decision gets it back.`)
 	fmt.Fprintln(os.Stderr, `    list-onboarding-steps: Read the onboarding steps the code defines, mirrored into the database, with their groups, methods and prerequisites.`)
 	fmt.Fprintln(os.Stderr, `    get-onboarding-stack-options: Read the vendors, plans and platforms the stack form offers, from the support matrix catalog.`)
 	fmt.Fprintln(os.Stderr, `    get-organization-onboarding-stack: Read the stack staff recorded for an organization: its vendors with plans and its device management.`)
@@ -35688,6 +35725,68 @@ func adminGetAIProductUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin get-ai-product --id \"aa\" --admin-session-token \"abc123\"")
+}
+
+func adminListCIMDClientCandidatesUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin list-cimd-client-candidates", os.Args[0])
+	fmt.Fprint(os.Stderr, " -status STRING")
+	fmt.Fprint(os.Stderr, " -query STRING")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Staff-only: list CIMD clients no catalog document covers. Pending clients come widest reach first; decided ones most recently decided first.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -status STRING: `)
+	fmt.Fprintln(os.Stderr, `    -query STRING: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin list-cimd-client-candidates --status \"approved\" --query \"aaa\" --admin-session-token \"abc123\"")
+}
+
+func adminGetCIMDClientCandidateUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin get-cimd-client-candidate", os.Args[0])
+	fmt.Fprint(os.Stderr, " -id STRING")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Staff-only: get one CIMD client candidate with the issuers that saw it.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin get-cimd-client-candidate --id \"550e8400-e29b-41d4-a716-446655440000\" --admin-session-token \"abc123\"")
+}
+
+func adminDecideCIMDClientCandidateUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin decide-cimd-client-candidate", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Staff-only: dismiss a pending candidate or mark it customer-specific. A decision is final; a different or second staff decision is a conflict, while the same staff member repeating their own decision gets it back.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin decide-cimd-client-candidate --body '{\n      \"decision\": \"customer_specific\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"reason\": \"aaa\"\n   }' --admin-session-token \"abc123\"")
 }
 
 func adminListOnboardingStepsUsage() {

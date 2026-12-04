@@ -39,24 +39,26 @@ export function AppSidebar({
     enabled: !!idOrSlug,
   });
 
-  const renderNavItem = ({
-    to,
-    label,
-    icon: Icon,
-  }: (typeof ADMIN_NAV_GROUPS)[number]["items"][number]): JSX.Element => (
-    <SidebarMenuItem key={to}>
-      <SidebarMenuButton
-        asChild
-        isActive={pathname.startsWith(to)}
-        tooltip={label}
-      >
-        <Link to={to}>
-          <Icon />
-          <span>{label}</span>
-        </Link>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  );
+  const renderNavItem = (
+    item: (typeof ADMIN_NAV_GROUPS)[number]["items"][number],
+  ): JSX.Element => {
+    const { to, label, icon: Icon } = item;
+    const activePrefix = "activePrefix" in item ? item.activePrefix : to;
+    return (
+      <SidebarMenuItem key={to}>
+        <SidebarMenuButton
+          asChild
+          isActive={pathname.startsWith(activePrefix)}
+          tooltip={label}
+        >
+          <Link to={to}>
+            <Icon />
+            <span>{label}</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  };
 
   return (
     <Sidebar collapsible="icon" variant="inset" {...props}>

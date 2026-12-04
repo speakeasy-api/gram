@@ -418,6 +418,45 @@ func (q *Queries) AdminCountUsers(ctx context.Context, arg AdminCountUsersParams
 	return count, err
 }
 
+const adminDecideCIMDClientCandidate = `-- name: AdminDecideCIMDClientCandidate :one
+UPDATE cimd_client_candidates
+SET
+  status = $1::text,
+  reason = $2::text,
+  reviewed_by = $3::text,
+  reviewed_at = clock_timestamp(),
+  updated_at = clock_timestamp()
+WHERE id = $4
+  AND status = 'pending'
+RETURNING id, url
+`
+
+type AdminDecideCIMDClientCandidateParams struct {
+	Status     string
+	Reason     pgtype.Text
+	ReviewedBy string
+	ID         uuid.UUID
+}
+
+type AdminDecideCIMDClientCandidateRow struct {
+	ID  uuid.UUID
+	Url string
+}
+
+// Decides only a pending candidate, so two concurrent decisions cannot both
+// land and a decision is never changed. Returns no row when it changed nothing.
+func (q *Queries) AdminDecideCIMDClientCandidate(ctx context.Context, arg AdminDecideCIMDClientCandidateParams) (AdminDecideCIMDClientCandidateRow, error) {
+	row := q.db.QueryRow(ctx, adminDecideCIMDClientCandidate,
+		arg.Status,
+		arg.Reason,
+		arg.ReviewedBy,
+		arg.ID,
+	)
+	var i AdminDecideCIMDClientCandidateRow
+	err := row.Scan(&i.ID, &i.Url)
+	return i, err
+}
+
 const adminDetachAssistantMCPServer = `-- name: AdminDetachAssistantMCPServer :execrows
 DELETE FROM assistant_mcp_servers
 WHERE assistant_id = $1
@@ -607,6 +646,76 @@ func (q *Queries) AdminGetAIProduct(ctx context.Context, id string) (AdminGetAIP
 		&i.UpdatedAt,
 		&i.Deleted,
 		&i.BlockedOrganizationCount,
+	)
+	return i, err
+}
+
+const adminGetCIMDClientCandidate = `-- name: AdminGetCIMDClientCandidate :one
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.reason,
+  c.reviewed_by,
+  c.reviewed_at,
+  c.document_id,
+  c.first_seen_at,
+  c.last_seen_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM cimd_client_candidates AS c
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+WHERE c.id = $1
+`
+
+type AdminGetCIMDClientCandidateRow struct {
+	ID                uuid.UUID
+	Url               string
+	ClientName        pgtype.Text
+	Status            string
+	Reason            pgtype.Text
+	ReviewedBy        pgtype.Text
+	ReviewedAt        pgtype.Timestamptz
+	DocumentID        uuid.NullUUID
+	FirstSeenAt       pgtype.Timestamptz
+	LastSeenAt        pgtype.Timestamptz
+	IssuerCount       int64
+	OrganizationCount int64
+	PlatformWide      bool
+}
+
+func (q *Queries) AdminGetCIMDClientCandidate(ctx context.Context, id uuid.UUID) (AdminGetCIMDClientCandidateRow, error) {
+	row := q.db.QueryRow(ctx, adminGetCIMDClientCandidate, id)
+	var i AdminGetCIMDClientCandidateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.ClientName,
+		&i.Status,
+		&i.Reason,
+		&i.ReviewedBy,
+		&i.ReviewedAt,
+		&i.DocumentID,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.IssuerCount,
+		&i.OrganizationCount,
+		&i.PlatformWide,
 	)
 	return i, err
 }
@@ -1923,6 +2032,70 @@ func (q *Queries) AdminListAssistantSlackTriggers(ctx context.Context, arg Admin
 	return items, nil
 }
 
+const adminListCIMDClientCandidateSightings = `-- name: AdminListCIMDClientCandidateSightings :many
+SELECT
+  s.user_session_issuer_id,
+  iss.slug AS issuer_slug,
+  -- Same liveness rule as reach: a deleted project takes its issuers with it.
+  (iss.deleted OR COALESCE(project.deleted, false))::boolean AS issuer_deleted,
+  s.organization_id,
+  om.name AS organization_name,
+  om.slug AS organization_slug,
+  s.last_seen_at
+FROM cimd_client_candidate_sightings AS s
+JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+LEFT JOIN projects AS project ON project.id = iss.project_id
+LEFT JOIN organization_metadata AS om ON om.id = s.organization_id
+WHERE s.candidate_id = $1
+ORDER BY s.last_seen_at DESC, s.user_session_issuer_id
+LIMIT $2
+`
+
+type AdminListCIMDClientCandidateSightingsParams struct {
+	CandidateID uuid.UUID
+	RowLimit    int32
+}
+
+type AdminListCIMDClientCandidateSightingsRow struct {
+	UserSessionIssuerID uuid.UUID
+	IssuerSlug          string
+	IssuerDeleted       bool
+	OrganizationID      pgtype.Text
+	OrganizationName    pgtype.Text
+	OrganizationSlug    pgtype.Text
+	LastSeenAt          pgtype.Timestamptz
+}
+
+// Most recent first, soft-deleted issuers included. Filtered by
+// cimd_client_candidate_sightings_candidate_issuer_key; the sort is in memory.
+func (q *Queries) AdminListCIMDClientCandidateSightings(ctx context.Context, arg AdminListCIMDClientCandidateSightingsParams) ([]AdminListCIMDClientCandidateSightingsRow, error) {
+	rows, err := q.db.Query(ctx, adminListCIMDClientCandidateSightings, arg.CandidateID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListCIMDClientCandidateSightingsRow
+	for rows.Next() {
+		var i AdminListCIMDClientCandidateSightingsRow
+		if err := rows.Scan(
+			&i.UserSessionIssuerID,
+			&i.IssuerSlug,
+			&i.IssuerDeleted,
+			&i.OrganizationID,
+			&i.OrganizationName,
+			&i.OrganizationSlug,
+			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListCustomDomains = `-- name: AdminListCustomDomains :many
 SELECT
     d.id,
@@ -2074,6 +2247,101 @@ func (q *Queries) AdminListCustomerUsageOrganizations(ctx context.Context) ([]Ad
 			&i.TrialState,
 			&i.BillingCycleAnchorDay,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListDecidedCIMDClientCandidates = `-- name: AdminListDecidedCIMDClientCandidates :many
+WITH page AS (
+  SELECT c.id
+  FROM cimd_client_candidates AS c
+  WHERE c.status = $1::text
+    AND (
+      $2::text IS NULL
+      OR strpos(lower(c.url), lower($2::text)) > 0
+      OR strpos(lower(COALESCE(c.client_name, '')), lower($2::text)) > 0
+    )
+  ORDER BY c.reviewed_at DESC NULLS LAST, c.last_seen_at DESC, c.id
+  LIMIT $3
+)
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.first_seen_at,
+  c.last_seen_at,
+  c.reviewed_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM page
+JOIN cimd_client_candidates AS c ON c.id = page.id
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+ORDER BY c.reviewed_at DESC NULLS LAST, c.last_seen_at DESC, c.id
+`
+
+type AdminListDecidedCIMDClientCandidatesParams struct {
+	Status   string
+	Query    pgtype.Text
+	RowLimit int32
+}
+
+type AdminListDecidedCIMDClientCandidatesRow struct {
+	ID                uuid.UUID
+	Url               string
+	ClientName        pgtype.Text
+	Status            string
+	FirstSeenAt       pgtype.Timestamptz
+	LastSeenAt        pgtype.Timestamptz
+	ReviewedAt        pgtype.Timestamptz
+	IssuerCount       int64
+	OrganizationCount int64
+	PlatformWide      bool
+}
+
+// Decided candidates, most recently decided first. Decided rows are never
+// deleted, so the page is chosen first and reach is computed for it alone.
+func (q *Queries) AdminListDecidedCIMDClientCandidates(ctx context.Context, arg AdminListDecidedCIMDClientCandidatesParams) ([]AdminListDecidedCIMDClientCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, adminListDecidedCIMDClientCandidates, arg.Status, arg.Query, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListDecidedCIMDClientCandidatesRow
+	for rows.Next() {
+		var i AdminListDecidedCIMDClientCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.ClientName,
+			&i.Status,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.ReviewedAt,
+			&i.IssuerCount,
+			&i.OrganizationCount,
+			&i.PlatformWide,
 		); err != nil {
 			return nil, err
 		}
@@ -3038,6 +3306,103 @@ func (q *Queries) AdminListOtherServersUsingIssuer(ctx context.Context, arg Admi
 	for rows.Next() {
 		var i AdminListOtherServersUsingIssuerRow
 		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListPendingCIMDClientCandidates = `-- name: AdminListPendingCIMDClientCandidates :many
+
+SELECT
+  c.id,
+  c.url,
+  c.client_name,
+  c.status,
+  c.first_seen_at,
+  c.last_seen_at,
+  c.reviewed_at,
+  reach.issuer_count,
+  reach.organization_count,
+  reach.platform_wide
+FROM cimd_client_candidates AS c
+CROSS JOIN LATERAL (
+  -- Live issuers only: a soft-deleted issuer, or one whose project is
+  -- soft-deleted, no longer reaches anyone.
+  SELECT
+    count(*)::bigint AS issuer_count,
+    count(DISTINCT s.organization_id)::bigint AS organization_count,
+    COALESCE(bool_or(s.organization_id IS NULL), false)::boolean AS platform_wide
+  FROM cimd_client_candidate_sightings AS s
+  JOIN user_session_issuers AS iss ON iss.id = s.user_session_issuer_id
+  LEFT JOIN projects AS project ON project.id = iss.project_id
+  WHERE s.candidate_id = c.id
+    AND iss.deleted IS FALSE
+    AND (iss.project_id IS NULL OR project.deleted IS FALSE)
+) AS reach
+WHERE c.status = 'pending'
+  AND (
+    $1::text IS NULL
+    OR strpos(lower(c.url), lower($1::text)) > 0
+    OR strpos(lower(COALESCE(c.client_name, '')), lower($1::text)) > 0
+  )
+ORDER BY
+  reach.organization_count DESC,
+  reach.platform_wide DESC,
+  reach.issuer_count DESC,
+  c.last_seen_at DESC,
+  c.id
+LIMIT $2
+`
+
+type AdminListPendingCIMDClientCandidatesParams struct {
+	Query    pgtype.Text
+	RowLimit int32
+}
+
+type AdminListPendingCIMDClientCandidatesRow struct {
+	ID                uuid.UUID
+	Url               string
+	ClientName        pgtype.Text
+	Status            string
+	FirstSeenAt       pgtype.Timestamptz
+	LastSeenAt        pgtype.Timestamptz
+	ReviewedAt        pgtype.Timestamptz
+	IssuerCount       int64
+	OrganizationCount int64
+	PlatformWide      bool
+}
+
+// CIMD client candidates are global staff review data. Sightings carry an
+// issuer's organization; a NULL organization is a platform-wide issuer.
+// Pending candidates, widest reach first. Reach is the sort key, so it is
+// computed for every pending candidate before the limit; the recorder caps
+// pending candidates per issuer, which keeps that set small.
+func (q *Queries) AdminListPendingCIMDClientCandidates(ctx context.Context, arg AdminListPendingCIMDClientCandidatesParams) ([]AdminListPendingCIMDClientCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, adminListPendingCIMDClientCandidates, arg.Query, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListPendingCIMDClientCandidatesRow
+	for rows.Next() {
+		var i AdminListPendingCIMDClientCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.ClientName,
+			&i.Status,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.ReviewedAt,
+			&i.IssuerCount,
+			&i.OrganizationCount,
+			&i.PlatformWide,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

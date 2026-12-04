@@ -7466,6 +7466,20 @@ func (q *Queries) SetChatMessagesCreatedAtFixture(ctx context.Context, arg SetCh
 	return err
 }
 
+const setCimdClientCandidateReviewedAtFixture = `-- name: SetCimdClientCandidateReviewedAtFixture :exec
+UPDATE cimd_client_candidates SET reviewed_at = $1 WHERE url = $2
+`
+
+type SetCimdClientCandidateReviewedAtFixtureParams struct {
+	ReviewedAt pgtype.Timestamptz
+	Url        string
+}
+
+func (q *Queries) SetCimdClientCandidateReviewedAtFixture(ctx context.Context, arg SetCimdClientCandidateReviewedAtFixtureParams) error {
+	_, err := q.db.Exec(ctx, setCimdClientCandidateReviewedAtFixture, arg.ReviewedAt, arg.Url)
+	return err
+}
+
 const setCimdClientCandidateStatusFixture = `-- name: SetCimdClientCandidateStatusFixture :exec
 UPDATE cimd_client_candidates SET status = $1 WHERE url = $2
 `
@@ -9207,6 +9221,16 @@ func (q *Queries) SoftDeleteRemoteSessionIssuerFixture(ctx context.Context, arg 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const softDeleteUserSessionIssuerFixture = `-- name: SoftDeleteUserSessionIssuerFixture :exec
+UPDATE user_session_issuers SET deleted_at = clock_timestamp() WHERE id = $1
+`
+
+// Soft-deletes an issuer of any tier by id.
+func (q *Queries) SoftDeleteUserSessionIssuerFixture(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, softDeleteUserSessionIssuerFixture, id)
+	return err
 }
 
 const softDeleteUserSessionMigrationChildrenFixture = `-- name: SoftDeleteUserSessionMigrationChildrenFixture :one

@@ -1523,6 +1523,7 @@ var _ = Service("admin", func() {
 	hookFleetMethods()
 	registryDesign()
 	aiCatalogMethods()
+	cimdClientCandidateMethods()
 	onboardingStackMethods()
 	onboardingPlaybookMethods()
 	signupOfferMethods()

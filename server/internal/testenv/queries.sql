@@ -2872,6 +2872,13 @@ UPDATE cimd_client_candidates SET status = @status WHERE url = @url;
 -- name: InsertCimdClientCandidateFixture :exec
 INSERT INTO cimd_client_candidates (url) VALUES (@url);
 
+-- name: SoftDeleteUserSessionIssuerFixture :exec
+-- Soft-deletes an issuer of any tier by id.
+UPDATE user_session_issuers SET deleted_at = clock_timestamp() WHERE id = @id;
+
+-- name: SetCimdClientCandidateReviewedAtFixture :exec
+UPDATE cimd_client_candidates SET reviewed_at = @reviewed_at WHERE url = @url;
+
 -- name: SetUserSessionClientCIMDFetchedAtFixture :exec
 UPDATE user_session_clients SET client_id_metadata_fetched_at = @fetched_at WHERE id = @id;
 

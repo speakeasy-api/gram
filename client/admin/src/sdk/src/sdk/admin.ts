@@ -21,6 +21,7 @@ import { adminCreateOrganization } from "../funcs/adminCreateOrganization.js";
 import { adminCreateRegistryEntry } from "../funcs/adminCreateRegistryEntry.js";
 import { adminCreateSignupOffer } from "../funcs/adminCreateSignupOffer.js";
 import { adminCurateRegistryPromotionCandidate } from "../funcs/adminCurateRegistryPromotionCandidate.js";
+import { adminDecideCIMDClientCandidate } from "../funcs/adminDecideCIMDClientCandidate.js";
 import { adminDeleteGcpIamPlatformCredential } from "../funcs/adminDeleteGcpIamPlatformCredential.js";
 import { adminDeleteGlobalIssuer } from "../funcs/adminDeleteGlobalIssuer.js";
 import { adminDeleteOnboardingPlaybook } from "../funcs/adminDeleteOnboardingPlaybook.js";
@@ -35,6 +36,7 @@ import { adminExtendTrial } from "../funcs/adminExtendTrial.js";
 import { adminFetchGlobalIssuerMetadata } from "../funcs/adminFetchGlobalIssuerMetadata.js";
 import { adminFinalizeOrganizationEncryption } from "../funcs/adminFinalizeOrganizationEncryption.js";
 import { adminGetAIProduct } from "../funcs/adminGetAIProduct.js";
+import { adminGetCIMDClientCandidate } from "../funcs/adminGetCIMDClientCandidate.js";
 import { adminGetGcpIamPlatformCredential } from "../funcs/adminGetGcpIamPlatformCredential.js";
 import { adminGetGlobalIssuer } from "../funcs/adminGetGlobalIssuer.js";
 import { adminGetGlobalIssuerDuplicatePreflight } from "../funcs/adminGetGlobalIssuerDuplicatePreflight.js";
@@ -76,6 +78,7 @@ import { adminGetSupportMatrix } from "../funcs/adminGetSupportMatrix.js";
 import { adminGetUpstreamOAuthMigrationStatus } from "../funcs/adminGetUpstreamOAuthMigrationStatus.js";
 import { adminListAIProducts } from "../funcs/adminListAIProducts.js";
 import { adminListAssistantOrganizations } from "../funcs/adminListAssistantOrganizations.js";
+import { adminListCIMDClientCandidates } from "../funcs/adminListCIMDClientCandidates.js";
 import { adminListCustomDomains } from "../funcs/adminListCustomDomains.js";
 import { adminListCustomerUsage } from "../funcs/adminListCustomerUsage.js";
 import { adminListGlobalIssuerConvergenceCandidates } from "../funcs/adminListGlobalIssuerConvergenceCandidates.js";
@@ -164,6 +167,7 @@ import { AdminBulkDisableOrganizationsResult } from "../models/components/adminb
 import { AdminBulkUpdateAccountTypeResult } from "../models/components/adminbulkupdateaccounttyperesult.js";
 import { AdminChatAnalysisSettings } from "../models/components/adminchatanalysissettings.js";
 import { AdminChatAnalysisTriggerResult } from "../models/components/adminchatanalysistriggerresult.js";
+import { AdminCIMDClientCandidateDetail } from "../models/components/admincimdclientcandidatedetail.js";
 import { AdminCustomerUsageResponse } from "../models/components/admincustomerusageresponse.js";
 import { AdminHookClientsResult } from "../models/components/adminhookclientsresult.js";
 import { AdminHookFleetResult } from "../models/components/adminhookfleetresult.js";
@@ -249,6 +253,7 @@ import { CreateRegistryEntryRequestBody } from "../models/components/createregis
 import { CreateRemoteSessionIssuerForm } from "../models/components/createremotesessionissuerform.js";
 import { CreateSignupOfferRequestBody } from "../models/components/createsignupofferrequestbody.js";
 import { CurateRegistryPromotionCandidateRequestBody } from "../models/components/curateregistrypromotioncandidaterequestbody.js";
+import { DecideCIMDClientCandidateRequestBody } from "../models/components/decidecimdclientcandidaterequestbody.js";
 import { DeleteOnboardingPlaybookRequestBody } from "../models/components/deleteonboardingplaybookrequestbody.js";
 import { DeleteOnboardingUseCaseRequestBody } from "../models/components/deleteonboardingusecaserequestbody.js";
 import { DisableOrganizationRequestBody } from "../models/components/disableorganizationrequestbody.js";
@@ -264,6 +269,7 @@ import { GetRegistryPromotionCandidateRequestBody } from "../models/components/g
 import { GlobalRemoteSessionIssuer } from "../models/components/globalremotesessionissuer.js";
 import { IssuerMigratePreflight } from "../models/components/issuermigratepreflight.js";
 import { ListAIProductsResponseBody } from "../models/components/listaiproductsresponsebody.js";
+import { ListCIMDClientCandidatesResponseBody } from "../models/components/listcimdclientcandidatesresponsebody.js";
 import { ListExternalCredentialsResult } from "../models/components/listexternalcredentialsresult.js";
 import { ListPlatformMcpFeedbackResponseBody } from "../models/components/listplatformmcpfeedbackresponsebody.js";
 import { ListSignupOffersResponseBody } from "../models/components/listsignupoffersresponsebody.js";
@@ -324,6 +330,7 @@ import { VerifyPlatformCredentialResult } from "../models/components/verifyplatf
 import { AdminDeleteGlobalIssuerRequest } from "../models/operations/admindeleteglobalissuer.js";
 import { AdminDescribeMcpServerHealthRequest } from "../models/operations/admindescribemcpserverhealth.js";
 import { AdminGetAIProductRequest } from "../models/operations/admingetaiproduct.js";
+import { AdminGetCIMDClientCandidateRequest } from "../models/operations/admingetcimdclientcandidate.js";
 import { AdminGetGcpIamPlatformCredentialRequest } from "../models/operations/admingetgcpiamplatformcredential.js";
 import { AdminGetGlobalIssuerRequest } from "../models/operations/admingetglobalissuer.js";
 import { AdminGetGlobalIssuerDuplicatePreflightRequest } from "../models/operations/admingetglobalissuerduplicatepreflight.js";
@@ -354,6 +361,7 @@ import { AdminGetStripeSubscriptionCandidateRequest } from "../models/operations
 import { AdminGetSupportCoverageRequest } from "../models/operations/admingetsupportcoverage.js";
 import { AdminGetUpstreamOAuthMigrationStatusRequest } from "../models/operations/admingetupstreamoauthmigrationstatus.js";
 import { AdminListAIProductsRequest } from "../models/operations/adminlistaiproducts.js";
+import { AdminListCIMDClientCandidatesRequest } from "../models/operations/adminlistcimdclientcandidates.js";
 import { AdminListCustomDomainsRequest } from "../models/operations/adminlistcustomdomains.js";
 import { AdminListCustomerUsageRequest } from "../models/operations/adminlistcustomerusage.js";
 import {
@@ -488,6 +496,57 @@ export class Admin extends ClientSDK {
   ): Promise<void> {
     return unwrapAsync(adminLogout(
       this,
+      options,
+    ));
+  }
+
+  /**
+   * decideCIMDClientCandidate admin
+   *
+   * @remarks
+   * Staff-only: dismiss a pending candidate or mark it customer-specific. A decision is final; a different or second staff decision is a conflict, while the same staff member repeating their own decision gets it back.
+   */
+  async decideCIMDClientCandidate(
+    request: DecideCIMDClientCandidateRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminCIMDClientCandidateDetail> {
+    return unwrapAsync(adminDecideCIMDClientCandidate(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * getCIMDClientCandidate admin
+   *
+   * @remarks
+   * Staff-only: get one CIMD client candidate with the issuers that saw it.
+   */
+  async getCIMDClientCandidate(
+    request: AdminGetCIMDClientCandidateRequest,
+    options?: RequestOptions,
+  ): Promise<AdminCIMDClientCandidateDetail> {
+    return unwrapAsync(adminGetCIMDClientCandidate(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * listCIMDClientCandidates admin
+   *
+   * @remarks
+   * Staff-only: list CIMD clients no catalog document covers. Pending clients come widest reach first; decided ones most recently decided first.
+   */
+  async listCIMDClientCandidates(
+    request?: AdminListCIMDClientCandidatesRequest | undefined,
+    options?: RequestOptions,
+  ): Promise<ListCIMDClientCandidatesResponseBody> {
+    return unwrapAsync(adminListCIMDClientCandidates(
+      this,
+      request,
       options,
     ));
   }

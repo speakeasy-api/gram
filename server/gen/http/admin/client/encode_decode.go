@@ -19281,6 +19281,714 @@ func DecodeGetAIProductResponse(decoder func(*http.Response) goahttp.Decoder, re
 	}
 }
 
+// BuildListCIMDClientCandidatesRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "listCIMDClientCandidates"
+// endpoint
+func (c *Client) BuildListCIMDClientCandidatesRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListCIMDClientCandidatesAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listCIMDClientCandidates", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListCIMDClientCandidatesRequest returns an encoder for requests sent
+// to the admin listCIMDClientCandidates server.
+func EncodeListCIMDClientCandidatesRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListCIMDClientCandidatesPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listCIMDClientCandidates", "*admin.ListCIMDClientCandidatesPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		if p.Status != nil {
+			values.Add("status", string(*p.Status))
+		}
+		if p.Query != nil {
+			values.Add("q", *p.Query)
+		}
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListCIMDClientCandidatesResponse returns a decoder for responses
+// returned by the admin listCIMDClientCandidates endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeListCIMDClientCandidatesResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListCIMDClientCandidatesResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListCIMDClientCandidatesResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+			}
+			err = ValidateListCIMDClientCandidatesResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+			}
+			res := NewListCIMDClientCandidatesResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListCIMDClientCandidatesUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+			}
+			err = ValidateListCIMDClientCandidatesUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+			}
+			return nil, NewListCIMDClientCandidatesUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListCIMDClientCandidatesForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+			}
+			err = ValidateListCIMDClientCandidatesForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+			}
+			return nil, NewListCIMDClientCandidatesForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListCIMDClientCandidatesBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+			}
+			err = ValidateListCIMDClientCandidatesBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+			}
+			return nil, NewListCIMDClientCandidatesBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListCIMDClientCandidatesNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+			}
+			err = ValidateListCIMDClientCandidatesNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+			}
+			return nil, NewListCIMDClientCandidatesNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListCIMDClientCandidatesConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+			}
+			err = ValidateListCIMDClientCandidatesConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+			}
+			return nil, NewListCIMDClientCandidatesConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListCIMDClientCandidatesUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+			}
+			err = ValidateListCIMDClientCandidatesUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+			}
+			return nil, NewListCIMDClientCandidatesUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListCIMDClientCandidatesInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+			}
+			err = ValidateListCIMDClientCandidatesInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+			}
+			return nil, NewListCIMDClientCandidatesInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListCIMDClientCandidatesInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+				}
+				err = ValidateListCIMDClientCandidatesInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+				}
+				return nil, NewListCIMDClientCandidatesInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListCIMDClientCandidatesUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+				}
+				err = ValidateListCIMDClientCandidatesUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+				}
+				return nil, NewListCIMDClientCandidatesUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listCIMDClientCandidates", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListCIMDClientCandidatesGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listCIMDClientCandidates", err)
+			}
+			err = ValidateListCIMDClientCandidatesGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listCIMDClientCandidates", err)
+			}
+			return nil, NewListCIMDClientCandidatesGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listCIMDClientCandidates", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetCIMDClientCandidateRequest instantiates a HTTP request object with
+// method and path set to call the "admin" service "getCIMDClientCandidate"
+// endpoint
+func (c *Client) BuildGetCIMDClientCandidateRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetCIMDClientCandidateAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getCIMDClientCandidate", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetCIMDClientCandidateRequest returns an encoder for requests sent to
+// the admin getCIMDClientCandidate server.
+func EncodeGetCIMDClientCandidateRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetCIMDClientCandidatePayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getCIMDClientCandidate", "*admin.GetCIMDClientCandidatePayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		values.Add("id", p.ID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeGetCIMDClientCandidateResponse returns a decoder for responses
+// returned by the admin getCIMDClientCandidate endpoint. restoreBody controls
+// whether the response body should be restored after having been read.
+// DecodeGetCIMDClientCandidateResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetCIMDClientCandidateResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetCIMDClientCandidateResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+			}
+			err = ValidateGetCIMDClientCandidateResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+			}
+			res := NewGetCIMDClientCandidateAdminCIMDClientCandidateDetailOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetCIMDClientCandidateUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+			}
+			err = ValidateGetCIMDClientCandidateUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+			}
+			return nil, NewGetCIMDClientCandidateUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetCIMDClientCandidateForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+			}
+			err = ValidateGetCIMDClientCandidateForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+			}
+			return nil, NewGetCIMDClientCandidateForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetCIMDClientCandidateBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+			}
+			err = ValidateGetCIMDClientCandidateBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+			}
+			return nil, NewGetCIMDClientCandidateBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetCIMDClientCandidateNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+			}
+			err = ValidateGetCIMDClientCandidateNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+			}
+			return nil, NewGetCIMDClientCandidateNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetCIMDClientCandidateConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+			}
+			err = ValidateGetCIMDClientCandidateConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+			}
+			return nil, NewGetCIMDClientCandidateConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetCIMDClientCandidateUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+			}
+			err = ValidateGetCIMDClientCandidateUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+			}
+			return nil, NewGetCIMDClientCandidateUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetCIMDClientCandidateInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+			}
+			err = ValidateGetCIMDClientCandidateInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+			}
+			return nil, NewGetCIMDClientCandidateInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetCIMDClientCandidateInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+				}
+				err = ValidateGetCIMDClientCandidateInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+				}
+				return nil, NewGetCIMDClientCandidateInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetCIMDClientCandidateUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+				}
+				err = ValidateGetCIMDClientCandidateUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+				}
+				return nil, NewGetCIMDClientCandidateUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getCIMDClientCandidate", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetCIMDClientCandidateGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getCIMDClientCandidate", err)
+			}
+			err = ValidateGetCIMDClientCandidateGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getCIMDClientCandidate", err)
+			}
+			return nil, NewGetCIMDClientCandidateGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getCIMDClientCandidate", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildDecideCIMDClientCandidateRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "decideCIMDClientCandidate" endpoint
+func (c *Client) BuildDecideCIMDClientCandidateRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: DecideCIMDClientCandidateAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "decideCIMDClientCandidate", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeDecideCIMDClientCandidateRequest returns an encoder for requests sent
+// to the admin decideCIMDClientCandidate server.
+func EncodeDecideCIMDClientCandidateRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.DecideCIMDClientCandidatePayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "decideCIMDClientCandidate", "*admin.DecideCIMDClientCandidatePayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewDecideCIMDClientCandidateRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "decideCIMDClientCandidate", err)
+		}
+		return nil
+	}
+}
+
+// DecodeDecideCIMDClientCandidateResponse returns a decoder for responses
+// returned by the admin decideCIMDClientCandidate endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeDecideCIMDClientCandidateResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeDecideCIMDClientCandidateResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body DecideCIMDClientCandidateResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+			}
+			err = ValidateDecideCIMDClientCandidateResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+			}
+			res := NewDecideCIMDClientCandidateAdminCIMDClientCandidateDetailOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body DecideCIMDClientCandidateUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+			}
+			err = ValidateDecideCIMDClientCandidateUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+			}
+			return nil, NewDecideCIMDClientCandidateUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body DecideCIMDClientCandidateForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+			}
+			err = ValidateDecideCIMDClientCandidateForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+			}
+			return nil, NewDecideCIMDClientCandidateForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body DecideCIMDClientCandidateBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+			}
+			err = ValidateDecideCIMDClientCandidateBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+			}
+			return nil, NewDecideCIMDClientCandidateBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body DecideCIMDClientCandidateNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+			}
+			err = ValidateDecideCIMDClientCandidateNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+			}
+			return nil, NewDecideCIMDClientCandidateNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body DecideCIMDClientCandidateConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+			}
+			err = ValidateDecideCIMDClientCandidateConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+			}
+			return nil, NewDecideCIMDClientCandidateConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body DecideCIMDClientCandidateUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+			}
+			err = ValidateDecideCIMDClientCandidateUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+			}
+			return nil, NewDecideCIMDClientCandidateUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body DecideCIMDClientCandidateInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+			}
+			err = ValidateDecideCIMDClientCandidateInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+			}
+			return nil, NewDecideCIMDClientCandidateInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body DecideCIMDClientCandidateInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+				}
+				err = ValidateDecideCIMDClientCandidateInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+				}
+				return nil, NewDecideCIMDClientCandidateInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body DecideCIMDClientCandidateUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+				}
+				err = ValidateDecideCIMDClientCandidateUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+				}
+				return nil, NewDecideCIMDClientCandidateUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "decideCIMDClientCandidate", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body DecideCIMDClientCandidateGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "decideCIMDClientCandidate", err)
+			}
+			err = ValidateDecideCIMDClientCandidateGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "decideCIMDClientCandidate", err)
+			}
+			return nil, NewDecideCIMDClientCandidateGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "decideCIMDClientCandidate", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildListOnboardingStepsRequest instantiates a HTTP request object with
 // method and path set to call the "admin" service "listOnboardingSteps"
 // endpoint
@@ -37834,6 +38542,43 @@ func unmarshalAdminAIProductDocumentResponseBodyToAdminAdminAIProductDocument(v 
 		Deleted:           *v.Deleted,
 		CreatedAt:         *v.CreatedAt,
 		UpdatedAt:         *v.UpdatedAt,
+	}
+
+	return res
+}
+
+// unmarshalAdminCIMDClientCandidateResponseBodyToAdminAdminCIMDClientCandidate
+// builds a value of type *admin.AdminCIMDClientCandidate from a value of type
+// *AdminCIMDClientCandidateResponseBody.
+func unmarshalAdminCIMDClientCandidateResponseBodyToAdminAdminCIMDClientCandidate(v *AdminCIMDClientCandidateResponseBody) *admin.AdminCIMDClientCandidate {
+	res := &admin.AdminCIMDClientCandidate{
+		ID:                *v.ID,
+		URL:               *v.URL,
+		ClientName:        v.ClientName,
+		Status:            *v.Status,
+		FirstSeenAt:       *v.FirstSeenAt,
+		LastSeenAt:        *v.LastSeenAt,
+		ReviewedAt:        v.ReviewedAt,
+		IssuerCount:       *v.IssuerCount,
+		OrganizationCount: *v.OrganizationCount,
+		PlatformWide:      *v.PlatformWide,
+	}
+
+	return res
+}
+
+// unmarshalAdminCIMDClientCandidateSightingResponseBodyToAdminAdminCIMDClientCandidateSighting
+// builds a value of type *admin.AdminCIMDClientCandidateSighting from a value
+// of type *AdminCIMDClientCandidateSightingResponseBody.
+func unmarshalAdminCIMDClientCandidateSightingResponseBodyToAdminAdminCIMDClientCandidateSighting(v *AdminCIMDClientCandidateSightingResponseBody) *admin.AdminCIMDClientCandidateSighting {
+	res := &admin.AdminCIMDClientCandidateSighting{
+		UserSessionIssuerID: *v.UserSessionIssuerID,
+		IssuerSlug:          *v.IssuerSlug,
+		IssuerDeleted:       *v.IssuerDeleted,
+		OrganizationID:      v.OrganizationID,
+		OrganizationName:    v.OrganizationName,
+		OrganizationSlug:    v.OrganizationSlug,
+		LastSeenAt:          *v.LastSeenAt,
 	}
 
 	return res

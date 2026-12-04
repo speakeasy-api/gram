@@ -660,6 +660,24 @@ describe("CommandPalette", () => {
     });
   });
 
+  it("offers the AI client review queue page and opens it", async () => {
+    const { router } = await renderRouteTree(routeTree, {
+      initialPath: "/organizations",
+    });
+    pressTheShortcut();
+    await screen.findByRole("dialog");
+    type("uncovered");
+
+    fireEvent.click(
+      await within(palette()).findByRole("option", {
+        name: "AI client review queue",
+      }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/ai-clients/review"),
+    );
+  });
+
   it("finds a page by a word that is not in its name", async () => {
     await renderRouteTree(routeTree, { initialPath: "/organizations" });
 

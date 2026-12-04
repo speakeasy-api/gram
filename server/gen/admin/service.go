@@ -293,6 +293,15 @@ type Service interface {
 	ListAIProducts(context.Context, *ListAIProductsPayload) (res *ListAIProductsResult, err error)
 	// Staff-only: get one product in the AI client catalog, deleted or not.
 	GetAIProduct(context.Context, *GetAIProductPayload) (res *AdminAIProduct, err error)
+	// Staff-only: list CIMD clients no catalog document covers. Pending clients
+	// come widest reach first; decided ones most recently decided first.
+	ListCIMDClientCandidates(context.Context, *ListCIMDClientCandidatesPayload) (res *ListCIMDClientCandidatesResult, err error)
+	// Staff-only: get one CIMD client candidate with the issuers that saw it.
+	GetCIMDClientCandidate(context.Context, *GetCIMDClientCandidatePayload) (res *AdminCIMDClientCandidateDetail, err error)
+	// Staff-only: dismiss a pending candidate or mark it customer-specific. A
+	// decision is final; a different or second staff decision is a conflict, while
+	// the same staff member repeating their own decision gets it back.
+	DecideCIMDClientCandidate(context.Context, *DecideCIMDClientCandidatePayload) (res *AdminCIMDClientCandidateDetail, err error)
 	// Read the onboarding steps the code defines, mirrored into the database, with
 	// their groups, methods and prerequisites.
 	ListOnboardingSteps(context.Context, *ListOnboardingStepsPayload) (res *AdminOnboardingStepList, err error)
@@ -589,7 +598,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [151]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
+var MethodNames = [154]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -916,6 +925,63 @@ type AdminBulkUpdateAccountTypeResult struct {
 	// request order. Nothing was written for these.
 	MissingIds []string
 }
+
+// A CIMD client that sign-in admitted although no catalog document covers it,
+// as the review queue lists it.
+type AdminCIMDClientCandidate struct {
+	ID string
+	// The client_id the client presented.
+	URL string
+	// client_name from the fetched document. Absent when the document had none.
+	ClientName *string
+	// A candidate's review state.
+	Status      string
+	FirstSeenAt string
+	LastSeenAt  string
+	// When staff decided. Absent while pending.
+	ReviewedAt *string
+	// Distinct issuers that saw the client and still exist.
+	IssuerCount int
+	// Distinct organizations whose issuers saw the client and still exist.
+	OrganizationCount int
+	// Whether a platform-wide issuer, one with no organization, saw the client and
+	// still exists.
+	PlatformWide bool
+}
+
+// A decision staff can record from the review queue.
+type AdminCIMDClientCandidateDecision string
+
+// AdminCIMDClientCandidateDetail is the result type of the admin service
+// getCIMDClientCandidate method.
+type AdminCIMDClientCandidateDetail struct {
+	Candidate *AdminCIMDClientCandidate
+	// Staff note recorded with the decision.
+	Reason *string
+	// Staff subject who decided. Absent while pending.
+	ReviewedBy *string
+	// Catalog document created on approval.
+	DocumentID *string
+	// Most recent first.
+	Sightings []*AdminCIMDClientCandidateSighting
+	// Whether more issuers saw the client than the list returns.
+	SightingsTruncated bool
+}
+
+// One issuer that saw a candidate.
+type AdminCIMDClientCandidateSighting struct {
+	UserSessionIssuerID string
+	IssuerSlug          string
+	IssuerDeleted       bool
+	// Absent for a platform-wide issuer.
+	OrganizationID   *string
+	OrganizationName *string
+	OrganizationSlug *string
+	LastSeenAt       string
+}
+
+// A candidate's review state.
+type AdminCIMDClientCandidateStatus string
 
 // AdminChatAnalysisSettings is the result type of the admin service
 // getOrganizationChatAnalysisSettings method.
@@ -3579,6 +3645,16 @@ type CurateRegistryPromotionCandidatePayload struct {
 	RetryKey          string
 }
 
+// DecideCIMDClientCandidatePayload is the payload type of the admin service
+// decideCIMDClientCandidate method.
+type DecideCIMDClientCandidatePayload struct {
+	AdminSessionToken *string
+	ID                string
+	Decision          AdminCIMDClientCandidateDecision
+	// Why. Required to dismiss.
+	Reason *string
+}
+
 // DeleteGcpIamPlatformCredentialPayload is the payload type of the admin
 // service deleteGcpIamPlatformCredential method.
 type DeleteGcpIamPlatformCredentialPayload struct {
@@ -3755,6 +3831,13 @@ type GetAIProductPayload struct {
 	AdminSessionToken *string
 	// Stored product ids have no length limit, so none is imposed here.
 	ID string
+}
+
+// GetCIMDClientCandidatePayload is the payload type of the admin service
+// getCIMDClientCandidate method.
+type GetCIMDClientCandidatePayload struct {
+	AdminSessionToken *string
+	ID                string
 }
 
 // GetGcpIamPlatformCredentialPayload is the payload type of the admin service
@@ -4183,6 +4266,24 @@ type ListAIProductsResult struct {
 // listAssistantOrganizations method.
 type ListAssistantOrganizationsPayload struct {
 	AdminSessionToken *string
+}
+
+// ListCIMDClientCandidatesPayload is the payload type of the admin service
+// listCIMDClientCandidates method.
+type ListCIMDClientCandidatesPayload struct {
+	AdminSessionToken *string
+	// Review state to list. Absent means pending.
+	Status *AdminCIMDClientCandidateStatus
+	// Matches part of the URL or client name, ignoring case.
+	Query *string
+}
+
+// ListCIMDClientCandidatesResult is the result type of the admin service
+// listCIMDClientCandidates method.
+type ListCIMDClientCandidatesResult struct {
+	Candidates []*AdminCIMDClientCandidate
+	// Whether more candidates matched than the list returns.
+	Truncated bool
 }
 
 // ListCustomDomainsPayload is the payload type of the admin service

@@ -336,6 +336,18 @@ type Client struct {
 	// getAIProduct endpoint.
 	GetAIProductDoer goahttp.Doer
 
+	// ListCIMDClientCandidates Doer is the HTTP client used to make requests to
+	// the listCIMDClientCandidates endpoint.
+	ListCIMDClientCandidatesDoer goahttp.Doer
+
+	// GetCIMDClientCandidate Doer is the HTTP client used to make requests to the
+	// getCIMDClientCandidate endpoint.
+	GetCIMDClientCandidateDoer goahttp.Doer
+
+	// DecideCIMDClientCandidate Doer is the HTTP client used to make requests to
+	// the decideCIMDClientCandidate endpoint.
+	DecideCIMDClientCandidateDoer goahttp.Doer
+
 	// ListOnboardingSteps Doer is the HTTP client used to make requests to the
 	// listOnboardingSteps endpoint.
 	ListOnboardingStepsDoer goahttp.Doer
@@ -720,6 +732,9 @@ func NewClient(
 		SetRegistryEntryPublishedDoer:                  doer,
 		ListAIProductsDoer:                             doer,
 		GetAIProductDoer:                               doer,
+		ListCIMDClientCandidatesDoer:                   doer,
+		GetCIMDClientCandidateDoer:                     doer,
+		DecideCIMDClientCandidateDoer:                  doer,
 		ListOnboardingStepsDoer:                        doer,
 		GetOnboardingStackOptionsDoer:                  doer,
 		GetOrganizationOnboardingStackDoer:             doer,
@@ -2719,6 +2734,78 @@ func (c *Client) GetAIProduct() goa.Endpoint {
 		resp, err := c.GetAIProductDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "getAIProduct", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListCIMDClientCandidates returns an endpoint that makes HTTP requests to the
+// admin service listCIMDClientCandidates server.
+func (c *Client) ListCIMDClientCandidates() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListCIMDClientCandidatesRequest(c.encoder)
+		decodeResponse = DecodeListCIMDClientCandidatesResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListCIMDClientCandidatesRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListCIMDClientCandidatesDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listCIMDClientCandidates", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetCIMDClientCandidate returns an endpoint that makes HTTP requests to the
+// admin service getCIMDClientCandidate server.
+func (c *Client) GetCIMDClientCandidate() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetCIMDClientCandidateRequest(c.encoder)
+		decodeResponse = DecodeGetCIMDClientCandidateResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetCIMDClientCandidateRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetCIMDClientCandidateDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getCIMDClientCandidate", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// DecideCIMDClientCandidate returns an endpoint that makes HTTP requests to
+// the admin service decideCIMDClientCandidate server.
+func (c *Client) DecideCIMDClientCandidate() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeDecideCIMDClientCandidateRequest(c.encoder)
+		decodeResponse = DecodeDecideCIMDClientCandidateResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildDecideCIMDClientCandidateRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.DecideCIMDClientCandidateDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "decideCIMDClientCandidate", err)
 		}
 		return decodeResponse(resp)
 	}

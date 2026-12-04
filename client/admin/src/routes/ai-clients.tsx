@@ -1,8 +1,9 @@
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
-// The section layout. Products is its only view for now; a review queue joins
-// it later.
+import { AIClientsLayout } from "@/pages/ai-clients/AIClientsLayout";
+
+// The section layout for products and the review queue.
 export const Route = createFileRoute("/ai-clients")({
-  component: Outlet,
+  component: AIClientsLayout,
   staticData: { crumb: "AI clients" },
 });

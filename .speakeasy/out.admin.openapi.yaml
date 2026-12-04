@@ -707,6 +707,249 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       x-speakeasy-name-override: logout
+  /admin/cimdClientCandidates.decide:
+    post:
+      description: 'Staff-only: dismiss a pending candidate or mark it customer-specific. A decision is final; a different or second staff decision is a conflict, while the same staff member repeating their own decision gets it back.'
+      operationId: adminDecideCIMDClientCandidate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideCIMDClientCandidateRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminCIMDClientCandidateDetail'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: decideCIMDClientCandidate admin
+      tags:
+        - admin
+      x-speakeasy-name-override: decideCIMDClientCandidate
+  /admin/cimdClientCandidates.get:
+    get:
+      description: 'Staff-only: get one CIMD client candidate with the issuers that saw it.'
+      operationId: adminGetCIMDClientCandidate
+      parameters:
+        - allowEmptyValue: true
+          in: query
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminCIMDClientCandidateDetail'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: getCIMDClientCandidate admin
+      tags:
+        - admin
+      x-speakeasy-name-override: getCIMDClientCandidate
+  /admin/cimdClientCandidates.list:
+    get:
+      description: 'Staff-only: list CIMD clients no catalog document covers. Pending clients come widest reach first; decided ones most recently decided first.'
+      operationId: adminListCIMDClientCandidates
+      parameters:
+        - allowEmptyValue: true
+          description: Review state to list. Absent means pending.
+          in: query
+          name: status
+          schema:
+            description: A candidate's review state.
+            enum:
+              - pending
+              - approved
+              - dismissed
+              - customer_specific
+            type: string
+            x-speakeasy-name-override: AdminCIMDClientCandidateStatus
+        - allowEmptyValue: true
+          description: Matches part of the URL or client name, ignoring case.
+          in: query
+          name: q
+          schema:
+            description: Matches part of the URL or client name, ignoring case.
+            maxLength: 256
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListCIMDClientCandidatesResponseBody'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      summary: listCIMDClientCandidates admin
+      tags:
+        - admin
+      x-speakeasy-name-override: listCIMDClientCandidates
   /admin/customDomains.list:
     get:
       description: Lists live custom domains across organizations with their designated CNAME targets and observed DNS routing methods.
@@ -12973,6 +13216,111 @@ components:
       required:
         - updated_ids
         - missing_ids
+    AdminCIMDClientCandidate:
+      type: object
+      properties:
+        client_name:
+          type: string
+          description: client_name from the fetched document. Absent when the document had none.
+        first_seen_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: uuid
+        issuer_count:
+          type: integer
+          description: Distinct issuers that saw the client and still exist.
+          format: int64
+        last_seen_at:
+          type: string
+          format: date-time
+        organization_count:
+          type: integer
+          description: Distinct organizations whose issuers saw the client and still exist.
+          format: int64
+        platform_wide:
+          type: boolean
+          description: Whether a platform-wide issuer, one with no organization, saw the client and still exists.
+        reviewed_at:
+          type: string
+          description: When staff decided. Absent while pending.
+          format: date-time
+        status:
+          type: string
+          description: A candidate's review state.
+          enum:
+            - pending
+            - approved
+            - dismissed
+            - customer_specific
+        url:
+          type: string
+          description: The client_id the client presented.
+      description: A CIMD client that sign-in admitted although no catalog document covers it, as the review queue lists it.
+      required:
+        - id
+        - url
+        - status
+        - first_seen_at
+        - last_seen_at
+        - issuer_count
+        - organization_count
+        - platform_wide
+    AdminCIMDClientCandidateDetail:
+      type: object
+      properties:
+        candidate:
+          $ref: '#/components/schemas/AdminCIMDClientCandidate'
+        document_id:
+          type: string
+          description: Catalog document created on approval.
+          format: uuid
+        reason:
+          type: string
+          description: Staff note recorded with the decision.
+        reviewed_by:
+          type: string
+          description: Staff subject who decided. Absent while pending.
+        sightings:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminCIMDClientCandidateSighting'
+          description: Most recent first.
+        sightings_truncated:
+          type: boolean
+          description: Whether more issuers saw the client than the list returns.
+      description: One candidate with its decision and the issuers that saw it.
+      required:
+        - candidate
+        - sightings
+        - sightings_truncated
+    AdminCIMDClientCandidateSighting:
+      type: object
+      properties:
+        issuer_deleted:
+          type: boolean
+        issuer_slug:
+          type: string
+        last_seen_at:
+          type: string
+          format: date-time
+        organization_id:
+          type: string
+          description: Absent for a platform-wide issuer.
+        organization_name:
+          type: string
+        organization_slug:
+          type: string
+        user_session_issuer_id:
+          type: string
+          format: uuid
+      description: One issuer that saw a candidate.
+      required:
+        - user_session_issuer_id
+        - issuer_slug
+        - issuer_deleted
+        - last_seen_at
     AdminChatAnalysisSettings:
       type: object
       properties:
@@ -17695,6 +18043,24 @@ components:
         - curation_revision
         - action
         - retry_key
+    DecideCIMDClientCandidateRequestBody:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum:
+            - dismissed
+            - customer_specific
+        id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          description: Why. Required to dismiss.
+          maxLength: 1000
+      required:
+        - id
+        - decision
     DeleteOnboardingPlaybookRequestBody:
       type: object
       properties:
@@ -18148,6 +18514,19 @@ components:
           description: Whether more products matched than the list returns.
       required:
         - products
+        - truncated
+    ListCIMDClientCandidatesResponseBody:
+      type: object
+      properties:
+        candidates:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminCIMDClientCandidate'
+        truncated:
+          type: boolean
+          description: Whether more candidates matched than the list returns.
+      required:
+        - candidates
         - truncated
     ListExternalCredentialsResult:
       type: object

@@ -2998,6 +2998,115 @@ func BuildGetAIProductPayload(adminGetAIProductID string, adminGetAIProductAdmin
 	return v, nil
 }
 
+// BuildListCIMDClientCandidatesPayload builds the payload for the admin
+// listCIMDClientCandidates endpoint from CLI flags.
+func BuildListCIMDClientCandidatesPayload(adminListCIMDClientCandidatesStatus string, adminListCIMDClientCandidatesQuery string, adminListCIMDClientCandidatesAdminSessionToken string) (*admin.ListCIMDClientCandidatesPayload, error) {
+	var err error
+	var status *string
+	{
+		if adminListCIMDClientCandidatesStatus != "" {
+			status = &adminListCIMDClientCandidatesStatus
+			if !(*status == "pending" || *status == "approved" || *status == "dismissed" || *status == "customer_specific") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("status", *status, []any{"pending", "approved", "dismissed", "customer_specific"}))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var query *string
+	{
+		if adminListCIMDClientCandidatesQuery != "" {
+			query = &adminListCIMDClientCandidatesQuery
+			if utf8.RuneCountInString(*query) > 256 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("query", *query, utf8.RuneCountInString(*query), 256, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminListCIMDClientCandidatesAdminSessionToken != "" {
+			adminSessionToken = &adminListCIMDClientCandidatesAdminSessionToken
+		}
+	}
+	v := &admin.ListCIMDClientCandidatesPayload{}
+	if status != nil {
+		tmpstatus := admin.AdminCIMDClientCandidateStatus(*status)
+		v.Status = &tmpstatus
+	}
+	v.Query = query
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildGetCIMDClientCandidatePayload builds the payload for the admin
+// getCIMDClientCandidate endpoint from CLI flags.
+func BuildGetCIMDClientCandidatePayload(adminGetCIMDClientCandidateID string, adminGetCIMDClientCandidateAdminSessionToken string) (*admin.GetCIMDClientCandidatePayload, error) {
+	var err error
+	var id string
+	{
+		id = adminGetCIMDClientCandidateID
+		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminGetCIMDClientCandidateAdminSessionToken != "" {
+			adminSessionToken = &adminGetCIMDClientCandidateAdminSessionToken
+		}
+	}
+	v := &admin.GetCIMDClientCandidatePayload{}
+	v.ID = id
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildDecideCIMDClientCandidatePayload builds the payload for the admin
+// decideCIMDClientCandidate endpoint from CLI flags.
+func BuildDecideCIMDClientCandidatePayload(adminDecideCIMDClientCandidateBody string, adminDecideCIMDClientCandidateAdminSessionToken string) (*admin.DecideCIMDClientCandidatePayload, error) {
+	var err error
+	var body DecideCIMDClientCandidateRequestBody
+	{
+		err = json.Unmarshal([]byte(adminDecideCIMDClientCandidateBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"decision\": \"customer_specific\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"reason\": \"aaa\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if !(body.Decision == "dismissed" || body.Decision == "customer_specific") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.decision", body.Decision, []any{"dismissed", "customer_specific"}))
+		}
+		if body.Reason != nil {
+			if utf8.RuneCountInString(*body.Reason) > 1000 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.reason", *body.Reason, utf8.RuneCountInString(*body.Reason), 1000, false))
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminDecideCIMDClientCandidateAdminSessionToken != "" {
+			adminSessionToken = &adminDecideCIMDClientCandidateAdminSessionToken
+		}
+	}
+	v := &admin.DecideCIMDClientCandidatePayload{
+		ID:       body.ID,
+		Decision: admin.AdminCIMDClientCandidateDecision(body.Decision),
+		Reason:   body.Reason,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildListOnboardingStepsPayload builds the payload for the admin
 // listOnboardingSteps endpoint from CLI flags.
 func BuildListOnboardingStepsPayload(adminListOnboardingStepsAdminSessionToken string) (*admin.ListOnboardingStepsPayload, error) {

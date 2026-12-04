@@ -108,7 +108,6 @@ export function AIProductList(): JSX.Element {
   return (
     <div className="flex flex-col gap-6">
       <div className="space-y-2">
-        <h1 className="text-xl font-semibold">AI clients</h1>
         <p className="text-muted-foreground text-sm">
           These are the products saved in the catalog. Servers may still be
           using an earlier or built-in list.

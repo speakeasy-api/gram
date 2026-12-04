@@ -1,5 +1,8 @@
 import { adminApplyPluginRepositoryMigrations } from "@gram/admin-client/funcs/adminApplyPluginRepositoryMigrations";
 import { adminReprovisionPluginRepository } from "@gram/admin-client/funcs/adminReprovisionPluginRepository";
+import { adminDecideCIMDClientCandidate } from "@gram/admin-client/funcs/adminDecideCIMDClientCandidate";
+import type { AdminCIMDClientCandidateDetail } from "@gram/admin-client/models/components/admincimdclientcandidatedetail";
+import type { DecideCIMDClientCandidateRequestBody } from "@gram/admin-client/models/components/decidecimdclientcandidaterequestbody";
 import type { AdminPluginRepositoryMigrationOutcome } from "@gram/admin-client/models/components/adminpluginrepositorymigrationoutcome";
 import type { AdminPluginRepositoryReprovisionResult } from "@gram/admin-client/models/components/adminpluginrepositoryreprovisionresult";
 import type { AdminPluginRepositoryMigrationEntry } from "@gram/admin-client/models/components/adminpluginrepositorymigrationentry";
@@ -1487,6 +1490,20 @@ export function reprovisionPluginRepository(
         { projectId, reason, replaceRepositoryId },
         { retries: { strategy: "none" } },
       ),
+    ),
+  );
+}
+
+// A decision is final, so a retry after a lost response would only meet the
+// conflict the first attempt caused.
+export function decideCIMDClientCandidate(
+  request: DecideCIMDClientCandidateRequestBody,
+): Promise<AdminCIMDClientCandidateDetail> {
+  return redirecting(
+    unwrapAsync(
+      adminDecideCIMDClientCandidate(redirectingClient, request, {
+        retries: { strategy: "none" },
+      }),
     ),
   );
 }

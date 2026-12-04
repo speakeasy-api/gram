@@ -97,6 +97,9 @@ type Endpoints struct {
 	SetRegistryEntryPublished                  goa.Endpoint
 	ListAIProducts                             goa.Endpoint
 	GetAIProduct                               goa.Endpoint
+	ListCIMDClientCandidates                   goa.Endpoint
+	GetCIMDClientCandidate                     goa.Endpoint
+	DecideCIMDClientCandidate                  goa.Endpoint
 	ListOnboardingSteps                        goa.Endpoint
 	GetOnboardingStackOptions                  goa.Endpoint
 	GetOrganizationOnboardingStack             goa.Endpoint
@@ -273,6 +276,9 @@ func NewEndpoints(s Service) *Endpoints {
 		SetRegistryEntryPublished:                  NewSetRegistryEntryPublishedEndpoint(s, a.APIKeyAuth),
 		ListAIProducts:                             NewListAIProductsEndpoint(s, a.APIKeyAuth),
 		GetAIProduct:                               NewGetAIProductEndpoint(s, a.APIKeyAuth),
+		ListCIMDClientCandidates:                   NewListCIMDClientCandidatesEndpoint(s, a.APIKeyAuth),
+		GetCIMDClientCandidate:                     NewGetCIMDClientCandidateEndpoint(s, a.APIKeyAuth),
+		DecideCIMDClientCandidate:                  NewDecideCIMDClientCandidateEndpoint(s, a.APIKeyAuth),
 		ListOnboardingSteps:                        NewListOnboardingStepsEndpoint(s, a.APIKeyAuth),
 		GetOnboardingStackOptions:                  NewGetOnboardingStackOptionsEndpoint(s, a.APIKeyAuth),
 		GetOrganizationOnboardingStack:             NewGetOrganizationOnboardingStackEndpoint(s, a.APIKeyAuth),
@@ -429,6 +435,9 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.SetRegistryEntryPublished = m(e.SetRegistryEntryPublished)
 	e.ListAIProducts = m(e.ListAIProducts)
 	e.GetAIProduct = m(e.GetAIProduct)
+	e.ListCIMDClientCandidates = m(e.ListCIMDClientCandidates)
+	e.GetCIMDClientCandidate = m(e.GetCIMDClientCandidate)
+	e.DecideCIMDClientCandidate = m(e.DecideCIMDClientCandidate)
 	e.ListOnboardingSteps = m(e.ListOnboardingSteps)
 	e.GetOnboardingStackOptions = m(e.GetOnboardingStackOptions)
 	e.GetOrganizationOnboardingStack = m(e.GetOrganizationOnboardingStack)
@@ -2300,6 +2309,75 @@ func NewGetAIProductEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) go
 			return nil, err
 		}
 		return s.GetAIProduct(ctx, p)
+	}
+}
+
+// NewListCIMDClientCandidatesEndpoint returns an endpoint function that calls
+// the method "listCIMDClientCandidates" of service "admin".
+func NewListCIMDClientCandidatesEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListCIMDClientCandidatesPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListCIMDClientCandidates(ctx, p)
+	}
+}
+
+// NewGetCIMDClientCandidateEndpoint returns an endpoint function that calls
+// the method "getCIMDClientCandidate" of service "admin".
+func NewGetCIMDClientCandidateEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetCIMDClientCandidatePayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetCIMDClientCandidate(ctx, p)
+	}
+}
+
+// NewDecideCIMDClientCandidateEndpoint returns an endpoint function that calls
+// the method "decideCIMDClientCandidate" of service "admin".
+func NewDecideCIMDClientCandidateEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*DecideCIMDClientCandidatePayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.DecideCIMDClientCandidate(ctx, p)
 	}
 }
 

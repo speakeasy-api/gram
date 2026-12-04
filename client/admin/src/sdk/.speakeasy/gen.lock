@@ -51,6 +51,7 @@ trackedFiles:
   src/funcs/adminCreateRegistryEntry.ts: {}
   src/funcs/adminCreateSignupOffer.ts: {}
   src/funcs/adminCurateRegistryPromotionCandidate.ts: {}
+  src/funcs/adminDecideCIMDClientCandidate.ts: {}
   src/funcs/adminDeleteGcpIamPlatformCredential.ts: {}
   src/funcs/adminDeleteGlobalIssuer.ts: {}
   src/funcs/adminDeleteOnboardingPlaybook.ts: {}
@@ -65,6 +66,7 @@ trackedFiles:
   src/funcs/adminFetchGlobalIssuerMetadata.ts: {}
   src/funcs/adminFinalizeOrganizationEncryption.ts: {}
   src/funcs/adminGetAIProduct.ts: {}
+  src/funcs/adminGetCIMDClientCandidate.ts: {}
   src/funcs/adminGetGcpIamPlatformCredential.ts: {}
   src/funcs/adminGetGlobalIssuer.ts: {}
   src/funcs/adminGetGlobalIssuerDuplicatePreflight.ts: {}
@@ -106,6 +108,7 @@ trackedFiles:
   src/funcs/adminGetUpstreamOAuthMigrationStatus.ts: {}
   src/funcs/adminListAIProducts.ts: {}
   src/funcs/adminListAssistantOrganizations.ts: {}
+  src/funcs/adminListCIMDClientCandidates.ts: {}
   src/funcs/adminListCustomDomains.ts: {}
   src/funcs/adminListCustomerUsage.ts: {}
   src/funcs/adminListGlobalIssuerConvergenceCandidates.ts: {}
@@ -219,6 +222,9 @@ trackedFiles:
   src/models/components/adminbulkupdateaccounttyperesult.ts: {}
   src/models/components/adminchatanalysissettings.ts: {}
   src/models/components/adminchatanalysistriggerresult.ts: {}
+  src/models/components/admincimdclientcandidate.ts: {}
+  src/models/components/admincimdclientcandidatedetail.ts: {}
+  src/models/components/admincimdclientcandidatesighting.ts: {}
   src/models/components/admincustomdomain.ts: {}
   src/models/components/admincustomerusage.ts: {}
   src/models/components/admincustomerusageproductcost.ts: {}
@@ -384,6 +390,7 @@ trackedFiles:
   src/models/components/createremotesessionissuerform.ts: {}
   src/models/components/createsignupofferrequestbody.ts: {}
   src/models/components/curateregistrypromotioncandidaterequestbody.ts: {}
+  src/models/components/decidecimdclientcandidaterequestbody.ts: {}
   src/models/components/deleteonboardingplaybookrequestbody.ts: {}
   src/models/components/deleteonboardingusecaserequestbody.ts: {}
   src/models/components/disableorganizationrequestbody.ts: {}
@@ -404,6 +411,7 @@ trackedFiles:
   src/models/components/issuerfieldmismatch.ts: {}
   src/models/components/issuermigratepreflight.ts: {}
   src/models/components/listaiproductsresponsebody.ts: {}
+  src/models/components/listcimdclientcandidatesresponsebody.ts: {}
   src/models/components/listexternalcredentialsresult.ts: {}
   src/models/components/listglobalremotesessionissuersresult.ts: {}
   src/models/components/listissuerconvergencecandidatesresult.ts: {}
@@ -485,6 +493,7 @@ trackedFiles:
   src/models/operations/admindeleteglobalissuer.ts: {}
   src/models/operations/admindescribemcpserverhealth.ts: {}
   src/models/operations/admingetaiproduct.ts: {}
+  src/models/operations/admingetcimdclientcandidate.ts: {}
   src/models/operations/admingetgcpiamplatformcredential.ts: {}
   src/models/operations/admingetglobalissuer.ts: {}
   src/models/operations/admingetglobalissuerduplicatepreflight.ts: {}
@@ -515,6 +524,7 @@ trackedFiles:
   src/models/operations/admingetsupportcoverage.ts: {}
   src/models/operations/admingetupstreamoauthmigrationstatus.ts: {}
   src/models/operations/adminlistaiproducts.ts: {}
+  src/models/operations/adminlistcimdclientcandidates.ts: {}
   src/models/operations/adminlistcustomdomains.ts: {}
   src/models/operations/adminlistcustomerusage.ts: {}
   src/models/operations/adminlistglobalissuerconvergencecandidates.ts: {}
@@ -553,6 +563,7 @@ trackedFiles:
   src/react-query/adminCreateRegistryEntry.ts: {}
   src/react-query/adminCreateSignupOffer.ts: {}
   src/react-query/adminCurateRegistryPromotionCandidate.ts: {}
+  src/react-query/adminDecideCIMDClientCandidate.ts: {}
   src/react-query/adminDeleteGcpIamPlatformCredential.ts: {}
   src/react-query/adminDeleteGlobalIssuer.ts: {}
   src/react-query/adminDescribeMcpServerHealth.core.ts: {}
@@ -567,6 +578,8 @@ trackedFiles:
   src/react-query/adminFinalizeOrganizationEncryption.ts: {}
   src/react-query/adminGetAIProduct.core.ts: {}
   src/react-query/adminGetAIProduct.ts: {}
+  src/react-query/adminGetCIMDClientCandidate.core.ts: {}
+  src/react-query/adminGetCIMDClientCandidate.ts: {}
   src/react-query/adminGetGcpIamPlatformCredential.core.ts: {}
   src/react-query/adminGetGcpIamPlatformCredential.ts: {}
   src/react-query/adminGetGlobalIssuer.core.ts: {}
@@ -640,6 +653,8 @@ trackedFiles:
   src/react-query/adminListAIProducts.ts: {}
   src/react-query/adminListAssistantOrganizations.core.ts: {}
   src/react-query/adminListAssistantOrganizations.ts: {}
+  src/react-query/adminListCIMDClientCandidates.core.ts: {}
+  src/react-query/adminListCIMDClientCandidates.ts: {}
   src/react-query/adminListCustomDomains.core.ts: {}
   src/react-query/adminListCustomDomains.ts: {}
   src/react-query/adminListCustomerUsage.core.ts: {}
@@ -1006,6 +1021,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  adminDecideCIMDClientCandidate:
+    speakeasy-default-admin-decide-CIMD-client-candidate:
+      requestBody:
+        application/json: {"decision": "customer_specific", "id": "918aef2b-db7c-434a-be14-129661dafa7a"}
+      responses:
+        "200":
+          application/json: {"candidate": {"first_seen_at": "2025-09-16T03:27:55.052Z", "id": "918aef2b-db7c-434a-be14-129661dafa7a", "issuer_count": 889423, "last_seen_at": "2026-11-02T01:50:22.495Z", "organization_count": 931516, "platform_wide": false, "status": "approved", "url": "https://lined-wallaby.com/"}, "sightings": [{"issuer_deleted": false, "issuer_slug": "<value>", "last_seen_at": "2025-02-12T09:12:00.660Z", "user_session_issuer_id": "e10b0dcc-b57d-47aa-8ca6-38efbfac0c6e"}], "sightings_truncated": false}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   adminDeleteGcpIamPlatformCredential:
     speakeasy-default-admin-delete-gcp-iam-platform-credential:
       requestBody:
@@ -1183,6 +1209,18 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminGetCIMDClientCandidate:
+    speakeasy-default-admin-get-CIMD-client-candidate:
+      parameters:
+        query:
+          id: "cd23a6c8-8a86-494c-a425-c2ccbb63389d"
+      responses:
+        "200":
+          application/json: {"candidate": {"first_seen_at": "2026-04-20T01:03:32.475Z", "id": "d23a6c88-a869-44c4-825c-2ccbb63389d8", "issuer_count": 412590, "last_seen_at": "2025-11-13T21:56:35.392Z", "organization_count": 121806, "platform_wide": false, "status": "approved", "url": "https://shallow-produce.net/"}, "sightings": [{"issuer_deleted": true, "issuer_slug": "<value>", "last_seen_at": "2026-04-06T14:23:27.057Z", "user_session_issuer_id": "026c7f36-2dea-41fb-97e9-509086d27478"}], "sightings_truncated": false}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   adminGetGcpIamPlatformCredential:
     speakeasy-default-admin-get-gcp-iam-platform-credential:
       parameters:
@@ -1698,6 +1736,18 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  adminListCIMDClientCandidates:
+    speakeasy-default-admin-list-CIMD-client-candidates:
+      parameters:
+        query:
+          status: "pending"
+      responses:
+        "200":
+          application/json: {"candidates": [], "truncated": false}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminListCustomDomains:
     speakeasy-default-admin-list-custom-domains:
       responses:

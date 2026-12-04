@@ -101,6 +101,9 @@ type Server struct {
 	SetRegistryEntryPublished                  http.Handler
 	ListAIProducts                             http.Handler
 	GetAIProduct                               http.Handler
+	ListCIMDClientCandidates                   http.Handler
+	GetCIMDClientCandidate                     http.Handler
+	DecideCIMDClientCandidate                  http.Handler
 	ListOnboardingSteps                        http.Handler
 	GetOnboardingStackOptions                  http.Handler
 	GetOrganizationOnboardingStack             http.Handler
@@ -281,6 +284,9 @@ func New(
 			{"SetRegistryEntryPublished", "POST", "/admin/registry.setPublished"},
 			{"ListAIProducts", "GET", "/admin/aiProducts.list"},
 			{"GetAIProduct", "GET", "/admin/aiProducts.get"},
+			{"ListCIMDClientCandidates", "GET", "/admin/cimdClientCandidates.list"},
+			{"GetCIMDClientCandidate", "GET", "/admin/cimdClientCandidates.get"},
+			{"DecideCIMDClientCandidate", "POST", "/admin/cimdClientCandidates.decide"},
 			{"ListOnboardingSteps", "GET", "/admin/onboarding.steps"},
 			{"GetOnboardingStackOptions", "GET", "/admin/onboarding.stackOptions"},
 			{"GetOrganizationOnboardingStack", "GET", "/admin/organization.onboardingStack"},
@@ -433,6 +439,9 @@ func New(
 		SetRegistryEntryPublished:                  NewSetRegistryEntryPublishedHandler(e.SetRegistryEntryPublished, mux, decoder, encoder, errhandler, formatter),
 		ListAIProducts:                             NewListAIProductsHandler(e.ListAIProducts, mux, decoder, encoder, errhandler, formatter),
 		GetAIProduct:                               NewGetAIProductHandler(e.GetAIProduct, mux, decoder, encoder, errhandler, formatter),
+		ListCIMDClientCandidates:                   NewListCIMDClientCandidatesHandler(e.ListCIMDClientCandidates, mux, decoder, encoder, errhandler, formatter),
+		GetCIMDClientCandidate:                     NewGetCIMDClientCandidateHandler(e.GetCIMDClientCandidate, mux, decoder, encoder, errhandler, formatter),
+		DecideCIMDClientCandidate:                  NewDecideCIMDClientCandidateHandler(e.DecideCIMDClientCandidate, mux, decoder, encoder, errhandler, formatter),
 		ListOnboardingSteps:                        NewListOnboardingStepsHandler(e.ListOnboardingSteps, mux, decoder, encoder, errhandler, formatter),
 		GetOnboardingStackOptions:                  NewGetOnboardingStackOptionsHandler(e.GetOnboardingStackOptions, mux, decoder, encoder, errhandler, formatter),
 		GetOrganizationOnboardingStack:             NewGetOrganizationOnboardingStackHandler(e.GetOrganizationOnboardingStack, mux, decoder, encoder, errhandler, formatter),
@@ -592,6 +601,9 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.SetRegistryEntryPublished = m(s.SetRegistryEntryPublished)
 	s.ListAIProducts = m(s.ListAIProducts)
 	s.GetAIProduct = m(s.GetAIProduct)
+	s.ListCIMDClientCandidates = m(s.ListCIMDClientCandidates)
+	s.GetCIMDClientCandidate = m(s.GetCIMDClientCandidate)
+	s.DecideCIMDClientCandidate = m(s.DecideCIMDClientCandidate)
 	s.ListOnboardingSteps = m(s.ListOnboardingSteps)
 	s.GetOnboardingStackOptions = m(s.GetOnboardingStackOptions)
 	s.GetOrganizationOnboardingStack = m(s.GetOrganizationOnboardingStack)
@@ -750,6 +762,9 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountSetRegistryEntryPublishedHandler(mux, h.SetRegistryEntryPublished)
 	MountListAIProductsHandler(mux, h.ListAIProducts)
 	MountGetAIProductHandler(mux, h.GetAIProduct)
+	MountListCIMDClientCandidatesHandler(mux, h.ListCIMDClientCandidates)
+	MountGetCIMDClientCandidateHandler(mux, h.GetCIMDClientCandidate)
+	MountDecideCIMDClientCandidateHandler(mux, h.DecideCIMDClientCandidate)
 	MountListOnboardingStepsHandler(mux, h.ListOnboardingSteps)
 	MountGetOnboardingStackOptionsHandler(mux, h.GetOnboardingStackOptions)
 	MountGetOrganizationOnboardingStackHandler(mux, h.GetOrganizationOnboardingStack)
@@ -5111,6 +5126,167 @@ func NewGetAIProductHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "getAIProduct")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListCIMDClientCandidatesHandler configures the mux to serve the "admin"
+// service "listCIMDClientCandidates" endpoint.
+func MountListCIMDClientCandidatesHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/cimdClientCandidates.list", f)
+}
+
+// NewListCIMDClientCandidatesHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "listCIMDClientCandidates"
+// endpoint.
+func NewListCIMDClientCandidatesHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListCIMDClientCandidatesRequest(mux, decoder)
+		encodeResponse = EncodeListCIMDClientCandidatesResponse(encoder)
+		encodeError    = EncodeListCIMDClientCandidatesError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listCIMDClientCandidates")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetCIMDClientCandidateHandler configures the mux to serve the "admin"
+// service "getCIMDClientCandidate" endpoint.
+func MountGetCIMDClientCandidateHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/cimdClientCandidates.get", f)
+}
+
+// NewGetCIMDClientCandidateHandler creates a HTTP handler which loads the HTTP
+// request and calls the "admin" service "getCIMDClientCandidate" endpoint.
+func NewGetCIMDClientCandidateHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetCIMDClientCandidateRequest(mux, decoder)
+		encodeResponse = EncodeGetCIMDClientCandidateResponse(encoder)
+		encodeError    = EncodeGetCIMDClientCandidateError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getCIMDClientCandidate")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountDecideCIMDClientCandidateHandler configures the mux to serve the
+// "admin" service "decideCIMDClientCandidate" endpoint.
+func MountDecideCIMDClientCandidateHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/cimdClientCandidates.decide", f)
+}
+
+// NewDecideCIMDClientCandidateHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "decideCIMDClientCandidate"
+// endpoint.
+func NewDecideCIMDClientCandidateHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeDecideCIMDClientCandidateRequest(mux, decoder)
+		encodeResponse = EncodeDecideCIMDClientCandidateResponse(encoder)
+		encodeError    = EncodeDecideCIMDClientCandidateError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "decideCIMDClientCandidate")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

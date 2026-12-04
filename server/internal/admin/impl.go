@@ -99,6 +99,10 @@ type Service struct {
 	// maxListedAIProducts. Tests lower it to reach the truncated path.
 	aiProductListLimit int
 
+	// cimdCandidateListLimit caps one review queue list; zero means
+	// maxListedCIMDClientCandidates. Tests lower it to reach the truncated path.
+	cimdCandidateListLimit int
+
 	tracerProvider       trace.TracerProvider
 	tracer               trace.Tracer
 	logger               *slog.Logger
@@ -313,7 +317,7 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{aiProductListLimit: 0, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{aiProductListLimit: 0, cimdCandidateListLimit: 0, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, providerHealth: nil, projectRedeployer: nil, assistantIdentities: nil, remoteSessions: nil, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
 		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
@@ -583,6 +587,9 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.CreateRegistryEntry = service.strictAdminJSONLimit(server.CreateRegistryEntry, func() any { return new(adminserver.CreateRegistryEntryRequestBody) }, 16<<20)
 	server.SaveRegistryEntry = service.strictAdminJSONLimit(server.SaveRegistryEntry, func() any { return new(adminserver.SaveRegistryEntryRequestBody) }, 16<<20)
 	server.SetRegistryEntryPublished = service.strictAdminJSON(server.SetRegistryEntryPublished, func() any { return new(adminserver.SetRegistryEntryPublishedRequestBody) })
+	server.ListCIMDClientCandidates = service.preauthorizeAdmin(server.ListCIMDClientCandidates)
+	server.GetCIMDClientCandidate = service.preauthorizeAdmin(server.GetCIMDClientCandidate)
+	server.DecideCIMDClientCandidate = service.strictAdminJSON(server.DecideCIMDClientCandidate, func() any { return new(adminserver.DecideCIMDClientCandidateRequestBody) })
 	server.GetSupportMatrix = service.preauthorizeAdmin(server.GetSupportMatrix)
 	server.UpdateSupportMatrix = service.strictAdminJSON(server.UpdateSupportMatrix, func() any { return new(adminserver.UpdateSupportMatrixRequestBody) })
 	server.SetMcpServerScopePin = service.strictAdminJSON(server.SetMcpServerScopePin, func() any { return new(adminserver.SetMcpServerScopePinRequestBody) })
