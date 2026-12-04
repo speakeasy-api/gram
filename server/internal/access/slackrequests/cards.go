@@ -204,7 +204,7 @@ func requesterOutcome(in cardInput) (slackdm.Message, bool) {
 func detailFields(in cardInput) slackdm.Block {
 	resource := in.ResourceName
 	if resource == "" {
-		resource = "Every resource"
+		resource = access.AccessRequestWildcardLabel
 	}
 	fields := []slackdm.TextObject{
 		{Type: "mrkdwn", Text: "*Requester*\n" + label(in.RequesterName)},

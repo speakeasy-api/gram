@@ -215,7 +215,7 @@ func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, ac
 	case errors.Is(err, access.ErrAccessRequestNotFound):
 		return slackdm.Ephemeral("This access request no longer exists.")
 	case errors.Is(err, access.ErrAccessRequestNotPending):
-		return h.replaceWithCurrent(ctx, logger, target)
+		return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID)
 	case errors.As(err, &shareable) && shareable.Code != oops.CodeUnexpected:
 		// A refusal the temporary grant rules give, such as access the
 		// requester already holds: tell the clicker why.
@@ -224,17 +224,17 @@ func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, ac
 		logger.ErrorContext(ctx, "decide access request from Slack", attr.SlogError(err))
 		return slackdm.Ephemeral("Something went wrong. Try again, or decide in Speakeasy.")
 	}
-	return h.replaceWithCurrent(ctx, logger, target)
+	return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID)
 }
 
 // replaceWithCurrent shows the request as it stands now.
-func (h *Interactions) replaceWithCurrent(ctx context.Context, logger *slog.Logger, target Target) slackdm.ResponseMessage {
+func (h *Interactions) replaceWithCurrent(ctx context.Context, logger *slog.Logger, target Target, viewerUserID string) slackdm.ResponseMessage {
 	row, err := h.cards.request(ctx, target)
 	if err != nil {
 		logger.ErrorContext(ctx, "reload access request after a Slack click", attr.SlogError(err))
 		return slackdm.Ephemeral("This request was already decided or has expired.")
 	}
-	content, err := h.cards.input(ctx, row)
+	content, err := h.cards.input(ctx, row, viewerUserID)
 	if err != nil {
 		logger.ErrorContext(ctx, "build decided access request card", attr.SlogError(err))
 		return slackdm.Ephemeral("Your decision was recorded.")

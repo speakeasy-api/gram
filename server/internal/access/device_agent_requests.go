@@ -59,7 +59,7 @@ func (s *Service) ListPendingForAdmin(ctx context.Context, organizationID, userI
 	if len(rows) == 0 {
 		return []PendingAccessRequest{}, nil
 	}
-	views, err := s.accessRequestViews(ctx, s.db, rows)
+	views, err := s.accessRequestViews(ctx, s.db, rows, adminPendingReadChecker(organizationID, userID))
 	if err != nil {
 		return nil, fmt.Errorf("render access requests: %w", err)
 	}

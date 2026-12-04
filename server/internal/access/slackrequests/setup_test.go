@@ -3,6 +3,7 @@ package slackrequests_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -14,11 +15,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/access/repo"
 	"github.com/speakeasy-api/gram/server/internal/access/slackrequests"
+	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
@@ -56,6 +59,7 @@ func TestMain(m *testing.M) {
 // Slack workspace both are in.
 type fixture struct {
 	db             *pgxpool.Pool
+	sessions       *sessions.Manager
 	cards          *slackrequests.Cards
 	notifier       *slackrequests.Notifier
 	slack          *fakeSlack
@@ -87,6 +91,7 @@ func newFixture(t *testing.T) *fixture {
 	workspaces := &fakeWorkspaces{workspaces: []slackdirectoryconnections.MessagingWorkspace{{ConnectionID: uuid.New(), TeamID: testTeamID, Token: testBotToken}}}
 	f := &fixture{
 		db:             conn,
+		sessions:       sessionManager,
 		cards:          cards,
 		notifier:       slackrequests.NewNotifier(logger, cards, workspaces, slackapi.NewClient(slack.server.URL, slack.server.Client())),
 		slack:          slack,
@@ -125,7 +130,9 @@ func (f *fixture) makeAdmin(t *testing.T, userID string) {
 		OrganizationID: f.organizationID, WorkosSlug: "admin", WorkosName: "Admin", WorkosDescription: conv.ToPGTextEmpty(""),
 		WorkosCreatedAt: conv.ToPGTimestamptz(now), WorkosUpdatedAt: conv.ToPGTimestamptz(now), WorkosLastEventID: conv.ToPGTextEmpty(""),
 	})
-	require.NoError(t, err)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		require.NoError(t, err)
+	}
 	_, err = repo.New(f.db).UpsertOrganizationRoleAssignment(ctx, repo.UpsertOrganizationRoleAssignmentParams{
 		OrganizationID: f.organizationID, WorkosUserID: "workos_" + userID, UserID: conv.ToPGText(userID),
 		WorkosMembershipID: conv.ToPGTextEmpty(""), WorkosUpdatedAt: conv.ToPGTimestamptz(now), WorkosLastEventID: conv.ToPGTextEmpty(""), WorkosRoleSlug: "admin",
@@ -162,9 +169,20 @@ func (f *fixture) pendingRequest(t *testing.T) slackrequests.Target {
 // decide records a decision the way access.Service does.
 func (f *fixture) decide(t *testing.T, target slackrequests.Target, status string) {
 	t.Helper()
-	_, err := repo.New(f.db).DecideAccessRequest(t.Context(), repo.DecideAccessRequestParams{
-		Status: status, DecidedByUserID: conv.ToPGText(f.adminID), DecidedVia: conv.ToPGText("slack"),
-		TemporaryGrantID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, ChallengeIds: []string{}, OrganizationID: target.OrganizationID, ID: target.RequestID,
+	current, err := repo.New(f.db).GetAccessRequest(t.Context(), repo.GetAccessRequestParams{
+		OrganizationID: target.OrganizationID,
+		ID:             target.RequestID,
+	})
+	require.NoError(t, err)
+	_, err = repo.New(f.db).DecideAccessRequest(t.Context(), repo.DecideAccessRequestParams{
+		Status:           status,
+		ResourceName:     current.AccessRequest.ResourceName,
+		DecidedByUserID:  conv.ToPGText(f.adminID),
+		DecidedVia:       conv.ToPGText("slack"),
+		TemporaryGrantID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		ChallengeIds:     []string{},
+		OrganizationID:   target.OrganizationID,
+		ID:               target.RequestID,
 	})
 	require.NoError(t, err)
 }

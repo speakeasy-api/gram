@@ -1717,14 +1717,14 @@ func (s *Service) RequestAccess(ctx context.Context, payload *gen.RequestAccessP
 	if err != nil {
 		return nil, oops.E(oops.CodeUnauthorized, err, "missing auth context").LogError(ctx, s.logger)
 	}
-	result, _, err := s.requestAccess(ctx, ac, payload, isMemberCaller(ctx, ac))
+	result, _, err := s.requestAccess(ctx, ac, payload, isMemberCaller(ctx, ac), false)
 	return result, err
 }
 
 // requestAccess stores the request when member is true and the rollout is on,
 // then emails the organization's administrators unless the request was
 // already pending. It reports whether a new request was stored.
-func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthContext, payload *gen.RequestAccessPayload, member bool) (*gen.RequestAccessResult, bool, error) {
+func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthContext, payload *gen.RequestAccessPayload, member, fromDevice bool) (*gen.RequestAccessResult, bool, error) {
 	logger := s.logger.With(
 		attr.SlogOrganizationID(ac.ActiveOrganizationID),
 		attr.SlogUserID(ac.UserID),
@@ -1749,7 +1749,7 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 		return nil, false, oops.E(oops.CodeUnexpected, err, "get organization info").LogError(ctx, logger)
 	}
 
-	stored, err := s.recordAccessRequest(ctx, ac, payload, member)
+	stored, err := s.recordAccessRequest(ctx, ac, org.Name, payload, member, fromDevice)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1790,6 +1790,7 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 	}
 	if storedView != nil {
 		link.RequestID = storedView.ID
+		link.ResourceID = requestResourceID(storedView)
 	}
 	// Without a site URL there is no link, so the project need not be read.
 	if s.orgHosts.SiteURL(org.DefaultHost) != nil && link.ResourceID != "" && strings.HasPrefix(payload.Scope, "mcp:") {

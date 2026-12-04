@@ -15,13 +15,28 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/access"
 	"github.com/speakeasy-api/gram/server/internal/access"
+	"github.com/speakeasy-api/gram/server/internal/access/repo"
 	"github.com/speakeasy-api/gram/server/internal/access/slackrequests"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
+	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/email"
+	"github.com/speakeasy-api/gram/server/internal/feature"
+	"github.com/speakeasy-api/gram/server/internal/orghost"
+	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/slackdm"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 const testSigningSecret = "synthetic-signing-secret"
@@ -323,4 +338,253 @@ func TestClickOnTheLinkButtonIsIgnored(t *testing.T) {
 	require.Equal(t, http.StatusOK, c.click(t, "UADMIN", "access_request.open", ""))
 	require.Empty(t, c.decider.inputs)
 	require.Empty(t, c.responder.replies)
+}
+
+func TestNotifyRendersEveryResourceForWildcardSelector(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	row, err := repo.New(f.db).InsertAccessRequest(t.Context(), repo.InsertAccessRequestParams{
+		OrganizationID:  f.organizationID,
+		RequesterUserID: f.requesterID,
+		Scope:           "chat:read",
+		Selector:        []byte(`{"resource_kind":"chat","resource_id":"*"}`),
+		ResourceName:    conv.ToPGText("Single chat label"),
+		Message:         conv.ToPGText("Investigating a reported session"),
+		ChallengeIds:    []string{},
+		ExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(24 * time.Hour)),
+	})
+	require.NoError(t, err)
+	target := slackrequests.Target{OrganizationID: f.organizationID, RequestID: row.ID}
+
+	result, err := f.notifier.Notify(t.Context(), target)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Sent)
+
+	posts := f.slack.callsTo("chat.postMessage")
+	require.Len(t, posts, 1)
+	blocks := posts[0].Form.Get("blocks")
+	require.Contains(t, blocks, "Every resource")
+	require.NotContains(t, blocks, "Single chat label")
+}
+
+func TestRequestAccessAndNotifyRenderDerivedResourceLabels(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	logger := testenv.NewLogger(t)
+	siteURL, err := url.Parse("https://app.speakeasy.test")
+	require.NoError(t, err)
+	flags := &feature.InMemory{}
+	flags.SetFlag(feature.FlagAccessRequests, f.organizationID, true)
+	svc := access.NewService(
+		aivendorstest.NewStore(),
+		logger,
+		testenv.NewTracerProvider(t),
+		f.db,
+		nil,
+		nil,
+		f.sessions,
+		nil,
+		authz.NewEngine(logger, f.db, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()),
+		audit.NewLogger(),
+		email.NewService(logger, nil, email.NewTemplateIDs(nil), false),
+		orghost.New(orghost.Config{ServerURL: siteURL, SiteURL: siteURL, PlatformHosts: nil, LegacyDefaultHost: nil, NewOrganizationDefaultHost: nil}),
+		nil,
+	).WithFeatures(flags)
+
+	reqCtx := contextvalues.SetAuthContext(t.Context(), &contextvalues.AuthContext{
+		ActiveOrganizationID: f.organizationID,
+		OrganizationSlug:     "local-dev-org",
+		UserID:               f.requesterID,
+	})
+
+	wildcardRes, err := svc.RequestAccess(reqCtx, &gen.RequestAccessPayload{
+		Scope:        string(authz.ScopeChatRead),
+		ResourceID:   nil,
+		ResourceName: new("One session label"),
+		Message:      nil,
+		SessionToken: nil,
+		ApikeyToken:  nil,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, wildcardRes.Request)
+	require.Equal(t, access.AccessRequestWildcardLabel, *wildcardRes.Request.ResourceName)
+
+	_, err = f.notifier.Notify(t.Context(), slackrequests.Target{
+		OrganizationID: f.organizationID,
+		RequestID:      uuid.MustParse(wildcardRes.Request.ID),
+	})
+	require.NoError(t, err)
+
+	project, err := projectsrepo.New(f.db).CreateProject(t.Context(), projectsrepo.CreateProjectParams{
+		Name:           "Platform Project",
+		Slug:           "platform-" + uuid.NewString()[:8],
+		OrganizationID: f.organizationID,
+	})
+	require.NoError(t, err)
+	serverID := uuid.New()
+	_, err = testrepo.New(f.db).CreateToolsetFixture(t.Context(), testrepo.CreateToolsetFixtureParams{
+		ID:             serverID,
+		OrganizationID: f.organizationID,
+		ProjectID:      project.ID,
+		Name:           "Real MCP Server",
+		Slug:           "real-mcp-" + serverID.String()[:8],
+	})
+	require.NoError(t, err)
+
+	mcpReadSelector, err := authz.NewSelector(authz.ScopeMCPRead, authz.WildcardResource).MarshalJSON()
+	require.NoError(t, err)
+	_, err = repo.New(f.db).UpsertPrincipalGrant(t.Context(), repo.UpsertPrincipalGrantParams{
+		OrganizationID: f.organizationID,
+		PrincipalUrn:   urn.NewPrincipal(urn.PrincipalTypeUser, f.adminID),
+		Scope:          string(authz.ScopeMCPRead),
+		Selectors:      mcpReadSelector,
+	})
+	require.NoError(t, err)
+
+	concreteRes, err := svc.RequestAccess(reqCtx, &gen.RequestAccessPayload{
+		Scope:        string(authz.ScopeMCPWrite),
+		ResourceID:   new(serverID.String()),
+		ResourceName: new("Mismatched MCP label"),
+		Message:      nil,
+		SessionToken: nil,
+		ApikeyToken:  nil,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, concreteRes.Request)
+	require.Equal(t, "Real MCP Server", *concreteRes.Request.ResourceName)
+
+	_, err = f.notifier.Notify(t.Context(), slackrequests.Target{
+		OrganizationID: f.organizationID,
+		RequestID:      uuid.MustParse(concreteRes.Request.ID),
+	})
+	require.NoError(t, err)
+
+	posts := f.slack.callsTo("chat.postMessage")
+	require.Len(t, posts, 2)
+	require.Contains(t, posts[0].Form.Get("blocks"), "Every resource")
+	require.NotContains(t, posts[0].Form.Get("blocks"), "One session label")
+	require.Contains(t, posts[1].Form.Get("blocks"), "Real MCP Server")
+	require.NotContains(t, posts[1].Form.Get("blocks"), "Mismatched MCP label")
+}
+
+func TestNotifyRendersConcreteSelectorFallbackInsteadOfEveryResource(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	project, err := projectsrepo.New(f.db).CreateProject(t.Context(), projectsrepo.CreateProjectParams{
+		Name:           "Slack Project",
+		Slug:           "slack-" + uuid.NewString()[:8],
+		OrganizationID: f.organizationID,
+	})
+	require.NoError(t, err)
+	liveServerID := uuid.New()
+	_, err = testrepo.New(f.db).CreateToolsetFixture(t.Context(), testrepo.CreateToolsetFixtureParams{
+		ID:             liveServerID,
+		OrganizationID: f.organizationID,
+		ProjectID:      project.ID,
+		Name:           "Verified Server",
+		Slug:           "verified-" + liveServerID.String()[:8],
+	})
+	require.NoError(t, err)
+
+	mcpReadSelector, err := authz.NewSelector(authz.ScopeMCPRead, authz.WildcardResource).MarshalJSON()
+	require.NoError(t, err)
+	_, err = repo.New(f.db).UpsertPrincipalGrant(t.Context(), repo.UpsertPrincipalGrantParams{
+		OrganizationID: f.organizationID,
+		PrincipalUrn:   urn.NewPrincipal(urn.PrincipalTypeUser, f.adminID),
+		Scope:          string(authz.ScopeMCPRead),
+		Selectors:      mcpReadSelector,
+	})
+	require.NoError(t, err)
+
+	staleLiveRow, err := repo.New(f.db).InsertAccessRequest(t.Context(), repo.InsertAccessRequestParams{
+		OrganizationID:  f.organizationID,
+		RequesterUserID: f.requesterID,
+		Scope:           "mcp:write",
+		Selector:        []byte(`{"resource_kind":"mcp","resource_id":"` + liveServerID.String() + `"}`),
+		ResourceName:    conv.ToPGText("Stale server label"),
+		Message:         conv.ToPGTextEmpty(""),
+		ChallengeIds:    []string{},
+		ExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(24 * time.Hour)),
+	})
+	require.NoError(t, err)
+
+	unresolvedID := uuid.NewString()
+	unnamedConcreteRow, err := repo.New(f.db).InsertAccessRequest(t.Context(), repo.InsertAccessRequestParams{
+		OrganizationID:  f.organizationID,
+		RequesterUserID: f.requesterID,
+		Scope:           "mcp:read",
+		Selector:        []byte(`{"resource_kind":"mcp","resource_id":"` + unresolvedID + `"}`),
+		ResourceName:    conv.ToPGTextEmpty(""),
+		Message:         conv.ToPGTextEmpty(""),
+		ChallengeIds:    []string{},
+		ExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(24 * time.Hour)),
+	})
+	require.NoError(t, err)
+
+	_, err = f.notifier.Notify(t.Context(), slackrequests.Target{OrganizationID: f.organizationID, RequestID: staleLiveRow.ID})
+	require.NoError(t, err)
+	_, err = f.notifier.Notify(t.Context(), slackrequests.Target{OrganizationID: f.organizationID, RequestID: unnamedConcreteRow.ID})
+	require.NoError(t, err)
+
+	posts := f.slack.callsTo("chat.postMessage")
+	require.Len(t, posts, 2)
+	require.Contains(t, posts[0].Form.Get("blocks"), "Verified Server")
+	require.NotContains(t, posts[0].Form.Get("blocks"), "Stale server label")
+	require.Contains(t, posts[1].Form.Get("blocks"), unresolvedID)
+	require.NotContains(t, posts[1].Form.Get("blocks"), "Every resource")
+}
+
+func TestNotifyChecksRecipientProjectVisibility(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	project, err := projectsrepo.New(f.db).CreateProject(t.Context(), projectsrepo.CreateProjectParams{
+		Name:           "Restricted Slack Project",
+		Slug:           "restricted-slack-" + uuid.NewString()[:8],
+		OrganizationID: f.organizationID,
+	})
+	require.NoError(t, err)
+
+	// Requester and a second admin hold project:read; the default admin does not.
+	secondAdminID, secondAdminEmail := f.addMember(t, "Second Admin")
+	f.makeAdmin(t, secondAdminID)
+	f.slack.mapUser(secondAdminEmail, "UADMIN2")
+
+	projectSelector, err := authz.NewSelector(authz.ScopeProjectRead, project.ID.String()).MarshalJSON()
+	require.NoError(t, err)
+	for _, userID := range []string{f.requesterID, secondAdminID} {
+		_, err = repo.New(f.db).UpsertPrincipalGrant(t.Context(), repo.UpsertPrincipalGrantParams{
+			OrganizationID: f.organizationID,
+			PrincipalUrn:   urn.NewPrincipal(urn.PrincipalTypeUser, userID),
+			Scope:          string(authz.ScopeProjectRead),
+			Selectors:      projectSelector,
+		})
+		require.NoError(t, err)
+	}
+
+	row, err := repo.New(f.db).InsertAccessRequest(t.Context(), repo.InsertAccessRequestParams{
+		OrganizationID:  f.organizationID,
+		RequesterUserID: f.requesterID,
+		Scope:           "log:read",
+		Selector:        []byte(`{"resource_kind":"project","resource_id":"` + project.ID.String() + `"}`),
+		ResourceName:    conv.ToPGText("Restricted Slack Project"),
+		Message:         conv.ToPGTextEmpty(""),
+		ChallengeIds:    []string{},
+		ExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(24 * time.Hour)),
+	})
+	require.NoError(t, err)
+
+	_, err = f.notifier.Notify(t.Context(), slackrequests.Target{OrganizationID: f.organizationID, RequestID: row.ID})
+	require.NoError(t, err)
+
+	posts := f.slack.callsTo("chat.postMessage")
+	require.Len(t, posts, 2)
+	byChannel := make(map[string]string, len(posts))
+	for _, post := range posts {
+		byChannel[post.Form.Get("channel")] = post.Form.Get("blocks")
+	}
+	require.Contains(t, byChannel["UADMIN"], project.ID.String())
+	require.NotContains(t, byChannel["UADMIN"], "Restricted Slack Project")
+	require.Contains(t, byChannel["UADMIN2"], "Restricted Slack Project")
 }

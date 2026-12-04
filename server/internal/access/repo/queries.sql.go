@@ -121,14 +121,15 @@ const decideAccessRequest = `-- name: DecideAccessRequest :one
 UPDATE access_requests
 SET
   status = $1,
-  decided_by_user_id = $2,
-  decided_via = $3,
+  resource_name = $2,
+  decided_by_user_id = $3,
+  decided_via = $4,
   decided_at = clock_timestamp(),
-  temporary_grant_id = $4,
-  challenge_ids = $5,
+  temporary_grant_id = $5,
+  challenge_ids = $6,
   updated_at = clock_timestamp()
-WHERE organization_id = $6
-  AND id = $7
+WHERE organization_id = $7
+  AND id = $8
   AND status = 'pending'
   AND deleted IS FALSE
 RETURNING id, organization_id, requester_user_id, scope, selector, resource_name, message, status, decided_by_user_id, decided_via, decided_at, temporary_grant_id, challenge_ids, requested_duration_seconds, requested_until, expires_at, created_at, updated_at, deleted_at, deleted
@@ -136,6 +137,7 @@ RETURNING id, organization_id, requester_user_id, scope, selector, resource_name
 
 type DecideAccessRequestParams struct {
 	Status           string
+	ResourceName     pgtype.Text
 	DecidedByUserID  pgtype.Text
 	DecidedVia       pgtype.Text
 	TemporaryGrantID uuid.NullUUID
@@ -144,10 +146,11 @@ type DecideAccessRequestParams struct {
 	ID               uuid.UUID
 }
 
-// Records a decision on a pending request.
+// Records a decision on a pending request and persists its verified label.
 func (q *Queries) DecideAccessRequest(ctx context.Context, arg DecideAccessRequestParams) (AccessRequest, error) {
 	row := q.db.QueryRow(ctx, decideAccessRequest,
 		arg.Status,
+		arg.ResourceName,
 		arg.DecidedByUserID,
 		arg.DecidedVia,
 		arg.TemporaryGrantID,
@@ -364,17 +367,21 @@ func (q *Queries) DeletePrincipalWildcardGrants(ctx context.Context, arg DeleteP
 
 const expireLapsedAccessRequest = `-- name: ExpireLapsedAccessRequest :exec
 UPDATE access_requests
-SET status = 'expired', updated_at = clock_timestamp()
-WHERE organization_id = $1
-  AND requester_user_id = $2
-  AND scope = $3
-  AND selector = $4
+SET
+  status = 'expired',
+  resource_name = $1,
+  updated_at = clock_timestamp()
+WHERE organization_id = $2
+  AND requester_user_id = $3
+  AND scope = $4
+  AND selector = $5
   AND status = 'pending'
   AND expires_at <= clock_timestamp()
   AND deleted IS FALSE
 `
 
 type ExpireLapsedAccessRequestParams struct {
+	ResourceName    pgtype.Text
 	OrganizationID  string
 	RequesterUserID string
 	Scope           string
@@ -385,12 +392,638 @@ type ExpireLapsedAccessRequestParams struct {
 // window has passed, so a new request for the same access can be stored.
 func (q *Queries) ExpireLapsedAccessRequest(ctx context.Context, arg ExpireLapsedAccessRequestParams) error {
 	_, err := q.db.Exec(ctx, expireLapsedAccessRequest,
+		arg.ResourceName,
 		arg.OrganizationID,
 		arg.RequesterUserID,
 		arg.Scope,
 		arg.Selector,
 	)
 	return err
+}
+
+const findAccessRequestAgentNames = `-- name: FindAccessRequestAgentNames :many
+SELECT
+  a.id::text AS id,
+  a.id::text AS name,
+  FALSE AS is_project
+FROM agents a
+LEFT JOIN projects p
+  ON p.id = a.project_id
+  AND p.organization_id = $1
+  AND p.deleted IS FALSE
+WHERE a.organization_id = $1
+  AND a.id = ANY($2::uuid[])
+  AND a.deleted IS FALSE
+  AND (a.project_id IS NULL OR p.id IS NOT NULL)
+`
+
+type FindAccessRequestAgentNamesParams struct {
+	OrganizationID string
+	ResourceIds    []uuid.UUID
+}
+
+type FindAccessRequestAgentNamesRow struct {
+	ID        string
+	Name      string
+	IsProject bool
+}
+
+// Checks that live agents exist inside the organization and returns their
+// agent ID as a non-sensitive label. When an agent is bound to a project, that
+// project must also be live and in the same organization.
+func (q *Queries) FindAccessRequestAgentNames(ctx context.Context, arg FindAccessRequestAgentNamesParams) ([]FindAccessRequestAgentNamesRow, error) {
+	rows, err := q.db.Query(ctx, findAccessRequestAgentNames, arg.OrganizationID, arg.ResourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAccessRequestAgentNamesRow
+	for rows.Next() {
+		var i FindAccessRequestAgentNamesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.IsProject); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findAccessRequestAssistantNames = `-- name: FindAccessRequestAssistantNames :many
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  name::text AS name,
+  project_id::text AS project_id,
+  is_project::boolean AS is_project
+FROM (
+  SELECT
+    a.id::text AS id,
+    a.name::text AS name,
+    a.project_id::text AS project_id,
+    FALSE AS is_project,
+    0 AS source_rank
+  FROM assistants a
+  JOIN projects p ON p.id = a.project_id
+  WHERE p.organization_id = $1
+    AND a.organization_id = $1
+    AND a.id = ANY($2::uuid[])
+    AND a.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    p.id::text AS id,
+    p.name::text AS name,
+    p.id::text AS project_id,
+    TRUE AS is_project,
+    1 AS source_rank
+  FROM projects p
+  WHERE p.organization_id = $1
+    AND p.id = ANY($2::uuid[])
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank
+`
+
+type FindAccessRequestAssistantNamesParams struct {
+	OrganizationID string
+	ResourceIds    []uuid.UUID
+}
+
+type FindAccessRequestAssistantNamesRow struct {
+	ID        string
+	Name      string
+	ProjectID string
+	IsProject bool
+}
+
+// Resolves display names of assistants or project collections inside the
+// organization, together with their owning project ID for read-permission
+// checks.
+func (q *Queries) FindAccessRequestAssistantNames(ctx context.Context, arg FindAccessRequestAssistantNamesParams) ([]FindAccessRequestAssistantNamesRow, error) {
+	rows, err := q.db.Query(ctx, findAccessRequestAssistantNames, arg.OrganizationID, arg.ResourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAccessRequestAssistantNamesRow
+	for rows.Next() {
+		var i FindAccessRequestAssistantNamesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ProjectID,
+			&i.IsProject,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findAccessRequestChatNames = `-- name: FindAccessRequestChatNames :many
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  name::text AS name,
+  is_project::boolean AS is_project
+FROM (
+  SELECT
+    c.id::text AS id,
+    c.id::text AS name,
+    FALSE AS is_project,
+    0 AS source_rank
+  FROM chats c
+  JOIN projects p ON p.id = c.project_id
+  WHERE p.organization_id = $1
+    AND c.organization_id = $1
+    AND c.id = ANY($2::uuid[])
+    AND c.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    p.id::text AS id,
+    p.name::text AS name,
+    TRUE AS is_project,
+    1 AS source_rank
+  FROM projects p
+  WHERE p.organization_id = $1
+    AND p.id = ANY($2::uuid[])
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank
+`
+
+type FindAccessRequestChatNamesParams struct {
+	OrganizationID string
+	ResourceIds    []uuid.UUID
+}
+
+type FindAccessRequestChatNamesRow struct {
+	ID        string
+	Name      string
+	IsProject bool
+}
+
+// Checks that chat sessions or project collections exist inside the
+// organization and returns non-sensitive labels. Concrete chat sessions return
+// their session ID rather than their title.
+func (q *Queries) FindAccessRequestChatNames(ctx context.Context, arg FindAccessRequestChatNamesParams) ([]FindAccessRequestChatNamesRow, error) {
+	rows, err := q.db.Query(ctx, findAccessRequestChatNames, arg.OrganizationID, arg.ResourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAccessRequestChatNamesRow
+	for rows.Next() {
+		var i FindAccessRequestChatNamesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.IsProject); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findAccessRequestEnvironmentNames = `-- name: FindAccessRequestEnvironmentNames :many
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  name::text AS name,
+  project_id::text AS project_id,
+  is_project::boolean AS is_project
+FROM (
+  SELECT
+    e.id::text AS id,
+    e.name::text AS name,
+    e.project_id::text AS project_id,
+    FALSE AS is_project,
+    0 AS source_rank
+  FROM environments e
+  JOIN projects p ON p.id = e.project_id
+  WHERE p.organization_id = $1
+    AND e.organization_id = $1
+    AND e.id = ANY($2::uuid[])
+    AND e.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    p.id::text AS id,
+    p.name::text AS name,
+    p.id::text AS project_id,
+    TRUE AS is_project,
+    1 AS source_rank
+  FROM projects p
+  WHERE p.organization_id = $1
+    AND p.id = ANY($2::uuid[])
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank
+`
+
+type FindAccessRequestEnvironmentNamesParams struct {
+	OrganizationID string
+	ResourceIds    []uuid.UUID
+}
+
+type FindAccessRequestEnvironmentNamesRow struct {
+	ID        string
+	Name      string
+	ProjectID string
+	IsProject bool
+}
+
+// Resolves display names of environments or project collections inside the
+// organization, together with their owning project ID for read-permission
+// checks.
+func (q *Queries) FindAccessRequestEnvironmentNames(ctx context.Context, arg FindAccessRequestEnvironmentNamesParams) ([]FindAccessRequestEnvironmentNamesRow, error) {
+	rows, err := q.db.Query(ctx, findAccessRequestEnvironmentNames, arg.OrganizationID, arg.ResourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAccessRequestEnvironmentNamesRow
+	for rows.Next() {
+		var i FindAccessRequestEnvironmentNamesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ProjectID,
+			&i.IsProject,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findAccessRequestMCPResourceNames = `-- name: FindAccessRequestMCPResourceNames :many
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  canonical_id::text AS canonical_id,
+  name::text AS name,
+  project_id::text AS project_id,
+  is_gateway::boolean AS is_gateway,
+  is_project::boolean AS is_project
+FROM (
+  SELECT
+    ms.id::text AS id,
+    COALESCE(ms.toolset_id, ms.id)::text AS canonical_id,
+    COALESCE(
+      ms.name,
+      t.name,
+      rms.name,
+      tms.name,
+      ums.name,
+      ms.slug,
+      rms.slug,
+      ums.slug,
+      ms.id::text
+    )::text AS name,
+    ms.project_id::text AS project_id,
+    FALSE AS is_gateway,
+    FALSE AS is_project,
+    0 AS source_rank
+  FROM mcp_servers ms
+  JOIN projects p ON p.id = ms.project_id
+  LEFT JOIN toolsets t ON t.id = ms.toolset_id AND t.project_id = ms.project_id AND t.deleted IS FALSE
+  LEFT JOIN remote_mcp_servers rms ON rms.id = ms.remote_mcp_server_id AND rms.project_id = ms.project_id AND rms.deleted IS FALSE
+  LEFT JOIN tunneled_mcp_servers tms ON tms.id = ms.tunneled_mcp_server_id AND tms.project_id = ms.project_id AND tms.deleted IS FALSE
+  LEFT JOIN unproxied_mcp_servers ums ON ums.id = ms.unproxied_mcp_server_id AND ums.project_id = ms.project_id AND ums.deleted IS FALSE
+  WHERE p.organization_id = $1
+    AND ms.id = ANY($2::uuid[])
+    AND ms.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    t.id::text AS id,
+    t.id::text AS canonical_id,
+    t.name::text AS name,
+    t.project_id::text AS project_id,
+    FALSE AS is_gateway,
+    FALSE AS is_project,
+    1 AS source_rank
+  FROM toolsets t
+  JOIN projects p ON p.id = t.project_id
+  WHERE p.organization_id = $1
+    AND t.id = ANY($2::uuid[])
+    AND t.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    mms.id::text AS id,
+    mms.id::text AS canonical_id,
+    mms.name::text AS name,
+    mms.project_id::text AS project_id,
+    TRUE AS is_gateway,
+    FALSE AS is_project,
+    2 AS source_rank
+  FROM meta_mcp_servers mms
+  JOIN projects p ON p.id = mms.project_id
+  WHERE p.organization_id = $1
+    AND mms.id = ANY($2::uuid[])
+    AND mms.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    p.id::text AS id,
+    p.id::text AS canonical_id,
+    p.name::text AS name,
+    p.id::text AS project_id,
+    FALSE AS is_gateway,
+    TRUE AS is_project,
+    3 AS source_rank
+  FROM projects p
+  WHERE p.organization_id = $1
+    AND p.id = ANY($2::uuid[])
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank
+`
+
+type FindAccessRequestMCPResourceNamesParams struct {
+	OrganizationID string
+	ResourceIds    []uuid.UUID
+}
+
+type FindAccessRequestMCPResourceNamesRow struct {
+	ID          string
+	CanonicalID string
+	Name        string
+	ProjectID   string
+	IsGateway   bool
+	IsProject   bool
+}
+
+// Resolves display names, canonical management grant IDs, and read-permission
+// metadata for MCP resources (server, toolset, gateway) or project collections
+// inside the organization. Toolset-backed MCP servers resolve canonical_id to
+// their backing toolset ID to match MCP management authorization.
+func (q *Queries) FindAccessRequestMCPResourceNames(ctx context.Context, arg FindAccessRequestMCPResourceNamesParams) ([]FindAccessRequestMCPResourceNamesRow, error) {
+	rows, err := q.db.Query(ctx, findAccessRequestMCPResourceNames, arg.OrganizationID, arg.ResourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAccessRequestMCPResourceNamesRow
+	for rows.Next() {
+		var i FindAccessRequestMCPResourceNamesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CanonicalID,
+			&i.Name,
+			&i.ProjectID,
+			&i.IsGateway,
+			&i.IsProject,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findAccessRequestMCPServerNames = `-- name: FindAccessRequestMCPServerNames :many
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  grant_id::text AS grant_id,
+  name::text AS name,
+  project_id::text AS project_id,
+  is_gateway::boolean AS is_gateway,
+  FALSE AS is_project
+FROM (
+  SELECT
+    ms.id::text AS id,
+    COALESCE(ms.toolset_id, ms.id)::text AS grant_id,
+    COALESCE(
+      ms.name,
+      t.name,
+      rms.name,
+      tms.name,
+      ums.name,
+      ms.slug,
+      rms.slug,
+      ums.slug,
+      ms.id::text
+    )::text AS name,
+    ms.project_id::text AS project_id,
+    FALSE AS is_gateway,
+    0 AS source_rank
+  FROM mcp_servers ms
+  JOIN projects p ON p.id = ms.project_id
+  LEFT JOIN toolsets t ON t.id = ms.toolset_id AND t.project_id = ms.project_id AND t.deleted IS FALSE
+  LEFT JOIN remote_mcp_servers rms ON rms.id = ms.remote_mcp_server_id AND rms.project_id = ms.project_id AND rms.deleted IS FALSE
+  LEFT JOIN tunneled_mcp_servers tms ON tms.id = ms.tunneled_mcp_server_id AND tms.project_id = ms.project_id AND tms.deleted IS FALSE
+  LEFT JOIN unproxied_mcp_servers ums ON ums.id = ms.unproxied_mcp_server_id AND ums.project_id = ms.project_id AND ums.deleted IS FALSE
+  WHERE p.organization_id = $1
+    AND ms.id = ANY($2::uuid[])
+    AND ms.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    t.id::text AS id,
+    t.id::text AS grant_id,
+    t.name::text AS name,
+    t.project_id::text AS project_id,
+    FALSE AS is_gateway,
+    1 AS source_rank
+  FROM toolsets t
+  JOIN projects p ON p.id = t.project_id
+  WHERE p.organization_id = $1
+    AND t.id = ANY($2::uuid[])
+    AND t.deleted IS FALSE
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    mms.id::text AS id,
+    mms.id::text AS grant_id,
+    mms.name::text AS name,
+    mms.project_id::text AS project_id,
+    TRUE AS is_gateway,
+    2 AS source_rank
+  FROM meta_mcp_servers mms
+  JOIN projects p ON p.id = mms.project_id
+  WHERE p.organization_id = $1
+    AND mms.id = ANY($2::uuid[])
+    AND mms.deleted IS FALSE
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank
+`
+
+type FindAccessRequestMCPServerNamesParams struct {
+	OrganizationID string
+	ResourceIds    []uuid.UUID
+}
+
+type FindAccessRequestMCPServerNamesRow struct {
+	ID        string
+	GrantID   string
+	Name      string
+	ProjectID string
+	IsGateway bool
+	IsProject bool
+}
+
+// Resolves display names and read-permission metadata for concrete MCP
+// resources (server, toolset, gateway) inside the organization for scopes that
+// check endpoint admission (such as mcp:connect). Bare project IDs are
+// excluded.
+func (q *Queries) FindAccessRequestMCPServerNames(ctx context.Context, arg FindAccessRequestMCPServerNamesParams) ([]FindAccessRequestMCPServerNamesRow, error) {
+	rows, err := q.db.Query(ctx, findAccessRequestMCPServerNames, arg.OrganizationID, arg.ResourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAccessRequestMCPServerNamesRow
+	for rows.Next() {
+		var i FindAccessRequestMCPServerNamesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GrantID,
+			&i.Name,
+			&i.ProjectID,
+			&i.IsGateway,
+			&i.IsProject,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findAccessRequestProjectNames = `-- name: FindAccessRequestProjectNames :many
+SELECT
+  id::text AS id,
+  name::text AS name,
+  TRUE AS is_project
+FROM projects
+WHERE organization_id = $1
+  AND id = ANY($2::uuid[])
+  AND deleted IS FALSE
+`
+
+type FindAccessRequestProjectNamesParams struct {
+	OrganizationID string
+	ResourceIds    []uuid.UUID
+}
+
+type FindAccessRequestProjectNamesRow struct {
+	ID        string
+	Name      string
+	IsProject bool
+}
+
+// Resolves display names of live projects in the organization.
+func (q *Queries) FindAccessRequestProjectNames(ctx context.Context, arg FindAccessRequestProjectNamesParams) ([]FindAccessRequestProjectNamesRow, error) {
+	rows, err := q.db.Query(ctx, findAccessRequestProjectNames, arg.OrganizationID, arg.ResourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAccessRequestProjectNamesRow
+	for rows.Next() {
+		var i FindAccessRequestProjectNamesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.IsProject); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findAccessRequestSkillNames = `-- name: FindAccessRequestSkillNames :many
+SELECT DISTINCT ON (id)
+  id::text AS id,
+  name::text AS name,
+  project_id::text AS project_id,
+  is_project::boolean AS is_project
+FROM (
+  SELECT
+    s.id::text AS id,
+    COALESCE(NULLIF(s.display_name, ''), s.name)::text AS name,
+    s.project_id::text AS project_id,
+    FALSE AS is_project,
+    0 AS source_rank
+  FROM skills s
+  JOIN projects p ON p.id = s.project_id
+  WHERE p.organization_id = $1
+    AND s.id = ANY($2::uuid[])
+    AND s.archived_at IS NULL
+    AND p.deleted IS FALSE
+  UNION ALL
+  SELECT
+    p.id::text AS id,
+    p.name::text AS name,
+    p.id::text AS project_id,
+    TRUE AS is_project,
+    1 AS source_rank
+  FROM projects p
+  WHERE p.organization_id = $1
+    AND p.id = ANY($2::uuid[])
+    AND p.deleted IS FALSE
+) AS found
+ORDER BY id, source_rank
+`
+
+type FindAccessRequestSkillNamesParams struct {
+	OrganizationID string
+	ResourceIds    []uuid.UUID
+}
+
+type FindAccessRequestSkillNamesRow struct {
+	ID        string
+	Name      string
+	ProjectID string
+	IsProject bool
+}
+
+// Resolves display names of active skills or project collections inside the
+// organization, together with their owning project ID for read-permission
+// checks.
+func (q *Queries) FindAccessRequestSkillNames(ctx context.Context, arg FindAccessRequestSkillNamesParams) ([]FindAccessRequestSkillNamesRow, error) {
+	rows, err := q.db.Query(ctx, findAccessRequestSkillNames, arg.OrganizationID, arg.ResourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAccessRequestSkillNamesRow
+	for rows.Next() {
+		var i FindAccessRequestSkillNamesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ProjectID,
+			&i.IsProject,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findMCPResourceProject = `-- name: FindMCPResourceProject :one
@@ -5458,23 +6091,32 @@ func (q *Queries) UpsertPrincipalGrant(ctx context.Context, arg UpsertPrincipalG
 
 const withdrawAccessRequest = `-- name: WithdrawAccessRequest :one
 UPDATE access_requests
-SET status = 'withdrawn', updated_at = clock_timestamp()
-WHERE organization_id = $1
-  AND id = $2
-  AND requester_user_id = $3
+SET
+  status = 'withdrawn',
+  resource_name = $1,
+  updated_at = clock_timestamp()
+WHERE organization_id = $2
+  AND id = $3
+  AND requester_user_id = $4
   AND status = 'pending'
   AND deleted IS FALSE
 RETURNING id, organization_id, requester_user_id, scope, selector, resource_name, message, status, decided_by_user_id, decided_via, decided_at, temporary_grant_id, challenge_ids, requested_duration_seconds, requested_until, expires_at, created_at, updated_at, deleted_at, deleted
 `
 
 type WithdrawAccessRequestParams struct {
+	ResourceName    pgtype.Text
 	OrganizationID  string
 	ID              uuid.UUID
 	RequesterUserID string
 }
 
 func (q *Queries) WithdrawAccessRequest(ctx context.Context, arg WithdrawAccessRequestParams) (AccessRequest, error) {
-	row := q.db.QueryRow(ctx, withdrawAccessRequest, arg.OrganizationID, arg.ID, arg.RequesterUserID)
+	row := q.db.QueryRow(ctx, withdrawAccessRequest,
+		arg.ResourceName,
+		arg.OrganizationID,
+		arg.ID,
+		arg.RequesterUserID,
+	)
 	var i AccessRequest
 	err := row.Scan(
 		&i.ID,

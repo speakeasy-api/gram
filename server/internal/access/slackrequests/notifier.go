@@ -146,10 +146,6 @@ func (n *Notifier) Notify(ctx context.Context, target Target) (NotifyResult, err
 	if err != nil {
 		return recorded(), err
 	}
-	content, err := n.cards.input(ctx, row)
-	if err != nil {
-		return recorded(), err
-	}
 	requesterZone := n.requesterZone(ctx, row.AccessRequest, workspaces)
 
 	var retry error
@@ -165,6 +161,10 @@ func (n *Notifier) Notify(ctx context.Context, target Target) (NotifyResult, err
 		if workspace == nil {
 			logger.InfoContext(ctx, "administrator has no Slack account in a connected workspace", attr.SlogUserID(person.ID))
 			continue
+		}
+		content, err := n.cards.input(ctx, row, person.ID)
+		if err != nil {
+			return recorded(), err
 		}
 		zone := requesterZone
 		if zone == nil {
@@ -216,11 +216,6 @@ func (n *Notifier) Finish(ctx context.Context, target Target) error {
 	if err != nil {
 		return fmt.Errorf("list access request messages: %w", err)
 	}
-	content, err := n.cards.input(ctx, row)
-	if err != nil {
-		return err
-	}
-	final := decidedCard(content)
 	workspaces, unavailable := n.workspaces.MessagingWorkspaces(ctx, target.OrganizationID, slackscopes.ChatWrite)
 	tokens := make(map[string]string, len(workspaces))
 	for _, workspace := range workspaces {
@@ -243,7 +238,11 @@ func (n *Notifier) Finish(ctx context.Context, target Target) error {
 			skipped = true
 			continue
 		}
-		if err := n.slack.Update(ctx, token, message.SlackChannelID.String, message.SlackMessageTs.String, final); err != nil {
+		content, err := n.cards.input(ctx, row, message.RecipientUserID)
+		if err != nil {
+			return err
+		}
+		if err := n.slack.Update(ctx, token, message.SlackChannelID.String, message.SlackMessageTs.String, decidedCard(content)); err != nil {
 			if slackdm.Retryable(err) {
 				retry = errors.Join(retry, err)
 				continue
@@ -252,7 +251,11 @@ func (n *Notifier) Finish(ctx context.Context, target Target) error {
 		}
 	}
 	if !toldRequester && len(messages) > 0 {
-		if err := n.tellRequester(ctx, target, row.AccessRequest, content, workspaces); err != nil {
+		requesterContent, err := n.cards.input(ctx, row, row.AccessRequest.RequesterUserID)
+		if err != nil {
+			return err
+		}
+		if err := n.tellRequester(ctx, target, row.AccessRequest, requesterContent, workspaces); err != nil {
 			retry = errors.Join(retry, err)
 		}
 	}
@@ -385,7 +388,7 @@ func (c *Cards) email(ctx context.Context, userID string) (string, error) {
 	return people[0].Email, nil
 }
 
-func (c *Cards) input(ctx context.Context, row repo.GetAccessRequestRow) (cardInput, error) {
+func (c *Cards) input(ctx context.Context, row repo.GetAccessRequestRow, viewerUserID string) (cardInput, error) {
 	request := row.AccessRequest
 	ids := []string{request.RequesterUserID}
 	if request.DecidedByUserID.Valid {
@@ -399,13 +402,22 @@ func (c *Cards) input(ctx context.Context, row repo.GetAccessRequestRow) (cardIn
 	for _, person := range people {
 		names[person.ID] = conv.Default(person.DisplayName, person.Email)
 	}
+	selector, err := authz.SelectorFromRow(request.Selector)
+	if err != nil {
+		return cardInput{}, fmt.Errorf("unmarshal access request selector: %w", err)
+	}
+	status := access.EffectiveAccessRequestStatus(request, time.Now())
+	resourceName, err := access.AccessRequestResourceLabel(ctx, c.db, request.OrganizationID, authz.Scope(request.Scope), selector, request.Status, request.ResourceName, viewerUserID)
+	if err != nil {
+		return cardInput{}, fmt.Errorf("resolve access request resource label: %w", err)
+	}
 	content := cardInput{
 		RequestID:         request.ID,
-		Status:            access.EffectiveAccessRequestStatus(request, time.Now()),
+		Status:            status,
 		RequesterName:     conv.Default(names[request.RequesterUserID], "A former member"),
 		PermissionLabel:   request.Scope,
 		PermissionScope:   request.Scope,
-		ResourceName:      request.ResourceName.String,
+		ResourceName:      resourceName,
 		Message:           request.Message.String,
 		DeciderName:       "",
 		ExpiresAt:         request.ExpiresAt.Time,
