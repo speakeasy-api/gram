@@ -99,6 +99,12 @@ type RequireScopeProps = (
         reason?: string;
         /** Extra classes applied to the disabled wrapper div (e.g. "w-full" for block-level children). */
         className?: string;
+        /**
+         * Disables the children even when the check passes, for a caller whose
+         * effective decision is stricter than the check, such as a grant
+         * overridden by an exclusion on another resource.
+         */
+        denied?: boolean;
       }
   );
 
@@ -153,7 +159,8 @@ export function RequireScope(
     );
   }
 
-  if (allowed) {
+  const denied = level === "component" && props.denied === true;
+  if (allowed && !denied) {
     return <>{resolveChildren(false)}</>;
   }
 
@@ -256,6 +263,13 @@ function ScopeDisabled({
 }) {
   const { catalogue } = useScopeCatalogue();
   const [open, setOpen] = React.useState(false);
+  // The popover has an anchor, not a trigger, so focus is handed back by hand
+  // to whichever control opened it.
+  const opener = React.useRef<HTMLElement | null>(null);
+  // Closing by clicking or tabbing elsewhere leaves focus where the viewer
+  // put it.
+  const dismissedOutside = React.useRef(false);
+  const reasonId = React.useId();
   // No one can be granted a change in the read-only demo, so the control
   // says so instead of naming a permission to request.
   const readOnlyDemo = isDemoOrgPath();
@@ -280,6 +294,11 @@ function ScopeDisabled({
                 onClickCapture={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
+                  opener.current =
+                    e.target instanceof HTMLElement
+                      ? e.target.closest<HTMLElement>("button, a, [tabindex]")
+                      : null;
+                  dismissedOutside.current = false;
                   setOpen(true);
                 }}
               >
@@ -297,9 +316,22 @@ function ScopeDisabled({
           </TooltipContent>
         )}
       </Tooltip>
-      <PopoverContent align="start" className="w-80 space-y-3 text-sm">
+      <PopoverContent
+        align="start"
+        className="w-80 space-y-3 text-sm"
+        aria-labelledby={reasonId}
+        onInteractOutside={() => {
+          dismissedOutside.current = true;
+        }}
+        onCloseAutoFocus={(e) => {
+          if (dismissedOutside.current) return;
+          if (!opener.current?.isConnected) return;
+          e.preventDefault();
+          opener.current.focus();
+        }}
+      >
         <div className="space-y-1">
-          <p>{shownReason}</p>
+          <p id={reasonId}>{shownReason}</p>
           {scopeHint && <p className="text-muted-foreground">{scopeHint}</p>}
         </div>
         {!readOnlyDemo && (
