@@ -633,3 +633,20 @@ func TestRouteTester_SendsNothingWhenARequestCannotBeEncoded(t *testing.T) {
 	require.ErrorContains(t, err, "encode metrics test")
 	require.Zero(t, calls.Load())
 }
+
+func TestRouteTester_PreservesStatusForRedirectWithInvalidLocation(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Location", "/%")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(server.Close)
+
+	results, err := newTestRouteTester(t, unsafeRouteTestPolicy(t)).SendTest(t.Context(), dataexports.DataSourceRiskFindings, routeTestDestination(server.URL, false), routeTestEventID)
+	require.NoError(t, err)
+	require.Equal(t, []dataexports.SignalTestResult{{Signal: dataexports.SignalLogs, StatusCode: http.StatusTemporaryRedirect, Unreachable: false}}, results)
+	require.EqualValues(t, 1, calls.Load())
+}

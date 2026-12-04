@@ -40,6 +40,7 @@ type RiskFindingRelayHandler struct {
 	findingsDropped metric.Int64Counter
 	findingsFailed  metric.Int64Counter
 	relay           *signalRelay
+	exclusionDB     *pgxpool.Pool
 	now             func() time.Time
 }
 
@@ -91,7 +92,8 @@ func NewRiskFindingRelayHandler(
 			"/v1/logs",
 			"risk finding",
 		),
-		now: time.Now,
+		exclusionDB: db,
+		now:         time.Now,
 	}
 }
 
@@ -172,7 +174,11 @@ func newRiskFindingRelayMessage(finding *riskv1.Finding, fail func(error)) (risk
 
 func (h *RiskFindingRelayHandler) handleBatch(ctx context.Context, messages []riskFindingRelayMessage) error {
 	groups := groupRiskFindingsByRoute(messages)
-	exclusions := riskservice.NewFindingExclusionResolver(h.relay.db)
+	exclusionDB := h.exclusionDB
+	if exclusionDB == nil {
+		exclusionDB = h.relay.db
+	}
+	exclusions := riskservice.NewFindingExclusionResolver(exclusionDB)
 	type destinationDelivery struct {
 		destination *relayDestination
 		batch       rightSizedProtoBatch[riskFindingRelayMessage, *collectorlogsv1.ExportLogsServiceRequest]

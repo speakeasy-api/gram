@@ -20,8 +20,10 @@ import (
 	dataexportsrepo "github.com/speakeasy-api/gram/server/internal/dataexports/repo"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/stretchr/testify/require"
 	collectortracev1 "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 )
@@ -573,6 +575,16 @@ func newRelayRouteTest(t *testing.T, endpointPath string) (*pgxpool.Pool, *encry
 
 func createRelayTestProject(t *testing.T, db *pgxpool.Pool, organizationID string) uuid.UUID {
 	t.Helper()
+	_, err := organizationsrepo.New(db).UpsertOrganizationMetadataWithRequests(t.Context(), organizationsrepo.UpsertOrganizationMetadataWithRequestsParams{
+		ID:             organizationID,
+		Name:           "Relay Test Organization",
+		Slug:           organizationID,
+		WorkosID:       pgtype.Text{},
+		Whitelisted:    pgtype.Bool{Bool: true, Valid: true},
+		CreationSource: pgtype.Text{},
+		DefaultHost:    pgtype.Text{},
+	})
+	require.NoError(t, err)
 	slug := "relay-" + uuid.NewString()[:8]
 	project, err := projectsrepo.New(db).CreateProject(t.Context(), projectsrepo.CreateProjectParams{
 		Name:           "Relay Test",
@@ -663,4 +675,145 @@ func TestClassifyRelayStatusDistinguishesRetryableFailures(t *testing.T) {
 	reason, retryable = classifyRelayStatus(http.StatusUnauthorized)
 	require.Equal(t, relayReasonPermanentHTTPError, reason)
 	require.False(t, retryable)
+}
+
+func TestSignalRelayDoesNotFollowRedirectsWithSecretHeaders(t *testing.T) {
+	t.Parallel()
+
+	const canarySecret = "relay-redirect-canary"
+	var targetHits atomic.Int64
+	var targetSawSecret atomic.Bool
+	targetServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits.Add(1)
+		if r.Header.Get("Dd-Api-Key") == canarySecret {
+			targetSawSecret.Store(true)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(targetServer.Close)
+
+	var redirectHits atomic.Int64
+	redirectServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirectHits.Add(1)
+		http.Redirect(w, r, targetServer.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirectServer.Close)
+
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
+	require.NoError(t, err)
+	relay := newSignalRelay(nil, nil, policy, dataexports.DataSourceProductTelemetry, "/v1/traces", "trace")
+	destination, err := relay.newDestination(
+		relayTestRouteKey("organization-id", testLogProjectID),
+		redirectServer.URL,
+		map[string]string{"DD-API-KEY": canarySecret},
+		true,
+	)
+	require.NoError(t, err)
+
+	statusCode, err := destination.export(t.Context(), &collectortracev1.ExportTraceServiceRequest{}, 0)
+	require.Error(t, err)
+	require.Equal(t, http.StatusTemporaryRedirect, statusCode)
+	require.EqualValues(t, 1, redirectHits.Load())
+	require.Zero(t, targetHits.Load())
+	require.False(t, targetSawSecret.Load())
+}
+
+func TestSignalRelayReturnsNoDestinationForDisabledOrganization(t *testing.T) {
+	t.Parallel()
+
+	db, enc, relay := newRelayRouteTest(t, "/v1/traces")
+	projectID := createRelayTestProject(t, db, "org-disabled-test")
+	destination := createRelayTestDestination(t, db, "org-disabled-test", projectID, "https://collector.example.test", encryptRelayTestHeaders(t, enc, nil), "include")
+	createRelayTestRoute(t, db, "org-disabled-test", projectID, dataexports.DataSourceProductTelemetry, true, uuid.NullUUID{UUID: destination.ID, Valid: true})
+
+	require.NoError(t, testrepo.New(db).SetOrganizationServingStateFixture(t.Context(), testrepo.SetOrganizationServingStateFixtureParams{
+		ID:          "org-disabled-test",
+		Whitelisted: true,
+		Disabled:    true,
+	}))
+
+	loaded, err := relay.destinationForRoute(t.Context(), relayRouteKey{organizationID: "org-disabled-test", projectID: projectID})
+	require.NoError(t, err)
+	require.Nil(t, loaded)
+}
+
+func TestSignalRelayPreservesStatusForRedirectWithInvalidLocation(t *testing.T) {
+	t.Parallel()
+
+	var hits atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Location", "/%")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(server.Close)
+
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
+	require.NoError(t, err)
+	relay := newSignalRelay(nil, nil, policy, dataexports.DataSourceProductTelemetry, "/v1/traces", "trace")
+	destination, err := relay.newDestination(
+		relayTestRouteKey("organization-id", testLogProjectID),
+		server.URL,
+		map[string]string{"DD-API-KEY": "secret"},
+		true,
+	)
+	require.NoError(t, err)
+
+	statusCode, err := destination.export(t.Context(), &collectortracev1.ExportTraceServiceRequest{}, 0)
+	require.Error(t, err)
+	var exportErr *relayExportError
+	require.ErrorAs(t, err, &exportErr)
+	require.Equal(t, relayReasonPermanentHTTPError, exportErr.reason)
+	require.False(t, exportErr.retryable)
+	require.Equal(t, http.StatusTemporaryRedirect, statusCode)
+	require.EqualValues(t, 1, hits.Load())
+}
+
+func TestSignalRelayEvictsWarmCachedDestinationWhenOrganizationDisabled(t *testing.T) {
+	t.Parallel()
+
+	db, enc, relay := newRelayRouteTest(t, "/v1/traces")
+	projectID := createRelayTestProject(t, db, "org-warm-disabled")
+	destination := createRelayTestDestination(t, db, "org-warm-disabled", projectID, "https://collector.example.test", encryptRelayTestHeaders(t, enc, nil), "exclude")
+	createRelayTestRoute(t, db, "org-warm-disabled", projectID, dataexports.DataSourceProductTelemetry, true, uuid.NullUUID{UUID: destination.ID, Valid: true})
+	key := relayRouteKey{organizationID: "org-warm-disabled", projectID: projectID}
+
+	loaded, err := relay.destinationForRoute(t.Context(), key)
+	require.NoError(t, err)
+	require.NotNil(t, loaded)
+	require.Contains(t, relay.destinationCache, key)
+
+	require.NoError(t, testrepo.New(db).SetOrganizationServingStateFixture(t.Context(), testrepo.SetOrganizationServingStateFixtureParams{
+		ID:          "org-warm-disabled",
+		Whitelisted: true,
+		Disabled:    true,
+	}))
+
+	loaded, err = relay.destinationForRoute(t.Context(), key)
+	require.NoError(t, err)
+	require.Nil(t, loaded)
+	require.NotContains(t, relay.destinationCache, key)
+}
+
+func TestSignalRelayEvictsWarmCachedDestinationWhenProjectDeleted(t *testing.T) {
+	t.Parallel()
+
+	db, enc, relay := newRelayRouteTest(t, "/v1/traces")
+	projectID := createRelayTestProject(t, db, "org-warm-deleted-project")
+	destination := createRelayTestDestination(t, db, "org-warm-deleted-project", projectID, "https://collector.example.test", encryptRelayTestHeaders(t, enc, nil), "exclude")
+	createRelayTestRoute(t, db, "org-warm-deleted-project", projectID, dataexports.DataSourceProductTelemetry, true, uuid.NullUUID{UUID: destination.ID, Valid: true})
+	key := relayRouteKey{organizationID: "org-warm-deleted-project", projectID: projectID}
+
+	loaded, err := relay.destinationForRoute(t.Context(), key)
+	require.NoError(t, err)
+	require.NotNil(t, loaded)
+	require.Contains(t, relay.destinationCache, key)
+
+	_, err = projectsrepo.New(db).DeleteProject(t.Context(), projectID)
+	require.NoError(t, err)
+
+	loaded, err = relay.destinationForRoute(t.Context(), key)
+	require.NoError(t, err)
+	require.Nil(t, loaded)
+	require.NotContains(t, relay.destinationCache, key)
 }

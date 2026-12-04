@@ -151,6 +151,11 @@ SELECT
   COALESCE(destination.sensitive_data, 'exclude') = 'include' AS include_sensitive_data,
   COALESCE(settings.min_severity, $1::text)::text AS min_severity
 FROM data_export_routes AS route
+JOIN projects AS project
+  ON project.id = route.project_id
+ AND project.organization_id = route.organization_id
+JOIN organization_metadata AS org
+  ON org.id = route.organization_id
 JOIN otel_destinations AS destination
   ON destination.organization_id = route.organization_id
  AND destination.project_id = route.project_id
@@ -165,6 +170,8 @@ WHERE route.organization_id = $2
   AND route.enabled IS TRUE
   AND route.deleted IS FALSE
   AND route.otel_destination_id IS NOT NULL
+  AND project.deleted IS FALSE
+  AND org.disabled_at IS NULL
   AND destination.deleted IS FALSE
 `
 
@@ -185,6 +192,7 @@ type GetActiveOtelRouteDestinationRow struct {
 // Every query pins both organization_id and project_id. Resource UUIDs and
 // tenant-pinned foreign keys are integrity controls, not authorization bounds.
 // Resolve the active OTEL destination for one project data source.
+// Disabled organizations and deleted projects resolve to no destination.
 func (q *Queries) GetActiveOtelRouteDestination(ctx context.Context, arg GetActiveOtelRouteDestinationParams) (GetActiveOtelRouteDestinationRow, error) {
 	row := q.db.QueryRow(ctx, getActiveOtelRouteDestination,
 		arg.DefaultMinSeverity,
@@ -203,12 +211,19 @@ func (q *Queries) GetActiveOtelRouteDestination(ctx context.Context, arg GetActi
 }
 
 const getDataExportRoute = `-- name: GetDataExportRoute :one
-SELECT id, organization_id, project_id, data_source, enabled, otel_destination_id, created_at, updated_at, deleted_at, deleted
-FROM data_export_routes
-WHERE organization_id = $1
-  AND project_id = $2
-  AND id = $3
-  AND deleted IS FALSE
+SELECT route.id, route.organization_id, route.project_id, route.data_source, route.enabled, route.otel_destination_id, route.created_at, route.updated_at, route.deleted_at, route.deleted
+FROM data_export_routes AS route
+JOIN projects AS project
+  ON project.id = route.project_id
+ AND project.organization_id = route.organization_id
+JOIN organization_metadata AS org
+  ON org.id = route.organization_id
+WHERE route.organization_id = $1
+  AND route.project_id = $2
+  AND route.id = $3
+  AND route.deleted IS FALSE
+  AND project.deleted IS FALSE
+  AND org.disabled_at IS NULL
 `
 
 type GetDataExportRouteParams struct {
@@ -218,6 +233,7 @@ type GetDataExportRouteParams struct {
 }
 
 // Read one live route without locking it, for a test send that waits on the network.
+// Disabled organizations and deleted projects resolve to no route.
 func (q *Queries) GetDataExportRoute(ctx context.Context, arg GetDataExportRouteParams) (DataExportRoute, error) {
 	row := q.db.QueryRow(ctx, getDataExportRoute, arg.OrganizationID, arg.ProjectID, arg.ID)
 	var i DataExportRoute
@@ -379,6 +395,33 @@ func (q *Queries) GetOtelDestinationForUpdate(ctx context.Context, arg GetOtelDe
 		&i.Deleted,
 	)
 	return i, err
+}
+
+const isDataExportProjectActive = `-- name: IsDataExportProjectActive :one
+SELECT EXISTS (
+  SELECT 1
+  FROM projects AS project
+  JOIN organization_metadata AS org
+    ON org.id = project.organization_id
+  WHERE project.id = $1
+    AND project.organization_id = $2
+    AND project.deleted IS FALSE
+    AND org.disabled_at IS NULL
+)
+`
+
+type IsDataExportProjectActiveParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+// Verify that an organization is active and its project is not deleted before
+// reusing a cached relay destination.
+func (q *Queries) IsDataExportProjectActive(ctx context.Context, arg IsDataExportProjectActiveParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isDataExportProjectActive, arg.ProjectID, arg.OrganizationID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listDataExportRoutes = `-- name: ListDataExportRoutes :many

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgerrcode"
@@ -85,9 +86,26 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 	return s.auth.Authorize(ctx, key, schema)
 }
 
+func (s *Service) requireOrgAdminMutation(ctx context.Context, organizationID string) error {
+	if err := s.authz.RequireOrgAdminMutation(ctx, organizationID); err != nil {
+		return err
+	}
+	enforced, err := s.authz.ShouldEnforce(ctx)
+	if err != nil {
+		if _, ok := errors.AsType[*oops.ShareableError](err); ok {
+			return err
+		}
+		return oops.E(oops.CodeUnexpected, err, "check authorization enforcement").LogError(ctx, s.logger)
+	}
+	if !enforced {
+		return oops.E(oops.CodeForbidden, nil, "managing data exports requires an enforced organization admin grant")
+	}
+	return nil
+}
+
 func (s *Service) ListDestinations(ctx context.Context, _ *gen.ListDestinationsPayload) (*gen.ListDestinationsResult, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Read()); err != nil {
@@ -175,10 +193,10 @@ func (s *Service) buildDestinationViews(rows []repo.OtelDestination) ([]*gen.Des
 
 func (s *Service) CreateDestination(ctx context.Context, payload *gen.CreateDestinationPayload) (*gen.Destination, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+	if err := s.requireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 
@@ -214,7 +232,7 @@ func (s *Service) createOtelDestination(ctx context.Context, authCtx *contextval
 			}
 		}
 	}
-	headers, err := normalizeHeaderInputs(headerInputs, nil)
+	headers, err := normalizeHeaderInputs(headerInputs, nil, false)
 	if err != nil {
 		return nil, err
 	}
@@ -262,10 +280,10 @@ func (s *Service) createOtelDestination(ctx context.Context, authCtx *contextval
 
 func (s *Service) UpdateDestination(ctx context.Context, payload *gen.UpdateDestinationPayload) (*gen.Destination, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+	if err := s.requireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 
@@ -336,7 +354,8 @@ func (s *Service) updateOtelDestination(ctx context.Context, authCtx *contextval
 			headerInputs[i].hasValue = true
 		}
 	}
-	headers, err := normalizeHeaderInputs(headerInputs, existingHeaders)
+	allowPreservedHeaders := strings.TrimSpace(payload.Otel.EndpointURL) == strings.TrimSpace(before.EndpointUrl)
+	headers, err := normalizeHeaderInputs(headerInputs, existingHeaders, allowPreservedHeaders)
 	if err != nil {
 		return nil, err
 	}
@@ -385,10 +404,10 @@ func (s *Service) updateOtelDestination(ctx context.Context, authCtx *contextval
 
 func (s *Service) DeleteDestination(ctx context.Context, payload *gen.DeleteDestinationPayload) error {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+	if err := s.requireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return err
 	}
 
@@ -492,7 +511,7 @@ func parseDestinationType(value string) (destinationType, error) {
 
 func (s *Service) ListRoutes(ctx context.Context, _ *gen.ListRoutesPayload) (*gen.ListDataExportRoutesResult, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Read()); err != nil {
@@ -518,10 +537,10 @@ func (s *Service) ListRoutes(ctx context.Context, _ *gen.ListRoutesPayload) (*ge
 
 func (s *Service) CreateRoute(ctx context.Context, payload *gen.CreateRoutePayload) (*gen.DataExportRoute, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+	if err := s.requireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 
@@ -588,10 +607,10 @@ func (s *Service) CreateRoute(ctx context.Context, payload *gen.CreateRoutePaylo
 
 func (s *Service) UpdateRoute(ctx context.Context, payload *gen.UpdateRoutePayload) (*gen.DataExportRoute, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+	if err := s.requireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 
@@ -690,10 +709,10 @@ func (s *Service) UpdateRoute(ctx context.Context, payload *gen.UpdateRoutePaylo
 
 func (s *Service) DeleteRoute(ctx context.Context, payload *gen.DeleteRoutePayload) error {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
+	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+	if err := s.requireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return err
 	}
 
@@ -742,7 +761,7 @@ func (s *Service) TestRoute(ctx context.Context, payload *gen.TestRoutePayload) 
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-	if err := s.authz.RequireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
+	if err := s.requireOrgAdminMutation(ctx, authCtx.ActiveOrganizationID); err != nil {
 		return nil, err
 	}
 
