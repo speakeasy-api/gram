@@ -112,6 +112,16 @@ SELECT *
 FROM organization_metadata
 WHERE slug = @slug;
 
+-- name: GetLongestOrganizationBySlugIn :one
+-- Resolves the organization with the longest slug among the candidate prefixes
+-- using the unique index on organization_metadata(slug). Includes disabled
+-- organizations so their slug namespace stays reserved.
+SELECT id, slug
+FROM organization_metadata
+WHERE slug = ANY(@slugs::text[])
+ORDER BY char_length(slug) DESC
+LIMIT 1;
+
 -- name: GetOrganizationNameByWorkosID :one
 SELECT name
 FROM organization_metadata

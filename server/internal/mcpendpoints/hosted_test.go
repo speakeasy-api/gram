@@ -25,6 +25,7 @@ import (
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/remotemcptest"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -357,6 +358,33 @@ func TestUpdateMcpEndpointHostedFreeAccountNeedsPrefixOnDomain(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeBadRequest)
 	require.ErrorContains(t, err, "prefixed with the org slug")
 	require.Equal(t, f.authCtx.OrganizationSlug+"-on-domain", f.requireProjected(t, ctx).Slug)
+
+	// Custom domains stay isolated from the platform longest-prefix namespace.
+	otherOrgID := "org_other_" + uuid.NewString()[:8]
+	_, err = orgrepo.New(f.ti.conn).UpsertOrganizationMetadata(ctx, orgrepo.UpsertOrganizationMetadataParams{
+		ID:             otherOrgID,
+		Name:           "Other Team Org",
+		Slug:           free.OrganizationSlug + "-team",
+		WorkosID:       pgtype.Text{String: otherOrgID, Valid: true},
+		Whitelisted:    pgtype.Bool{Bool: true, Valid: true},
+		CreationSource: pgtype.Text{String: "", Valid: false},
+		DefaultHost:    pgtype.Text{String: "", Valid: false},
+	})
+	require.NoError(t, err)
+
+	domainSlug := free.OrganizationSlug + "-team-tools"
+	_, err = f.ti.service.UpdateMcpEndpoint(freeCtx, f.payload(domainSlug, func(p *gen.UpdateMcpEndpointPayload) {
+		p.CustomDomainID = new(domain.ID.String())
+	}))
+	require.NoError(t, err)
+	require.Equal(t, domainSlug, f.requireProjected(t, ctx).Slug)
+
+	literalPrefixSlug := free.OrganizationSlug + "-"
+	_, err = f.ti.service.UpdateMcpEndpoint(freeCtx, f.payload(literalPrefixSlug, func(p *gen.UpdateMcpEndpointPayload) {
+		p.CustomDomainID = new(domain.ID.String())
+	}))
+	require.NoError(t, err)
+	require.Equal(t, literalPrefixSlug, f.requireProjected(t, ctx).Slug)
 }
 
 // placeOnDomain puts the hosted endpoint on a domain the product would not accept, as legacy rows sit.

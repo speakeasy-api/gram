@@ -24,6 +24,7 @@ import (
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
+	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/remotemcptest"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
@@ -373,4 +374,74 @@ func TestSetMCPNetworkAccessChecksEntitlementAndIngress(t *testing.T) {
 	out, err = setMode(ctx, f, MCPConnectionSettingsGateway, uuid.MustParse(gateway.Gateway.ID), "dual", true)
 	require.NoError(t, err)
 	require.Equal(t, "dual", out.Settings.NetworkMode)
+}
+
+func TestSetMCPAddressRefusesSlugOwnedByLongerOrgPrefix(t *testing.T) {
+	t.Parallel()
+	ctx, f := seedConnectionMutationFixture(t, "platform_mcp_set_address_longer_org_prefix", allowConnectionNetworkAccess{})
+	longerOrgID := "org_longer_" + uuid.NewString()[:8]
+	longerOrgSlug := f.orgSlug + "-corp"
+	_, err := organizationsrepo.New(f.conn).UpsertOrganizationMetadata(ctx, organizationsrepo.UpsertOrganizationMetadataParams{
+		ID:          longerOrgID,
+		Name:        "Longer Org",
+		Slug:        longerOrgSlug,
+		WorkosID:    pgtype.Text{String: longerOrgID, Valid: true},
+		Whitelisted: pgtype.Bool{Bool: true, Valid: true},
+	})
+	require.NoError(t, err)
+
+	before := f.settings(t, ctx, MCPConnectionSettingsMCPServer, f.hostedID)
+
+	_, err = f.setAddress(ctx, MCPConnectionSettingsMCPServer, f.hostedID, before.Version, "", longerOrgSlug+"-x", "", false)
+	requireConnectionRefusal(t, err, "invalid_request", "organization slug")
+
+	_, err = f.setAddress(ctx, MCPConnectionSettingsMCPServer, f.hostedID, before.Version, "", longerOrgSlug+"-x", "", true)
+	requireConnectionRefusal(t, err, "invalid_request", "organization slug")
+
+	out, err := f.setAddress(ctx, MCPConnectionSettingsMCPServer, f.hostedID, before.Version, "", f.orgSlug+"-x", "", true)
+	require.NoError(t, err)
+	require.Len(t, out.Settings.Endpoints, 2)
+}
+
+func TestSetMCPAddressPreservesUnchangedPlatformSlugAfterLongerOrgAppears(t *testing.T) {
+	t.Parallel()
+	ctx, f := seedConnectionMutationFixture(t, "platform_mcp_set_address_unchanged_after_longer_org", allowConnectionNetworkAccess{})
+	before := f.settings(t, ctx, MCPConnectionSettingsMCPServer, f.hostedID)
+	existingSlug := f.orgSlug + "-later-x"
+
+	added, err := f.setAddress(ctx, MCPConnectionSettingsMCPServer, f.hostedID, before.Version, "", existingSlug, "", true)
+	require.NoError(t, err)
+
+	var endpointID string
+	for _, endpoint := range added.Settings.Endpoints {
+		if endpoint.Slug == existingSlug {
+			endpointID = endpoint.ID
+		}
+	}
+	require.NotEmpty(t, endpointID)
+
+	longerOrgID := "org_later_" + uuid.NewString()[:8]
+	longerOrgSlug := f.orgSlug + "-later"
+	_, err = organizationsrepo.New(f.conn).UpsertOrganizationMetadata(ctx, organizationsrepo.UpsertOrganizationMetadataParams{
+		ID:          longerOrgID,
+		Name:        "Later Org",
+		Slug:        longerOrgSlug,
+		WorkosID:    pgtype.Text{String: longerOrgID, Valid: true},
+		Whitelisted: pgtype.Bool{Bool: true, Valid: true},
+	})
+	require.NoError(t, err)
+
+	_, err = f.setAddress(ctx, MCPConnectionSettingsMCPServer, f.hostedID, added.Settings.Version, endpointID, existingSlug, "", false)
+	var preview *connectionMutationPreviewError
+	require.ErrorAs(t, err, &preview, "unchanged address preview succeeds")
+
+	saved, err := f.setAddress(ctx, MCPConnectionSettingsMCPServer, f.hostedID, added.Settings.Version, endpointID, existingSlug, "", true)
+	require.NoError(t, err)
+	require.Len(t, saved.Settings.Endpoints, 2)
+
+	_, err = f.setAddress(ctx, MCPConnectionSettingsMCPServer, f.hostedID, saved.Settings.Version, endpointID, longerOrgSlug+"-y", "", false)
+	requireConnectionRefusal(t, err, "invalid_request", "organization slug")
+
+	_, err = f.setAddress(ctx, MCPConnectionSettingsMCPServer, f.hostedID, saved.Settings.Version, endpointID, longerOrgSlug+"-y", "", true)
+	requireConnectionRefusal(t, err, "invalid_request", "organization slug")
 }

@@ -49,8 +49,11 @@ func (s *Service) CreateMcpEndpointInTransaction(ctx context.Context, tx pgx.Tx,
 	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return nil, err
 	}
-	if err := validateSlugPrefix(input.Slug, input.CustomDomainID, authCtx.OrganizationSlug); err != nil {
-		return nil, oops.E(oops.CodeInvalid, err, "invalid slug")
+	if err := ValidateSlugOwnership(ctx, tx, input.Slug, input.CustomDomainID, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+		if IsSlugOwnershipError(err) {
+			return nil, oops.E(oops.CodeInvalid, err, "invalid slug")
+		}
+		return nil, oops.E(oops.CodeUnexpected, err, "validate mcp endpoint slug ownership")
 	}
 	if err := lockEndpointMutationScope(ctx, tx, authCtx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "lock endpoint mutation scope")
@@ -205,8 +208,11 @@ func (s *Service) UpdateMcpEndpointAddressInTransaction(ctx context.Context, tx 
 	}
 	// An unchanged address keeps its slug, so an endpoint created before the prefix rule can still be saved.
 	if input.Slug != existing.Slug || input.CustomDomainID != existing.CustomDomainID {
-		if err := validateSlugPrefix(input.Slug, input.CustomDomainID, authCtx.OrganizationSlug); err != nil {
-			return nil, nil, oops.E(oops.CodeInvalid, err, "invalid slug")
+		if err := ValidateSlugOwnership(ctx, tx, input.Slug, input.CustomDomainID, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+			if IsSlugOwnershipError(err) {
+				return nil, nil, oops.E(oops.CodeInvalid, err, "invalid slug")
+			}
+			return nil, nil, oops.E(oops.CodeUnexpected, err, "validate mcp endpoint slug ownership")
 		}
 	}
 

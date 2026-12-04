@@ -139,15 +139,16 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 	}
 
 	slug := string(payload.Slug)
-	if err := validateSlugPrefix(slug, customDomainID, authCtx.OrganizationSlug); err != nil {
-		return nil, oops.E(oops.CodeInvalid, err, "invalid slug").LogError(ctx, logger)
-	}
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "begin transaction").LogError(ctx, logger)
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
+
+	if err := ValidateSlugOwnership(ctx, dbtx, slug, customDomainID, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+		return nil, slugOwnershipOopsError(ctx, logger, err)
+	}
 
 	txRepo := repo.New(dbtx)
 	if err := lockEndpointMutationScope(ctx, dbtx, authCtx); err != nil {
@@ -536,8 +537,8 @@ func (s *Service) UpdateMcpEndpoint(ctx context.Context, payload *gen.UpdateMcpE
 	}
 	// An unchanged address keeps its slug, so an endpoint created before the prefix rule can still be saved.
 	if slug != existing.Slug || customDomainID != existing.CustomDomainID {
-		if err := validateSlugPrefix(slug, customDomainID, authCtx.OrganizationSlug); err != nil {
-			return nil, oops.E(oops.CodeInvalid, err, "invalid slug").LogWarn(ctx, logger)
+		if err := ValidateSlugOwnership(ctx, dbtx, slug, customDomainID, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+			return nil, slugOwnershipOopsError(ctx, logger, err)
 		}
 	}
 
@@ -684,6 +685,17 @@ func (s *Service) CheckMcpEndpointSlugAvailability(ctx context.Context, payload 
 	customDomainID, err := conv.PtrToNullUUID(payload.CustomDomainID)
 	if err != nil {
 		return false, oops.E(oops.CodeBadRequest, err, "invalid custom_domain_id").LogError(ctx, logger)
+	}
+
+	// A platform slug outside the caller's organization namespace reads as
+	// "unavailable" so callers cannot treat another organization's namespace as free.
+	if !customDomainID.Valid {
+		if err := ValidateSlugOwnership(ctx, s.db, string(payload.Slug), customDomainID, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug); err != nil {
+			if IsSlugOwnershipError(err) {
+				return false, nil
+			}
+			return false, oops.E(oops.CodeUnexpected, err, "validate mcp endpoint slug ownership").LogError(ctx, logger)
+		}
 	}
 
 	// A foreign or unknown domain reads as "unavailable" so slugs can't be
@@ -946,20 +958,6 @@ func (s *Service) reconcileCustomDomains(ctx context.Context, customDomainIDs []
 		}
 	}
 	return errors.Join(reconcileErrors...)
-}
-
-// validateSlugPrefix enforces that slugs not bound to a custom domain must be
-// prefixed with the organization slug followed by a hyphen.
-func validateSlugPrefix(slug string, customDomainID uuid.NullUUID, organizationSlug string) error {
-	if customDomainID.Valid {
-		return nil
-	}
-
-	if !strings.HasPrefix(slug, organizationSlug+"-") {
-		return fmt.Errorf("mcp endpoint slug must be prefixed with the organization slug %q", organizationSlug)
-	}
-
-	return nil
 }
 
 // verifyEndpointReferenceOwnership checks that the referenced backend (an

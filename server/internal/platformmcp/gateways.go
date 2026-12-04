@@ -422,12 +422,17 @@ func (s *GatewayService) createDefaultAddress(ctx context.Context, tx pgx.Tx, pr
 	prefix := organizationSlug + "-"
 	slug := ""
 	if derived := gatewayAddressSlug(gateway.Name, len(prefix)); derived != "" {
-		available, err := mcpendpoints.CheckSlugAvailable(ctx, tx, mcpendpoints.SlugAvailabilityCheck{Slug: prefix + derived, OrganizationID: principal.OrganizationID})
-		if err != nil {
-			return fmt.Errorf("check gateway address: %w", err)
-		}
-		if available {
-			slug = prefix + derived
+		candidate := prefix + derived
+		if err := mcpendpoints.ValidateSlugOwnership(ctx, tx, candidate, uuid.NullUUID{}, principal.OrganizationID, organizationSlug); err == nil {
+			available, err := mcpendpoints.CheckSlugAvailable(ctx, tx, mcpendpoints.SlugAvailabilityCheck{Slug: candidate, OrganizationID: principal.OrganizationID})
+			if err != nil {
+				return fmt.Errorf("check gateway address: %w", err)
+			}
+			if available {
+				slug = candidate
+			}
+		} else if !mcpendpoints.IsSlugOwnershipError(err) {
+			return fmt.Errorf("validate gateway address: %w", err)
 		}
 	}
 	if slug == "" {

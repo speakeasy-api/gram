@@ -212,12 +212,12 @@ func (s *MCPConnectionMutationService) SetAddress(ctx context.Context, principal
 		if err != nil || organization.Slug == "" {
 			return connectionMutationReceipt{}, connectionMutationUnavailable(errors.Join(errors.New("organization slug unavailable"), err))
 		}
-		if err := checkPlatformSlug(organization.Slug, input.Slug, domainID); err != nil {
-			return connectionMutationReceipt{}, err
-		}
 		// Account type drives the same slug prefix rule a dashboard session applies.
 		authCtx := &contextvalues.AuthContext{ActiveOrganizationID: principal.OrganizationID, UserID: principal.UserID, ProjectID: &project.ID, OrganizationSlug: organization.Slug, AccountType: organization.GramAccountType}
 		if endpointID == uuid.Nil {
+			if err := checkPlatformSlug(ctx, tx, principal.OrganizationID, organization.Slug, input.Slug, domainID); err != nil {
+				return connectionMutationReceipt{}, err
+			}
 			var create mcpendpoints.CreateMcpEndpointInTransactionInput
 			create.AuthContext, create.CustomDomainID, create.Slug = authCtx, domainID, input.Slug
 			if kind == MCPConnectionSettingsMCPServer {
@@ -235,6 +235,12 @@ func (s *MCPConnectionMutationService) SetAddress(ctx context.Context, principal
 			}
 			if err != nil {
 				return connectionMutationReceipt{}, fmt.Errorf("load exact connection endpoint: %w", err)
+			}
+			// An unchanged address keeps its slug, matching the transactional endpoint writer.
+			if input.Slug != current.Slug || domainID != current.CustomDomainID {
+				if err := checkPlatformSlug(ctx, tx, principal.OrganizationID, organization.Slug, input.Slug, domainID); err != nil {
+					return connectionMutationReceipt{}, err
+				}
 			}
 			endpointInput := mcpendpoints.UpdateMcpEndpointAddressInput{AuthContext: authCtx, EndpointID: endpointID, CustomDomainID: domainID, Slug: input.Slug}
 			if _, domains, err := s.endpoints.UpdateMcpEndpointAddressInTransaction(ctx, tx, endpointInput); err != nil {
@@ -404,12 +410,10 @@ func (s *MCPConnectionMutationService) addressPreview(ctx context.Context, princ
 		}
 		after.CustomDomainID, after.Domain = domainID.UUID.String(), domain.Domain
 	}
-	if err := checkPlatformSlug(organization.Slug, slug, domainID); err != nil {
-		return err
-	}
 	if err := checkPrivateOnlyAddress(current, domainID); err != nil {
 		return err
 	}
+	checkOwnership := true
 	if endpointID == uuid.Nil {
 		preview.Change = "add_endpoint"
 	} else {
@@ -427,18 +431,32 @@ func (s *MCPConnectionMutationService) addressPreview(ctx context.Context, princ
 		if preview.EndpointBefore.IsDomainRoot && !sameDomain {
 			return connectionMutationInvalid(rootMoveMessage)
 		}
+		checkOwnership = slug != preview.EndpointBefore.Slug || !sameDomain
 		after.ID, after.IsDomainRoot = endpointID.String(), preview.EndpointBefore.IsDomainRoot
+	}
+	if checkOwnership {
+		if err := checkPlatformSlug(ctx, s.db, principal.OrganizationID, organization.Slug, slug, domainID); err != nil {
+			return err
+		}
 	}
 	preview.EndpointAfter = after
 	return &connectionMutationPreviewError{Preview: preview}
 }
 
-// checkPlatformSlug keeps an address on the platform domain under the organization's slug prefix.
-func checkPlatformSlug(organizationSlug, slug string, domainID uuid.NullUUID) error {
-	if !domainID.Valid && !strings.HasPrefix(slug, organizationSlug+"-") {
+// checkPlatformSlug keeps an address on the platform domain inside the
+// organization's slug namespace.
+func checkPlatformSlug(ctx context.Context, db mcpendpointsrepo.DBTX, organizationID, organizationSlug, slug string, domainID uuid.NullUUID) error {
+	err := mcpendpoints.ValidateSlugOwnership(ctx, db, slug, domainID, organizationID, organizationSlug)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, mcpendpoints.ErrInvalidSlugPrefix):
 		return connectionMutationInvalid(fmt.Sprintf("A platform address slug must start with the organization slug %q followed by a hyphen.", organizationSlug))
+	case errors.Is(err, mcpendpoints.ErrSlugOwnedByAnotherOrganization):
+		return connectionMutationInvalid(fmt.Sprintf("A platform address slug must stay within the organization slug %q namespace. Choose a different slug.", organizationSlug))
+	default:
+		return connectionMutationUnavailable(err)
 	}
-	return nil
 }
 
 const rootMoveMessage = "Moving a domain-root endpoint requires the dashboard so its domain can be reconciled."

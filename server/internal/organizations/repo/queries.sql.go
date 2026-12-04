@@ -961,6 +961,29 @@ func (q *Queries) GetInvitationByTokenHash(ctx context.Context, tokenHash string
 	return i, err
 }
 
+const getLongestOrganizationBySlugIn = `-- name: GetLongestOrganizationBySlugIn :one
+SELECT id, slug
+FROM organization_metadata
+WHERE slug = ANY($1::text[])
+ORDER BY char_length(slug) DESC
+LIMIT 1
+`
+
+type GetLongestOrganizationBySlugInRow struct {
+	ID   string
+	Slug string
+}
+
+// Resolves the organization with the longest slug among the candidate prefixes
+// using the unique index on organization_metadata(slug). Includes disabled
+// organizations so their slug namespace stays reserved.
+func (q *Queries) GetLongestOrganizationBySlugIn(ctx context.Context, slugs []string) (GetLongestOrganizationBySlugInRow, error) {
+	row := q.db.QueryRow(ctx, getLongestOrganizationBySlugIn, slugs)
+	var i GetLongestOrganizationBySlugInRow
+	err := row.Scan(&i.ID, &i.Slug)
+	return i, err
+}
+
 const getOnboardingDefaultPlaybook = `-- name: GetOnboardingDefaultPlaybook :one
 SELECT p.id, p.use_case_id, p.organization_id, p.name, p.description, p.is_default,
   u.slug AS use_case_slug, u.name AS use_case_name

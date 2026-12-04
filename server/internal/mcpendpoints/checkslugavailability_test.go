@@ -19,12 +19,14 @@ func TestCheckMcpEndpointSlugAvailability_PlatformDomainAvailable(t *testing.T) 
 	t.Parallel()
 
 	ctx, ti := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
 
 	available, err := ti.service.CheckMcpEndpointSlugAvailability(ctx, &gen.CheckMcpEndpointSlugAvailabilityPayload{
 		SessionToken:     nil,
 		ApikeyToken:      nil,
 		ProjectSlugInput: nil,
-		Slug:             types.McpEndpointSlug("never-taken-" + uuid.NewString()[:8]),
+		Slug:             types.McpEndpointSlug(authCtx.OrganizationSlug + "-never-taken-" + uuid.NewString()[:8]),
 		CustomDomainID:   nil,
 	})
 	require.NoError(t, err)
