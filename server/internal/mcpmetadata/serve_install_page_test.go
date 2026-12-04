@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -736,10 +737,11 @@ func TestServeInstallPage_ClaudeDesktop_WithSecurityInputs(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code)
 
 	body := rr.Body.String()
+	text := html.UnescapeString(body)
 	assert.Contains(t, body, "Settings &gt; Developer &gt; Local MCP Servers", "should render the claude_desktop_config.json edit instructions")
-	assert.Contains(t, body, `"mcpServers"`, "should render the claude_desktop_config.json snippet")
-	assert.Contains(t, body, `"mcp-remote@0.1.25"`, "should render the mcp-remote command in the snippet")
-	assert.Contains(t, body, `"--header"`, "should render the --header argument in the snippet")
+	assert.Contains(t, text, `"mcpServers"`, "should render the claude_desktop_config.json snippet")
+	assert.Contains(t, text, `"mcp-remote@0.1.25"`, "should render the mcp-remote command in the snippet")
+	assert.Contains(t, text, `"--header"`, "should render the --header argument in the snippet")
 	assert.Contains(t, body, "does not yet support custom HTTP headers", "should explain why the workaround is needed")
 	assert.NotContains(t, body, `"Add custom connector"`, "should not render the simple Add custom connector flow")
 	assert.NotContains(t, body, "For Teams &amp; Enterprise", "should not render the Teams & Enterprise admin connector footer")
@@ -776,13 +778,13 @@ func TestServeInstallPage_AntigravityClients_NoSecurityInputs(t *testing.T) {
 	assert.Contains(t, body, `data-install-target="antigravity-ide"`)
 	assert.Contains(t, body, "Antigravity CLI")
 	assert.Contains(t, body, "Antigravity IDE")
-	assert.Contains(t, body, `"serverUrl"`, "Antigravity remote servers use serverUrl, not url")
+	assert.Contains(t, html.UnescapeString(body), `"serverUrl"`, "Antigravity remote servers use serverUrl, not url")
 	assert.Contains(t, body, "~/.gemini/config/mcp_config.json")
 	assert.Contains(t, body, ".agents/mcp_config.json")
 	assert.NotContains(t, body, "Gemini CLI")
 	assert.NotContains(t, body, "gemini mcp add")
 	assert.NotContains(t, body, `data-install-target="gemini-cli"`)
-	assert.NotContains(t, body, `"headers"`, "public servers without security inputs should omit the headers object")
+	assert.NotContains(t, html.UnescapeString(body), `"headers"`, "public servers without security inputs should omit the headers object")
 }
 
 // TestServeInstallPage_AntigravityClients_WithSecurityInputs verifies Antigravity
@@ -814,8 +816,8 @@ func TestServeInstallPage_AntigravityClients_WithSecurityInputs(t *testing.T) {
 	body := rr.Body.String()
 	assert.Contains(t, body, `data-install-target="antigravity-cli"`)
 	assert.Contains(t, body, `data-install-target="antigravity-ide"`)
-	assert.Contains(t, body, `"serverUrl"`)
-	assert.Contains(t, body, `"headers"`)
+	assert.Contains(t, html.UnescapeString(body), `"serverUrl"`)
+	assert.Contains(t, html.UnescapeString(body), `"headers"`)
 	assert.Contains(t, body, "your-")
 	assert.Contains(t, body, "${VAR}", "should mention Antigravity env-var expansion")
 }

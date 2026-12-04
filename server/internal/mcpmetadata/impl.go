@@ -73,9 +73,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-//go:embed config_snippet.json.tmpl
-var configSnippetTmplData string
-
 //go:embed hosted_page.html.tmpl
 var hostedPageTmplData string
 
@@ -190,7 +187,8 @@ type jsonSnippetData struct {
 
 type hostedPageData struct {
 	jsonSnippetData
-	MCPConfig         string
+	// Snippets are the copyable install snippets for the unfiltered MCP URL.
+	Snippets          installSnippets
 	CursorInstallLink template.URL
 	VSCodeInstallLink template.URL
 	OrganizationName  string
@@ -517,6 +515,10 @@ func (s *Service) SetMcpMetadata(ctx context.Context, payload *gen.SetMcpMetadat
 
 	// Update environment entries
 	if payload.EnvironmentConfigs != nil {
+		if err := validateEnvironmentConfigNames(existing, payload.EnvironmentConfigs); err != nil {
+			return nil, oops.E(oops.CodeBadRequest, err, "%s", err.Error()).LogWarn(ctx, logger)
+		}
+
 		// Delete all existing entries
 		if err := mcpr.DeleteAllEnvironmentConfigs(ctx, result.ID); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "delete existing environment configs").LogError(ctx, logger)
@@ -1827,50 +1829,44 @@ func (s *Service) writeInstallPage(ctx context.Context, w http.ResponseWriter, i
 		Tools:          in.Tools,
 	}
 
-	configSnippetTmpl, err := template.New("config_snippet").Funcs(templatefuncs.FuncMap()).Parse(configSnippetTmplData)
-	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "parse config snippet template").LogError(ctx, s.logger)
-	}
+	snippetInputs := newInstallSnippetInputs(in.SecurityInputs)
 
 	// buildConn assembles the connection strings for a single MCP URL, reusing
 	// the same Go builders for every scope so the client never encodes a URL or
 	// deep link itself (no drift from the runtime ?tags= behavior).
-	buildConn := func(mcpURL string) (scopeConnection, error) {
-		snippetData := configSnippetData
-		snippetData.MCPURL = mcpURL
-
-		var configSnippet bytes.Buffer
-		if err := configSnippetTmpl.Execute(&configSnippet, snippetData); err != nil {
-			return scopeConnection{}, fmt.Errorf("execute config snippet template: %w", err)
+	buildConn := func(mcpURL string) (scopeConnection, installSnippets, error) {
+		snippets, err := buildInstallSnippets(in.MCPSlug, mcpURL, snippetInputs)
+		if err != nil {
+			return scopeConnection{}, installSnippets{}, fmt.Errorf("build install snippets: %w", err)
 		}
 
 		cursorURL, err := buildCursorInstallURL(in.MCPName, mcpURL, in.SecurityInputs)
 		if err != nil {
-			return scopeConnection{}, fmt.Errorf("build cursor install URL: %w", err)
+			return scopeConnection{}, installSnippets{}, fmt.Errorf("build cursor install URL: %w", err)
 		}
 		safeCursorURL, err := safeTemplateURL(cursorURL, "cursor")
 		if err != nil {
-			return scopeConnection{}, fmt.Errorf("sanitize cursor install URL: %w", err)
+			return scopeConnection{}, installSnippets{}, fmt.Errorf("sanitize cursor install URL: %w", err)
 		}
 
 		vsCodeURL, err := buildVSCodeInstallURL(in.MCPName, mcpURL, in.SecurityInputs)
 		if err != nil {
-			return scopeConnection{}, fmt.Errorf("build vscode install URL: %w", err)
+			return scopeConnection{}, installSnippets{}, fmt.Errorf("build vscode install URL: %w", err)
 		}
 		safeVsCodeURL, err := safeTemplateURL(vsCodeURL, "vscode")
 		if err != nil {
-			return scopeConnection{}, fmt.Errorf("sanitize vscode install URL: %w", err)
+			return scopeConnection{}, installSnippets{}, fmt.Errorf("sanitize vscode install URL: %w", err)
 		}
 
 		return scopeConnection{
 			URL:    mcpURL,
-			Config: configSnippet.String(),
+			Config: snippets.RawConfig,
 			Cursor: safeCursorURL,
 			VSCode: safeVsCodeURL,
-		}, nil
+		}, snippets, nil
 	}
 
-	defaultConn, err := buildConn(in.MCPURL)
+	defaultConn, defaultSnippets, err := buildConn(in.MCPURL)
 	if err != nil {
 		return oops.E(oops.CodeUnexpected, err, "build default connection").LogError(ctx, s.logger)
 	}
@@ -1882,7 +1878,7 @@ func (s *Service) writeInstallPage(ctx context.Context, w http.ResponseWriter, i
 	if in.FilteringEnabled {
 		variants := map[string]scopeConnection{"": defaultConn}
 		for _, scope := range in.Scopes {
-			conn, err := buildConn(appendTagsQuery(in.MCPURL, scope.Tag))
+			conn, _, err := buildConn(appendTagsQuery(in.MCPURL, scope.Tag))
 			if err != nil {
 				return oops.E(oops.CodeUnexpected, err, "build scope connection").LogError(ctx, s.logger)
 			}
@@ -1899,7 +1895,7 @@ func (s *Service) writeInstallPage(ctx context.Context, w http.ResponseWriter, i
 
 	data := hostedPageData{
 		jsonSnippetData:   configSnippetData,
-		MCPConfig:         defaultConn.Config,
+		Snippets:          defaultSnippets,
 		CursorInstallLink: defaultConn.Cursor,
 		VSCodeInstallLink: defaultConn.VSCode,
 		OrganizationName:  in.OrgName,
