@@ -55,6 +55,7 @@ type testInstance struct {
 	coverage           *telemetry.SupportCoverage
 	telemLogger        *telemetry.Logger
 	service            *telemetry.Service
+	authz              *authz.Engine
 	features           *feature.InMemory
 	logger             *slog.Logger
 	conn               *pgxpool.Pool
@@ -141,6 +142,7 @@ func newTestLogsServiceWithSessionCapture(t *testing.T, sessionCapture bool) (co
 
 	return ctx, &testInstance{
 		service:            svc,
+		authz:              authzEngine,
 		features:           features,
 		coverage:           coverage,
 		telemLogger:        telemLogger,

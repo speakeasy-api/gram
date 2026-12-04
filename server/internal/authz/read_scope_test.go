@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	agentsrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -40,14 +41,117 @@ func TestResolveReadScope_GrantHolderReadsWholeProject(t *testing.T) {
 	require.Empty(t, scope.AgentIDs)
 }
 
-func TestResolveReadScope_UnenforcedReadsWholeProject(t *testing.T) {
+func TestResolveReadScope_UnenforcedCallerRefusedForContentScopes(t *testing.T) {
 	t.Parallel()
+
+	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+
+	cases := map[string]func(t *testing.T) context.Context{
+		"sessionless": func(t *testing.T) context.Context {
+			t.Helper()
+			return GrantsToContext(readScopeMemberCtx(t, "org_123", func(a *contextvalues.AuthContext) { a.SessionID = nil }), nil)
+		},
+		"legacy api key": func(t *testing.T) context.Context {
+			t.Helper()
+			base := readScopeMemberCtx(t, "org_123", nil)
+			authCtx, ok := contextvalues.GetAuthContext(base)
+			require.True(t, ok)
+			keyed := *authCtx
+			keyed.APIKeyID = "key_123"
+			keyed.APIKeyScopes = []string{"producer"}
+			keyed.SessionID = nil
+			return contextvalues.WithLegacyAPIKeyAuthorization(t.Context(), &keyed)
+		},
+	}
+
+	for name, buildCtx := range cases {
+		for _, scope := range []Scope{ScopeLogRead, ScopeChatRead} {
+			t.Run(name+"/"+string(scope), func(t *testing.T) {
+				t.Parallel()
+				_, err := engine.ResolveReadScope(buildCtx(t), scope, readScopeProject)
+				requireForbidden(t, err)
+			})
+		}
+	}
+}
+
+func TestResolveReadScope_UnenforcedCallerAllowedForNonContentScope(t *testing.T) {
+	t.Parallel()
+
 	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
 	ctx := GrantsToContext(readScopeMemberCtx(t, "org_123", func(a *contextvalues.AuthContext) { a.SessionID = nil }), nil)
 
-	scope, err := engine.ResolveReadScope(ctx, ScopeLogRead, readScopeProject)
+	scope, err := engine.ResolveReadScope(ctx, ScopeProjectRead, readScopeProject)
 	require.NoError(t, err)
 	require.True(t, scope.Unrestricted())
+}
+
+func TestResolveReadScope_SupportSessionRefusedForContentScopes(t *testing.T) {
+	t.Parallel()
+
+	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+	base := readScopeMemberCtx(t, "org_123", func(a *contextvalues.AuthContext) {
+		a.IsAdmin = true
+		a.SupportOrganizationID = "org_123"
+	})
+	authCtx, ok := contextvalues.GetAuthContext(base)
+	require.True(t, ok)
+
+	supportCtx, err := engine.PrepareContext(contextvalues.WithValidatedSupportSession(t.Context(), authCtx))
+	require.NoError(t, err)
+
+	for _, scope := range []Scope{ScopeLogRead, ScopeChatRead} {
+		_, err := engine.ResolveReadScope(supportCtx, scope, readScopeProject)
+		requireForbidden(t, err)
+	}
+
+	projectScope, err := engine.ResolveReadScope(supportCtx, ScopeProjectRead, readScopeProject)
+	require.NoError(t, err)
+	require.True(t, projectScope.Unrestricted())
+}
+
+func TestResolveReadScope_SupportSessionAllowedOnDemoOrg(t *testing.T) {
+	t.Parallel()
+
+	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+	base := readScopeMemberCtx(t, constants.DemoOrganizationID, func(a *contextvalues.AuthContext) {
+		a.IsAdmin = true
+		a.SupportOrganizationID = constants.DemoOrganizationID
+	})
+	authCtx, ok := contextvalues.GetAuthContext(base)
+	require.True(t, ok)
+
+	supportCtx, err := engine.PrepareContext(contextvalues.WithValidatedSupportSession(t.Context(), authCtx))
+	require.NoError(t, err)
+
+	for _, scope := range []Scope{ScopeLogRead, ScopeChatRead} {
+		resolved, err := engine.ResolveReadScope(supportCtx, scope, readScopeProject)
+		require.NoError(t, err)
+		require.True(t, resolved.Unrestricted())
+	}
+}
+
+func TestResolveReadScope_LegacyImpersonatedSessionRefusedForContentScopes(t *testing.T) {
+	t.Parallel()
+
+	engine := NewEngine(testenv.NewLogger(t), nil, staticChallengeLogging(false), workos.NewStubClient())
+	base := readScopeMemberCtx(t, "org_123", nil)
+	authCtx, ok := contextvalues.GetAuthContext(base)
+	require.True(t, ok)
+
+	impersonatedCtx := contextvalues.WithValidatedGramSession(t.Context(), authCtx, true)
+	withGrants := GrantsToContext(impersonatedCtx, []Grant{
+		NewGrant(ScopeLogRead, readScopeProject),
+		NewGrant(ScopeChatRead, readScopeProject),
+	})
+	withoutGrants := GrantsToContext(impersonatedCtx, nil)
+
+	for _, scope := range []Scope{ScopeLogRead, ScopeChatRead} {
+		_, err := engine.ResolveReadScope(withGrants, scope, readScopeProject)
+		requireForbidden(t, err)
+		_, err = engine.ResolveReadScope(withoutGrants, scope, readScopeProject)
+		requireForbidden(t, err)
+	}
 }
 
 func TestResolveReadScope_MemberWithoutGrantGetsOwnScope(t *testing.T) {

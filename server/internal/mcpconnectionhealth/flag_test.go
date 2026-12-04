@@ -119,7 +119,13 @@ func TestFlag_OnForTheOrganizationWorksForEveryone(t *testing.T) {
 	ti.readsWork(t, asPerson(t, ctx, new("on@example.com")))
 	ti.readsWork(t, asPerson(t, ctx, new("off@example.com")))
 	ti.readsWork(t, asPerson(t, ctx, nil))
-	ti.readsWork(t, asProducerKey(t, ctx))
+
+	// Organization flag evaluation admits the API key past the flag gate;
+	// project-read endpoints succeed while log-scoped reads require enforced RBAC.
+	producerKeyCtx := asProducerKey(t, ctx)
+	require.True(t, ti.check(t, producerKeyCtx))
+	_, err := ti.service.ListAttempts(producerKeyCtx, ti.listPayload())
+	requireOopsCode(t, err, oops.CodeForbidden)
 }
 
 func TestFlag_WithoutLocalEvaluationTheOrganizationCheckDecidesAsBefore(t *testing.T) {
