@@ -166,7 +166,7 @@ func TestInviteCallback_DisabledOrganizationGainsNoMember(t *testing.T) {
 	require.NoError(t, testrepo.New(ti.conn).DisableDelegationOrganizationFixture(ctx, authCtx.ActiveOrganizationID))
 
 	recorder := serveInviteCallback(t, ti, rawToken)
-	require.Equal(t, http.StatusTemporaryRedirect, recorder.Code)
+	require.Equal(t, http.StatusSeeOther, recorder.Code)
 	require.Contains(t, recorder.Header().Get("Location"), "signin_error=")
 
 	member, err := orgrepo.New(ti.conn).HasActiveOrganizationUser(ctx, orgrepo.HasActiveOrganizationUserParams{UserID: "user_01INVITEE", OrganizationID: authCtx.ActiveOrganizationID})

@@ -201,3 +201,45 @@ func TestStoredPlatformBaseURLsOr(t *testing.T) {
 	require.Same(t, fallbackServer, serverURL)
 	require.Same(t, fallbackSite, siteURL)
 }
+
+func TestSiteURLForHost(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		host   string
+		want   string
+		wantOK bool
+	}{
+		{name: "server host uses the site URL", host: "ai.example.com", want: "https://dashboard.ai.example.com", wantOK: true},
+		{name: "server host with port and case", host: "AI.example.com:443", want: "https://dashboard.ai.example.com", wantOK: true},
+		{name: "extra platform host serves its own dashboard", host: "app.example.com", want: "https://app.example.com", wantOK: true},
+		{name: "unknown host", host: "other.example.com", wantOK: false},
+		{name: "garbage host", host: "not a host", wantOK: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := newResolver(t, "").SiteURLForHost(tt.host)
+			require.Equal(t, tt.wantOK, ok)
+			if tt.wantOK {
+				require.Equal(t, tt.want, got.String())
+			}
+		})
+	}
+}
+
+func TestSiteURLForHostWithoutConfiguredSiteURL(t *testing.T) {
+	t.Parallel()
+
+	resolver := orghost.New(orghost.Config{
+		ServerURL:                  mustParse(t, "https://ai.example.com"),
+		SiteURL:                    nil,
+		PlatformHosts:              nil,
+		LegacyDefaultHost:          nil,
+		NewOrganizationDefaultHost: nil,
+	})
+	_, ok := resolver.SiteURLForHost("ai.example.com")
+	require.False(t, ok)
+}

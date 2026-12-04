@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -229,8 +230,10 @@ func Attach(mux goahttp.Muxer, service *Service) {
 		srv.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil),
 	)
 
-	// Raw HTTP handler for Speakeasy invite-token acceptance.
-	mux.Handle("GET", inviteCallbackPath, service.handleInviteCallback)
+	// Raw HTTP handlers for Speakeasy invite links. Opening the link shows a
+	// confirmation page and changes nothing; its form posts the acceptance.
+	mux.Handle("GET", inviteCallbackPath, service.handleInviteConfirmation)
+	mux.Handle("POST", inviteCallbackPath, service.handleInviteCallback)
 
 	// Raw HTTP handler for onboarding setup portal callback.
 	// WorkOS success_url redirects here; we verify the setup state and redirect
@@ -2030,57 +2033,219 @@ func (s *Service) reconcileInvitationWorkOSMembership(ctx context.Context, invit
 	}
 }
 
-// handleInviteCallback processes Speakeasy invite-token links. Flow: invitee clicks
-// the Speakeasy invite link, we validate the invite token, authenticate the invitee
-// with a server-created WorkOS Magic Auth code, verify the email, accept the
-// invite, add the user to the org, then create a Speakeasy session.
+// pendingInviteByToken returns the pending, unexpired invitation for an
+// invite link token. When there is none, refusal is the message shown to the
+// browser.
+func (s *Service) pendingInviteByToken(ctx context.Context, span trace.Span, rawToken string) (invite orgrepo.OrganizationInvitation, refusal string) {
+	if rawToken == "" {
+		s.logger.WarnContext(ctx, "invite callback: missing invite_token")
+		return invite, "invalid invite link"
+	}
+
+	invite, err := orgrepo.New(s.db).GetInvitationByTokenHash(ctx, hashToken(rawToken))
+	if err != nil {
+		s.logger.WarnContext(ctx, "invite callback: invite not found", attr.SlogError(err))
+		return invite, "invite not found"
+	}
+	span.SetAttributes(
+		attr.OrganizationInviteID(invite.ID.String()),
+		attr.OrganizationInviteEmail(invite.Email),
+		attr.OrganizationInviteState(invite.State),
+		attr.OrganizationID(invite.OrganizationID),
+	)
+	if invite.State != "pending" {
+		span.AddEvent("invite.callback.rejected", trace.WithAttributes(attr.OrganizationInviteState(invite.State)))
+		return invite, "invite already used or revoked"
+	}
+	if invite.ExpiresAt.Valid && invite.ExpiresAt.Time.Before(time.Now()) {
+		span.AddEvent("invite.callback.rejected", trace.WithAttributes(attr.OrganizationInviteState("expired")))
+		return invite, "invite expired"
+	}
+	span.AddEvent("invite.callback.token_validated")
+
+	return invite, ""
+}
+
+// redirectInviteError sends the browser to the dashboard sign-in page with
+// msg as the sign-in error.
+func (s *Service) redirectInviteError(w http.ResponseWriter, r *http.Request, span trace.Span, msg string) {
+	span.SetStatus(codes.Error, msg)
+	http.Redirect(w, r, s.siteURL+"?signin_error="+url.QueryEscape(msg), http.StatusSeeOther)
+}
+
+// handleInviteConfirmation serves the page an invite link opens. It shows the
+// inviting organization and the invited address and changes nothing: a link
+// scanner or any other fetch of the link neither accepts the invitation nor
+// signs anyone in. Acceptance is the page's form, which posts to
+// handleInviteCallback with a single-use nonce bound to this browser by
+// cookie. A browser signed in as a different user is told to sign out first
+// and is offered no form.
+func (s *Service) handleInviteConfirmation(w http.ResponseWriter, r *http.Request) {
+	ctx, span := s.tracer.Start(r.Context(), "organizations.handleInviteConfirmation")
+	defer span.End()
+
+	rawToken := r.URL.Query().Get("invite_token")
+	invite, refusal := s.pendingInviteByToken(ctx, span, rawToken)
+	if refusal != "" {
+		s.redirectInviteError(w, r, span, refusal)
+		return
+	}
+
+	org, err := orgrepo.New(s.db).GetOrganizationMetadata(ctx, invite.OrganizationID)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite confirmation: failed to read organization", attr.SlogError(err))
+		span.RecordError(err)
+		s.redirectInviteError(w, r, span, "failed to load invite")
+		return
+	}
+
+	page := inviteConfirmationPage{
+		Styles:           "",
+		OrganizationName: org.Name,
+		InviteeEmail:     invite.Email,
+		SignedInEmail:    "",
+		Problem:          "",
+		InviteToken:      rawToken,
+		Nonce:            "",
+		ActionPath:       "",
+		SiteURL:          s.dashboardURL(r),
+	}
+
+	signedIn, err := s.signedInEmail(ctx, r)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite confirmation: failed to read browser session", attr.SlogError(err))
+		span.RecordError(err)
+		s.redirectInviteError(w, r, span, "failed to load invite")
+		return
+	}
+	if signedIn != "" && signedIn != invite.Email {
+		span.AddEvent("invite.callback.signed_in_as_another_user")
+		page.SignedInEmail = signedIn
+		page.InviteToken = ""
+		if err := writeInviteConfirmationPage(w, http.StatusOK, page); err != nil {
+			s.logger.ErrorContext(ctx, "invite confirmation: failed to write page", attr.SlogError(err))
+		}
+		return
+	}
+
+	nonce, err := s.beginInviteConfirmation(ctx, w, invite.ID.String())
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite confirmation: failed to start confirmation", attr.SlogError(err))
+		span.RecordError(err)
+		s.redirectInviteError(w, r, span, "failed to load invite")
+		return
+	}
+	page.Nonce = nonce
+	span.AddEvent("invite.callback.confirmation_shown")
+	if err := writeInviteConfirmationPage(w, http.StatusOK, page); err != nil {
+		s.logger.ErrorContext(ctx, "invite confirmation: failed to write page", attr.SlogError(err))
+	}
+}
+
+// handleInviteCallback accepts an invitation from the confirmation page's
+// form. The form must carry the nonce handleInviteConfirmation issued for
+// this invitation, from the browser holding its binding cookie. The invitee is
+// then authenticated with a server-created WorkOS Magic Auth code, the email
+// is verified, the invite is accepted, the user is added to the org, and a
+// Speakeasy session is created.
 func (s *Service) handleInviteCallback(w http.ResponseWriter, r *http.Request) {
 	ctx, span := s.tracer.Start(r.Context(), "organizations.handleInviteCallback")
 	defer span.End()
 
 	redirectError := func(msg string) {
-		span.SetStatus(codes.Error, msg)
-		http.Redirect(w, r, s.siteURL+"?signin_error="+url.QueryEscape(msg), http.StatusTemporaryRedirect)
+		s.redirectInviteError(w, r, span, msg)
 	}
 
-	repo := orgrepo.New(s.db)
-	loadInvite := func(rawToken string) (orgrepo.OrganizationInvitation, bool) {
-		var empty orgrepo.OrganizationInvitation
-		if rawToken == "" {
-			s.logger.ErrorContext(ctx, "invite callback: missing invite_token")
-			redirectError("invalid invite link")
-			return empty, false
-		}
-
-		invite, err := repo.GetInvitationByTokenHash(ctx, hashToken(rawToken))
+	// A refused confirmation is reported on this origin, with the one step
+	// that recovers it, rather than as a dashboard sign-in error.
+	refuseConfirmation := func(reason string, err error) {
 		if err != nil {
-			s.logger.ErrorContext(ctx, "invite callback: invite not found", attr.SlogError(err))
-			redirectError("invite not found")
-			return empty, false
+			s.logger.WarnContext(ctx, "invite callback: "+reason, attr.SlogError(err))
+		} else {
+			s.logger.WarnContext(ctx, "invite callback: "+reason)
 		}
-		span.SetAttributes(
-			attr.OrganizationInviteID(invite.ID.String()),
-			attr.OrganizationInviteEmail(invite.Email),
-			attr.OrganizationInviteState(invite.State),
-			attr.OrganizationID(invite.OrganizationID),
-		)
-		if invite.State != "pending" {
-			span.AddEvent("invite.callback.rejected", trace.WithAttributes(attr.OrganizationInviteState(invite.State)))
-			redirectError("invite already used or revoked")
-			return empty, false
+		span.AddEvent("invite.callback.confirmation_refused")
+		span.SetStatus(codes.Error, reason)
+		page := inviteConfirmationPage{
+			Styles:           "",
+			OrganizationName: "",
+			InviteeEmail:     "",
+			SignedInEmail:    "",
+			Problem:          "This confirmation expired or was already used. Open the invitation link from your email again to continue.",
+			InviteToken:      "",
+			Nonce:            "",
+			ActionPath:       "",
+			SiteURL:          s.dashboardURL(r),
 		}
-		if invite.ExpiresAt.Valid && invite.ExpiresAt.Time.Before(time.Now()) {
-			span.AddEvent("invite.callback.rejected", trace.WithAttributes(attr.OrganizationInviteState("expired")))
-			redirectError("invite expired")
-			return empty, false
+		if err := writeInviteConfirmationPage(w, http.StatusBadRequest, page); err != nil {
+			s.logger.ErrorContext(ctx, "invite callback: failed to write page", attr.SlogError(err))
 		}
-		span.AddEvent("invite.callback.token_validated")
-
-		return invite, true
 	}
 
-	invite, ok := loadInvite(r.URL.Query().Get("invite_token"))
-	if !ok {
+	// The form is served from this origin, so a cross-origin submission is
+	// never the confirmation page's own.
+	if err := http.NewCrossOriginProtection().Check(r); err != nil {
+		refuseConfirmation("cross-origin acceptance refused", err)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxInviteConfirmationFormBytes)
+	if err := r.ParseForm(); err != nil {
+		refuseConfirmation("unreadable confirmation form", err)
+		return
+	}
+
+	confirmedInviteID, err := s.consumeInviteConfirmation(ctx, w, r, r.PostForm.Get("nonce"))
+	if errors.Is(err, errInviteConfirmationRefused) {
+		refuseConfirmation("confirmation nonce missing, expired, or not bound to this browser", nil)
+		return
+	}
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite callback: could not redeem confirmation", attr.SlogError(err))
+		span.RecordError(err)
+		redirectError("failed to accept invite")
+		return
+	}
+
+	invite, refusal := s.pendingInviteByToken(ctx, span, r.PostForm.Get("invite_token"))
+	if refusal != "" {
+		redirectError(refusal)
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(invite.ID.String()), []byte(confirmedInviteID)) != 1 {
+		refuseConfirmation("confirmation issued for a different invitation", nil)
+		return
+	}
+
+	signedIn, err := s.signedInEmail(ctx, r)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "invite callback: failed to read browser session", attr.SlogError(err))
+		span.RecordError(err)
+		redirectError("failed to accept invite")
+		return
+	}
+	if signedIn != "" && signedIn != invite.Email {
+		span.AddEvent("invite.callback.signed_in_as_another_user")
+		org, err := orgrepo.New(s.db).GetOrganizationMetadata(ctx, invite.OrganizationID)
+		if err != nil {
+			s.logger.ErrorContext(ctx, "invite callback: failed to read organization", attr.SlogError(err))
+			redirectError("failed to accept invite")
+			return
+		}
+		page := inviteConfirmationPage{
+			Styles:           "",
+			OrganizationName: org.Name,
+			InviteeEmail:     invite.Email,
+			SignedInEmail:    signedIn,
+			Problem:          "",
+			InviteToken:      "",
+			Nonce:            "",
+			ActionPath:       "",
+			SiteURL:          s.dashboardURL(r),
+		}
+		if err := writeInviteConfirmationPage(w, http.StatusConflict, page); err != nil {
+			s.logger.ErrorContext(ctx, "invite callback: failed to write page", attr.SlogError(err))
+		}
 		return
 	}
 
@@ -2091,7 +2256,7 @@ func (s *Service) handleInviteCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if inviteRequiresNormalLogin(err) {
 			span.AddEvent("invite.callback.normal_login_redirect")
-			http.Redirect(w, r, "/rpc/auth.login", http.StatusTemporaryRedirect)
+			http.Redirect(w, r, "/rpc/auth.login", http.StatusSeeOther)
 			return
 		}
 		s.logger.ErrorContext(ctx, "invite callback: magic auth failed", attr.SlogError(err))
@@ -2258,7 +2423,7 @@ func (s *Service) handleInviteCallback(w http.ResponseWriter, r *http.Request) {
 		attr.SlogOrganizationInviteID(invite.ID.String()),
 		attr.SlogAuthUserEmail(inviteeEmail),
 	)
-	http.Redirect(w, r, s.siteURL, http.StatusTemporaryRedirect)
+	http.Redirect(w, r, s.siteURL, http.StatusSeeOther)
 }
 
 func inviteRequiresNormalLogin(err error) bool {
