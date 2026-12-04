@@ -319,11 +319,11 @@ func (s *Snapshot) Products() []Product {
 // Catalog returns enabled and disabled live documents.
 func (s *Snapshot) Catalog() []Preset { return slices.Clone(s.presets) }
 
-// match finds the live document that decides a client ID: exact URLs before
-// patterns, then the pattern with the most literal path segments. Ties go to
-// an enabled document, then the lower URL, then product ID, so input order
-// never decides attribution.
-func (s *Snapshot) match(clientID string) (Preset, bool) {
+// CatalogDocument finds the live document that decides a client ID, enabled or
+// disabled: exact URLs before patterns, then the pattern with the most literal
+// path segments. Ties go to an enabled document, then the lower URL, then
+// product ID, so input order never decides attribution.
+func (s *Snapshot) CatalogDocument(clientID string) (Preset, bool) {
 	if p, ok := s.exact[clientID]; ok {
 		return p, true
 	}
@@ -339,7 +339,7 @@ func (s *Snapshot) match(clientID string) (Preset, bool) {
 // document still wins its match: its client is unknown, not a broader
 // pattern's product.
 func (s *Snapshot) CatalogPreset(clientID string) (Preset, bool) {
-	p, ok := s.match(clientID)
+	p, ok := s.CatalogDocument(clientID)
 	if !ok || !p.Enabled {
 		return Preset{ProductID: "", VendorKey: "", DisplayName: "", URL: "", Enabled: false, Pattern: false}, false
 	}

@@ -2857,6 +2857,38 @@ SET whitelisted = @whitelisted,
     disabled_at = CASE WHEN @disabled::boolean THEN clock_timestamp() ELSE NULL END
 WHERE id = @id;
 
+-- name: ListCimdClientCandidatesFixture :many
+SELECT * FROM cimd_client_candidates ORDER BY url;
+
+-- name: ListCimdClientCandidateSightingsFixture :many
+SELECT s.*, c.url
+FROM cimd_client_candidate_sightings AS s
+JOIN cimd_client_candidates AS c ON c.id = s.candidate_id
+ORDER BY c.url, s.user_session_issuer_id;
+
+-- name: SetCimdClientCandidateStatusFixture :exec
+UPDATE cimd_client_candidates SET status = @status WHERE url = @url;
+
+-- name: InsertCimdClientCandidateFixture :exec
+INSERT INTO cimd_client_candidates (url) VALUES (@url);
+
+-- name: SetUserSessionClientCIMDFetchedAtFixture :exec
+UPDATE user_session_clients SET client_id_metadata_fetched_at = @fetched_at WHERE id = @id;
+
+-- name: InsertUserSessionForClientFixture :one
+INSERT INTO user_sessions (project_id, organization_id, user_session_issuer_id, user_session_client_id, subject_urn, jti, refresh_expires_at, expires_at, credential_id, created_at, deleted_at)
+SELECT
+  iss.project_id, iss.organization_id, iss.id, cl.id, 'user:fixture', gen_random_uuid()::text,
+  COALESCE(sqlc.narg('refresh_expires_at')::timestamptz, clock_timestamp() + interval '1 day'),
+  COALESCE(sqlc.narg('expires_at')::timestamptz, clock_timestamp() + interval '1 hour'),
+  sqlc.narg('credential_id')::uuid,
+  COALESCE(sqlc.narg('created_at')::timestamptz, clock_timestamp()),
+  sqlc.narg('deleted_at')::timestamptz
+FROM user_session_clients AS cl
+JOIN user_session_issuers AS iss ON iss.id = cl.user_session_issuer_id
+WHERE cl.id = @user_session_client_id
+RETURNING id;
+
 -- name: InstallLegacyPackageFixture :exec
 -- Writes the rows the retired packages feature left behind: a package owned by
 -- publisher_project_id, a public 1.0.0 version that points at

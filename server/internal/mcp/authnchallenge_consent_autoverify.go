@@ -64,8 +64,8 @@ func (a *autoVerifications) shutdown(ctx context.Context) error {
 }
 
 // Shutdown stops admitting automatic verifications and the keepalive
-// re-check, releases code runtimes and drains the probes in flight, then
-// closes the tool call logger. Run it after the HTTP servers have drained and
+// re-check, releases code runtimes and drains the probes and CIMD candidate
+// writes in flight, then closes the tool call logger. Run it after the HTTP servers have drained and
 // before the database and cache close: the probes detach from their requests
 // and still write verdicts and close upstream sessions.
 func (s *Service) Shutdown(ctx context.Context) error {
@@ -104,6 +104,9 @@ func (s *Service) Shutdown(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("drain upstream token refreshes: %w", err))
 		}
 	}
+	// A handler outliving the HTTP drain can no longer start a write; admitted
+	// ones end within their own write timeout.
+	s.cimdCandidates.Close()
 	s.toolCallLogger.Close()
 	return errors.Join(errs...)
 }

@@ -3432,6 +3432,15 @@ func (q *Queries) InsertChatMessage(ctx context.Context, arg InsertChatMessagePa
 	return id, err
 }
 
+const insertCimdClientCandidateFixture = `-- name: InsertCimdClientCandidateFixture :exec
+INSERT INTO cimd_client_candidates (url) VALUES ($1)
+`
+
+func (q *Queries) InsertCimdClientCandidateFixture(ctx context.Context, url string) error {
+	_, err := q.db.Exec(ctx, insertCimdClientCandidateFixture, url)
+	return err
+}
+
 const insertCompletedDeploymentFixture = `-- name: InsertCompletedDeploymentFixture :exec
 WITH created AS (
   INSERT INTO deployments (id, user_id, project_id, organization_id, idempotency_key)
@@ -4181,6 +4190,44 @@ func (q *Queries) InsertUserFixture(ctx context.Context, arg InsertUserFixturePa
 	return err
 }
 
+const insertUserSessionForClientFixture = `-- name: InsertUserSessionForClientFixture :one
+INSERT INTO user_sessions (project_id, organization_id, user_session_issuer_id, user_session_client_id, subject_urn, jti, refresh_expires_at, expires_at, credential_id, created_at, deleted_at)
+SELECT
+  iss.project_id, iss.organization_id, iss.id, cl.id, 'user:fixture', gen_random_uuid()::text,
+  COALESCE($1::timestamptz, clock_timestamp() + interval '1 day'),
+  COALESCE($2::timestamptz, clock_timestamp() + interval '1 hour'),
+  $3::uuid,
+  COALESCE($4::timestamptz, clock_timestamp()),
+  $5::timestamptz
+FROM user_session_clients AS cl
+JOIN user_session_issuers AS iss ON iss.id = cl.user_session_issuer_id
+WHERE cl.id = $6
+RETURNING id
+`
+
+type InsertUserSessionForClientFixtureParams struct {
+	RefreshExpiresAt    pgtype.Timestamptz
+	ExpiresAt           pgtype.Timestamptz
+	CredentialID        uuid.NullUUID
+	CreatedAt           pgtype.Timestamptz
+	DeletedAt           pgtype.Timestamptz
+	UserSessionClientID uuid.UUID
+}
+
+func (q *Queries) InsertUserSessionForClientFixture(ctx context.Context, arg InsertUserSessionForClientFixtureParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertUserSessionForClientFixture,
+		arg.RefreshExpiresAt,
+		arg.ExpiresAt,
+		arg.CredentialID,
+		arg.CreatedAt,
+		arg.DeletedAt,
+		arg.UserSessionClientID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const installLegacyPackageFixture = `-- name: InstallLegacyPackageFixture :exec
 WITH package AS (
   INSERT INTO packages (name, organization_id, project_id, deleted_at)
@@ -4419,6 +4466,90 @@ func (q *Queries) ListAgentColumnNamesFixture(ctx context.Context) ([]string, er
 			return nil, err
 		}
 		items = append(items, column_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCimdClientCandidateSightingsFixture = `-- name: ListCimdClientCandidateSightingsFixture :many
+SELECT s.id, s.candidate_id, s.user_session_issuer_id, s.organization_id, s.last_seen_at, s.created_at, s.updated_at, c.url
+FROM cimd_client_candidate_sightings AS s
+JOIN cimd_client_candidates AS c ON c.id = s.candidate_id
+ORDER BY c.url, s.user_session_issuer_id
+`
+
+type ListCimdClientCandidateSightingsFixtureRow struct {
+	ID                  uuid.UUID
+	CandidateID         uuid.UUID
+	UserSessionIssuerID uuid.UUID
+	OrganizationID      pgtype.Text
+	LastSeenAt          pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+	Url                 string
+}
+
+func (q *Queries) ListCimdClientCandidateSightingsFixture(ctx context.Context) ([]ListCimdClientCandidateSightingsFixtureRow, error) {
+	rows, err := q.db.Query(ctx, listCimdClientCandidateSightingsFixture)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCimdClientCandidateSightingsFixtureRow
+	for rows.Next() {
+		var i ListCimdClientCandidateSightingsFixtureRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CandidateID,
+			&i.UserSessionIssuerID,
+			&i.OrganizationID,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Url,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCimdClientCandidatesFixture = `-- name: ListCimdClientCandidatesFixture :many
+SELECT id, url, client_name, status, reason, reviewed_by, reviewed_at, document_id, first_seen_at, last_seen_at, created_at, updated_at FROM cimd_client_candidates ORDER BY url
+`
+
+func (q *Queries) ListCimdClientCandidatesFixture(ctx context.Context) ([]CimdClientCandidate, error) {
+	rows, err := q.db.Query(ctx, listCimdClientCandidatesFixture)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CimdClientCandidate
+	for rows.Next() {
+		var i CimdClientCandidate
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.ClientName,
+			&i.Status,
+			&i.Reason,
+			&i.ReviewedBy,
+			&i.ReviewedAt,
+			&i.DocumentID,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -7335,6 +7466,20 @@ func (q *Queries) SetChatMessagesCreatedAtFixture(ctx context.Context, arg SetCh
 	return err
 }
 
+const setCimdClientCandidateStatusFixture = `-- name: SetCimdClientCandidateStatusFixture :exec
+UPDATE cimd_client_candidates SET status = $1 WHERE url = $2
+`
+
+type SetCimdClientCandidateStatusFixtureParams struct {
+	Status string
+	Url    string
+}
+
+func (q *Queries) SetCimdClientCandidateStatusFixture(ctx context.Context, arg SetCimdClientCandidateStatusFixtureParams) error {
+	_, err := q.db.Exec(ctx, setCimdClientCandidateStatusFixture, arg.Status, arg.Url)
+	return err
+}
+
 const setCustomDomainHealthWithoutDNSObservation = `-- name: SetCustomDomainHealthWithoutDNSObservation :exec
 UPDATE custom_domains
 SET health_status = 'unhealthy', health_issue = 'check_failed', health_checked_at = $1
@@ -8509,6 +8654,20 @@ type SetUserPlatformAdminFixtureParams struct {
 // Test-only fixture: controls platform-admin eligibility for invitation flows.
 func (q *Queries) SetUserPlatformAdminFixture(ctx context.Context, arg SetUserPlatformAdminFixtureParams) error {
 	_, err := q.db.Exec(ctx, setUserPlatformAdminFixture, arg.Admin, arg.ID)
+	return err
+}
+
+const setUserSessionClientCIMDFetchedAtFixture = `-- name: SetUserSessionClientCIMDFetchedAtFixture :exec
+UPDATE user_session_clients SET client_id_metadata_fetched_at = $1 WHERE id = $2
+`
+
+type SetUserSessionClientCIMDFetchedAtFixtureParams struct {
+	FetchedAt pgtype.Timestamptz
+	ID        uuid.UUID
+}
+
+func (q *Queries) SetUserSessionClientCIMDFetchedAtFixture(ctx context.Context, arg SetUserSessionClientCIMDFetchedAtFixtureParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionClientCIMDFetchedAtFixture, arg.FetchedAt, arg.ID)
 	return err
 }
 

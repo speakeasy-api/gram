@@ -12,7 +12,10 @@ import (
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel"
 
+	"github.com/speakeasy-api/gram/server/internal/agent/aitargets"
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/aivendors/catalogseed"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/cimdcandidates"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
@@ -23,7 +26,10 @@ import (
 // startupSeeds lists the reference data every worker keeps applied. To ship
 // new data, change the seed's source in code: its Version moves and the next
 // deploy applies it. To add a kind of seed, append one here.
-func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL) []activities.StartupSeed {
+//
+// outboundOrigin is the origin admission treats as first party for assistant
+// documents; nil when the caller does not configure one.
+func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL, outboundOrigin *url.URL) []activities.StartupSeed {
 	return []activities.StartupSeed{
 		{
 			Name:    "ai-client-catalog",
@@ -31,6 +37,7 @@ func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL) 
 			Apply: func(ctx context.Context) error {
 				return catalogseed.Apply(ctx, logger, db)
 			},
+			Timeout: 0,
 		},
 		{
 			Name:    "registry-okta",
@@ -45,6 +52,22 @@ func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL) 
 				}
 				return nil
 			},
+			Timeout: 0,
+		},
+		{
+			Name:    cimdcandidates.BackfillSeedName,
+			Version: cimdcandidates.BackfillSeedVersion,
+			Apply: func(ctx context.Context) error {
+				catalog, err := aivendors.Load(ctx, db, logger, aitargets.ValidateCatalog)
+				if err != nil {
+					return fmt.Errorf("load AI catalog for cimd candidate backfill: %w", err)
+				}
+				if _, err := cimdcandidates.Backfill(ctx, logger, db, catalog, outboundOrigin); err != nil {
+					return fmt.Errorf("backfill cimd client candidates: %w", err)
+				}
+				return nil
+			},
+			Timeout: cimdcandidates.BackfillSeedTimeout,
 		},
 		{
 			Name:    policylifecycle.OrphanRepairSeedName,
@@ -55,6 +78,7 @@ func startupSeeds(logger *slog.Logger, db *pgxpool.Pool, assetBaseURL *url.URL) 
 				}
 				return nil
 			},
+			Timeout: 0,
 		},
 	}
 }
@@ -77,11 +101,20 @@ func newAppSeedCommand() *cli.Command {
 				Name:  "name",
 				Usage: "Apply only the named seed; repeat for several. Applies every seed when omitted",
 			},
+			&cli.StringFlag{
+				Name:    outboundCallbackURLFlag,
+				Usage:   "The deployment's outbound callback origin, so the CIMD candidate backfill excludes assistant documents only on that origin. When omitted, it excludes them on any origin",
+				EnvVars: []string{"GRAM_OUTBOUND_CALLBACK_URL"},
+			},
 		},
 		Action: func(c *cli.Context) error {
 			assetBaseURL, err := parseSiteURL(c.String("site-url"))
 			if err != nil {
 				return fmt.Errorf("parse asset base URL: %w", err)
+			}
+			outboundOrigin, err := parseAppSeedOutboundOrigin(c.String(outboundCallbackURLFlag))
+			if err != nil {
+				return err
 			}
 			ctx := c.Context
 			logger := PullLogger(ctx)
@@ -94,7 +127,7 @@ func newAppSeedCommand() *cli.Command {
 			}
 			defer db.Close()
 
-			seeds, err := selectStartupSeeds(startupSeeds(logger, db, assetBaseURL), c.StringSlice("name"))
+			seeds, err := selectStartupSeeds(startupSeeds(logger, db, assetBaseURL, outboundOrigin), c.StringSlice("name"))
 			if err != nil {
 				return err
 			}
@@ -106,6 +139,22 @@ func newAppSeedCommand() *cli.Command {
 			return nil
 		},
 	}
+}
+
+// parseAppSeedOutboundOrigin returns nil for an empty value, and otherwise the
+// origin of an absolute http(s) URL without a path.
+func parseAppSeedOutboundOrigin(raw string) (*url.URL, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parse --%s: %w", outboundCallbackURLFlag, err)
+	}
+	if (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || (parsed.Path != "" && parsed.Path != "/") {
+		return nil, fmt.Errorf("invalid --%s: must be an http(s) origin without a path", outboundCallbackURLFlag)
+	}
+	return &url.URL{Scheme: parsed.Scheme, Host: parsed.Host}, nil
 }
 
 // selectStartupSeeds returns every seed when names is empty, and otherwise

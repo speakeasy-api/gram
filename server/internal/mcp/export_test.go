@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
+	"github.com/speakeasy-api/gram/server/internal/aivendors/cimdcandidates"
 	"github.com/speakeasy-api/gram/server/internal/auth/chatsessions"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
@@ -460,4 +461,12 @@ func (s *Service) ConsentSwitched(ctx context.Context, stateID string) bool {
 // AgentConnectionsOutageError is the consent page's answer when an agent's connection is in an outage.
 func AgentConnectionsOutageError(w http.ResponseWriter, err error) error {
 	return agentConnectionsOutage(remoteSessionUnavailableError(w, err), err)
+}
+
+// DrainCIMDCandidates closes the candidate recorder, which waits for the
+// writes it admitted, and replaces it, as a new process would.
+func (s *Service) DrainCIMDCandidates(t *testing.T) {
+	t.Helper()
+	s.cimdCandidates.Close()
+	s.cimdCandidates = cimdcandidates.NewRecorder(s.db, testenv.NewMeterProvider(t), s.logger)
 }

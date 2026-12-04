@@ -465,7 +465,7 @@ func (s *Service) authenticateTokenClient(
 			return nil, writeInvalidClientError(ctx, w, r, logger, clientIDNamesEndpointDescription)
 		}
 	}
-	clientRow, err := s.resolveUserSessionClient(ctx, logger, endpoint, clientCatalog, clientID, resolveMode)
+	clientRow, err := s.resolveUserSessionClient(ctx, logger.With(attr.SlogOAuthClientID(truncateClientIDForLog(clientID))), endpoint, clientCatalog, clientID, resolveMode)
 	if err != nil {
 		if admissionErr, ok := errors.AsType[*admission.DenialError](err); ok {
 			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, "cimd_admission_denied", mcpmetrics.IDJAGRejectionClientNotAdmitted)
@@ -777,6 +777,7 @@ func (s *Service) handleTokenJWTBearerGrant(
 		return err
 	}
 	t.Succeed(ctx, mcpconnectionattempts.ResultSignedIn, mcpconnectionattempts.UserSession(minted.ID))
+	s.recordCIMDCandidate(ctx, logger, endpoint, clientCatalog, clientRow)
 	return nil
 }
 
@@ -1158,6 +1159,7 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 	t.Succeed(ctx, mcpconnectionattempts.ResultCodeIssued)
 	s.metrics.RecordOAuthFlowCompleted(ctx, issuerID, mcpSlug)
 	logger.InfoContext(ctx, "oauth flow completed")
+	s.recordCIMDCandidate(ctx, logger, endpoint, clientCatalog, clientRow)
 	return nil
 }
 
