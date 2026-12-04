@@ -164,6 +164,9 @@ type OrganizationUserRelationship struct {
 	UpdatedAt pgtype.Timestamptz
 	// @access: confidential
 	DeletedAt pgtype.Timestamptz
+	// Timestamp recorded when an organization administrator removes the member. Identity-provider sync and WorkOS membership events do not clear this column; explicit re-addition through an invitation or organization provisioning does.
+	// @access: confidential
+	AdminRemovedAt pgtype.Timestamptz
 	// @access: confidential
 	Deleted bool
 }

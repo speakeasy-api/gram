@@ -1336,7 +1336,7 @@ func (q *Queries) GetOrganizationPromotionApplication(ctx context.Context, organ
 }
 
 const getOrganizationRelationshipForUser = `-- name: GetOrganizationRelationshipForUser :one
-SELECT id, organization_id, user_id, workos_user_id, workos_membership_id, workos_updated_at, workos_last_event_id, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, user_id, workos_user_id, workos_membership_id, workos_updated_at, workos_last_event_id, created_at, updated_at, deleted_at, admin_removed_at, deleted
 FROM organization_user_relationships
 WHERE organization_id = $1
   AND user_id = $2
@@ -1361,6 +1361,7 @@ func (q *Queries) GetOrganizationRelationshipForUser(ctx context.Context, arg Ge
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.AdminRemovedAt,
 		&i.Deleted,
 	)
 	return i, err
@@ -1395,7 +1396,7 @@ func (q *Queries) GetOrganizationSetupTask(ctx context.Context, arg GetOrganizat
 }
 
 const getOrganizationUserRelationship = `-- name: GetOrganizationUserRelationship :one
-SELECT id, organization_id, user_id, workos_user_id, workos_membership_id, workos_updated_at, workos_last_event_id, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, user_id, workos_user_id, workos_membership_id, workos_updated_at, workos_last_event_id, created_at, updated_at, deleted_at, admin_removed_at, deleted
 FROM organization_user_relationships
 WHERE organization_id = $1
   AND user_id = $2
@@ -1421,13 +1422,14 @@ func (q *Queries) GetOrganizationUserRelationship(ctx context.Context, arg GetOr
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.AdminRemovedAt,
 		&i.Deleted,
 	)
 	return i, err
 }
 
 const getRelationshipByMembershipID = `-- name: GetRelationshipByMembershipID :one
-SELECT id, organization_id, user_id, workos_user_id, workos_membership_id, workos_updated_at, workos_last_event_id, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, user_id, workos_user_id, workos_membership_id, workos_updated_at, workos_last_event_id, created_at, updated_at, deleted_at, admin_removed_at, deleted
 FROM organization_user_relationships
 WHERE workos_membership_id = $1
 ORDER BY updated_at DESC
@@ -1448,6 +1450,7 @@ func (q *Queries) GetRelationshipByMembershipID(ctx context.Context, workosMembe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.AdminRemovedAt,
 		&i.Deleted,
 	)
 	return i, err
@@ -2295,7 +2298,7 @@ func (q *Queries) ListOrganizationSetupTasks(ctx context.Context, organizationID
 
 const listOrganizationUsers = `-- name: ListOrganizationUsers :many
 SELECT
-  our.id, our.organization_id, our.user_id, our.workos_user_id, our.workos_membership_id, our.workos_updated_at, our.workos_last_event_id, our.created_at, our.updated_at, our.deleted_at, our.deleted,
+  our.id, our.organization_id, our.user_id, our.workos_user_id, our.workos_membership_id, our.workos_updated_at, our.workos_last_event_id, our.created_at, our.updated_at, our.deleted_at, our.admin_removed_at, our.deleted,
   u.email AS user_email,
   u.display_name AS user_display_name,
   u.photo_url AS user_photo_url,
@@ -2318,6 +2321,7 @@ type ListOrganizationUsersRow struct {
 	CreatedAt          pgtype.Timestamptz
 	UpdatedAt          pgtype.Timestamptz
 	DeletedAt          pgtype.Timestamptz
+	AdminRemovedAt     pgtype.Timestamptz
 	Deleted            bool
 	UserEmail          string
 	UserDisplayName    string
@@ -2345,6 +2349,7 @@ func (q *Queries) ListOrganizationUsers(ctx context.Context, organizationID stri
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.AdminRemovedAt,
 			&i.Deleted,
 			&i.UserEmail,
 			&i.UserDisplayName,
@@ -4180,7 +4185,7 @@ ON CONFLICT (organization_id, user_id) DO UPDATE SET
     updated_at = clock_timestamp(),
     deleted_at = NULL,
     created_at = CASE WHEN organization_user_relationships.deleted_at IS NOT NULL THEN clock_timestamp() ELSE organization_user_relationships.created_at END
-RETURNING id, organization_id, user_id, workos_user_id, workos_membership_id, workos_updated_at, workos_last_event_id, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, user_id, workos_user_id, workos_membership_id, workos_updated_at, workos_last_event_id, created_at, updated_at, deleted_at, admin_removed_at, deleted
 `
 
 type UpsertOrganizationUserRelationshipParams struct {
@@ -4202,6 +4207,7 @@ func (q *Queries) UpsertOrganizationUserRelationship(ctx context.Context, arg Up
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.AdminRemovedAt,
 		&i.Deleted,
 	)
 	return i, err

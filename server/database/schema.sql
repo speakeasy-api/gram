@@ -5199,6 +5199,7 @@ CREATE TABLE IF NOT EXISTS organization_user_relationships (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   deleted_at timestamptz,
+  admin_removed_at timestamptz,
   deleted boolean NOT NULL GENERATED ALWAYS AS (deleted_at IS NOT NULL) stored,
 
   CONSTRAINT organization_user_relationships_pkey PRIMARY KEY (id),
@@ -5216,6 +5217,8 @@ COMMENT ON COLUMN organization_user_relationships.workos_last_event_id IS '@acce
 COMMENT ON COLUMN organization_user_relationships.created_at IS '@access: confidential';
 COMMENT ON COLUMN organization_user_relationships.updated_at IS '@access: confidential';
 COMMENT ON COLUMN organization_user_relationships.deleted_at IS '@access: confidential';
+COMMENT ON COLUMN organization_user_relationships.admin_removed_at IS 'Timestamp recorded when an organization administrator removes the member. Identity-provider sync and WorkOS membership events do not clear this column; explicit re-addition through an invitation or organization provisioning does.
+@access: confidential';
 COMMENT ON COLUMN organization_user_relationships.deleted IS '@access: confidential';
 
 CREATE UNIQUE INDEX IF NOT EXISTS organization_user_relationships_workos_membership_id_key
