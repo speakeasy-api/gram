@@ -12,6 +12,7 @@ const USSpeakeasyTeamOrganizationID = "5a25158b-24dc-4d49-b03d-e85acfbea59c"
 // outbound email and audience writes.
 const MaxEnterpriseAdminOnboardingRecipients = 25
 
-// MaxEmailAddressLength bounds a single email address per RFC 5321
-// (64-byte local part + "@" + 255-byte domain).
-const MaxEmailAddressLength = 320
+// MaxEmailAddressLength bounds a single bare mailbox to the RFC 5321 254-octet
+// limit (256-octet forward path minus enclosing angle brackets). Every address
+// is ASCII, so the byte and character limits agree.
+const MaxEmailAddressLength = 254

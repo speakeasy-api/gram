@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"slices"
 	"strconv"
@@ -82,34 +81,48 @@ const (
 	// matching the provider idempotency window.
 	enterpriseAdminOnboardingIdempotencyTTL = 24 * time.Hour
 
+	// enterpriseAdminOnboardingSendTimeout bounds one recipient's provider
+	// send. It is shorter than enterpriseAdminOnboardingDeliveryLease so a
+	// request finishes its send while it holds the recipient's lease.
+	enterpriseAdminOnboardingSendTimeout = 30 * time.Second
+
+	// enterpriseAdminOnboardingDeliveryLease is how long one request owns a
+	// recipient's delivery before another request may claim it. A claim left
+	// by a stopped process or a failed release expires after this lease. A
+	// send that outlives it is covered by the provider idempotency key, which
+	// deduplicates the same recipient and organization for 24 hours.
+	enterpriseAdminOnboardingDeliveryLease = 2 * time.Minute
+
 	// enterpriseAdminOnboardingCacheTimeout bounds detached Redis cleanup or
 	// completion-marker writes after an email send completes or fails.
 	enterpriseAdminOnboardingCacheTimeout = 10 * time.Second
 
 	// maxOnboardingDeliveryClaimAttempts allows one immediate retry when a
-	// concurrent pending send releases its reservation between SetIfAbsent and Get.
+	// concurrent pending send releases its lease between SetIfAbsent and Get.
 	maxOnboardingDeliveryClaimAttempts = 2
 
-	// maxEmailMailboxBytes enforces the RFC 5321 254-octet bare mailbox limit
-	// (256-octet forward path minus enclosing angle brackets).
-	maxEmailMailboxBytes = 254
+	// onboardingDeliveryLeasePrefix marks a cache value as a delivery lease
+	// owned by the request whose token follows the prefix.
+	onboardingDeliveryLeasePrefix = "pending:"
 
-	// maxEmailLocalPartBytes enforces the RFC 5321 64-octet mailbox local-part limit.
-	maxEmailLocalPartBytes = 64
+	// onboardingDeliverySent marks a recipient whose onboarding email the
+	// provider accepted within enterpriseAdminOnboardingIdempotencyTTL.
+	onboardingDeliverySent = "sent"
 
-	// maxEmailDomainBytes enforces the RFC 5321 255-octet mailbox domain limit.
-	maxEmailDomainBytes = 255
-
-	// maxEmailDomainLabelBytes enforces the RFC 1035 63-octet DNS label limit.
-	maxEmailDomainLabelBytes = 63
+	// onboardingDeliveryUnownedClaim is a claim value with no owner token and a
+	// 24-hour lifetime. A request replaces it with its own short lease, so an
+	// abandoned unowned claim does not block the recipient; the provider
+	// idempotency key deduplicates a send that overlaps one still in flight.
+	onboardingDeliveryUnownedClaim = "pending"
 )
 
-type onboardingDeliveryState string
-
-const (
-	onboardingDeliveryStatePending onboardingDeliveryState = "pending"
-	onboardingDeliveryStateSent    onboardingDeliveryState = "sent"
-)
+// onboardingDeliveryCache is the cache capability onboarding email delivery
+// needs: an atomic claim, an atomic takeover of an unowned claim, and a
+// release that deletes only the caller's lease.
+type onboardingDeliveryCache interface {
+	cache.ConditionalCache
+	cache.CompareAndSwapCache
+}
 
 // OrganizationProvider is the WorkOS surface the organizations service uses.
 // *workos.Client implements it.
@@ -286,7 +299,7 @@ func (s *Service) SendInvite(ctx context.Context, payload *gen.SendInvitePayload
 		return nil, err
 	}
 
-	normalizedEmail := conv.NormalizeEmail(payload.Email)
+	normalizedEmail, validEmail := email.NormalizeMailbox(payload.Email)
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(
 		attr.OrganizationID(ac.ActiveOrganizationID),
@@ -295,8 +308,8 @@ func (s *Service) SendInvite(ctx context.Context, payload *gen.SendInvitePayload
 	)
 
 	emailDomain, ok := inviteEmailDomain(normalizedEmail)
-	if !ok {
-		return nil, oops.E(oops.CodeBadRequest, nil, "email must be a valid email address").LogError(ctx, logger)
+	if !validEmail || !ok {
+		return nil, oops.E(oops.CodeBadRequest, nil, "email must be a valid email address").LogWarn(ctx, logger)
 	}
 
 	_, err = userrepo.New(s.db).GetConnectedUserByEmail(ctx, userrepo.GetConnectedUserByEmailParams{
@@ -1338,7 +1351,7 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 	if s.email == nil {
 		return nil, oops.E(oops.CodeUnexpected, nil, "email service not configured").LogError(ctx, logger)
 	}
-	conditionalCache, ok := s.cache.(cache.ConditionalCache)
+	deliveryCache, ok := s.cache.(onboardingDeliveryCache)
 	if !ok {
 		return nil, oops.E(oops.CodeUnexpected, nil, "onboarding email idempotency cache not configured").LogError(ctx, logger)
 	}
@@ -1362,8 +1375,9 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 	for _, recipient := range recipients {
 		idempotencyKey := email.RecipientIdempotencyKey(recipient, "enterprise-admin-onboarding", ac.ActiveOrganizationID)
 		cacheKey := enterpriseAdminOnboardingCachePrefix + idempotencyKey
+		lease := onboardingDeliveryLeasePrefix + uuid.NewString()
 
-		claimed, err := s.claimOnboardingDelivery(ctx, conditionalCache, cacheKey, recipient, logger)
+		claimed, err := s.claimOnboardingDelivery(ctx, deliveryCache, cacheKey, lease, recipient, logger)
 		if err != nil {
 			return nil, err
 		}
@@ -1371,20 +1385,25 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 			continue
 		}
 
-		if err := s.email.SendIdempotent(ctx, recipient, idempotencyKey, tmpl); err != nil {
+		sendCtx, cancelSend := context.WithTimeout(ctx, enterpriseAdminOnboardingSendTimeout)
+		err = s.email.SendIdempotent(sendCtx, recipient, idempotencyKey, tmpl)
+		cancelSend()
+		if err != nil {
 			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), enterpriseAdminOnboardingCacheTimeout)
-			deleteErr := s.cache.Delete(releaseCtx, cacheKey)
+			_, releaseErr := deliveryCache.CompareAndDelete(releaseCtx, cacheKey, lease)
 			cancel()
-			if deleteErr != nil {
-				logger.WarnContext(ctx, "release onboarding email reservation after send error", attr.SlogError(deleteErr))
+			if releaseErr != nil {
+				logger.WarnContext(ctx, "release onboarding email lease after send error", attr.SlogError(releaseErr))
 			}
 			return nil, oops.E(oops.CodeUnexpected, err, "failed to send onboarding email to %s", recipient).LogError(ctx, logger)
 		}
 
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), enterpriseAdminOnboardingCacheTimeout)
-		setErr := s.cache.Set(persistCtx, cacheKey, string(onboardingDeliveryStateSent), enterpriseAdminOnboardingIdempotencyTTL)
+		setErr := s.cache.Set(persistCtx, cacheKey, onboardingDeliverySent, enterpriseAdminOnboardingIdempotencyTTL)
 		cancel()
 		if setErr != nil {
+			// The lease expires on its own; a retry after it reuses the
+			// provider idempotency key, so the provider does not deliver twice.
 			logger.WarnContext(ctx, "mark onboarding email delivery completed", attr.SlogError(setErr))
 		}
 
@@ -1397,14 +1416,13 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 	}, nil
 }
 
-// claimOnboardingDelivery reserves cacheKey for the full 24-hour idempotency
-// window before dispatch so a post-send cache failure cannot shorten repeat
-// suppression. Returns (true, nil) when this caller owns delivery, (false, nil)
-// when delivery is already confirmed, and Conflict when another send for this
-// recipient is in flight.
-func (s *Service) claimOnboardingDelivery(ctx context.Context, conditionalCache cache.ConditionalCache, cacheKey, recipient string, logger *slog.Logger) (bool, error) {
+// claimOnboardingDelivery takes a short delivery lease on cacheKey for the
+// calling request. Returns (true, nil) when this request owns delivery,
+// (false, nil) when delivery is already confirmed, and Conflict when another
+// request holds an unexpired lease for this recipient.
+func (s *Service) claimOnboardingDelivery(ctx context.Context, deliveryCache onboardingDeliveryCache, cacheKey, lease, recipient string, logger *slog.Logger) (bool, error) {
 	for range maxOnboardingDeliveryClaimAttempts {
-		won, err := conditionalCache.SetIfAbsent(ctx, cacheKey, string(onboardingDeliveryStatePending), enterpriseAdminOnboardingIdempotencyTTL)
+		won, err := deliveryCache.SetIfAbsent(ctx, cacheKey, lease, enterpriseAdminOnboardingDeliveryLease)
 		if err != nil {
 			return false, oops.E(oops.CodeUnexpected, err, "reserve onboarding email delivery").LogError(ctx, logger)
 		}
@@ -1421,8 +1439,18 @@ func (s *Service) claimOnboardingDelivery(ctx context.Context, conditionalCache 
 			return false, oops.E(oops.CodeUnexpected, getErr, "check onboarding email delivery state").LogError(ctx, logger)
 		}
 
-		if onboardingDeliveryState(state) == onboardingDeliveryStateSent {
+		if state == onboardingDeliverySent {
 			return false, nil
+		}
+		if state == onboardingDeliveryUnownedClaim {
+			swapped, swapErr := deliveryCache.CompareAndSwap(ctx, cacheKey, onboardingDeliveryUnownedClaim, lease, enterpriseAdminOnboardingDeliveryLease)
+			if swapErr != nil {
+				return false, oops.E(oops.CodeUnexpected, swapErr, "replace unowned onboarding email claim").LogError(ctx, logger)
+			}
+			if swapped {
+				return true, nil
+			}
+			continue
 		}
 		return false, oops.E(oops.CodeConflict, nil, "onboarding email delivery for %s is already in progress; retry shortly", recipient).LogWarn(ctx, logger)
 	}
@@ -1468,8 +1496,8 @@ func normalizeEnterpriseAdminOnboardingRecipients(raw []string) ([]string, *oops
 	seen := make(map[string]struct{}, len(raw))
 	recipients := make([]string, 0, len(raw))
 	for _, entry := range raw {
-		normalized := conv.NormalizeEmail(entry)
-		if !isValidOnboardingRecipientEmail(normalized) {
+		normalized, ok := email.NormalizeMailbox(entry)
+		if !ok {
 			return nil, oops.E(oops.CodeBadRequest, nil, "each recipient must be a valid email address")
 		}
 		if _, dup := seen[normalized]; dup {
@@ -1483,34 +1511,6 @@ func normalizeEnterpriseAdminOnboardingRecipients(raw []string) ([]string, *oops
 		return nil, oops.E(oops.CodeBadRequest, nil, "at least one recipient is required")
 	}
 	return recipients, nil
-}
-
-// isValidOnboardingRecipientEmail applies one rule: the trimmed, lowercased
-// input parses with net/mail.ParseAddress as a bare address with no display
-// name or comments (parsed.Address == normalized), has a dot-separated domain,
-// and fits within the SMTP length limits (254-byte mailbox, 64-byte local
-// part, 255-byte domain, and non-empty labels of at most 63 bytes).
-func isValidOnboardingRecipientEmail(normalized string) bool {
-	if normalized == "" || len(normalized) > maxEmailMailboxBytes || strings.ContainsAny(normalized, "\r\n") {
-		return false
-	}
-	parsed, err := mail.ParseAddress(normalized)
-	if err != nil || parsed.Name != "" || parsed.Address != normalized {
-		return false
-	}
-	local, domain, ok := strings.Cut(normalized, "@")
-	if !ok || len(local) == 0 || len(local) > maxEmailLocalPartBytes {
-		return false
-	}
-	if len(domain) == 0 || len(domain) > maxEmailDomainBytes || !strings.Contains(domain, ".") {
-		return false
-	}
-	for label := range strings.SplitSeq(domain, ".") {
-		if len(label) == 0 || len(label) > maxEmailDomainLabelBytes {
-			return false
-		}
-	}
-	return true
 }
 
 func (s *Service) GenerateWorkOSAdminPortalLink(ctx context.Context, payload *gen.GenerateWorkOSAdminPortalLinkPayload) (res *gen.GenerateWorkOSAdminPortalLinkResult, err error) {

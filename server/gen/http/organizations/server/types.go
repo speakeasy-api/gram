@@ -7616,8 +7616,8 @@ func ValidateSendEnterpriseAdminOnboardingEmailRequestBody(body *SendEnterpriseA
 	}
 	for _, e := range body.Recipients {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.recipients[*]", e, goa.FormatEmail))
-		if utf8.RuneCountInString(e) > 320 {
-			err = goa.MergeErrors(err, goa.InvalidLengthError("body.recipients[*]", e, utf8.RuneCountInString(e), 320, false))
+		if utf8.RuneCountInString(e) > 254 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.recipients[*]", e, utf8.RuneCountInString(e), 254, false))
 		}
 	}
 	return

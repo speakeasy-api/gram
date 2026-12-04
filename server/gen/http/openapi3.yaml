@@ -137892,7 +137892,7 @@ components:
                         type: string
                         example: admin@example.com
                         format: email
-                        maxLength: 320
+                        maxLength: 254
                     description: Recipient email addresses.
                     example:
                         - admin@example.com

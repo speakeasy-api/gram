@@ -20,22 +20,18 @@ import (
 
 	mockidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
 	gen "github.com/speakeasy-api/gram/server/gen/organizations"
-	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
-	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/email"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/organizations"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/loops"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/resend"
-	thirdpartyworkos "github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -717,105 +713,4 @@ func TestService_SendEnterpriseAdminOnboardingEmail_OverlappingPendingSendReturn
 	})
 	require.NoError(t, retryErr)
 	require.Equal(t, 1, retryRes.SentCount)
-}
-
-type failingSetConditionalCache struct {
-	cache.Cache
-	conditional cache.ConditionalCache
-	mu          sync.Mutex
-	recordedTTL time.Duration
-	setErr      error
-}
-
-func (c *failingSetConditionalCache) SetIfAbsent(ctx context.Context, key string, value any, ttl time.Duration) (bool, error) {
-	c.mu.Lock()
-	c.recordedTTL = ttl
-	c.mu.Unlock()
-	ok, err := c.conditional.SetIfAbsent(ctx, key, value, ttl)
-	if err != nil {
-		return false, fmt.Errorf("test set if absent: %w", err)
-	}
-	return ok, nil
-}
-
-func (c *failingSetConditionalCache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
-	if c.setErr != nil {
-		return c.setErr
-	}
-	if err := c.Cache.Set(ctx, key, value, ttl); err != nil {
-		return fmt.Errorf("test set: %w", err)
-	}
-	return nil
-}
-
-func TestService_SendEnterpriseAdminOnboardingEmail_PostSendCacheErrorPreservesFullSuppressionWindow(t *testing.T) {
-	t.Parallel()
-
-	ctx, baseTI := newTestOrganizationsServiceWithEmail(t)
-	logger := testenv.NewLogger(t)
-	tracerProvider := testenv.NewTracerProvider(t)
-	redisClient, err := infra.NewRedisClient(t, 0)
-	require.NoError(t, err)
-
-	baseCache := cache.NewRedisCacheAdapter(redisClient)
-	wrappedCache := &failingSetConditionalCache{
-		Cache:       baseCache,
-		conditional: baseCache,
-		setErr:      errors.New("redis write timeout"),
-	}
-
-	resendClient := &captureResendClient{}
-	audienceClient := &captureAudienceClient{}
-	emailService := email.NewResendService(
-		logger,
-		resendClient,
-		audienceClient,
-		"platform@notifications.example.com",
-		"platform@example.com",
-		true,
-	)
-	authzEngine := authz.NewEngine(logger, baseTI.conn, authztest.ChallengeLoggingAlwaysDisabled, thirdpartyworkos.NewStubClient())
-	svc := organizations.NewService(
-		logger,
-		tracerProvider,
-		baseTI.conn,
-		wrappedCache,
-		baseTI.sessionManager,
-		baseTI.orgs,
-		stubUserProvisioner{},
-		enabledFeatures(),
-		nil,
-		authzEngine,
-		emailService,
-		&fakeTrialNotifier{},
-		productfeatures.SeedEnterpriseTrialBundleTx,
-		nil,
-		nil,
-		"http://localhost:5173",
-		testOrgHosts(t),
-		audit.NewLogger(),
-		nil,
-	)
-
-	staffCtx := platformAdminContext(t, ctx)
-	recipient := fmt.Sprintf("post-send-cache-err-%s@example.com", uuid.NewString())
-
-	first, err := svc.SendEnterpriseAdminOnboardingEmail(staffCtx, &gen.SendEnterpriseAdminOnboardingEmailPayload{
-		Recipients: []string{recipient},
-	})
-	require.NoError(t, err)
-	require.Equal(t, 1, first.SentCount)
-	require.Equal(t, 24*time.Hour, wrappedCache.recordedTTL)
-	require.Len(t, resendClient.Sent(), 1)
-	require.Len(t, audienceClient.Updated(), 1)
-
-	// Even though the post-send Set failed, the 24-hour pre-send reservation
-	// blocks a repeat dispatch and repeat audience update.
-	second, err := svc.SendEnterpriseAdminOnboardingEmail(staffCtx, &gen.SendEnterpriseAdminOnboardingEmailPayload{
-		Recipients: []string{recipient},
-	})
-	require.Nil(t, second)
-	requireOopsCode(t, err, oops.CodeConflict)
-	require.Len(t, resendClient.Sent(), 1)
-	require.Len(t, audienceClient.Updated(), 1)
 }

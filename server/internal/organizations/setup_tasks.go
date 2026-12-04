@@ -615,8 +615,8 @@ func setupTaskAssigneeView(state orgrepo.OrganizationSetupTask, membersByID, mem
 func validateSetupTaskAssignee(ctx context.Context, repo *orgrepo.Queries, organizationID string, input *gen.SetupTaskAssigneeInput) (pgtype.Text, pgtype.Text, error) {
 	emptyText := pgtype.Text{String: "", Valid: false}
 	userID := strings.TrimSpace(conv.PtrValOr(input.UserID, ""))
-	email := conv.NormalizeEmail(conv.PtrValOr(input.Email, ""))
-	if (userID == "") == (email == "") {
+	rawEmail := strings.TrimSpace(conv.PtrValOr(input.Email, ""))
+	if (userID == "") == (rawEmail == "") {
 		return emptyText, emptyText, oops.E(oops.CodeBadRequest, nil, "assignee must contain exactly one of user_id or email")
 	}
 	if userID != "" {
@@ -629,10 +629,11 @@ func validateSetupTaskAssignee(ctx context.Context, repo *orgrepo.Queries, organ
 		}
 		return conv.ToPGText(userID), emptyText, nil
 	}
-	if _, ok := inviteEmailDomain(email); !ok {
+	assigneeEmail, ok := email.NormalizeMailbox(rawEmail)
+	if !ok {
 		return emptyText, emptyText, oops.E(oops.CodeBadRequest, nil, "assignee email must be valid")
 	}
-	return emptyText, conv.ToPGText(email), nil
+	return emptyText, conv.ToPGText(assigneeEmail), nil
 }
 
 func setupTaskAssignedTo(task *gen.SetupTask, ac *contextvalues.AuthContext) bool {
