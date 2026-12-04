@@ -417,13 +417,23 @@ func readDoc(ctx context.Context, params readDocParams) ([]byte, error) {
 		return rc.Close()
 	})
 
-	doc, err := io.ReadAll(rc)
+	// Read one byte past the upload limit to detect documents exceeding the cap.
+	doc, err := io.ReadAll(io.LimitReader(rc, assets.MaxFileSizeOpenAPI+1))
 	if err != nil {
 		return nil, oops.E(
 			oops.CodeUnexpected,
 			err,
 			"error reading openapi document",
 		).LogError(ctx, params.logger)
+	}
+	if len(doc) > assets.MaxFileSizeOpenAPI {
+		limitErr := fmt.Errorf("%w: document exceeds the %d MiB size limit", ErrDocumentLimitExceeded, assets.MaxFileSizeOpenAPI>>20)
+		return nil, oops.E(
+			oops.CodeRequestTooLarge,
+			oops.Permanent(limitErr),
+			"openapi document exceeds the %d MiB size limit",
+			assets.MaxFileSizeOpenAPI>>20,
+		).LogWarn(ctx, params.logger)
 	}
 
 	return doc, nil

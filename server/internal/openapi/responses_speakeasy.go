@@ -3,6 +3,7 @@ package openapi
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -19,7 +20,7 @@ import (
 	"github.com/speakeasy-api/openapi/yml"
 )
 
-func getResponseFilterSpeakeasy(ctx context.Context, logger *slog.Logger, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, op *openapi.Operation, responseFilterType *models.FilterType) (*models.ResponseFilter, *oas3.JSONSchema[oas3.Referenceable], error) {
+func getResponseFilterSpeakeasy(ctx context.Context, logger *slog.Logger, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, opBudget *schemaBudget, docBudget *schemaBudget, outputBudget *schemaBudget, op *openapi.Operation, responseFilterType *models.FilterType) (*models.ResponseFilter, *oas3.JSONSchema[oas3.Referenceable], error) {
 	// Only JQ response filters are supported for now
 	if responseFilterType == nil || *responseFilterType != models.FilterTypeJQ {
 		return nil, nil, nil
@@ -27,7 +28,7 @@ func getResponseFilterSpeakeasy(ctx context.Context, logger *slog.Logger, doc *o
 
 	var responseFilter *models.ResponseFilter
 
-	capturedResponseBody, err := captureResponseBodySpeakeasy(ctx, logger, doc, schemaCache, op)
+	capturedResponseBody, err := captureResponseBodySpeakeasy(ctx, logger, doc, schemaCache, opBudget, docBudget, op)
 	if err != nil {
 		return nil, nil, fmt.Errorf("error capturing response body: %w", err)
 	}
@@ -35,12 +36,26 @@ func getResponseFilterSpeakeasy(ctx context.Context, logger *slog.Logger, doc *o
 	var schema *oas3.JSONSchema[oas3.Referenceable]
 
 	if capturedResponseBody != nil {
-		var buf bytes.Buffer
+		marshalLimit, ok := marshalLimitForBudget(MaxOperationSchemaBytes, outputBudget)
+		if !ok {
+			return nil, nil, fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
+		}
+
+		buf := newLimitedBytesBuffer(marshalLimit)
 		ctx = yml.ContextWithConfig(ctx, &yml.Config{
 			OutputFormat: yml.OutputFormatJSON,
 		})
-		if err := marshaller.Marshal(ctx, capturedResponseBody.schema, &buf); err != nil {
+		if err := marshaller.Marshal(ctx, capturedResponseBody.schema, buf); err != nil {
+			if errors.Is(err, errSchemaBufferLimitExceeded) {
+				if marshalLimit < MaxOperationSchemaBytes {
+					return nil, nil, fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
+				}
+				return nil, nil, fmt.Errorf("%w: response schema exceeded the %d MiB per-operation limit", ErrDocumentLimitExceeded, MaxOperationSchemaBytes>>20)
+			}
 			return nil, nil, fmt.Errorf("error marshalling response schema: %w", err)
+		}
+		if outputBudget != nil && !outputBudget.charge(int64(len(buf.Bytes()))) {
+			return nil, nil, fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
 		}
 
 		// Escape the schema JSON for safe embedding in the description
@@ -76,12 +91,12 @@ type capturedResponseBodySpeakeasy struct {
 	statusCodes  []string
 }
 
-func captureResponseBodySpeakeasy(ctx context.Context, logger *slog.Logger, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, op *openapi.Operation) (*capturedResponseBodySpeakeasy, error) {
+func captureResponseBodySpeakeasy(ctx context.Context, logger *slog.Logger, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, opBudget *schemaBudget, docBudget *schemaBudget, op *openapi.Operation) (*capturedResponseBodySpeakeasy, error) {
 	if op.Responses.Default == nil && op.Responses.Len() == 0 {
 		return nil, nil
 	}
 
-	selectedResponse, selectedContentTypes, codeGroup, err := selectResponseSpeakeasy(ctx, logger, doc, op)
+	selectedResponse, selectedContentTypes, codeGroup, err := selectResponseSpeakeasy(ctx, logger, doc, schemaCache, op)
 	if err != nil {
 		return nil, fmt.Errorf("error selecting response: %w", err)
 	}
@@ -89,7 +104,7 @@ func captureResponseBodySpeakeasy(ctx context.Context, logger *slog.Logger, doc 
 		return nil, nil
 	}
 
-	schema, d, err := extractJSONSchemaSpeakeasy(ctx, doc, schemaCache, "responseBody", selectedResponse.Schema)
+	schema, d, err := extractJSONSchemaSpeakeasy(ctx, doc, schemaCache, opBudget, docBudget, "responseBody", selectedResponse.Schema)
 	if err != nil {
 		return nil, fmt.Errorf("failed to extract json schema: %w", err)
 	}
@@ -105,7 +120,7 @@ func captureResponseBodySpeakeasy(ctx context.Context, logger *slog.Logger, doc 
 	}, nil
 }
 
-func selectResponseSpeakeasy(ctx context.Context, logger *slog.Logger, doc *openapi.OpenAPI, op *openapi.Operation) (*openapi.MediaType, []string, []string, error) {
+func selectResponseSpeakeasy(ctx context.Context, logger *slog.Logger, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, op *openapi.Operation) (*openapi.MediaType, []string, []string, error) {
 	// Map schema hash to status codes that use that schema
 	schemaToStatusCodes := make(map[string][]string)
 	// Map schema hash to the best MediaType for that schema (prefer JSON over YAML)
@@ -116,16 +131,25 @@ func selectResponseSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 	schemaToBestContentType := make(map[string]string)
 
 	for code, r := range op.GetResponses().All() {
-		_, err := r.Resolve(ctx, openapi.ResolveOptions{
-			TargetLocation:      "/",
-			RootDocument:        doc,
-			DisableExternalRefs: true,
-			SkipValidation:      true,
-		})
+		var response *openapi.Response
+		var err error
+		resolve := func() {
+			_, err = r.Resolve(ctx, openapi.ResolveOptions{
+				TargetLocation:      "/",
+				RootDocument:        doc,
+				DisableExternalRefs: true,
+				SkipValidation:      true,
+			})
+			response = r.GetObject()
+		}
+		if schemaCache != nil {
+			schemaCache.withDocLock(resolve)
+		} else {
+			resolve()
+		}
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("error resolving response: %w", err)
 		}
-		response := r.GetObject()
 
 		if response.GetContent().Len() == 0 {
 			continue

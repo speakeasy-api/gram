@@ -103,16 +103,22 @@ const maxRegistryResponseBytes = 32 << 20
 
 // readBoundedBody reads a response body up to maxRegistryResponseBytes,
 // reporting an oversized body as a size error rather than as a decode failure
-// on truncated JSON. Shared beyond registry fetches (OAuth metadata probes
-// reuse it), so the error names neither.
+// on truncated JSON.
 func readBoundedBody(body io.Reader) ([]byte, error) {
+	return readBoundedBodyWithLimit(body, maxRegistryResponseBytes)
+}
+
+// readBoundedBodyWithLimit reads a response body up to limit bytes, reporting
+// an oversized body as a size error rather than a decode failure on truncated
+// JSON.
+func readBoundedBodyWithLimit(body io.Reader, limit int64) ([]byte, error) {
 	// Read one byte past the cap so an oversized body is detected as such.
-	data, err := io.ReadAll(io.LimitReader(body, maxRegistryResponseBytes+1))
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("read response body: %w", err)
 	}
-	if len(data) > maxRegistryResponseBytes {
-		return nil, fmt.Errorf("response body exceeded the %d-byte limit", maxRegistryResponseBytes)
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("response body exceeded the %d-byte limit", limit)
 	}
 	return data, nil
 }

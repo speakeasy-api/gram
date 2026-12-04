@@ -119,11 +119,11 @@ func TestGetResponseFilter_NilFilterType(t *testing.T) {
 	ctx := t.Context()
 	logger := testenv.NewLogger(t)
 
-	schemaCache := newConcurrentSchemaCache()
+	schemaCache := newConcurrentSchemaCache(newSchemaBudget(MaxTotalInlinedSchemaBytes))
 	td := newOpenAPIFixtureFromFile(t, "testdata/speakeasy-bar.yaml")
 	op := td.getOperationByID(t, "getDrink")
 
-	responseFilter, schemaBytes, err := getResponseFilterSpeakeasy(ctx, logger, td.doc, schemaCache, op, nil)
+	responseFilter, schemaBytes, err := getResponseFilterSpeakeasy(ctx, logger, td.doc, schemaCache, newSchemaBudget(MaxOperationSchemaBytes), newSchemaBudget(MaxTotalInlinedSchemaBytes), newSchemaBudget(MaxTotalInlinedSchemaBytes), op, nil)
 	require.NoError(t, err)
 	require.Nil(t, responseFilter)
 	require.Nil(t, schemaBytes)
@@ -134,12 +134,12 @@ func TestGetResponseFilter_NonJQFilterType(t *testing.T) {
 	ctx := t.Context()
 	logger := testenv.NewLogger(t)
 
-	schemaCache := newConcurrentSchemaCache()
+	schemaCache := newConcurrentSchemaCache(newSchemaBudget(MaxTotalInlinedSchemaBytes))
 	td := newOpenAPIFixtureFromFile(t, "testdata/speakeasy-bar.yaml")
 	op := td.getOperationByID(t, "getDrink")
 	filterType := models.FilterTypeNone
 
-	responseFilter, schemaBytes, err := getResponseFilterSpeakeasy(ctx, logger, td.doc, schemaCache, op, &filterType)
+	responseFilter, schemaBytes, err := getResponseFilterSpeakeasy(ctx, logger, td.doc, schemaCache, newSchemaBudget(MaxOperationSchemaBytes), newSchemaBudget(MaxTotalInlinedSchemaBytes), newSchemaBudget(MaxTotalInlinedSchemaBytes), op, &filterType)
 	require.NoError(t, err)
 	require.Nil(t, responseFilter)
 	require.Nil(t, schemaBytes)
@@ -175,10 +175,10 @@ paths:
 `)
 
 	operation := spec.getOperationByID(t, "testGet")
-	schemaCache := newConcurrentSchemaCache()
+	schemaCache := newConcurrentSchemaCache(newSchemaBudget(MaxTotalInlinedSchemaBytes))
 	filterType := models.FilterTypeJQ
 
-	responseFilter, schema, err := getResponseFilterSpeakeasy(ctx, logger, spec.doc, schemaCache, operation, &filterType)
+	responseFilter, schema, err := getResponseFilterSpeakeasy(ctx, logger, spec.doc, schemaCache, newSchemaBudget(MaxOperationSchemaBytes), newSchemaBudget(MaxTotalInlinedSchemaBytes), newSchemaBudget(MaxTotalInlinedSchemaBytes), operation, &filterType)
 	require.NoError(t, err)
 	require.NotNil(t, responseFilter)
 	require.NotNil(t, schema)
@@ -219,9 +219,9 @@ paths:
 `)
 
 	operation := spec.getOperationByID(t, "testGet")
-	schemaCache := newConcurrentSchemaCache()
+	schemaCache := newConcurrentSchemaCache(newSchemaBudget(MaxTotalInlinedSchemaBytes))
 
-	capturedBody, err := captureResponseBodySpeakeasy(ctx, logger, spec.doc, schemaCache, operation)
+	capturedBody, err := captureResponseBodySpeakeasy(ctx, logger, spec.doc, schemaCache, newSchemaBudget(MaxOperationSchemaBytes), newSchemaBudget(MaxTotalInlinedSchemaBytes), operation)
 	require.NoError(t, err)
 	require.Nil(t, capturedBody)
 }
@@ -273,7 +273,7 @@ paths:
 
 	operation := spec.getOperationByID(t, "testGet")
 
-	mediaType, contentTypes, statusCodes, err := selectResponseSpeakeasy(ctx, logger, spec.doc, operation)
+	mediaType, contentTypes, statusCodes, err := selectResponseSpeakeasy(ctx, logger, spec.doc, nil, operation)
 	require.NoError(t, err)
 	require.NotNil(t, mediaType)
 	require.NotNil(t, contentTypes)
@@ -318,7 +318,7 @@ paths:
 `)
 
 	operation := spec.getOperationByID(t, "testGet")
-	mediaType, contentTypes, statusCodes, err := selectResponseSpeakeasy(ctx, logger, spec.doc, operation)
+	mediaType, contentTypes, statusCodes, err := selectResponseSpeakeasy(ctx, logger, spec.doc, nil, operation)
 	require.NoError(t, err)
 	require.NotNil(t, mediaType)
 	require.NotNil(t, contentTypes)
@@ -365,7 +365,7 @@ paths:
 
 	operation := spec.getOperationByID(t, "testGet")
 
-	mediaType, contentTypes, statusCodes, err := selectResponseSpeakeasy(ctx, logger, spec.doc, operation)
+	mediaType, contentTypes, statusCodes, err := selectResponseSpeakeasy(ctx, logger, spec.doc, nil, operation)
 	require.NoError(t, err)
 	require.NotNil(t, mediaType)
 	require.NotNil(t, contentTypes)

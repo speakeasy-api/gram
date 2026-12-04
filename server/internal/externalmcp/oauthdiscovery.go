@@ -55,6 +55,12 @@ type OAuthDiscoveryResult struct {
 	ProbeIncomplete bool
 }
 
+// maxOAuthDiscoveryResponseBytes caps OAuth metadata documents fetched during
+// external MCP discovery. RFC 8414 and RFC 9728 documents are a few KiB; 1 MiB
+// matches oauth/wellknown and leaves wide headroom without buffering large
+// bodies.
+const maxOAuthDiscoveryResponseBytes = 1 << 20 // 1 MiB
+
 // errWellKnownAbsent marks a well-known fetch the server answered with a
 // 404/410: the metadata is deliberately not served there, as opposed to a
 // transport failure or refusal that leaves publication unknown.
@@ -347,7 +353,7 @@ func fetchJSON[T any](ctx context.Context, logger *slog.Logger, guardianPolicy *
 	// Bounded read against a user-supplied host: an endless or oversized body
 	// must fail as a size error, not hold memory or masquerade as a decode
 	// failure on truncated JSON.
-	body, err := readBoundedBody(resp.Body)
+	body, err := readBoundedBodyWithLimit(resp.Body, maxOAuthDiscoveryResponseBytes)
 	if err != nil {
 		return nil, err
 	}

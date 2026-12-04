@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/functions"
+	"github.com/speakeasy-api/gram/server/internal/openapi"
 )
 
 const (
@@ -54,6 +55,10 @@ func validateUpserts(
 	openAPIv3ToUpsert []upsertOpenAPIv3,
 	functionsToUpsert []upsertFunctions,
 ) (err error) {
+	if len(openAPIv3ToUpsert) > openapi.MaxDocumentsPerDeployment {
+		err = errors.Join(err, fmt.Errorf("openapi: deployment exceeds the maximum of %d OpenAPI documents: %w", openapi.MaxDocumentsPerDeployment, openapi.ErrDocumentLimitExceeded))
+	}
+
 	for i, a := range openAPIv3ToUpsert {
 		node := fmt.Sprintf("openapi/%d", i)
 		err = requireOrElse(err, node, "asset_id", a.assetID != uuid.Nil, ErrRequired)

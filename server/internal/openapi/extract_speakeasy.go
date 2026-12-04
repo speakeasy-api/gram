@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -66,23 +67,55 @@ func parseSpeakeasy(ctx context.Context, tracer trace.Tracer, reader io.Reader) 
 // model state, which races when multiple extraction workers touch the same
 // cached schema concurrently.
 type concurrentSchemaCache struct {
-	mu    sync.RWMutex
-	cache map[string][]byte
+	mu     sync.RWMutex
+	docMu  sync.Mutex
+	cache  map[string][]byte
+	budget *schemaBudget
 }
 
-func newConcurrentSchemaCache() *concurrentSchemaCache {
+func newConcurrentSchemaCache(cacheBudget *schemaBudget) *concurrentSchemaCache {
 	return &concurrentSchemaCache{
-		mu:    sync.RWMutex{},
-		cache: make(map[string][]byte),
+		mu:     sync.RWMutex{},
+		docMu:  sync.Mutex{},
+		cache:  make(map[string][]byte),
+		budget: cacheBudget,
 	}
 }
 
-func (c *concurrentSchemaCache) get(ctx context.Context, key string) (*oas3.JSONSchema[oas3.Referenceable], bool, error) {
+// withDocLock runs fn while holding docMu, releasing the lock via defer so a
+// panic inside fn cannot leave sibling workers deadlocked.
+func (c *concurrentSchemaCache) withDocLock(fn func()) {
+	c.docMu.Lock()
+	defer c.docMu.Unlock()
+	fn()
+}
+
+func (c *concurrentSchemaCache) has(key string) bool {
+	c.mu.RLock()
+	_, exists := c.cache[key]
+	c.mu.RUnlock()
+	return exists
+}
+
+func (c *concurrentSchemaCache) get(
+	ctx context.Context,
+	key string,
+	opBudget *schemaBudget,
+	docBudget *schemaBudget,
+) (*oas3.JSONSchema[oas3.Referenceable], bool, error) {
 	c.mu.RLock()
 	data, exists := c.cache[key]
 	c.mu.RUnlock()
 	if !exists {
 		return nil, false, nil
+	}
+
+	size := int64(len(data))
+	if opBudget != nil && !opBudget.charge(size) {
+		return nil, false, fmt.Errorf("%w: operation schema exceeded the %d MiB per-operation limit", ErrDocumentLimitExceeded, MaxOperationSchemaBytes>>20)
+	}
+	if docBudget != nil && !docBudget.charge(size) {
+		return nil, false, fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
 	}
 
 	var schema oas3.JSONSchema[oas3.Referenceable]
@@ -93,15 +126,34 @@ func (c *concurrentSchemaCache) get(ctx context.Context, key string) (*oas3.JSON
 }
 
 func (c *concurrentSchemaCache) set(ctx context.Context, key string, val *oas3.JSONSchema[oas3.Referenceable]) error {
-	var buf bytes.Buffer
+	limit, ok := marshalLimitForBudget(MaxOperationSchemaBytes, c.budget)
+	if !ok {
+		return fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
+	}
+
+	buf := newLimitedBytesBuffer(limit)
 	ctx = yml.ContextWithConfig(ctx, &yml.Config{OutputFormat: yml.OutputFormatJSON})
-	if err := marshaller.Marshal(ctx, val, &buf); err != nil {
+	if err := marshaller.Marshal(ctx, val, buf); err != nil {
+		if errors.Is(err, errSchemaBufferLimitExceeded) {
+			if limit < MaxOperationSchemaBytes {
+				return fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
+			}
+			return fmt.Errorf("%w: inlined schema exceeded the %d MiB per-schema limit", ErrDocumentLimitExceeded, MaxOperationSchemaBytes>>20)
+		}
 		return fmt.Errorf("marshal schema for cache: %w", err)
 	}
 
+	data := buf.Bytes()
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.cache[key] = buf.Bytes()
+	if _, exists := c.cache[key]; exists {
+		return nil
+	}
+	if c.budget != nil && !c.budget.charge(int64(len(data))) {
+		return fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
+	}
+	c.cache[key] = data
 	return nil
 }
 
@@ -170,7 +222,19 @@ func extractDocumentSpeakeasy(
 	tracer trace.Tracer,
 	data []byte,
 	task ToolExtractorTask,
-) (*extractedDocumentSpeakeasy, error) {
+) (extracted *extractedDocumentSpeakeasy, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			panicErr := fmt.Errorf("openapi extraction panicked: %v", r)
+			logger.ErrorContext(ctx, "openapi extractor panicked",
+				attr.SlogError(panicErr),
+				attr.SlogErrorStack(string(debug.Stack())),
+			)
+			extracted = nil
+			err = panicErr
+		}
+	}()
+
 	docInfo := task.DocInfo
 
 	doc, err := parseSpeakeasy(ctx, tracer, bytes.NewReader(data))
@@ -215,10 +279,23 @@ func extractDocumentSpeakeasy(
 	globalServerEnvVar := strcase.ToSNAKE(string(docInfo.Slug) + "_SERVER_URL")
 	globalDefaultServer := extractDefaultServerSpeakeasy(ctx, logger, docInfo, doc.GetServers())
 
-	schemaCache := newConcurrentSchemaCache()
+	cacheBudget := newSchemaBudget(MaxTotalInlinedSchemaBytes)
+	materializationBudget := newSchemaBudget(MaxTotalInlinedSchemaBytes)
+	outputBudget := newSchemaBudget(MaxTotalInlinedSchemaBytes)
+	schemaCache := newConcurrentSchemaCache(cacheBudget)
 
 	var workItems []operationWorkItem
+	pathCount := 0
+	totalOperationCount := 0
 	for path, pi := range doc.Paths.All() {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("extract document paths: %w", err)
+		}
+		pathCount++
+		if pathCount > MaxPathsPerDocument {
+			return nil, fmt.Errorf("%w: document contains more than %d paths", ErrDocumentLimitExceeded, MaxPathsPerDocument)
+		}
+
 		_, err := pi.Resolve(ctx, openapi.ResolveOptions{
 			TargetLocation:      "/",
 			RootDocument:        doc,
@@ -240,6 +317,15 @@ func extractDocumentSpeakeasy(
 
 		pathItem := pi.GetObject()
 
+		for _, nonToolOp := range []*openapi.Operation{pathItem.Options(), pathItem.Trace()} {
+			if nonToolOp != nil {
+				totalOperationCount++
+				if totalOperationCount > MaxOperationsPerDocument {
+					return nil, fmt.Errorf("%w: document contains more than %d operations", ErrDocumentLimitExceeded, MaxOperationsPerDocument)
+				}
+			}
+		}
+
 		ops := []operationMetadata[openapi.Operation]{
 			{method: "GET", operation: pathItem.Get(), path: path},
 			{method: "POST", operation: pathItem.Post(), path: path},
@@ -254,6 +340,10 @@ func extractDocumentSpeakeasy(
 		for _, op := range ops {
 			if op.operation == nil {
 				continue
+			}
+			totalOperationCount++
+			if totalOperationCount > MaxOperationsPerDocument {
+				return nil, fmt.Errorf("%w: document contains more than %d operations", ErrDocumentLimitExceeded, MaxOperationsPerDocument)
 			}
 
 			opID := op.operation.GetOperationID()
@@ -285,66 +375,109 @@ func extractDocumentSpeakeasy(
 	workChan := make(chan operationWorkItem, len(workItems))
 	results := make([]operationResult, len(workItems))
 
+	extractCtx, cancelExtract := context.WithCancelCause(ctx)
+	defer cancelExtract(nil)
+
+	var fatalMu sync.Mutex
+	var fatalErr error
+	recordFatal := func(err error) {
+		fatalMu.Lock()
+		if fatalErr == nil {
+			fatalErr = err
+		}
+		fatalMu.Unlock()
+		cancelExtract(err)
+	}
+
 	var wg sync.WaitGroup
 	for range numWorkers {
 		wg.Go(func() {
 			for item := range workChan {
-				// TODO: Currently ignoring servers at path item level until we
-				// figure out how to name env variable
-
-				opTask := operationTask[
-					openapi.Operation,
-					openapi.ReferencedParameter,
-				]{
-					extractTask:      task,
-					method:           item.method,
-					path:             item.path,
-					opID:             item.opID,
-					operation:        item.operation,
-					sharedParameters: item.sharedParameters,
-					globalSecurity:   globalSecurity,
-					serverEnvVar:     globalServerEnvVar,
-					defaultServer:    globalDefaultServer,
+				if extractCtx.Err() != nil {
+					return
 				}
 
-				def, events, err := extractToolDefSpeakeasy(
-					ctx,
-					logger,
-					doc,
-					schemaCache,
-					opTask,
-				)
-				if err != nil {
-					if task.OnOperationSkipped != nil {
-						task.OnOperationSkipped(err)
+				if stop := func() (shouldStop bool) {
+					defer func() {
+						if r := recover(); r != nil {
+							panicErr := fmt.Errorf("openapi extraction panicked on operation %s: %v", item.opID, r)
+							logger.ErrorContext(extractCtx, "openapi extractor worker panicked",
+								attr.SlogOpenAPIOperationID(item.opID),
+								attr.SlogError(panicErr),
+								attr.SlogErrorStack(string(debug.Stack())),
+							)
+							recordFatal(panicErr)
+							shouldStop = true
+						}
+					}()
+
+					// TODO: Currently ignoring servers at path item level until we
+					// figure out how to name env variable
+
+					opTask := operationTask[
+						openapi.Operation,
+						openapi.ReferencedParameter,
+					]{
+						extractTask:      task,
+						method:           item.method,
+						path:             item.path,
+						opID:             item.opID,
+						operation:        item.operation,
+						sharedParameters: item.sharedParameters,
+						globalSecurity:   globalSecurity,
+						serverEnvVar:     globalServerEnvVar,
+						defaultServer:    globalDefaultServer,
 					}
-					logger.WarnContext(ctx,
-						fmt.Sprintf(
-							"%s: %s: skipped operation due to error: %s",
-							docInfo.Name,
-							item.opID,
-							err.Error(),
-						),
+
+					def, events, err := extractToolDefSpeakeasy(
+						extractCtx,
+						logger,
+						doc,
+						schemaCache,
+						materializationBudget,
+						outputBudget,
+						opTask,
 					)
+					if err != nil {
+						if isFatalExtractionError(err) {
+							recordFatal(err)
+							return true
+						}
+
+						if task.OnOperationSkipped != nil {
+							task.OnOperationSkipped(err)
+						}
+						logger.WarnContext(extractCtx,
+							fmt.Sprintf(
+								"%s: %s: skipped operation due to error: %s",
+								docInfo.Name,
+								item.opID,
+								err.Error(),
+							),
+						)
+
+						results[item.index] = operationResult{
+							method:           item.method,
+							path:             item.path,
+							opID:             item.opID,
+							def:              nil,
+							err:              err,
+							deploymentEvents: events,
+						}
+						return false
+					}
 
 					results[item.index] = operationResult{
 						method:           item.method,
 						path:             item.path,
 						opID:             item.opID,
-						def:              nil,
-						err:              err,
+						def:              &def,
+						err:              nil,
 						deploymentEvents: events,
 					}
-					continue
-				}
-
-				results[item.index] = operationResult{
-					method:           item.method,
-					path:             item.path,
-					opID:             item.opID,
-					def:              &def,
-					err:              nil,
-					deploymentEvents: events,
+					return false
+				}(); stop {
+					return
 				}
 			}
 		})
@@ -355,6 +488,13 @@ func extractDocumentSpeakeasy(
 	}
 	close(workChan)
 	wg.Wait()
+
+	if fatalErr != nil {
+		return nil, fatalErr
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("extract document: %w", err)
+	}
 
 	return &extractedDocumentSpeakeasy{
 		version:              doc.OpenAPI,
@@ -367,6 +507,14 @@ func extractDocumentSpeakeasy(
 		serverEnvVar:         globalServerEnvVar,
 		operations:           results,
 	}, nil
+}
+
+// isFatalExtractionError reports whether an error from one operation must fail
+// extraction of the whole document rather than skipping only that operation.
+func isFatalExtractionError(err error) bool {
+	return errors.Is(err, ErrDocumentLimitExceeded) ||
+		errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, context.Canceled)
 }
 
 func (p *ToolExtractor) doSpeakeasy(
@@ -383,6 +531,8 @@ func (p *ToolExtractor) doSpeakeasy(
 
 	extracted, err := extractDocumentSpeakeasy(ctx, logger, tracer, data, task)
 	switch {
+	case errors.Is(err, ErrDocumentLimitExceeded):
+		return nil, oops.E(oops.CodeInvalid, oops.Permanent(err), "%s: %s", docInfo.Name, err.Error()).LogWarn(ctx, logger)
 	case errors.Is(err, errSerializeGlobalSecurity):
 		return nil, oops.E(oops.CodeUnexpected, oops.Permanent(err), "error serializing global security").LogError(ctx, logger)
 	case err != nil:
@@ -633,8 +783,9 @@ func extractDefaultServerSpeakeasy(ctx context.Context, logger *slog.Logger, doc
 	return nil
 }
 
-func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, task operationTask[openapi.Operation, openapi.ReferencedParameter]) (repo.CreateOpenAPIv3ToolDefinitionParams, []*repo.LogDeploymentEventParams, error) {
+func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, materializationBudget *schemaBudget, outputBudget *schemaBudget, task operationTask[openapi.Operation, openapi.ReferencedParameter]) (repo.CreateOpenAPIv3ToolDefinitionParams, []*repo.LogDeploymentEventParams, error) {
 	empty := repo.CreateOpenAPIv3ToolDefinitionParams{} //nolint:exhaustruct_v5 //empty struct
+	opMaterializationBudget := newSchemaBudget(MaxOperationSchemaBytes)
 
 	var deploymentEvents []*repo.LogDeploymentEventParams
 
@@ -673,16 +824,20 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 	var bodyResult capturedRequestBodySpeakeasy
 
 	if op.RequestBody != nil {
-		_, err := op.GetRequestBody().Resolve(ctx, openapi.ResolveOptions{
-			TargetLocation:      "/",
-			RootDocument:        doc,
-			DisableExternalRefs: true,
-			SkipValidation:      true,
+		var requestBody *openapi.RequestBody
+		var err error
+		schemaCache.withDocLock(func() {
+			_, err = op.GetRequestBody().Resolve(ctx, openapi.ResolveOptions{
+				TargetLocation:      "/",
+				RootDocument:        doc,
+				DisableExternalRefs: true,
+				SkipValidation:      true,
+			})
+			requestBody = op.GetRequestBody().GetObject()
 		})
 		if err != nil {
 			return empty, deploymentEvents, fmt.Errorf("error resolving request body: %w", err)
 		}
-		requestBody := op.GetRequestBody().GetObject()
 		if requestBody.GetContent().Len() > 1 {
 			deploymentEvents = append(deploymentEvents, &repo.LogDeploymentEventParams{
 				DeploymentID:   deploymentID,
@@ -694,7 +849,7 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 			})
 		}
 
-		bodyResult, err = captureRequestBodySpeakeasy(ctx, doc, schemaCache, requestBody)
+		bodyResult, err = captureRequestBodySpeakeasy(ctx, doc, schemaCache, opMaterializationBudget, materializationBudget, requestBody)
 		if err != nil {
 			return empty, deploymentEvents, fmt.Errorf("error parsing request body: %w", err)
 		}
@@ -705,16 +860,20 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 	pathParams := orderedmap.New[string, *openapi.Parameter]()
 
 	for _, p := range append(sharedParameters, op.Parameters...) {
-		_, err := p.Resolve(ctx, openapi.ResolveOptions{
-			TargetLocation:      "/",
-			RootDocument:        doc,
-			DisableExternalRefs: true,
-			SkipValidation:      true,
+		var param *openapi.Parameter
+		var err error
+		schemaCache.withDocLock(func() {
+			_, err = p.Resolve(ctx, openapi.ResolveOptions{
+				TargetLocation:      "/",
+				RootDocument:        doc,
+				DisableExternalRefs: true,
+				SkipValidation:      true,
+			})
+			param = p.GetObject()
 		})
 		if err != nil {
 			return empty, deploymentEvents, fmt.Errorf("error resolving parameter: %w", err)
 		}
-		param := p.GetObject()
 
 		switch param.GetIn() {
 		case openapi.ParameterInHeader:
@@ -734,19 +893,19 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 		AdditionalProperties: oas3.NewJSONSchemaFromBool(false),
 	}
 
-	headerSchema, headerSettings, d, err := captureParametersSpeakeasy(ctx, logger, doc, schemaCache, slices.Collect(headerParams.Values()))
+	headerSchema, headerSettings, d, err := captureParametersSpeakeasy(ctx, logger, doc, schemaCache, opMaterializationBudget, materializationBudget, outputBudget, slices.Collect(headerParams.Values()))
 	if err != nil {
 		return empty, deploymentEvents, fmt.Errorf("error collecting header parameters: %w", err)
 	}
 	mergeDefs(ctx, logger, defs, d)
 
-	querySchema, querySettings, d, err := captureParametersSpeakeasy(ctx, logger, doc, schemaCache, slices.Collect(queryParams.Values()))
+	querySchema, querySettings, d, err := captureParametersSpeakeasy(ctx, logger, doc, schemaCache, opMaterializationBudget, materializationBudget, outputBudget, slices.Collect(queryParams.Values()))
 	if err != nil {
 		return empty, deploymentEvents, fmt.Errorf("error collecting query parameters: %w", err)
 	}
 	mergeDefs(ctx, logger, defs, d)
 
-	pathSchema, pathSettings, d, err := captureParametersSpeakeasy(ctx, logger, doc, schemaCache, slices.Collect(pathParams.Values()))
+	pathSchema, pathSettings, d, err := captureParametersSpeakeasy(ctx, logger, doc, schemaCache, opMaterializationBudget, materializationBudget, outputBudget, slices.Collect(pathParams.Values()))
 	if err != nil {
 		return empty, deploymentEvents, fmt.Errorf("error collecting path parameters: %w", err)
 	}
@@ -775,7 +934,7 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 		schema.Defs = defs
 	}
 
-	responseFilter, responseFilterSchema, err := getResponseFilterSpeakeasy(ctx, logger, doc, schemaCache, op, descriptor.responseFilterType)
+	responseFilter, responseFilterSchema, err := getResponseFilterSpeakeasy(ctx, logger, doc, schemaCache, opMaterializationBudget, materializationBudget, outputBudget, op, descriptor.responseFilterType)
 	if err != nil {
 		return empty, deploymentEvents, fmt.Errorf("error getting response filter: %w", err)
 	}
@@ -783,23 +942,51 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 		schema.Properties.Set("responseFilter", responseFilterSchema)
 	}
 
-	var schemaBytes bytes.Buffer
+	var schemaBytes []byte
 	if schema.Properties.Len() > 0 {
+		marshalLimit, ok := marshalLimitForBudget(MaxOperationSchemaBytes, outputBudget)
+		if !ok {
+			return empty, deploymentEvents, fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
+		}
+
+		boundedBuf := newLimitedBytesBuffer(marshalLimit)
 		ctx = yml.ContextWithConfig(ctx, &yml.Config{
 			OutputFormat: yml.OutputFormatJSON,
 		})
-		err = marshaller.Marshal(ctx, oas3.NewJSONSchemaFromSchema[oas3.Referenceable](schema), &schemaBytes)
+		err = marshaller.Marshal(ctx, oas3.NewJSONSchemaFromSchema[oas3.Referenceable](schema), boundedBuf)
 		if err != nil {
+			if errors.Is(err, errSchemaBufferLimitExceeded) {
+				if marshalLimit < MaxOperationSchemaBytes {
+					return empty, deploymentEvents, fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
+				}
+				return empty, deploymentEvents, fmt.Errorf("%w: operation %s schema exceeded the %d MiB per-operation limit", ErrDocumentLimitExceeded, opID, MaxOperationSchemaBytes>>20)
+			}
 			return empty, deploymentEvents, fmt.Errorf("error serializing operation schema: %w", err)
 		}
 
 		// Validate the generated JSON schema
-		if err := jsonschema.IsValidJSONSchema(schemaBytes.Bytes()); err != nil {
+		if err := jsonschema.IsValidJSONSchema(boundedBuf.Bytes()); err != nil {
 			return empty, deploymentEvents, fmt.Errorf("invalid tool input schema for operation %s: %w", opID, err)
 		}
 
+		preBytes := boundedBuf.Bytes()
+		preLen := int64(len(preBytes))
+		if outputBudget != nil && !outputBudget.charge(preLen) {
+			return empty, deploymentEvents, fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
+		}
+
 		// Hack: rewrite integer enums to anyOf/const for Anti-Gravity compat. See integer_enum.go.
-		schemaBytes = *bytes.NewBuffer(TransformIntegerEnums(schemaBytes.Bytes()))
+		opGrowthBudget := newSchemaBudget(MaxOperationSchemaBytes - preLen)
+		schemaBytes, err = transformIntegerEnumsBounded(preBytes, opGrowthBudget, outputBudget)
+		if err != nil {
+			if outputBudget != nil {
+				outputBudget.release(preLen)
+			}
+			if errors.Is(err, errDocSchemaLimitExceeded) {
+				return empty, deploymentEvents, fmt.Errorf("%w: total inlined schema size exceeded the %d MiB limit", ErrDocumentLimitExceeded, MaxTotalInlinedSchemaBytes>>20)
+			}
+			return empty, deploymentEvents, fmt.Errorf("%w: operation %s schema exceeded the %d MiB per-operation limit", ErrDocumentLimitExceeded, opID, MaxOperationSchemaBytes>>20)
+		}
 	}
 
 	security, err := serializeSecuritySpeakeasy(op.GetSecurity())
@@ -858,7 +1045,7 @@ func extractToolDefSpeakeasy(ctx context.Context, logger *slog.Logger, doc *open
 		OriginalDescription: conv.PtrToPGTextEmpty(descriptor.originalDescription),
 		XGram:               pgtype.Bool{Bool: descriptor.xGramFound, Valid: true},
 		SchemaVersion:       "1.0.0",
-		Schema:              schemaBytes.Bytes(),
+		Schema:              schemaBytes,
 		ServerEnvVar:        serverEnvVar,
 		DefaultServerUrl:    conv.PtrToPGText(defaultServer),
 		HeaderSettings:      headerSettings,
@@ -883,7 +1070,7 @@ type capturedRequestBodySpeakeasy struct {
 	defs        Defs
 }
 
-func captureRequestBodySpeakeasy(ctx context.Context, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, requestBody *openapi.RequestBody) (capturedRequestBodySpeakeasy, error) {
+func captureRequestBodySpeakeasy(ctx context.Context, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, opBudget *schemaBudget, docBudget *schemaBudget, requestBody *openapi.RequestBody) (capturedRequestBodySpeakeasy, error) {
 	empty := capturedRequestBodySpeakeasy{} //nolint:exhaustruct_v5 // empty struct
 
 	if requestBody == nil || requestBody.GetContent().Len() == 0 {
@@ -920,7 +1107,7 @@ func captureRequestBodySpeakeasy(ctx context.Context, doc *openapi.OpenAPI, sche
 		}, nil
 	}
 
-	schema, defs, err := extractJSONSchemaSpeakeasy(ctx, doc, schemaCache, "requestBody", spec.Schema)
+	schema, defs, err := extractJSONSchemaSpeakeasy(ctx, doc, schemaCache, opBudget, docBudget, "requestBody", spec.Schema)
 	if err != nil {
 		return empty, fmt.Errorf("failed to extract json schema: %w", err)
 	}
@@ -938,7 +1125,7 @@ func generateSchemaKey(js *oas3.JSONSchema[oas3.Referenceable]) string {
 	return hashing.Hash(js)
 }
 
-func extractJSONSchemaSpeakeasy(ctx context.Context, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, name string, js *oas3.JSONSchema[oas3.Referenceable]) (*oas3.JSONSchema[oas3.Referenceable], Defs, error) {
+func extractJSONSchemaSpeakeasy(ctx context.Context, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, opBudget *schemaBudget, docBudget *schemaBudget, name string, js *oas3.JSONSchema[oas3.Referenceable]) (*oas3.JSONSchema[oas3.Referenceable], Defs, error) {
 	if js == nil {
 		return nil, nil, nil // TODO should this be an error?
 	}
@@ -946,8 +1133,11 @@ func extractJSONSchemaSpeakeasy(ctx context.Context, doc *openapi.OpenAPI, schem
 	line, col := js.GetRootNodeLine(), js.GetRootNodeColumn()
 
 	cacheKey := generateSchemaKey(js)
-	cached, exists, err := schemaCache.get(ctx, cacheKey)
+	cached, exists, err := schemaCache.get(ctx, cacheKey, opBudget, docBudget)
 	if err != nil {
+		if errors.Is(err, ErrDocumentLimitExceeded) {
+			return nil, nil, fmt.Errorf("%s (%d:%d): %w", name, line, col, err)
+		}
 		return nil, nil, tagError("cache-error", "%s (%d:%d): error loading cached schema: %w", name, line, col, err)
 	}
 
@@ -955,23 +1145,72 @@ func extractJSONSchemaSpeakeasy(ctx context.Context, doc *openapi.OpenAPI, schem
 	if exists {
 		schema = cached
 	} else {
-		// Not in cache, perform inlining
-		inlined, err := oas3.Inline(ctx, js, oas3.InlineOptions{
-			ResolveOptions: oas3.ResolveOptions{
-				TargetLocation:      "/",
-				RootDocument:        doc,
-				DisableExternalRefs: true,
-			},
-			RemoveUnusedDefs: true,
+		// Serialize resolution, inlining, and cache marshaling against the
+		// shared OpenAPI document because the parser's schema registry is
+		// populated lazily without internal locking. withDocLock releases
+		// docMu via defer even if a panic unwinds.
+		var inlineErr error
+		schemaCache.withDocLock(func() {
+			if schemaCache.has(cacheKey) {
+				return
+			}
+			if err := checkSchemaDepth(ctx, doc, js, MaxSchemaDepth, maxSchemaDepthCheckVisits); err != nil {
+				inlineErr = fmt.Errorf("%s (%d:%d): %w", name, line, col, err)
+				return
+			}
+
+			// Not in cache, perform inlining with explicit cycle budget.
+			inlined, err := oas3.Inline(ctx, js, oas3.InlineOptions{
+				ResolveOptions: oas3.ResolveOptions{
+					TargetLocation:      "/",
+					RootDocument:        doc,
+					DisableExternalRefs: true,
+				},
+				RemoveUnusedDefs: true,
+				MaxCycles:        MaxInlineCycles,
+			})
+			if err != nil {
+				if errors.Is(err, oas3.ErrInlineTimeout) {
+					if ctx.Err() != nil {
+						inlineErr = fmt.Errorf("%s (%d:%d): %w", name, line, col, ctx.Err())
+						return
+					}
+					inlineErr = fmt.Errorf("%s (%d:%d): %w: schema inlining exceeded the limit of %d cycles", name, line, col, ErrDocumentLimitExceeded, MaxInlineCycles)
+					return
+				}
+				inlineErr = tagError("inline-error", "%s (%d:%d): error inlining schema: %w", name, line, col, err)
+				return
+			}
+
+			// Marshal into the cache while holding docMu because oas3.Inline
+			// shallow-copies sub-schemas that share core models with doc.
+			if err := schemaCache.set(ctx, cacheKey, inlined); err != nil {
+				if errors.Is(err, ErrDocumentLimitExceeded) {
+					inlineErr = fmt.Errorf("%s (%d:%d): %w", name, line, col, err)
+					return
+				}
+				inlineErr = tagError("cache-error", "%s (%d:%d): error caching schema: %w", name, line, col, err)
+				return
+			}
 		})
-		if err != nil {
-			return nil, nil, tagError("inline-error", "%s (%d:%d): error inlining schema: %w", name, line, col, err)
+		if inlineErr != nil {
+			return nil, nil, inlineErr
 		}
 
-		if err := schemaCache.set(ctx, cacheKey, inlined); err != nil {
-			return nil, nil, tagError("cache-error", "%s (%d:%d): error caching schema: %w", name, line, col, err)
+		// Return a freshly unmarshaled copy charged against both operation and
+		// document materialization budgets so downstream marshaling cannot race
+		// with other workers touching doc's shared core models.
+		fresh, ok, err := schemaCache.get(ctx, cacheKey, opBudget, docBudget)
+		if err != nil {
+			if errors.Is(err, ErrDocumentLimitExceeded) {
+				return nil, nil, fmt.Errorf("%s (%d:%d): %w", name, line, col, err)
+			}
+			return nil, nil, tagError("cache-error", "%s (%d:%d): error loading cached schema: %w", name, line, col, err)
 		}
-		schema = inlined
+		if !ok {
+			return nil, nil, tagError("cache-error", "%s (%d:%d): cached schema missing after write", name, line, col)
+		}
+		schema = fresh
 	}
 
 	// Extract definitions from the schema so they can be bubbled up to the
@@ -986,14 +1225,14 @@ func extractJSONSchemaSpeakeasy(ctx context.Context, doc *openapi.OpenAPI, schem
 	return schema, defs, nil
 }
 
-func captureParametersSpeakeasy(ctx context.Context, logger *slog.Logger, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, params []*openapi.Parameter) (*oas3.JSONSchema[oas3.Referenceable], []byte, Defs, error) {
+func captureParametersSpeakeasy(ctx context.Context, logger *slog.Logger, doc *openapi.OpenAPI, schemaCache *concurrentSchemaCache, opBudget *schemaBudget, docBudget *schemaBudget, outputBudget *schemaBudget, params []*openapi.Parameter) (*oas3.JSONSchema[oas3.Referenceable], []byte, Defs, error) {
 	if len(params) == 0 {
 		return nil, nil, nil, nil
 	}
 
 	obj := createEmptyObjectSchema()
 
-	specs := make(map[string]*OpenapiV3ParameterProxy, len(params))
+	entries := make([]paramSettingsEntry, 0, len(params))
 
 	defs := sequencedmap.New[string, *oas3.JSONSchema[oas3.Referenceable]]()
 
@@ -1005,22 +1244,26 @@ func captureParametersSpeakeasy(ctx context.Context, logger *slog.Logger, doc *o
 				Type: oas3.NewTypeFromString("string"),
 			})
 		} else {
-			_, err := param.Schema.Resolve(ctx, oas3.ResolveOptions{
-				TargetLocation:      "/",
-				RootDocument:        doc,
-				DisableExternalRefs: true,
-				SkipValidation:      true,
+			var err error
+			schemaCache.withDocLock(func() {
+				_, err = param.Schema.Resolve(ctx, oas3.ResolveOptions{
+					TargetLocation:      "/",
+					RootDocument:        doc,
+					DisableExternalRefs: true,
+					SkipValidation:      true,
+				})
+				if err == nil {
+					s := param.Schema.GetResolvedSchema()
+					if s.IsLeft() && s.GetLeft().GetDescription() == "" && param.GetDescription() != "" {
+						s.GetLeft().Description = new(param.GetDescription())
+					}
+				}
 			})
 			if err != nil {
 				return nil, nil, nil, fmt.Errorf("error resolving parameter schema: %w", err)
 			}
-			s := param.Schema.GetResolvedSchema()
 
-			if s.IsLeft() && s.GetLeft().GetDescription() == "" && param.GetDescription() != "" {
-				s.GetLeft().Description = new(param.GetDescription())
-			}
-
-			es, d, err := extractJSONSchemaSpeakeasy(ctx, doc, schemaCache, param.Name, param.Schema)
+			es, d, err := extractJSONSchemaSpeakeasy(ctx, doc, schemaCache, opBudget, docBudget, param.Name, param.Schema)
 			if err != nil {
 				return nil, nil, nil, fmt.Errorf("failed to extract json schema: %w", err)
 			}
@@ -1054,12 +1297,12 @@ func captureParametersSpeakeasy(ctx context.Context, logger *slog.Logger, doc *o
 			obj.Required = append(obj.Required, param.Name)
 		}
 
-		specs[param.Name] = proxy
+		entries = append(entries, paramSettingsEntry{name: param.Name, proxy: proxy})
 	}
 
-	spec, err := json.Marshal(specs)
+	spec, err := encodeParameterSettingsBounded(entries, opBudget, outputBudget)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("error marshalling parameter specifications: %w", err)
+		return nil, nil, nil, err
 	}
 
 	return oas3.NewJSONSchemaFromSchema[oas3.Referenceable](obj), spec, defs, nil

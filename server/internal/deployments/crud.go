@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deployments/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/openapi"
 )
 
 type IdempotencyKey *string
@@ -116,6 +117,10 @@ func createDeployment(
 		return uuid.Nil, aerr
 	}
 
+	if err := checkOpenAPIv3DocumentLimit(ctx, logger, tx, fields.projectID, newID); err != nil {
+		return uuid.Nil, err
+	}
+
 	_, err = tx.TransitionDeployment(ctx, repo.TransitionDeploymentParams{
 		DeploymentID: newID,
 		ProjectID:    fields.projectID,
@@ -189,6 +194,10 @@ func cloneDeployment(
 		return uuid.Nil, err
 	}
 
+	if err := checkOpenAPIv3DocumentLimit(ctx, logger, depRepo, projID, newID); err != nil {
+		return uuid.Nil, err
+	}
+
 	_, err = depRepo.TransitionDeployment(ctx, repo.TransitionDeploymentParams{
 		DeploymentID: newID,
 		ProjectID:    projID,
@@ -252,5 +261,30 @@ func amendDeployment(
 		}
 	}
 
+	return nil
+}
+
+func checkOpenAPIv3DocumentLimit(
+	ctx context.Context,
+	logger *slog.Logger,
+	depRepo *repo.Queries,
+	projectID uuid.UUID,
+	deploymentID uuid.UUID,
+) error {
+	docs, err := depRepo.ListProjectDeploymentOpenAPIv3(ctx, repo.ListProjectDeploymentOpenAPIv3Params{
+		DeploymentID: deploymentID,
+		ProjectID:    projectID,
+	})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "error counting deployment openapi v3 assets").LogError(ctx, logger)
+	}
+	if len(docs) > openapi.MaxDocumentsPerDeployment {
+		return oops.E(
+			oops.CodeInvalid,
+			openapi.ErrDocumentLimitExceeded,
+			"deployment exceeds the maximum of %d OpenAPI documents",
+			openapi.MaxDocumentsPerDeployment,
+		).LogWarn(ctx, logger)
+	}
 	return nil
 }

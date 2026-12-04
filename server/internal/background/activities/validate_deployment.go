@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/mv/orgaccount"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/openapi"
 	orgsRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectsRepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 )
@@ -69,6 +70,13 @@ func (v *ValidateDeployment) Do(ctx context.Context, projectID uuid.UUID, deploy
 			tierLimit.displayName,
 			tierLimit.maxFunctionAssets,
 		).LogError(ctx, v.logger)
+	case len(deployment.Openapiv3Assets) > openapi.MaxDocumentsPerDeployment:
+		validationError = oops.E(
+			oops.CodeInvalid,
+			openapi.ErrDocumentLimitExceeded,
+			"Deployment exceeds the maximum of %d OpenAPI documents.",
+			openapi.MaxDocumentsPerDeployment,
+		).LogWarn(ctx, v.logger)
 	}
 
 	if validationError != nil {

@@ -667,6 +667,9 @@ func (s *Service) Evolve(ctx context.Context, form *gen.EvolvePayload) (*gen.Evo
 			functionsToExclude,
 		)
 		if err != nil {
+			if _, ok := errors.AsType[*oops.ShareableError](err); ok {
+				return nil, err
+			}
 			return nil, oops.E(oops.CodeUnexpected, err, "error cloning deployment").LogError(ctx, logger)
 		}
 
@@ -810,6 +813,9 @@ func prepareRedeploy(ctx context.Context, tracer trace.Tracer, logger *slog.Logg
 		[]uuid.UUID{},
 	)
 	if err != nil {
+		if _, ok := errors.AsType[*oops.ShareableError](err); ok {
+			return nil, err
+		}
 		return nil, oops.E(oops.CodeUnexpected, err, "error cloning deployment").LogError(ctx, logger)
 	}
 

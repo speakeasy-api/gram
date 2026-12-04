@@ -29,7 +29,14 @@
 //   - openapi/extract_speakeasy.go: TransformIntegerEnums in extractToolDefSpeakeasy
 package openapi
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
+
+// enumConstWrapperLen is the fixed JSON overhead added per numeric enum entry
+// when rewriting `"enum":[v,...]` into `"anyOf":[{"const":v,"type":"<typ>"},...]`.
+const enumConstWrapperLen = int64(len(`{"const":,"type":""}`))
 
 // TransformIntegerEnums rewrites any integer/number enum properties in a JSON
 // Schema to anyOf/const form. For example:
@@ -43,28 +50,115 @@ import "encoding/json"
 // This works around MCP clients that reject non-string enum values in tool
 // inputSchema.
 func TransformIntegerEnums(schema []byte) []byte {
-	if len(schema) == 0 {
-		return schema
-	}
-
-	var node map[string]any
-	if err := json.Unmarshal(schema, &node); err != nil {
-		return schema
-	}
-
-	transformEnumNode(node)
-
-	out, err := json.Marshal(node)
+	out, err := transformIntegerEnumsBounded(schema, nil, nil)
 	if err != nil {
 		return schema
 	}
 	return out
 }
 
-func transformEnumNode(node map[string]any) {
+// transformIntegerEnumsBounded rewrites integer/number enum properties to
+// anyOf/const form while enforcing per-operation growth and per-document output
+// byte budgets before allocating expanded entries. Callers must charge
+// len(schema) against docBudget before invoking this helper; on success,
+// docBudget reflects the exact final len(out).
+func transformIntegerEnumsBounded(
+	schema []byte,
+	opGrowthBudget *schemaBudget,
+	docBudget *schemaBudget,
+) (_ []byte, retErr error) {
+	if len(schema) == 0 || !bytes.Contains(schema, []byte(`"enum"`)) {
+		return schema, nil
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(schema))
+	dec.UseNumber()
+	var node map[string]any
+	if err := dec.Decode(&node); err != nil {
+		return schema, nil
+	}
+
+	var extraReserved int64
+	defer func() {
+		if retErr != nil && extraReserved > 0 {
+			if opGrowthBudget != nil {
+				opGrowthBudget.release(extraReserved)
+			}
+			if docBudget != nil {
+				docBudget.release(extraReserved)
+			}
+		}
+	}()
+
+	var changed bool
+	if err := transformEnumNodeBounded(node, opGrowthBudget, docBudget, &extraReserved, &changed); err != nil {
+		return nil, err
+	}
+	if !changed {
+		return schema, nil
+	}
+
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(node); err != nil {
+		if opGrowthBudget != nil && extraReserved > 0 {
+			opGrowthBudget.release(extraReserved)
+		}
+		if docBudget != nil && extraReserved > 0 {
+			docBudget.release(extraReserved)
+		}
+		return schema, nil
+	}
+	out := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+
+	reserved := int64(len(schema)) + extraReserved
+	finalLen := int64(len(out))
+	if finalLen > reserved {
+		delta := finalLen - reserved
+		if opGrowthBudget != nil && !opGrowthBudget.charge(delta) {
+			return nil, errOpSchemaLimitExceeded
+		}
+		if docBudget != nil && !docBudget.charge(delta) {
+			if opGrowthBudget != nil {
+				opGrowthBudget.release(delta)
+			}
+			return nil, errDocSchemaLimitExceeded
+		}
+	} else if finalLen < reserved {
+		unused := reserved - finalLen
+		if opGrowthBudget != nil {
+			opGrowthBudget.release(unused)
+		}
+		if docBudget != nil {
+			docBudget.release(unused)
+		}
+	}
+	return out, nil
+}
+
+func transformEnumNodeBounded(
+	node map[string]any,
+	opGrowthBudget *schemaBudget,
+	docBudget *schemaBudget,
+	extraReserved *int64,
+	changed *bool,
+) error {
 	// If this node has type integer/number and an enum, convert to anyOf/const.
 	if typ, ok := node["type"].(string); ok && (typ == "integer" || typ == "number") {
 		if enumVals, ok := node["enum"].([]any); ok {
+			growth := int64(len(enumVals)) * (enumConstWrapperLen + int64(len(typ)))
+			if opGrowthBudget != nil && !opGrowthBudget.charge(growth) {
+				return errOpSchemaLimitExceeded
+			}
+			if docBudget != nil && !docBudget.charge(growth) {
+				if opGrowthBudget != nil {
+					opGrowthBudget.release(growth)
+				}
+				return errDocSchemaLimitExceeded
+			}
+			*extraReserved += growth
+
 			anyOf := make([]any, len(enumVals))
 			for i, v := range enumVals {
 				anyOf[i] = map[string]any{
@@ -76,8 +170,9 @@ func transformEnumNode(node map[string]any) {
 			delete(node, "type")
 			delete(node, "enum")
 			node["anyOf"] = anyOf
+			*changed = true
 
-			return
+			return nil
 		}
 	}
 
@@ -85,7 +180,9 @@ func transformEnumNode(node map[string]any) {
 	if props, ok := node["properties"].(map[string]any); ok {
 		for _, v := range props {
 			if sub, ok := v.(map[string]any); ok {
-				transformEnumNode(sub)
+				if err := transformEnumNodeBounded(sub, opGrowthBudget, docBudget, extraReserved, changed); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -95,7 +192,9 @@ func transformEnumNode(node map[string]any) {
 		if defs, ok := node[keyword].(map[string]any); ok {
 			for _, v := range defs {
 				if sub, ok := v.(map[string]any); ok {
-					transformEnumNode(sub)
+					if err := transformEnumNodeBounded(sub, opGrowthBudget, docBudget, extraReserved, changed); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -103,12 +202,16 @@ func transformEnumNode(node map[string]any) {
 
 	// Recurse into items
 	if items, ok := node["items"].(map[string]any); ok {
-		transformEnumNode(items)
+		if err := transformEnumNodeBounded(items, opGrowthBudget, docBudget, extraReserved, changed); err != nil {
+			return err
+		}
 	}
 
 	// Recurse into additionalProperties
 	if ap, ok := node["additionalProperties"].(map[string]any); ok {
-		transformEnumNode(ap)
+		if err := transformEnumNodeBounded(ap, opGrowthBudget, docBudget, extraReserved, changed); err != nil {
+			return err
+		}
 	}
 
 	// Recurse into oneOf, anyOf, allOf
@@ -116,9 +219,13 @@ func transformEnumNode(node map[string]any) {
 		if arr, ok := node[keyword].([]any); ok {
 			for _, item := range arr {
 				if sub, ok := item.(map[string]any); ok {
-					transformEnumNode(sub)
+					if err := transformEnumNodeBounded(sub, opGrowthBudget, docBudget, extraReserved, changed); err != nil {
+						return err
+					}
 				}
 			}
 		}
 	}
+
+	return nil
 }

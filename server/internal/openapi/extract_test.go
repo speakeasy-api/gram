@@ -564,7 +564,7 @@ func TestConcurrentSchemaCache_ReturnsIndependentSchemas(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	cache := newConcurrentSchemaCache()
+	cache := newConcurrentSchemaCache(newSchemaBudget(MaxTotalInlinedSchemaBytes))
 
 	defs := sequencedmap.New[string, *oas3.JSONSchema[oas3.Referenceable]]()
 	defs.Set("Widget", oas3.NewJSONSchemaFromSchema[oas3.Referenceable](&oas3.Schema{
@@ -589,7 +589,7 @@ func TestConcurrentSchemaCache_ReturnsIndependentSchemas(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			got, ok, err := cache.get(ctx, key)
+			got, ok, err := cache.get(ctx, key, nil, nil)
 			if err != nil {
 				errs[i] = err
 				return

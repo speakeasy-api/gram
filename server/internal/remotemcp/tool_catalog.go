@@ -53,6 +53,11 @@ type toolCatalogRefreshClaim struct {
 
 	// started is when it started, in Unix nanoseconds.
 	started int64
+
+	// failed reports whether the refresh that claimed this stripe returned an
+	// error. Callers arriving during the cooldown use this to distinguish a
+	// failed lookup from a successful listing that omitted the tool.
+	failed atomic.Bool
 }
 
 // toolCatalogRefresh is what run did about a refresh.
@@ -65,6 +70,10 @@ const (
 	// toolCatalogListedRecently means this key listed the upstream within the
 	// cooldown, so the catalog already holds what that listing returned.
 	toolCatalogListedRecently toolCatalogRefresh = "listed_recently"
+
+	// toolCatalogRefreshFailedRecently means this key attempted a refresh within
+	// the cooldown and that attempt failed.
+	toolCatalogRefreshFailedRecently toolCatalogRefresh = "refresh_failed_recently"
 
 	// toolCatalogLookupSkipped means another key holds the stripe's cooldown, so
 	// the upstream was not asked for this key.
@@ -82,10 +91,10 @@ func newToolCatalogRefreshes() *toolCatalogRefreshes {
 // run calls refresh unless the key's stripe started one within the cooldown,
 // sharing one call between concurrent callers, and reports what it did. A
 // skipped refresh is not an error: the caller rereads the catalog either way.
-// A failed refresh doesn't start the cooldown, so a caller who repairs their
-// credential isn't told a tool is missing; sharing still limits a failing
-// upstream to one attempt at a time per key. refresh runs detached from ctx's
-// cancellation because other callers may be waiting on it.
+// Both successful and failed refreshes hold the cooldown so a failing upstream
+// cannot be polled continuously; sharing limits concurrent calls for the same
+// key to one attempt at a time. refresh runs detached from ctx's cancellation
+// because other callers may be waiting on it.
 func (r *toolCatalogRefreshes) run(ctx context.Context, key string, refresh func(context.Context) error) (toolCatalogRefresh, error) {
 	results := r.flights.DoChan(key, func() (any, error) {
 		stripe := r.stripe(key)
@@ -99,7 +108,7 @@ func (r *toolCatalogRefreshes) run(ctx context.Context, key string, refresh func
 
 		err := refresh(refreshCtx)
 		if err != nil {
-			stripe.CompareAndSwap(claimed, nil)
+			claimed.failed.Store(true)
 		}
 		return outcome, err
 	})
@@ -126,10 +135,14 @@ func (r *toolCatalogRefreshes) claim(stripe *atomic.Pointer[toolCatalogRefreshCl
 	last := stripe.Load()
 	if last != nil && now-last.started < int64(toolCatalogRefreshCooldown) {
 		if last.key == key {
+			if last.failed.Load() {
+				return nil, toolCatalogRefreshFailedRecently
+			}
 			return nil, toolCatalogListedRecently
 		}
 		return nil, toolCatalogLookupSkipped
 	}
+	//nolint:exhaustruct_v5 // atomic.Bool must retain its zero value.
 	claimed := &toolCatalogRefreshClaim{key: key, started: now}
 	if !stripe.CompareAndSwap(last, claimed) {
 		// Calls for one key share a flight, so the winner is another key.
@@ -145,6 +158,14 @@ func (r *toolCatalogRefreshes) claim(stripe *atomic.Pointer[toolCatalogRefreshCl
 var errToolNotOnUpstream = &proxy.RejectError{
 	Code:    proxy.RejectCodeInvalidParams,
 	Message: "this tool isn't available on this MCP server",
+	Data:    nil,
+}
+
+// errToolCatalogRefreshUnavailable refuses a call for an unrecorded tool while
+// the caller's refresh stripe is inside the cooldown of a failed listing.
+var errToolCatalogRefreshUnavailable = &proxy.RejectError{
+	Code:    proxy.RejectCodeInternalError,
+	Message: "tool catalog refresh is temporarily unavailable; retry after the cooldown",
 	Data:    nil,
 }
 
@@ -213,6 +234,9 @@ func (c *toolCatalogSync) callDisposition(ctx context.Context, call *proxy.Tools
 	if disposition, recorded := catalog[name]; recorded {
 		return disposition, nil
 	}
+	if outcome == toolCatalogRefreshFailedRecently {
+		return "", errToolCatalogRefreshUnavailable
+	}
 	if outcome == toolCatalogLookupSkipped {
 		c.metrics.RecordToolLookupSkipped(ctx, c.organizationID)
 	}
@@ -236,6 +260,10 @@ func toolCatalogRefreshKey(ctx context.Context, mcpServerID string) string {
 // recordListed adds tools from an unfiltered tools/list response that the catalog
 // has no entry for, and writes nothing when every tool already has one.
 func (c *toolCatalogSync) recordListed(ctx context.Context, list *proxy.ToolsListResponse) error {
+	if len(list.Result.Tools) > proxy.MaxUpstreamToolListSize {
+		return fmt.Errorf("record listed tools: upstream exceeded the %d-tool limit", proxy.MaxUpstreamToolListSize)
+	}
+
 	catalog, err := c.store.ToolCatalog(ctx, c.mcpServerID, c.projectID)
 	if err != nil {
 		return fmt.Errorf("read tool catalog: %w", err)
