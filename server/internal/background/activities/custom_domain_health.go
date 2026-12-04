@@ -142,12 +142,12 @@ func (c *CustomDomainHealth) Check(ctx context.Context, args CheckCustomDomainHe
 	}
 	rootResourceName := ""
 	wellKnownRootResourceName := ""
-	if route.RootMcpEndpointID != uuid.Nil {
-		rootResourceName, err = k8s.RootIngressNameForDomain(domain.Domain)
+	if route.RootMcpEndpointID != uuid.Nil && domain.IngressName.Valid && domain.IngressName.String != "" {
+		rootResourceName, err = k8s.RootIngressName(domain.IngressName.String)
 		if err != nil {
 			return noNotification, fmt.Errorf("derive custom domain root resource name: %w", err)
 		}
-		wellKnownRootResourceName, err = k8s.WellKnownRootIngressNameForDomain(domain.Domain)
+		wellKnownRootResourceName, err = k8s.WellKnownRootIngressName(domain.IngressName.String)
 		if err != nil {
 			return noNotification, fmt.Errorf("derive custom domain well-known root resource name: %w", err)
 		}
@@ -348,10 +348,10 @@ func (c *CustomDomainHealth) FindOrphanResources(ctx context.Context) error {
 			Domain: resource.Domain,
 		}] = struct{}{}
 
-		if !resource.HasRootMapping {
+		if !resource.HasRootMapping || resource.ResourceName == "" {
 			continue
 		}
-		rootName, err := k8s.RootIngressNameForDomain(resource.Domain)
+		rootName, err := k8s.RootIngressName(resource.ResourceName)
 		if err != nil {
 			return fmt.Errorf("derive custom domain root resource name for orphan reconciliation: %w", err)
 		}
@@ -360,7 +360,7 @@ func (c *CustomDomainHealth) FindOrphanResources(ctx context.Context) error {
 			Name:   rootName,
 			Domain: resource.Domain,
 		}] = struct{}{}
-		wellKnownRootName, err := k8s.WellKnownRootIngressNameForDomain(resource.Domain)
+		wellKnownRootName, err := k8s.WellKnownRootIngressName(resource.ResourceName)
 		if err != nil {
 			return fmt.Errorf("derive custom domain well-known root resource name for orphan reconciliation: %w", err)
 		}

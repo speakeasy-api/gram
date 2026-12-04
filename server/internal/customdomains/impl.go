@@ -438,13 +438,15 @@ func (s *Service) UpdateDomain(ctx context.Context, payload *gen.UpdateDomainPay
 	if err := dbtx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit custom domain update").LogError(ctx, s.logger)
 	}
-	if payload.IPAllowlist != nil || payload.OpenaiAppsChallengeToken != nil {
+	reconciliationStatus := "not_started"
+	if domain.Verified && (payload.IPAllowlist != nil || payload.OpenaiAppsChallengeToken != nil) {
 		if err := s.reconcileCustomDomain(ctx, domain.ID); err != nil {
 			return nil, err
 		}
+		reconciliationStatus = "reconciled"
 	}
 
-	return s.domainView(domain, false, false, "reconciled", routeBefore.RootMcpEndpointID), nil
+	return s.domainView(domain, false, false, reconciliationStatus, routeBefore.RootMcpEndpointID), nil
 }
 
 func validateOpenAIAppsChallengeToken(token *string) error {
@@ -662,10 +664,14 @@ func (s *Service) SetRootMcpEndpoint(ctx context.Context, payload *gen.SetRootMc
 	if err := dbtx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit root endpoint update").LogError(ctx, s.logger)
 	}
-	if err := s.reconcileCustomDomain(ctx, domain.ID); err != nil {
-		return nil, err
+	reconciliationStatus := "not_started"
+	if domain.Verified {
+		if err := s.reconcileCustomDomain(ctx, domain.ID); err != nil {
+			return nil, err
+		}
+		reconciliationStatus = "reconciled"
 	}
-	return s.domainView(domain, false, false, "reconciled", targetID), nil
+	return s.domainView(domain, false, false, reconciliationStatus, targetID), nil
 }
 
 func (s *Service) customDomainReconciliationState(ctx context.Context, customDomainID uuid.UUID) (bool, string) {
@@ -887,14 +893,29 @@ func (s *Service) DeleteDomain(ctx context.Context, _ *gen.DeleteDomainPayload) 
 		}
 	}
 
-	// Checkpoint derived identity: tombstone without names invisible to GetPendingDeletedCustomDomainByOrganization, so partial-Apply leak unrecoverable. Unconditional — COALESCE fills only the missing fields (e.g. legacy rows with a name but no secret).
-	if kind := domain.ProvisionerKind; kind == "" || kind == string(k8s.ProvisionerKindIngress) {
-		resourceName, nameErr := k8s.SanitizeDomainForK8sName(domain.Domain)
+	// Checkpoint derived identity when the domain is verified, activated, or
+	// already carries persisted resource names. Unverified rows without
+	// persisted names have no provisioned cluster objects. COALESCE preserves
+	// persisted names on existing rows.
+	mayHaveProvisionedResources := domain.Verified ||
+		domain.Activated ||
+		(domain.IngressName.Valid && domain.IngressName.String != "") ||
+		(domain.CertSecretName.Valid && domain.CertSecretName.String != "")
+	if mayHaveProvisionedResources && (domain.ProvisionerKind == "" || domain.ProvisionerKind == string(k8s.ProvisionerKindIngress)) {
+		resourceName := domain.IngressName.String
+		var nameErr error
+		if resourceName == "" {
+			resourceName, nameErr = k8s.SanitizeDomainForK8sName(domain.Domain)
+		}
+		var secretName string
+		if nameErr == nil {
+			secretName, nameErr = k8s.TLSSecretNameForBinding(domain.Domain, domain.IngressName.String)
+		}
 		if nameErr != nil {
 			s.logger.WarnContext(ctx, "skipping custom domain resource identity checkpoint", attr.SlogError(nameErr), attr.SlogURLDomain(domain.Domain))
 		} else if rows, err := repo.New(dbtx).EnsureCustomDomainResourceNames(ctx, repo.EnsureCustomDomainResourceNamesParams{
 			IngressName:    conv.ToPGText(resourceName),
-			CertSecretName: conv.ToPGText(k8s.TLSSecretNameForDomain(domain.Domain)),
+			CertSecretName: conv.ToPGText(secretName),
 			ID:             domain.ID,
 			OrganizationID: authCtx.ActiveOrganizationID,
 		}); err != nil {

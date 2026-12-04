@@ -31,7 +31,7 @@ func TestStubProvisioner_IsNoOp(t *testing.T) {
 	require.Empty(t, result.SecretName, "stub never sets SecretName")
 
 	require.NoError(t, p.Get(ctx, result.ResourceName))
-	require.NoError(t, p.Delete(ctx, result.ResourceName, "ignored-secret"))
+	require.NoError(t, p.Delete(ctx, result.ResourceName, "ignored-secret", k8s.ResourceOwner{Domain: "test.example.com"}))
 }
 
 func TestStubProvisioner_RecordsCalls(t *testing.T) {
@@ -44,7 +44,7 @@ func TestStubProvisioner_RecordsCalls(t *testing.T) {
 	result, err := p.Apply(ctx, k8s.RouteConfig{Domain: "my.example.com", IPAllowlist: []string{"1.2.3.4"}, RootTarget: &target})
 	require.NoError(t, err)
 	require.NoError(t, p.Get(ctx, result.ResourceName))
-	require.NoError(t, p.Delete(ctx, result.ResourceName, "cert-secret"))
+	require.NoError(t, p.Delete(ctx, result.ResourceName, "cert-secret", k8s.ResourceOwner{Domain: "my.example.com"}))
 
 	calls := p.Calls()
 	require.Len(t, calls, 3)

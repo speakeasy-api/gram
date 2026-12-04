@@ -3,6 +3,7 @@ package customdomains_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -246,6 +247,13 @@ func TestDeleteDomain_CheckpointsDerivedNamesWhenApplyNeverPersisted(t *testing.
 		IpAllowlist:     []string{},
 	})
 	require.NoError(t, err)
+	_, err = ti.repo.SetCustomDomainVerified(ctx, domain.ID)
+	require.NoError(t, err)
+
+	expectedIngressName, err := k8s.SanitizeDomainForK8sName("delete-checkpoint.example.com")
+	require.NoError(t, err)
+	expectedSecretName, err := k8s.TLSSecretNameForDomain("delete-checkpoint.example.com")
+	require.NoError(t, err)
 
 	logger := testenv.NewLogger(t)
 	provisioner := k8s.NewStubProvisioner(k8s.ProvisionerKindIngress, logger)
@@ -272,8 +280,8 @@ func TestDeleteDomain_CheckpointsDerivedNamesWhenApplyNeverPersisted(t *testing.
 	})
 	require.NoError(t, err)
 	require.True(t, pending.Deleted)
-	require.Equal(t, "delete-checkpoint-example-com", pending.IngressName.String)
-	require.Equal(t, "delete-checkpoint-example-com-tls", pending.CertSecretName.String)
+	require.Equal(t, expectedIngressName, pending.IngressName.String)
+	require.Equal(t, expectedSecretName, pending.CertSecretName.String)
 
 	ti.temporal.reconcileStartErr = nil
 	require.NoError(t, ti.service.DeleteDomain(ctx, &gen.DeleteDomainPayload{SessionToken: nil}))
@@ -283,8 +291,10 @@ func TestDeleteDomain_CheckpointsDerivedNamesWhenApplyNeverPersisted(t *testing.
 	calls := provisioner.Calls()
 	require.Len(t, calls, 1)
 	require.Equal(t, "Delete", calls[0].Method)
-	require.Equal(t, "delete-checkpoint-example-com", calls[0].ResourceName)
-	require.Equal(t, "delete-checkpoint-example-com-tls", calls[0].SecretName)
+	require.Equal(t, expectedIngressName, calls[0].ResourceName)
+	require.Equal(t, expectedSecretName, calls[0].SecretName)
+	require.Equal(t, domain.ID, calls[0].CustomDomainID)
+	require.Equal(t, "delete-checkpoint.example.com", calls[0].Domain)
 
 	cleaned, err := ti.repo.GetCustomDomainRouteConfig(ctx, cdrepo.GetCustomDomainRouteConfigParams{
 		ID:             domain.ID,
@@ -293,6 +303,47 @@ func TestDeleteDomain_CheckpointsDerivedNamesWhenApplyNeverPersisted(t *testing.
 	require.NoError(t, err)
 	require.False(t, cleaned.IngressName.Valid)
 	require.False(t, cleaned.CertSecretName.Valid)
+}
+
+func TestDeleteDomain_UnverifiedWithoutPersistedResourcesSkipsCheckpointAndDelete(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestCustomDomainsService(t)
+	authCtx := testAuthContext(t, ctx)
+	domain, err := ti.repo.CreateCustomDomain(ctx, cdrepo.CreateCustomDomainParams{
+		OrganizationID:  authCtx.ActiveOrganizationID,
+		Domain:          "unverified-delete.example.com",
+		ProvisionerKind: "ingress",
+		IpAllowlist:     []string{},
+	})
+	require.NoError(t, err)
+
+	logger := testenv.NewLogger(t)
+	provisioner := k8s.NewStubProvisioner(k8s.ProvisionerKindIngress, logger)
+	reconciler := activities.NewCustomDomainIngress(
+		logger,
+		ti.conn,
+		&deleteTestProvisionerFactory{provisioner: provisioner},
+	)
+	ti.temporal.reconcile = func(ctx context.Context, customDomainID uuid.UUID) error {
+		return reconciler.ReconcileCustomDomain(ctx, activities.ReconcileCustomDomainArgs{CustomDomainID: customDomainID})
+	}
+	ctx = authztest.WithExactGrants(t, ctx, authz.Grant{
+		Scope:    authz.ScopeOrgAdmin,
+		Selector: authz.NewSelector(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID),
+	})
+
+	require.NoError(t, ti.service.DeleteDomain(ctx, &gen.DeleteDomainPayload{SessionToken: nil}))
+	require.Empty(t, provisioner.Calls())
+
+	tombstone, err := ti.repo.GetCustomDomainRouteConfig(ctx, cdrepo.GetCustomDomainRouteConfigParams{
+		ID:             domain.ID,
+		OrganizationID: domain.OrganizationID,
+	})
+	require.NoError(t, err)
+	require.True(t, tombstone.Deleted)
+	require.False(t, tombstone.IngressName.Valid)
+	require.False(t, tombstone.CertSecretName.Valid)
 }
 
 func TestEnsureCustomDomainResourceNames_NeverRepopulatesTombstone(t *testing.T) {
@@ -440,4 +491,44 @@ func TestDeleteDomain_AuditSnapshotKeepsDNSTargetToken(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, tombstone.Deleted)
 	require.False(t, tombstone.DnsTargetToken.Valid, "a deleted domain releases its token")
+}
+
+func TestDeleteDomain_CheckpointsPartialLegacyBinding(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestCustomDomainsService(t)
+	authCtx := testAuthContext(t, ctx)
+	domainName := strings.Repeat("long", 12) + ".legacy.example.com"
+	flattened := strings.ReplaceAll(domainName, ".", "-")
+	resourceName := flattened[:63]
+	secretName := flattened + "-tls"
+	domain, err := ti.repo.CreateCustomDomain(ctx, cdrepo.CreateCustomDomainParams{
+		OrganizationID: authCtx.ActiveOrganizationID, Domain: domainName,
+		IngressName: pgTextValid(resourceName), ProvisionerKind: "ingress", IpAllowlist: []string{},
+	})
+	require.NoError(t, err)
+	logger := testenv.NewLogger(t)
+	provisioner := k8s.NewStubProvisioner(k8s.ProvisionerKindIngress, logger)
+	reconciler := activities.NewCustomDomainIngress(logger, ti.conn, &deleteTestProvisionerFactory{provisioner: provisioner})
+	ti.temporal.reconcile = func(ctx context.Context, id uuid.UUID) error {
+		return reconciler.ReconcileCustomDomain(ctx, activities.ReconcileCustomDomainArgs{CustomDomainID: id})
+	}
+	ti.temporal.reconcileStartErr = errors.New("signal failed")
+	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeOrgAdmin, authz.WildcardResource))
+	require.Error(t, ti.service.DeleteDomain(ctx, &gen.DeleteDomainPayload{}))
+	pending, err := ti.repo.GetCustomDomainRouteConfig(ctx, cdrepo.GetCustomDomainRouteConfigParams{ID: domain.ID, OrganizationID: domain.OrganizationID})
+	require.NoError(t, err)
+	require.True(t, pending.Deleted)
+	require.Equal(t, resourceName, pending.IngressName.String)
+	require.Equal(t, secretName, pending.CertSecretName.String)
+	ti.temporal.reconcileStartErr = nil
+	require.NoError(t, ti.service.DeleteDomain(ctx, &gen.DeleteDomainPayload{}))
+	calls := provisioner.Calls()
+	require.Len(t, calls, 1)
+	require.Equal(t, "Delete", calls[0].Method)
+	require.Equal(t, resourceName, calls[0].ResourceName)
+	require.Equal(t, secretName, calls[0].SecretName)
+	cleaned, err := ti.repo.GetCustomDomainRouteConfig(ctx, cdrepo.GetCustomDomainRouteConfigParams{ID: domain.ID, OrganizationID: domain.OrganizationID})
+	require.NoError(t, err)
+	require.False(t, cleaned.IngressName.Valid)
+	require.False(t, cleaned.CertSecretName.Valid)
 }

@@ -1,15 +1,25 @@
 package k8s
 
-import "context"
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+)
 
 var _ CustomDomainProvisioner = (*StubProvisioner)(nil)
 var _ CustomDomainProvisioner = (*IngressProvisioner)(nil)
+
+// ErrResourceOwnershipConflict indicates an existing Kubernetes resource
+// belongs to a different custom domain row or is unmanaged.
+var ErrResourceOwnershipConflict = errors.New("kubernetes resource belongs to another custom domain")
 
 type ProvisionerKind string
 
 const ProvisionerKindIngress ProvisionerKind = "ingress"
 
-// Orphan reconciliation relies on every provisioner applying these labels.
+// Orphan reconciliation and ownership checks rely on every provisioner
+// applying these labels and annotations.
 const (
 	managedByLabelKey             = "app.kubernetes.io/managed-by"
 	managedByLabelValue           = "custom-domain-chart"
@@ -18,20 +28,59 @@ const (
 	customDomainRoleMain          = "primary"
 	customDomainRoleRoot          = "root"
 	customDomainRoleWellKnownRoot = "wellknown-root"
+
+	// Annotations store full ownership identity without the 63-character
+	// Kubernetes label value limit.
+	customDomainAnnotationKey           = "speakeasy.com/custom-domain"
+	customDomainIDAnnotationKey         = "speakeasy.com/custom-domain-id"
+	customDomainIngressUIDAnnotationKey = "speakeasy.com/custom-domain-ingress-uid"
 )
 
 // RouteConfig is the desired routing state for one custom domain.
 type RouteConfig struct {
-	Domain      string
+	// CustomDomainID identifies the owning custom_domains row. When non-nil,
+	// it is stamped on Kubernetes annotations and checked before updates or
+	// deletes.
+	CustomDomainID uuid.UUID
+
+	// Domain is the custom domain hostname.
+	Domain string
+
+	// ResourceName preserves an existing primary resource name across
+	// reconciles. Empty derives a new name from Domain.
+	ResourceName string
+
+	// SecretName preserves an existing TLS Secret name across reconciles.
+	// Empty derives a new name from ResourceName or Domain.
+	SecretName string
+
+	// IPAllowlist restricts inbound traffic to the given IPv4 addresses or
+	// CIDRs. Empty removes the restriction.
 	IPAllowlist []string
-	RootTarget  *string
+
+	// RootTarget rewrites root requests and root OAuth discovery paths to the
+	// given MCP path when non-nil; nil removes the secondary ingresses.
+	RootTarget *string
+}
+
+// ResourceOwner identifies the custom domain row that owns a Kubernetes
+// resource being updated or deleted.
+type ResourceOwner struct {
+	// CustomDomainID identifies the owning custom_domains row when known.
+	CustomDomainID uuid.UUID
+
+	// Domain is the canonical hostname of the owning custom domain.
+	Domain string
 }
 
 // SetupResult carries the provisioned primary resource identifiers.
 // SecretName is empty when the provisioner does not own a TLS Secret.
 type SetupResult struct {
+	// ResourceName is the primary Kubernetes resource name (for example, an Ingress).
 	ResourceName string
-	SecretName   string
+
+	// SecretName is the TLS Secret name referenced by the provisioned resource.
+	SecretName string
 }
 
 // CustomDomainProvisioner abstracts Kubernetes custom-domain provisioning.
@@ -45,7 +94,7 @@ type CustomDomainProvisioner interface {
 	Kind() ProvisionerKind
 	Apply(ctx context.Context, config RouteConfig) (SetupResult, error)
 	Get(ctx context.Context, resourceName string) error
-	Delete(ctx context.Context, resourceName, secretName string) error
+	Delete(ctx context.Context, resourceName, secretName string, owner ResourceOwner) error
 }
 
 // ProvisionerFactory creates a CustomDomainProvisioner for the given kind.

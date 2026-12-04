@@ -618,7 +618,7 @@ func TestFindOrphanCustomDomainResourcesFlagsClearedRootIngress(t *testing.T) {
 	conn, err := infra.CloneTestDatabase(t, "custom_domain_orphan_cleared_root")
 	require.NoError(t, err)
 	createActivatedCustomDomainResource(t, customdomainsrepo.New(conn), "test-organization", domainName, "cleared-root-example-com", k8s.ProvisionerKindIngress)
-	rootName, err := k8s.RootIngressNameForDomain(domainName)
+	rootName, err := k8s.RootIngressName("cleared-root-example-com")
 	require.NoError(t, err)
 
 	stub := &stubInfrastructureChecker{resources: []k8s.ManagedCustomDomainResource{
@@ -640,7 +640,7 @@ func TestFindOrphanCustomDomainResourcesFlagsClearedWellKnownRootIngress(t *test
 	conn, err := infra.CloneTestDatabase(t, "custom_domain_orphan_cleared_wellknown_root")
 	require.NoError(t, err)
 	createActivatedCustomDomainResource(t, customdomainsrepo.New(conn), "test-organization", domainName, "cleared-wellknown-root-example-com", k8s.ProvisionerKindIngress)
-	wellKnownRootName, err := k8s.WellKnownRootIngressNameForDomain(domainName)
+	wellKnownRootName, err := k8s.WellKnownRootIngressName("cleared-wellknown-root-example-com")
 	require.NoError(t, err)
 
 	stub := &stubInfrastructureChecker{resources: []k8s.ManagedCustomDomainResource{
