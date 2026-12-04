@@ -119,6 +119,9 @@ const (
 	// authErrSelfServeDisabled tells a new user that staff turned self-serve
 	// signup off, so no organization was created for them.
 	authErrSelfServeDisabled authErr = "self_serve_disabled"
+	// authErrPendingInvitation tells a user with a verified-domain organization
+	// invitation to accept that invitation instead of creating an organization.
+	authErrPendingInvitation authErr = "pending_invitation"
 )
 
 type AuthConfigurations struct {
@@ -566,6 +569,9 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 			if errors.Is(err, ErrSelfServeDisabled) {
 				return s.redirectPartnerSignupError(ctx, payload, authErrSelfServeDisabled, err, intent)
 			}
+			if errors.Is(err, ErrUserHasPendingInvitation) {
+				return s.redirectPartnerSignupError(ctx, payload, authErrPendingInvitation, err, intent)
+			}
 			if err != nil {
 				return s.redirectPartnerSignupError(ctx, payload, authErrInit, err, intent)
 			}
@@ -597,6 +603,9 @@ func (s *Service) Callback(ctx context.Context, payload *gen.CallbackPayload) (r
 			location, err := s.autoProvisionForAssistants(ctx, userInfo, &session, authenticatedAt)
 			if errors.Is(err, ErrSelfServeDisabled) {
 				return redirectWithError(authErrSelfServeDisabled, err)
+			}
+			if errors.Is(err, ErrUserHasPendingInvitation) {
+				return redirectWithError(authErrPendingInvitation, err)
 			}
 			if err != nil {
 				return redirectWithError(authErrInit, err)
@@ -1568,6 +1577,14 @@ func (s *Service) provisionOrgForUser(ctx context.Context, userID, orgName strin
 	if err := orgcap.RequireRoomForOrganization(ctx, s.db, userID, ""); err != nil {
 		return empty, fmt.Errorf("check organization cap: %w", err)
 	}
+	actorEmail, err := s.resolveActorEmail(ctx, userID, opts.ActorEmail)
+	if err != nil {
+		return empty, err
+	}
+	opts.ActorEmail = actorEmail
+	if err := requireNoVerifiedDomainInvitation(ctx, s.orgRepo, actorEmail); err != nil {
+		return empty, err
+	}
 	promotionCodeID, err := s.resolvePartnerSignup(ctx, opts.PartnerCode)
 	if err != nil {
 		return empty, err
@@ -1640,6 +1657,9 @@ func (s *Service) Register(ctx context.Context, payload *gen.RegisterPayload) (e
 	if err != nil {
 		if errors.Is(err, ErrSelfServeDisabled) {
 			return oops.E(oops.CodeForbidden, err, selfServeDisabledMessage)
+		}
+		if errors.Is(err, ErrUserHasPendingInvitation) {
+			return oops.E(oops.CodeConflict, err, pendingInvitationMessage).LogWarn(ctx, s.logger)
 		}
 		if errors.Is(err, orgcap.ErrUserHasOrganization) {
 			return oops.E(oops.CodeConflict, err, "user already has an organization").LogWarn(ctx, s.logger)
@@ -1839,7 +1859,7 @@ func (s *Service) persistProvisionedOrganization(
 // /register — making that split persist would mean storing the flow origin on
 // the session, which is not worth it for this path.
 func (s *Service) redirectSignupError(ctx context.Context, payload *gen.CallbackPayload, code authErr, err error) (*gen.CallbackResult, error) {
-	if code == authErrSelfServeDisabled {
+	if code == authErrSelfServeDisabled || code == authErrPendingInvitation {
 		s.logger.WarnContext(ctx, "signup refused", attr.SlogError(err), attr.SlogReason(string(code)))
 	} else {
 		s.logger.ErrorContext(ctx, "signup failed", attr.SlogError(err), attr.SlogReason(string(code)))

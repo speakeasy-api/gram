@@ -59,3 +59,33 @@ func TestDomain(t *testing.T) {
 	require.Equal(t, "acme.com", emaildomain.Domain(" Jane@ACME.com. "))
 	require.Empty(t, emaildomain.Domain("jane"))
 }
+
+func TestMatchesVerifiedDomain(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		email    string
+		verified []string
+		want     bool
+	}{
+		{name: "exact match", email: "alice@example.com", verified: []string{"example.com"}, want: true},
+		{name: "case and whitespace and trailing dot", email: " Alice@EXAMPLE.COM. ", verified: []string{" example.com. "}, want: true},
+		{name: "second verified domain matches", email: "alice@example.org", verified: []string{"example.com", "EXAMPLE.ORG"}, want: true},
+		{name: "different domain", email: "alice@example.com", verified: []string{"other.example.com"}, want: false},
+		{name: "subdomain does not match parent", email: "alice@sub.example.com", verified: []string{"example.com"}, want: false},
+		{name: "suffix does not match", email: "alice@notexample.com", verified: []string{"example.com"}, want: false},
+		{name: "empty verified list", email: "alice@example.com", verified: nil, want: false},
+		{name: "blank verified entry", email: "alice@example.com", verified: []string{"", " ", "."}, want: false},
+		{name: "missing local part", email: "@example.com", verified: []string{"example.com"}, want: false},
+		{name: "multiple at signs", email: "alice@other.example.com@example.com", verified: []string{"example.com"}, want: false},
+		{name: "whitespace inside domain", email: "alice@exam ple.com", verified: []string{"exam ple.com"}, want: false},
+		{name: "non-ASCII lookalike does not fold", email: "alice@Kiosk.example.com", verified: []string{"kiosk.example.com"}, want: false},
+		{name: "non-ASCII verified entry rejected", email: "alice@kiosk.example.com", verified: []string{"Kiosk.example.com"}, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, emaildomain.MatchesVerifiedDomain(tc.email, tc.verified))
+		})
+	}
+}

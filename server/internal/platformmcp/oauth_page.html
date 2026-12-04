@@ -100,6 +100,30 @@
             Create organization
           </button>
         </form>
+        {{if .Invitations}}
+        <div class="flex flex-col gap-3 border-t px-6 py-6 sm:px-8">
+          <div class="flex flex-col gap-2">
+            <p class="text-eyebrow">Pending {{if gt (len .Invitations) 1}}invitations{{else}}invitation{{end}}</p>
+            <p class="text-xs text-muted-foreground">
+              An organization invited your email address. Only join an
+              organization you recognize.
+            </p>
+          </div>
+          {{range .Invitations}}
+          <form method="post" action="join-workspace">
+            <input type="hidden" name="state" value="{{$.State}}" />
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}" />
+            <input type="hidden" name="invitation_id" value="{{.ID}}" />
+            <button
+              type="submit"
+              class="bg-card interact:bg-accent min-h-10 w-full border px-6 py-2 text-sm break-words"
+            >
+              Join {{.OrganizationName}}
+            </button>
+          </form>
+          {{end}}
+        </div>
+        {{end}}
         {{else if eq .Kind "invitation"}}
         <header class="flex flex-col gap-2 border-b px-6 py-6 sm:px-8">
           <p class="text-eyebrow">Connect {{.ClientName}}</p>
@@ -130,6 +154,30 @@
           </p>
           {{end}}{{end}}
         </div>
+        {{if .OtherInvitations}}
+        <div class="flex flex-col gap-3 border-t px-6 py-6 sm:px-8">
+          <div class="flex flex-col gap-2">
+            <p class="text-eyebrow">Other {{if gt (len .OtherInvitations) 1}}invitations{{else}}invitation{{end}}</p>
+            <p class="text-xs text-muted-foreground">
+              An organization invited your email address. Only join an
+              organization you recognize.
+            </p>
+          </div>
+          {{range .OtherInvitations}}
+          <form method="post" action="join-workspace">
+            <input type="hidden" name="state" value="{{$.State}}" />
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}" />
+            <input type="hidden" name="invitation_id" value="{{.ID}}" />
+            <button
+              type="submit"
+              class="bg-card interact:bg-accent min-h-10 w-full border px-6 py-2 text-sm break-words"
+            >
+              Join {{.OrganizationName}}
+            </button>
+          </form>
+          {{end}}
+        </div>
+        {{end}}
         {{else if eq .Kind "sso-required"}}
         <header class="flex flex-col gap-2 px-6 py-6 sm:px-8">
           <p class="text-eyebrow">Connect {{.ClientName}}</p>

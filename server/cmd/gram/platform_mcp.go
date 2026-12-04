@@ -1118,7 +1118,13 @@ func (w platformMCPWorkspaces) PendingInvitations(ctx context.Context, verifiedE
 	}
 	invitations := make([]platformmcp.WorkspaceInvitation, 0, len(pending))
 	for _, invitation := range pending {
-		invitations = append(invitations, platformmcp.WorkspaceInvitation{ID: invitation.ID, OrganizationName: invitation.OrganizationName, RequiresSSO: invitation.RequiresSSO})
+		invitations = append(invitations, platformmcp.WorkspaceInvitation{
+			ID:                  invitation.ID,
+			OrganizationID:      invitation.OrganizationID,
+			OrganizationName:    invitation.OrganizationName,
+			VerifiedDomainMatch: invitation.VerifiedDomainMatch,
+			RequiresSSO:         invitation.RequiresSSO,
+		})
 	}
 	return invitations, nil
 }

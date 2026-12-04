@@ -271,6 +271,46 @@ func IsFreeWebmail(domain string) bool {
 	return ok
 }
 
+// MatchesVerifiedDomain reports whether email's domain exactly matches one of
+// verifiedDomains. Both sides use ASCII-only case folding after trimming
+// whitespace and one trailing dot; malformed emails and non-ASCII domains never
+// match.
+func MatchesVerifiedDomain(email string, verifiedDomains []string) bool {
+	domain, ok := asciiEmailDomain(email)
+	if !ok {
+		return false
+	}
+	for _, candidate := range verifiedDomains {
+		if normalized, valid := normalizeASCIIDomain(candidate); valid && normalized == domain {
+			return true
+		}
+	}
+	return false
+}
+
+func asciiEmailDomain(email string) (string, bool) {
+	trimmed := strings.TrimSpace(email)
+	local, domain, ok := strings.Cut(trimmed, "@")
+	if !ok || strings.TrimSpace(local) == "" || strings.Contains(domain, "@") {
+		return "", false
+	}
+	return normalizeASCIIDomain(domain)
+}
+
+func normalizeASCIIDomain(domain string) (string, bool) {
+	trimmed := strings.TrimSuffix(strings.TrimSpace(domain), ".")
+	if trimmed == "" {
+		return "", false
+	}
+	for i := range len(trimmed) {
+		b := trimmed[i]
+		if b >= 0x80 || b <= ' ' {
+			return "", false
+		}
+	}
+	return strings.ToLower(trimmed), true
+}
+
 func isDisposable(domain string) bool {
 	_, ok := disposableDomains[domain]
 	return ok

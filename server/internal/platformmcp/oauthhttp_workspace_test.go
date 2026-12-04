@@ -43,8 +43,9 @@ func (s *workspaceTestState) SuggestedWorkspaceName(context.Context, string) (st
 func (s *workspaceTestState) ProvisionWorkspace(_ context.Context, userID, name, clientName string) (OrganizationOption, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Mirrors the auth service, which refuses while an invitation is pending.
-	if len(s.invitations) > 0 {
+	// Mirrors the auth service, which refuses only when a pending invitation
+	// comes from an organization whose verified domain matches the user's email.
+	if verified, _ := splitVerifiedDomainInvitations(s.invitations); len(verified) > 0 {
 		return OrganizationOption{}, auth.ErrUserHasPendingInvitation
 	}
 	organization := OrganizationOption{ID: "org-new", Name: name}
@@ -227,7 +228,7 @@ func TestOAuthHTTPInvitedUserJoinsInsteadOfCreatingWorkspace(t *testing.T) {
 	t.Parallel()
 
 	service := newTestOAuthHTTP(t)
-	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "Team Org"}}}
+	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "Team Org", VerifiedDomainMatch: true}}}
 	service.organizations = workspaces
 	service.workspaces = workspaces
 	state := startWorkspaceFlow(t, service)
@@ -278,7 +279,7 @@ func TestOAuthHTTPUnverifiedEmailIsNotOfferedInvitations(t *testing.T) {
 
 	service := newTestOAuthHTTP(t)
 	service.identity = unverifiedTestIdentity{}
-	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "Team Org"}}}
+	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "Team Org", VerifiedDomainMatch: true}}}
 	service.organizations = workspaces
 	service.workspaces = workspaces
 	state := startWorkspaceFlow(t, service)
@@ -310,7 +311,7 @@ func TestOAuthHTTPSSOInvitationNeedsSSOSignIn(t *testing.T) {
 	t.Parallel()
 
 	service := newTestOAuthHTTP(t)
-	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "Team Org", RequiresSSO: true}}}
+	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "Team Org", VerifiedDomainMatch: true, RequiresSSO: true}}}
 	service.organizations = workspaces
 	service.workspaces = workspaces
 	state := startWorkspaceFlow(t, service)
@@ -387,8 +388,8 @@ func TestOAuthHTTPMixedInvitationsNameTheSSOOne(t *testing.T) {
 
 	service := newTestOAuthHTTP(t)
 	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{
-		{ID: "invitation-1", OrganizationName: "Open Org"},
-		{ID: "invitation-2", OrganizationName: "SSO Org", RequiresSSO: true},
+		{ID: "invitation-1", OrganizationName: "Open Org", VerifiedDomainMatch: true},
+		{ID: "invitation-2", OrganizationName: "SSO Org", VerifiedDomainMatch: true, RequiresSSO: true},
 	}}
 	service.organizations = workspaces
 	service.workspaces = workspaces
@@ -405,7 +406,7 @@ func TestOAuthHTTPJoinWorkspaceRefusalReturnsToClient(t *testing.T) {
 	t.Parallel()
 
 	service := newTestOAuthHTTP(t)
-	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "Team Org"}}}
+	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "Team Org", VerifiedDomainMatch: true}}}
 	service.organizations = workspaces
 	service.workspaces = workspaces
 	state := startWorkspaceFlow(t, service)
@@ -479,4 +480,185 @@ func TestOAuthHTTPUserWithoutOrganizationIsRefusedWithoutProvisioner(t *testing.
 
 	response := postWorkspace(service, url.Values{"state": {state}, "csrf_token": {"csrf"}, "workspace_name": {"Acme"}})
 	require.Equal(t, http.StatusNotFound, response.Code)
+}
+
+func TestOAuthHTTPUnrelatedInvitationAllowsWorkspaceCreation(t *testing.T) {
+	t.Parallel()
+
+	service := newTestOAuthHTTP(t)
+	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "External <script>alert(1)</script> Org"}}}
+	service.organizations = workspaces
+	service.workspaces = workspaces
+	state := startWorkspaceFlow(t, service)
+
+	selection := getSelection(service, state)
+	require.Equal(t, http.StatusOK, selection.Code)
+	body := selection.Body.String()
+	require.Contains(t, body, "Name your organization")
+	require.Contains(t, body, `action="create-workspace"`)
+	require.Contains(t, body, `action="join-workspace"`)
+	require.Contains(t, body, "External &lt;script&gt;alert(1)&lt;/script&gt; Org")
+	require.NotContains(t, body, "<script>alert(1)</script>")
+	csrf := formValue(t, body, "csrf_token")
+
+	// A refused name re-renders the workspace form and keeps the optional invitation.
+	refused := postWorkspace(service, url.Values{"state": {state}, "csrf_token": {csrf}, "workspace_name": {"!"}})
+	require.Equal(t, http.StatusOK, refused.Code)
+	require.Contains(t, refused.Body.String(), `role="alert"`)
+	require.Contains(t, refused.Body.String(), "External &lt;script&gt;alert(1)&lt;/script&gt; Org")
+	require.Zero(t, workspaces.provisionedCount())
+
+	created := postWorkspace(service, url.Values{"state": {state}, "csrf_token": {csrf}, "workspace_name": {"Alice Workspace"}})
+	require.Equal(t, http.StatusSeeOther, created.Code)
+	require.Equal(t, []string{"user-1:Alice Workspace:test client"}, workspaces.provisioned)
+}
+
+func TestOAuthHTTPUnrelatedInvitationCanBeJoined(t *testing.T) {
+	t.Parallel()
+
+	service := newTestOAuthHTTP(t)
+	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "External Org"}}}
+	service.organizations = workspaces
+	service.workspaces = workspaces
+	state := startWorkspaceFlow(t, service)
+
+	selection := getSelection(service, state)
+	require.Equal(t, http.StatusOK, selection.Code)
+	csrf := formValue(t, selection.Body.String(), "csrf_token")
+
+	joined := postJoinWorkspace(service, url.Values{"state": {state}, "csrf_token": {csrf}, "invitation_id": {"invitation-1"}})
+	require.Equal(t, http.StatusSeeOther, joined.Code)
+	require.Equal(t, []string{"user-1:invitation-1"}, workspaces.joined)
+	require.Zero(t, workspaces.provisionedCount())
+}
+
+func TestOAuthHTTPMixedVerifiedAndUnrelatedInvitationsSteerToVerifiedTeam(t *testing.T) {
+	t.Parallel()
+
+	t.Run("verified invitation steers and lists enabled unrelated invitations separately", func(t *testing.T) {
+		t.Parallel()
+
+		service := newTestOAuthHTTP(t)
+		service.gate = organizationTestGate{enabled: map[string]bool{"org-unrelated": true}}
+		workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{
+			{ID: "invitation-1", OrganizationID: "org-unrelated", OrganizationName: "Unrelated <b>Org</b>", VerifiedDomainMatch: false},
+			{ID: "invitation-2", OrganizationID: "org-team", OrganizationName: "Verified Team", VerifiedDomainMatch: true},
+			{ID: "invitation-3", OrganizationID: "org-disabled", OrganizationName: "Disabled Org", VerifiedDomainMatch: false},
+		}}
+		service.organizations = workspaces
+		service.workspaces = workspaces
+		state := startWorkspaceFlow(t, service)
+
+		body := getSelection(service, state).Body.String()
+		require.Contains(t, body, "Join your team")
+		require.Contains(t, body, "Join Verified Team")
+		require.Contains(t, body, "Other invitation")
+		require.Contains(t, body, "Join Unrelated &lt;b&gt;Org&lt;/b&gt;")
+		require.NotContains(t, body, "Disabled Org")
+		require.NotContains(t, body, `action="create-workspace"`)
+		require.Less(t, strings.Index(body, "Join Verified Team"), strings.Index(body, "Other invitation"))
+		csrf := formValue(t, body, "csrf_token")
+
+		joined := postJoinWorkspace(service, url.Values{"state": {state}, "csrf_token": {csrf}, "invitation_id": {"invitation-1"}})
+		require.Equal(t, http.StatusSeeOther, joined.Code)
+		require.Equal(t, []string{"user-1:invitation-1"}, workspaces.joined)
+		require.Zero(t, workspaces.provisionedCount())
+	})
+
+	t.Run("SSO verified invitation offers an enabled unrelated invitation", func(t *testing.T) {
+		t.Parallel()
+
+		service := newTestOAuthHTTP(t)
+		workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{
+			{ID: "invitation-1", OrganizationID: "org-unrelated", OrganizationName: "Unrelated Org", VerifiedDomainMatch: false},
+			{ID: "invitation-2", OrganizationID: "org-team", OrganizationName: "Verified SSO Team", VerifiedDomainMatch: true, RequiresSSO: true},
+		}}
+		service.organizations = workspaces
+		service.workspaces = workspaces
+		state := startWorkspaceFlow(t, service)
+
+		body := getSelection(service, state).Body.String()
+		require.Contains(t, body, "To join <span class=\"text-foreground\">Verified SSO Team</span>")
+		require.Contains(t, body, "Join Unrelated Org")
+		require.NotContains(t, body, `action="create-workspace"`)
+	})
+
+	t.Run("SSO verified invitation without other options asks for SSO", func(t *testing.T) {
+		t.Parallel()
+
+		service := newTestOAuthHTTP(t)
+		service.gate = organizationTestGate{enabled: map[string]bool{}}
+		workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{
+			{ID: "invitation-1", OrganizationID: "org-unrelated", OrganizationName: "Unrelated Org", VerifiedDomainMatch: false},
+			{ID: "invitation-2", OrganizationID: "org-team", OrganizationName: "Verified SSO Team", VerifiedDomainMatch: true, RequiresSSO: true},
+		}}
+		service.organizations = workspaces
+		service.workspaces = workspaces
+		state := startWorkspaceFlow(t, service)
+
+		body := getSelection(service, state).Body.String()
+		require.Contains(t, body, "Sign in with SSO")
+		require.Contains(t, body, "Verified SSO Team")
+		require.NotContains(t, body, "Unrelated Org")
+		require.NotContains(t, body, `action="create-workspace"`)
+	})
+}
+
+func TestOAuthHTTPUnverifiedEmailWithUnrelatedInvitationCreatesWorkspace(t *testing.T) {
+	t.Parallel()
+
+	service := newTestOAuthHTTP(t)
+	service.identity = unverifiedTestIdentity{}
+	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{{ID: "invitation-1", OrganizationName: "External Org"}}}
+	service.organizations = workspaces
+	service.workspaces = workspaces
+	state := startWorkspaceFlow(t, service)
+
+	selection := getSelection(service, state)
+	require.Equal(t, http.StatusOK, selection.Code)
+	require.Contains(t, selection.Body.String(), "Name your organization")
+	require.NotContains(t, selection.Body.String(), "External Org")
+	csrf := formValue(t, selection.Body.String(), "csrf_token")
+
+	created := postWorkspace(service, url.Values{"state": {state}, "csrf_token": {csrf}, "workspace_name": {"Alice Workspace"}})
+	require.Equal(t, http.StatusSeeOther, created.Code)
+	require.Equal(t, []string{"user-1:Alice Workspace:test client"}, workspaces.provisioned)
+}
+
+// organizationTestGate enables the Platform MCP only for the listed
+// organizations.
+type organizationTestGate struct{ enabled map[string]bool }
+
+func (g organizationTestGate) Enabled(_ context.Context, organizationID string) (bool, error) {
+	return g.enabled[organizationID], nil
+}
+
+func TestOAuthHTTPUnrelatedInvitationNeedsPlatformMCPInItsOrganization(t *testing.T) {
+	t.Parallel()
+
+	service := newTestOAuthHTTP(t)
+	service.gate = organizationTestGate{enabled: map[string]bool{"org-enabled": true}}
+	workspaces := &workspaceTestState{invitations: []WorkspaceInvitation{
+		{ID: "invitation-enabled", OrganizationID: "org-enabled", OrganizationName: "Enabled Org"},
+		{ID: "invitation-disabled", OrganizationID: "org-disabled", OrganizationName: "Disabled Org"},
+	}}
+	service.organizations = workspaces
+	service.workspaces = workspaces
+	state := startWorkspaceFlow(t, service)
+
+	selection := getSelection(service, state)
+	require.Equal(t, http.StatusOK, selection.Code)
+	body := selection.Body.String()
+	require.Contains(t, body, `action="create-workspace"`)
+	require.Contains(t, body, "Join Enabled Org")
+	require.NotContains(t, body, "Disabled Org")
+	csrf := formValue(t, body, "csrf_token")
+
+	refused := postJoinWorkspace(service, url.Values{"state": {state}, "csrf_token": {csrf}, "invitation_id": {"invitation-disabled"}})
+	require.Equal(t, http.StatusFound, refused.Code)
+	location, err := url.Parse(refused.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "access_denied", location.Query().Get("error"))
+	require.Equal(t, "The Speakeasy Platform MCP is not available in that organization. Connect again to see your other options.", location.Query().Get("error_description"))
+	require.Empty(t, workspaces.joined)
 }

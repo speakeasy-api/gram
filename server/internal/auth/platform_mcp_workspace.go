@@ -10,22 +10,24 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/emaildomain"
 	"github.com/speakeasy-api/gram/server/internal/growthsignals"
-	"github.com/speakeasy-api/gram/server/internal/organizations/orgcap"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	usersRepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
 
-// ErrUserHasPendingInvitation refuses a Platform MCP workspace for a user who
-// has a live invitation to an existing organization. Such a user joins that
-// organization instead, so an invited teammate does not split from their team.
+// ErrUserHasPendingInvitation refuses organization creation for a user who has
+// a live invitation from an organization with a verified domain matching the
+// user's email domain.
 var ErrUserHasPendingInvitation = errors.New("user has a pending organization invitation")
+
+const pendingInvitationMessage = "You have a pending invitation to a Speakeasy organization. Accept it from your invitation email, then sign in again."
 
 // ErrWorkspaceCreationInProgress refuses a Platform MCP workspace while
 // another submit for the same user is still creating one.
@@ -126,14 +128,14 @@ func (s *Service) ProvisionPlatformMCPWorkspace(ctx context.Context, userID, nam
 	return org.ID, org.Name, nil
 }
 
-// provisionFirstOrgForUser provisions an organization only while the user
-// has none and no pending invitation to one. Two OAuth challenges for the same user can submit at once, so a
-// per-user lease makes the check and the provisioning one step: only one of
-// them creates a workspace and a trial. The other is refused at once.
+// provisionFirstOrgForUser serializes Platform MCP organization creation per
+// user behind a Redis lease before delegating to provisionOrgForUser. Only one
+// concurrent submit creates a workspace and a trial; the other is refused at
+// once.
 //
 // The lease lives in Redis, not Postgres, so no database connection is held
 // while provisioning calls WorkOS and takes its own connections. A lease that
-// outlives its TTL lapses, so a provisioning slower than the TTL is no longer
+// outlives its TTL lapses, so a provisioning slower than the TTL is not
 // serialized.
 func (s *Service) provisionFirstOrgForUser(ctx context.Context, userID, orgName, actorEmail string) (orgRepo.OrganizationMetadatum, error) {
 	var empty orgRepo.OrganizationMetadatum
@@ -163,17 +165,6 @@ func (s *Service) provisionFirstOrgForUser(ctx context.Context, userID, orgName,
 		}
 	}()
 
-	if err := orgcap.RequireRoomForOrganization(ctx, s.db, userID, ""); err != nil {
-		return empty, fmt.Errorf("check organization cap: %w", err)
-	}
-	invitations, err := s.orgRepo.ListPendingInvitationsForEmail(ctx, conv.NormalizeEmail(actorEmail))
-	if err != nil {
-		return empty, fmt.Errorf("list pending invitations: %w", err)
-	}
-	if len(invitations) > 0 {
-		return empty, ErrUserHasPendingInvitation
-	}
-
 	org, err := s.provisionOrgForUser(ctx, userID, orgName, orgProvisionOptions{
 		StripePromotionCodeID: "",
 		Whitelisted:           true,
@@ -186,4 +177,47 @@ func (s *Service) provisionFirstOrgForUser(ctx context.Context, userID, orgName,
 		return empty, fmt.Errorf("provision workspace: %w", err)
 	}
 	return org, nil
+}
+
+// resolveActorEmail returns actorEmail trimmed, or the stored email of userID
+// when actorEmail is empty. A user with no row yields an empty email. The
+// address keeps its case, so the verified-domain check sees the domain as the
+// identity provider reported it.
+func (s *Service) resolveActorEmail(ctx context.Context, userID, actorEmail string) (string, error) {
+	if email := strings.TrimSpace(actorEmail); email != "" {
+		return email, nil
+	}
+	user, err := usersRepo.New(s.db).GetUser(ctx, userID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return "", fmt.Errorf("read user for pending invitations: %w", err)
+	}
+	return strings.TrimSpace(user.Email), nil
+}
+
+// requireNoVerifiedDomainInvitation refuses organization creation with
+// ErrUserHasPendingInvitation when email has a live invitation from an
+// organization whose verified domain matches the email's domain. Invitations
+// from any other organization do not refuse it: any organization can invite
+// any address and names itself. The invitation lookup uses the normalized
+// address; the domain match uses email as given, as the Platform MCP
+// invitation view does.
+func requireNoVerifiedDomainInvitation(ctx context.Context, queries *orgRepo.Queries, email string) error {
+	normalized := conv.NormalizeEmail(email)
+	if normalized == "" {
+		return nil
+	}
+
+	invitations, err := queries.ListPendingInvitationsForEmail(ctx, normalized)
+	if err != nil {
+		return fmt.Errorf("list pending invitations: %w", err)
+	}
+	for _, invitation := range invitations {
+		if emaildomain.MatchesVerifiedDomain(email, invitation.VerifiedDomains) {
+			return ErrUserHasPendingInvitation
+		}
+	}
+	return nil
 }

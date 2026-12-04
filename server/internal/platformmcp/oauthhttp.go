@@ -122,6 +122,9 @@ type oauthPageData struct {
 	// Invitations are the organizations a user with none may join instead
 	// of creating a workspace.
 	Invitations []WorkspaceInvitation
+	// OtherInvitations are optional invitations listed beside the team
+	// invitations on the invitation page. Their names are the inviter's own.
+	OtherInvitations []WorkspaceInvitation
 
 	// OrganizationID is the organization the page is about. The picker
 	// preselects it, and the consent form posts it back so approval cannot
@@ -200,7 +203,14 @@ type OrganizationSelector interface {
 // WorkspaceInvitation is a live invitation to an existing organization.
 type WorkspaceInvitation struct {
 	ID               string
+	OrganizationID   string
 	OrganizationName string
+
+	// VerifiedDomainMatch is true when the inviting organization has a verified
+	// domain matching the invitee's email domain. Only matching invitations
+	// steer the user away from creating a workspace.
+	VerifiedDomainMatch bool
+
 	// RequiresSSO marks an organization whose SSO connection covers the
 	// invitee's email when this sign-in did not go through it. It cannot be
 	// joined until the user signs in with that SSO.
@@ -214,10 +224,11 @@ var ErrInvitationRequiresSSO = errors.New("invitation requires signing in with S
 
 // WorkspaceProvisioner creates the first organization for a user who signs in
 // with no organization, so a new user can connect without visiting the
-// dashboard first. A user with a pending invitation to their verified email
-// joins that organization instead. ProvisionWorkspace must refuse a user who
-// already belongs to an organization or has a pending invitation. A nil provisioner in
-// OAuthHTTPConfig refuses a user with no organization instead.
+// dashboard first. A user with a pending invitation from an organization with a
+// verified domain matching their email domain joins that organization instead;
+// ProvisionWorkspace refuses workspace creation in that case and when the user
+// already belongs to an organization. A nil provisioner in OAuthHTTPConfig
+// refuses a user with no organization instead.
 type WorkspaceProvisioner interface {
 	SuggestedWorkspaceName(ctx context.Context, userID string) (string, error)
 	ProvisionWorkspace(ctx context.Context, userID, name, clientName string) (OrganizationOption, error)
@@ -693,7 +704,11 @@ func (s *OAuthHTTP) organizationSelectionGet(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if len(organizations) == 0 {
-		if s.renderPendingInvitations(w, r, client.Name, challenge) {
+		invitations, ok := s.loadPendingInvitations(w, r, challenge)
+		if !ok {
+			return
+		}
+		if s.renderVerifiedDomainInvitations(r.Context(), w, client.Name, challenge, invitations) {
 			return
 		}
 		// A suggestion is a convenience. Without one the user types a name.
@@ -701,7 +716,7 @@ func (s *OAuthHTTP) organizationSelectionGet(w http.ResponseWriter, r *http.Requ
 		if err != nil {
 			s.logger.WarnContext(r.Context(), "could not suggest a Platform MCP workspace name", attr.SlogError(err))
 		}
-		s.renderWorkspacePage(r.Context(), w, client.Name, challenge, suggestion, "")
+		s.renderWorkspacePage(r.Context(), w, client.Name, challenge, suggestion, "", s.optionalInvitations(r.Context(), invitations))
 		return
 	}
 	s.renderOAuthPage(r.Context(), w, oauthPageData{
@@ -759,7 +774,7 @@ func (s *OAuthHTTP) organizationSelectionPost(w http.ResponseWriter, r *http.Req
 	s.continueWithOrganization(w, r, challenge, organizations[index], selection)
 }
 
-func (s *OAuthHTTP) renderWorkspacePage(ctx context.Context, w http.ResponseWriter, clientName string, challenge oauthChallenge, name, problem string) {
+func (s *OAuthHTTP) renderWorkspacePage(ctx context.Context, w http.ResponseWriter, clientName string, challenge oauthChallenge, name, problem string, invitations []WorkspaceInvitation) {
 	s.renderOAuthPage(ctx, w, oauthPageData{
 		Title:          "Name your organization · Speakeasy",
 		Kind:           "workspace",
@@ -769,52 +784,101 @@ func (s *OAuthHTTP) renderWorkspacePage(ctx context.Context, w http.ResponseWrit
 		CSRFToken:      challenge.CSRFToken,
 		WorkspaceName:  name,
 		WorkspaceError: problem,
+		Invitations:    invitations,
 	})
 }
 
-func (s *OAuthHTTP) renderInvitationPage(ctx context.Context, w http.ResponseWriter, clientName string, challenge oauthChallenge, invitations []WorkspaceInvitation) {
+func (s *OAuthHTTP) renderInvitationPage(ctx context.Context, w http.ResponseWriter, clientName string, challenge oauthChallenge, invitations, others []WorkspaceInvitation) {
 	s.renderOAuthPage(ctx, w, oauthPageData{
-		Title:       "Join your team · Speakeasy",
-		Kind:        "invitation",
-		ClientName:  clientName,
-		RedirectURI: challenge.RedirectURI,
-		State:       challenge.ID,
-		CSRFToken:   challenge.CSRFToken,
-		Invitations: invitations,
+		Title:            "Join your team · Speakeasy",
+		Kind:             "invitation",
+		ClientName:       clientName,
+		RedirectURI:      challenge.RedirectURI,
+		State:            challenge.ID,
+		CSRFToken:        challenge.CSRFToken,
+		Invitations:      invitations,
+		OtherInvitations: others,
 	})
 }
 
 const ssoRequiredDescription = "Your invitation requires your company's single sign-on. Sign in with SSO, then connect again."
 
-// renderPendingInvitations shows a user with no organization the
-// invitations waiting for their verified email, so an invited user joins
-// their team rather than starting a second organization beside it. An
-// invitation that requires SSO is offered only after an SSO sign-in; when
-// every invitation needs one, the user is told to sign in with SSO instead.
-// It reports whether it wrote a response.
-func (s *OAuthHTTP) renderPendingInvitations(w http.ResponseWriter, r *http.Request, clientName string, challenge oauthChallenge) bool {
+func (s *OAuthHTTP) loadPendingInvitations(w http.ResponseWriter, r *http.Request, challenge oauthChallenge) ([]WorkspaceInvitation, bool) {
 	if challenge.VerifiedEmail == "" {
-		return false
+		return nil, true
 	}
 	invitations, err := s.workspaces.PendingInvitations(r.Context(), challenge.VerifiedEmail, challenge.SSOOrganizationID)
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "could not load Platform MCP workspace invitations", attr.SlogError(err))
 		writeBrowserOAuthError(r.Context(), w, http.StatusInternalServerError, "server_error", "could not load pending invitations", oauthui.ReasonDefault)
-		return true
+		return nil, false
 	}
-	if len(invitations) == 0 {
+	return invitations, true
+}
+
+// splitVerifiedDomainInvitations separates invitations from organizations
+// whose verified domain matches the user's email domain from all others.
+func splitVerifiedDomainInvitations(invitations []WorkspaceInvitation) (verified, others []WorkspaceInvitation) {
+	for _, invitation := range invitations {
+		if invitation.VerifiedDomainMatch {
+			verified = append(verified, invitation)
+		} else {
+			others = append(others, invitation)
+		}
+	}
+	return verified, others
+}
+
+// optionalInvitations returns the invitations offered beside the
+// organization form: those joinable from this sign-in into an organization
+// with the Platform MCP enabled. Joining any other organization would leave
+// the user a member with nothing to connect to and no organization form.
+func (s *OAuthHTTP) optionalInvitations(ctx context.Context, invitations []WorkspaceInvitation) []WorkspaceInvitation {
+	var optional []WorkspaceInvitation
+	for _, invitation := range invitations {
+		if invitation.RequiresSSO || !s.invitationOrganizationEnabled(ctx, invitation) {
+			continue
+		}
+		optional = append(optional, invitation)
+	}
+	return optional
+}
+
+// invitationOrganizationEnabled reports whether the Platform MCP is enabled
+// for the invitation's organization. A gate error counts as disabled.
+func (s *OAuthHTTP) invitationOrganizationEnabled(ctx context.Context, invitation WorkspaceInvitation) bool {
+	enabled, err := s.gate.Enabled(ctx, invitation.OrganizationID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not check Platform MCP for an invited organization", attr.SlogOrganizationID(invitation.OrganizationID), attr.SlogError(err))
 		return false
 	}
-	if !slices.ContainsFunc(invitations, func(invitation WorkspaceInvitation) bool { return !invitation.RequiresSSO }) {
-		s.renderOAuthPage(r.Context(), w, oauthPageData{
+	return enabled
+}
+
+// renderVerifiedDomainInvitations steers a user with no organization toward
+// pending invitations from organizations whose verified domain matches the
+// user's email domain, in place of the workspace form. Invitations from other
+// organizations do not block workspace creation; the optional ones are listed
+// separately beside the team invitations. An invitation that requires SSO is
+// offered only after an SSO sign-in; when no invitation can be joined from
+// this sign-in, the user is told to sign in with SSO instead. It reports
+// whether it wrote a response.
+func (s *OAuthHTTP) renderVerifiedDomainInvitations(ctx context.Context, w http.ResponseWriter, clientName string, challenge oauthChallenge, invitations []WorkspaceInvitation) bool {
+	verified, others := splitVerifiedDomainInvitations(invitations)
+	if len(verified) == 0 {
+		return false
+	}
+	optional := s.optionalInvitations(ctx, others)
+	if len(optional) == 0 && !slices.ContainsFunc(verified, func(invitation WorkspaceInvitation) bool { return !invitation.RequiresSSO }) {
+		s.renderOAuthPage(ctx, w, oauthPageData{
 			Title:       "Sign in with SSO · Speakeasy",
 			Kind:        "sso-required",
 			ClientName:  clientName,
-			Invitations: invitations,
+			Invitations: verified,
 		})
 		return true
 	}
-	s.renderInvitationPage(r.Context(), w, clientName, challenge, invitations)
+	s.renderInvitationPage(ctx, w, clientName, challenge, verified, optional)
 	return true
 }
 
@@ -880,7 +944,8 @@ func (s *OAuthHTTP) continueWithOrganization(w http.ResponseWriter, r *http.Requ
 
 // CreateWorkspaceHandler creates the first organization for a signed-in user
 // who has none, then continues to the consent page for it. A user with a
-// pending invitation is shown the invitation instead.
+// pending invitation from an organization with a matching verified domain is
+// shown that invitation instead.
 func (s *OAuthHTTP) CreateWorkspaceHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		challenge, userID, ok := s.workspaceFormChallenge(w, r)
@@ -893,7 +958,11 @@ func (s *OAuthHTTP) CreateWorkspaceHandler() http.Handler {
 			writeBrowserOAuthError(r.Context(), w, http.StatusUnauthorized, "invalid_client", "authorization client is unavailable", oauthui.ReasonDefault)
 			return
 		}
-		if s.renderPendingInvitations(w, r, client.Name, challenge) {
+		invitations, ok := s.loadPendingInvitations(w, r, challenge)
+		if !ok {
+			return
+		}
+		if s.renderVerifiedDomainInvitations(r.Context(), w, client.Name, challenge, invitations) {
 			return
 		}
 
@@ -906,7 +975,7 @@ func (s *OAuthHTTP) CreateWorkspaceHandler() http.Handler {
 			if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && strings.TrimSpace(submitted) != "" {
 				problem = shareable.Error()
 			}
-			s.renderWorkspacePage(r.Context(), w, client.Name, challenge, submitted, problem)
+			s.renderWorkspacePage(r.Context(), w, client.Name, challenge, submitted, problem, s.optionalInvitations(r.Context(), invitations))
 			return
 		}
 
@@ -949,7 +1018,21 @@ func (s *OAuthHTTP) JoinWorkspaceHandler() http.Handler {
 		if !ok {
 			return
 		}
-		organization, err := s.workspaces.JoinInvitedWorkspace(r.Context(), userID, challenge.VerifiedEmail, challenge.SSOOrganizationID, r.PostForm.Get("invitation_id"))
+		// An optional invitation is accepted only into an organization with
+		// the Platform MCP enabled, as optionalInvitations offers it.
+		invitationID := r.PostForm.Get("invitation_id")
+		invitations, ok := s.loadPendingInvitations(w, r, challenge)
+		if !ok {
+			return
+		}
+		if index := slices.IndexFunc(invitations, func(invitation WorkspaceInvitation) bool { return invitation.ID == invitationID }); index >= 0 {
+			invitation := invitations[index]
+			if !invitation.VerifiedDomainMatch && !s.invitationOrganizationEnabled(r.Context(), invitation) {
+				redirectOAuthError(w, r, challenge.RedirectURI, challenge.State, &oauthwire.Error{Code: "access_denied", Description: "The Speakeasy Platform MCP is not available in that organization. Connect again to see your other options."})
+				return
+			}
+		}
+		organization, err := s.workspaces.JoinInvitedWorkspace(r.Context(), userID, challenge.VerifiedEmail, challenge.SSOOrganizationID, invitationID)
 		if errors.Is(err, ErrInvitationRequiresSSO) {
 			redirectOAuthError(w, r, challenge.RedirectURI, challenge.State, &oauthwire.Error{Code: "access_denied", Description: ssoRequiredDescription})
 			return
