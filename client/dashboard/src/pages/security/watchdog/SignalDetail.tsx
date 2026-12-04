@@ -23,6 +23,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { Text } from "@/components/ui/Text";
 import { useSdkClient } from "@/contexts/Sdk";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
+import { useRBAC } from "@/hooks/useRBAC";
 import { FEATURE_FLAGS } from "@/lib/featureFlags";
 import { pluralize } from "@/lib/format";
 import { ChatDetailSheet } from "@/pages/chatLogs/ChatDetailPanel";
@@ -36,6 +37,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { ExclusionSheet, type ExclusionSheetState } from "../exclusion-sheet";
+import { NoRevealAccessNote } from "../finding-drawer-parts";
 import { MCPFindingContext } from "../MCPFindingContext";
 import { isMCPFinding, type MCPFindingNames } from "../mcp-finding-context";
 import {
@@ -54,10 +56,13 @@ import {
   isRationaleSource,
   scoreToRating,
 } from "../risk-utils";
+import { REVEAL_SCOPE } from "../unmask";
 import { useDismissFinding } from "../useDismissFinding";
+import { useRiskContentRestricted } from "../use-risk-content-restricted";
 import { collectFindingsForRules } from "./collect-findings";
 import { EvidenceTitle } from "./EvidenceTitle";
 import {
+  hasLockedEvidenceWithoutAccessAction,
   SCORE_TEXT_COLOR,
   SEVERITY_GROUP_LABEL,
   riskScoreTone,
@@ -309,6 +314,18 @@ function SignalDetailContent({
         .slice(0, EVIDENCE_ROWS),
     [evidenceQuery.data, ruleId, isOptimisticallyDismissed],
   );
+
+  // Locked matches on rows with no access action of their own get one note
+  // above the evidence, rather than a grant button on every row. Grants read
+  // as missing while they load, so wait before saying so.
+  const { hasScope, isLoading: scopesLoading } = useRBAC();
+  const restricted = useRiskContentRestricted();
+  const evidenceLockedWithoutWayIn =
+    !restricted &&
+    !scopesLoading &&
+    hasLockedEvidenceWithoutAccessAction(evidence, (target) =>
+      hasScope(REVEAL_SCOPE, target),
+    );
 
   const backHref = `${routes.watchdog.href()}${location.search}`;
 
@@ -619,6 +636,9 @@ function SignalDetailContent({
                       </Text>
                     ) : (
                       <div className="space-y-3">
+                        {/* Only beside the rows that prompted it, never over a
+                            failed refresh that hides them. */}
+                        {evidenceLockedWithoutWayIn && <NoRevealAccessNote />}
                         {evidence.map((result) => (
                           <EvidenceRow
                             key={result.id}
