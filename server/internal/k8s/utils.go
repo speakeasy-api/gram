@@ -132,13 +132,8 @@ func TLSSecretNameForBinding(domain, persistedResourceName string) (string, erro
 	if persistedResourceName == "" {
 		return TLSSecretNameForDomain(domain)
 	}
-	legacyHostname := strings.ReplaceAll(domain, ".", "-")
-	legacyPrimary := strings.Trim(nonLegacyK8sNameChars.ReplaceAllString(legacyHostname, ""), "-")
-	if len(legacyPrimary) > maxK8sDNSLabelLength {
-		legacyPrimary = legacyPrimary[:maxK8sDNSLabelLength]
-	}
-	if persistedResourceName == strings.ToLower(legacyPrimary) {
-		return strings.ToLower(legacyHostname) + tlsSecretSuffix, nil
+	if legacyPrimary, legacySecret := legacyResourceNamesForDomain(domain); persistedResourceName == legacyPrimary {
+		return legacySecret, nil
 	}
 	return TLSSecretName(persistedResourceName)
 }
@@ -195,4 +190,18 @@ func WellKnownRootIngressNameForDomain(domain string) (string, error) {
 		return "", err
 	}
 	return WellKnownRootIngressName(primaryName)
+}
+
+// legacyResourceNamesForDomain derives the primary Ingress and TLS Secret names
+// custom domains used before resource names carried a hostname digest: the
+// flattened hostname truncated to 63 characters, and the full flattened
+// hostname with a "-tls" suffix. The primary name is empty when the hostname
+// has no usable characters.
+func legacyResourceNamesForDomain(domain string) (string, string) {
+	legacyHostname := strings.ReplaceAll(domain, ".", "-")
+	legacyPrimary := strings.Trim(nonLegacyK8sNameChars.ReplaceAllString(legacyHostname, ""), "-")
+	if len(legacyPrimary) > maxK8sDNSLabelLength {
+		legacyPrimary = legacyPrimary[:maxK8sDNSLabelLength]
+	}
+	return strings.ToLower(legacyPrimary), strings.ToLower(legacyHostname) + tlsSecretSuffix
 }

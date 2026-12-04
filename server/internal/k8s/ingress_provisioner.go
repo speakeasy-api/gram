@@ -95,6 +95,14 @@ func (p *IngressProvisioner) Apply(ctx context.Context, config RouteConfig) (Set
 		}
 	}
 
+	// A binding at the hostname-derived name, stored or newly derived, also
+	// owns the domain's legacy unhashed-name Ingresses.
+	if derivedName, err := SanitizeDomainForK8sName(normalizedDomain); err == nil && k8sName == derivedName {
+		if err := p.removeLegacyResources(ctx, config.Domain, owner, k8sName); err != nil {
+			return SetupResult{}, err
+		}
+	}
+
 	return SetupResult{ResourceName: k8sName, SecretName: secretName}, nil
 }
 
@@ -137,7 +145,26 @@ func (p *IngressProvisioner) Get(ctx context.Context, resourceName string) error
 	return nil
 }
 
+// Delete removes a custom domain binding. A binding at the hostname-derived
+// name also removes the domain's legacy unhashed-name Ingresses, which exist
+// when the row never stored resource names. Both cleanups are attempted and
+// their errors are combined, so a pending legacy cleanup does not keep the
+// hashed binding in place.
 func (p *IngressProvisioner) Delete(ctx context.Context, resourceName, secretName string, owner ResourceOwner) error {
+	var legacyErr error
+	if owner.CustomDomainID != uuid.Nil && resourceName != "" {
+		if derivedName, err := SanitizeDomainForK8sName(owner.Domain); err == nil && resourceName == derivedName {
+			normalizedOwner, err := normalizeResourceOwner(owner)
+			if err != nil {
+				return err
+			}
+			legacyErr = p.removeLegacyResources(ctx, owner.Domain, normalizedOwner, resourceName)
+		}
+	}
+	return errors.Join(p.deleteBinding(ctx, resourceName, secretName, owner), legacyErr)
+}
+
+func (p *IngressProvisioner) deleteBinding(ctx context.Context, resourceName, secretName string, owner ResourceOwner) error {
 	normalizedOwner, err := normalizeResourceOwner(owner)
 	if err != nil {
 		return err
@@ -198,6 +225,94 @@ func (p *IngressProvisioner) Delete(ctx context.Context, resourceName, secretNam
 		return cleanupErr
 	}
 	return errors.Join(cleanupErr, p.deleteSecret(ctx, secretName, normalizedOwner, verifiedSecretUID))
+}
+
+// removeLegacyResources deletes the unhashed-name primary, root and
+// well-known root Ingresses a custom domain used before resource names carried
+// a hostname digest, once the domain's hashed-name binding is in place or
+// being removed. An Ingress is removed only when it carries this row's custom
+// domain ID annotation, or carries no ID annotation and has a rule whose host
+// is exactly the domain. Objects that belong to another custom domain stay in
+// place. Deletes use UID and ResourceVersion preconditions, and missing objects
+// are skipped, so the cleanup is safe to retry.
+func (p *IngressProvisioner) removeLegacyResources(ctx context.Context, domain string, owner ResourceOwner, boundName string) error {
+	if owner.CustomDomainID == uuid.Nil {
+		return nil
+	}
+	legacyName, _ := legacyResourceNamesForDomain(domain)
+	if legacyName == "" || legacyName == boundName {
+		return nil
+	}
+	rootName, err := RootIngressName(legacyName)
+	if err != nil {
+		return fmt.Errorf("build legacy root ingress name: %w", err)
+	}
+	wellKnownRootName, err := WellKnownRootIngressName(legacyName)
+	if err != nil {
+		return fmt.Errorf("build legacy well-known root ingress name: %w", err)
+	}
+	// Each route is independent: attempt every delete so a held Ingress does
+	// not keep the others serving, and return the joined errors for retry.
+	var errs error
+	for _, name := range []string{wellKnownRootName, rootName, legacyName} {
+		errs = errors.Join(errs, p.removeLegacyIngress(ctx, name, owner))
+	}
+	return errs
+}
+
+// removeLegacyIngress deletes one legacy-named Ingress that belongs to owner.
+// An Ingress that outlives its delete (for example, held by a finalizer)
+// returns an error so the caller retries.
+func (p *IngressProvisioner) removeLegacyIngress(ctx context.Context, name string, owner ResourceOwner) error {
+	existing, err := p.getLegacyIngressForCleanup(ctx, name, owner)
+	if err != nil || existing == nil {
+		return err
+	}
+	if err := p.removeVerifiedIngress(ctx, existing); err != nil {
+		return err
+	}
+	remaining, err := p.clientset.NetworkingV1().Ingresses(p.namespace).Get(ctx, name, metav1.GetOptions{})
+	switch {
+	case err == nil && remaining.UID == existing.UID:
+		return fmt.Errorf("legacy ingress %s is terminating; cleanup is pending", name)
+	case err != nil && !k8serrors.IsNotFound(err):
+		return fmt.Errorf("get legacy ingress %s: %w", name, err)
+	}
+	return nil
+}
+
+// getLegacyIngressForCleanup returns the legacy-named Ingress when it belongs
+// to owner, or nil when it is missing or belongs to another custom domain.
+func (p *IngressProvisioner) getLegacyIngressForCleanup(ctx context.Context, name string, owner ResourceOwner) (*networkingv1.Ingress, error) {
+	existing, err := p.clientset.NetworkingV1().Ingresses(p.namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get legacy ingress %s: %w", name, err)
+	}
+	ownershipErr := verifyIngressOwnership(existing, owner, true)
+	if ownershipErr == nil && strings.TrimSpace(existing.Annotations[customDomainIDAnnotationKey]) == "" && !ingressHasHostRule(existing, owner.Domain) {
+		ownershipErr = fmt.Errorf("%w: legacy ingress %s has no custom domain id annotation and no rule for %q", ErrResourceOwnershipConflict, name, owner.Domain)
+	}
+	if ownershipErr != nil {
+		p.logger.WarnContext(ctx, "keeping legacy ingress that does not belong to this custom domain",
+			attr.SlogIngressName(name),
+			attr.SlogURLDomain(owner.Domain),
+			attr.SlogError(ownershipErr),
+		)
+		return nil, nil
+	}
+	return existing, nil
+}
+
+func ingressHasHostRule(ingress *networkingv1.Ingress, domain string) bool {
+	for _, rule := range ingress.Spec.Rules {
+		if normalizedHost, err := normalizeDomainForK8sName(rule.Host); err == nil && normalizedHost == domain {
+			return true
+		}
+	}
+	return false
 }
 
 // deleteOwnedIngresses preserves ownership conflicts while removing each
@@ -309,7 +424,6 @@ func (p *IngressProvisioner) deleteSecret(ctx context.Context, secretName string
 	if verifiedSecretUID != "" && existing.UID != verifiedSecretUID {
 		return fmt.Errorf("%w: secret %s was replaced during cleanup", ErrResourceOwnershipConflict, secretName)
 	}
-
 	if err := p.verifySecretOwnership(ctx, existing, owner, nil); err != nil {
 		p.logger.WarnContext(ctx, "refusing secret deletion due to ownership conflict",
 			attr.SlogSecretName(secretName),
