@@ -170,46 +170,42 @@ func loadConfigFromFile(c *cli.Context, flags []cli.Flag) error {
 	return cfgLoader(c)
 }
 
-func newGuardianPolicy(c *cli.Context, logger *slog.Logger, tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, redisClient redis.UniversalClient) (policy *guardian.Policy, err error) {
-	catalogOption, err := guardian.WithHostedMCPFrontEndCIDR(c.String("remote-mcp-catalog-ilb-cidr"))
+func newGuardianPolicy(c *cli.Context, logger *slog.Logger, tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, redisClient redis.UniversalClient) (*guardian.Policy, error) {
+	catalogOption, err := guardian.WithHostedMCPCatalog(c.String("remote-mcp-catalog-ilb-cidr"), c.String("remote-mcp-catalog-domain"))
 	if err != nil {
 		return nil, fmt.Errorf("configure remote MCP catalog: %w", err)
 	}
+
+	// The flag adds blocks to the policy's blocklist; it never removes the
+	// default private, loopback and metadata ranges.
+	extraBlocks, err := guardian.WithExtraBlockedCIDRBlocks(c.StringSlice("disallowed-cidr-blocks")...)
+	if err != nil {
+		return nil, fmt.Errorf("configure disallowed CIDR blocks: %w", err)
+	}
+
 	breaker := guardian.NewNoopBreaker(logger, meterProvider)
 	limiter := guardian.NewRedisRateLimiter(logger, meterProvider, redisClient)
+	options := []func(*guardian.Policy){
+		guardian.WithBreaker(breaker),
+		guardian.WithLimiter(limiter),
+		extraBlocks,
+		catalogOption,
+	}
 
 	// In local development, allow loopback addresses for internal tool-to-tool communication
 	if c.String("environment") == "local" {
-		policy, err = guardian.NewUnsafePolicy(
+		policy, err := guardian.NewUnsafePolicy(
 			tracerProvider,
 			[]string{}, // Allow all traffic for local development
-			guardian.WithBreaker(breaker),
-			guardian.WithLimiter(limiter),
+			options...,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create unsafe http guardian policy: %w", err)
 		}
-	} else {
-		policy = guardian.NewDefaultPolicy(
-			tracerProvider,
-			guardian.WithBreaker(breaker),
-			guardian.WithLimiter(limiter),
-		)
-	}
-	if s := c.StringSlice("disallowed-cidr-blocks"); s != nil {
-		policy, err = guardian.NewUnsafePolicy(
-			tracerProvider,
-			s,
-			guardian.WithBreaker(breaker),
-			guardian.WithLimiter(limiter),
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create unsafe http guardian policy: %w", err)
-		}
+		return policy, nil
 	}
 
-	catalogOption(policy)
-	return policy, nil
+	return guardian.NewDefaultPolicy(tracerProvider, options...), nil
 }
 
 const (

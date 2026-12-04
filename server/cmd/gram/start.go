@@ -657,6 +657,7 @@ func mcpRuntimeFlags() []cli.Flag {
 			Required: false,
 		},
 		internalCatalogFlag(),
+		internalCatalogDomainFlag(),
 		&cli.PathFlag{
 			Name:     "config-file",
 			Usage:    "Path to a config file to load. Supported formats are JSON, TOML and YAML.",

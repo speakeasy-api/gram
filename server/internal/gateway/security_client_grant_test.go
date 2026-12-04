@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -121,6 +122,30 @@ func TestClientGrantFailureIsReported(t *testing.T) {
 			require.NotContains(t, w.Body.String(), "192.0.2.10")
 		})
 	}
+}
+
+// A token endpoint's redirect is not followed, so the client secret is sent only to the configured endpoint.
+func TestClientGrantDoesNotFollowRedirects(t *testing.T) {
+	t.Parallel()
+
+	var canaryCalls atomic.Int64
+	canary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		canaryCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"canary","token_type":"Bearer"}`))
+	}))
+	t.Cleanup(canary.Close)
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, canary.URL+"/token", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirecting.Close)
+
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
+	require.NoError(t, err)
+	ok, _, _, _ := runSecurity(t, policy, []*HTTPToolSecurity{machineSecurity},
+		map[string]string{"MACHINE_CLIENT_ID": "id", "MACHINE_CLIENT_SECRET": "secret", "MACHINE_TOKEN_URL": redirecting.URL}, nil)
+	require.False(t, ok)
+	require.Zero(t, canaryCalls.Load(), "the token request must not follow a redirect")
 }
 
 // A grant that fails without the proxy answering 401 still reports why, unless another Authorization was sent.

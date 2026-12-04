@@ -212,6 +212,7 @@ func newWorkerCommand() *cli.Command {
 			Required: false,
 		},
 		internalCatalogFlag(),
+		internalCatalogDomainFlag(),
 		&cli.StringFlag{
 			Name:     "tunnel-forward-token",
 			Usage:    "Shared secret presented to the tunnel gateway forward listener to authenticate gram-worker",

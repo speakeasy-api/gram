@@ -553,6 +553,8 @@ func TestBuildAuthorizationUrl_InconclusiveProbeErrorKeepsRejection(t *testing.T
 		{name: "rate-limited", status: http.StatusTooManyRequests, body: `{"error":"temporarily_unavailable"}`},
 		{name: "server-error-4xx", status: http.StatusBadRequest, body: `{"error":"server_error"}`},
 		{name: "unknown-code", status: http.StatusBadRequest, body: `{"error":"try_again_later"}`},
+		{name: "redirect", status: http.StatusFound, body: ""},
+		{name: "switching-protocols", status: http.StatusSwitchingProtocols, body: ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

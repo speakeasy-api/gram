@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -305,7 +306,36 @@ type PresidioClient struct {
 	truncations          metric.Int64Counter
 }
 
-// NewPresidioClient creates a client pointing at the given base URL.
+// errPresidioRedirect refuses a redirect from the Presidio analyzer.
+var errPresidioRedirect = errors.New("presidio redirect refused")
+
+// presidioHost returns the host of the configured analyzer URL, or "" when
+// it does not parse, in which case every request is refused.
+func presidioHost(baseURL string) string {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
+// presidioEndpointTransport refuses any request whose host is not the
+// configured analyzer host.
+type presidioEndpointTransport struct {
+	next http.RoundTripper
+	host string
+}
+
+func (t presidioEndpointTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.host == "" || req.URL.Host != t.host {
+		return nil, fmt.Errorf("presidio request to %q refused: only the configured analyzer host is allowed", req.URL.Host)
+	}
+	return t.next.RoundTrip(req) //nolint:wrapcheck // the HTTP client wraps transport errors
+}
+
+// NewPresidioClient creates a client for the analyzer at baseURL, which must
+// be the operator-configured presidio-analyzer-url. The client reaches only
+// that host.
 func NewPresidioClient(baseURL string, tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, logger *slog.Logger) *PresidioClient {
 	meter := meterProvider.Meter("github.com/speakeasy-api/gram/server/internal/background/activities/risk_analysis/presidio")
 
@@ -357,9 +387,16 @@ func NewPresidioClient(baseURL string, tracerProvider trace.TracerProvider, mete
 		metric.WithUnit("{message}"),
 	)
 
-	// Empty blocklist allows connections to private IPs (Kubernetes ClusterIPs).
+	// Presidio runs as a Kubernetes service on a private ClusterIP, which the
+	// default blocklist refuses, so this client uses an empty blocklist. That
+	// is safe only because the client reaches one operator-configured
+	// endpoint: baseURL comes from the presidio-analyzer-url flag, requests to
+	// any other host are refused, and redirects are not followed.
 	unsafePolicy, _ := guardian.NewUnsafePolicy(tracerProvider, []string{})
-	httpClient := unsafePolicy.PooledClient()
+	httpClient := unsafePolicy.PooledClient(guardian.WithCheckRedirect(func(*http.Request, []*http.Request) error {
+		return errPresidioRedirect
+	}))
+	httpClient.Transport = presidioEndpointTransport{next: httpClient.Transport, host: presidioHost(baseURL)}
 
 	return &PresidioClient{
 		baseURL:              strings.TrimRight(baseURL, "/"),

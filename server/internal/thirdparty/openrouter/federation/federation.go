@@ -195,12 +195,20 @@ type exchangeCall struct {
 // fails with ErrNotConfigured.
 func Disabled() *Source {
 	return &Source{
-		client:           http.DefaultClient,
+		client:           refusingDoer{},
 		subjectTokenFile: "",
 		now:              time.Now,
 		logger:           discardLogger(),
 		identities:       make(map[Identity]*identityState),
 	}
+}
+
+// refusingDoer is the client of a Source with no identity. Such a Source
+// never exchanges a token, so any request it would send is refused.
+type refusingDoer struct{}
+
+func (refusingDoer) Do(*http.Request) (*http.Response, error) {
+	return nil, ErrNotConfigured
 }
 
 // New returns a Source for the identities named in cfg. A Config without any
@@ -434,8 +442,7 @@ func (s *Source) exchange(ctx context.Context, tokenURL, policyID string) (strin
 	if err != nil {
 		// Exhausted retries carry a snippet of the final response body, which
 		// is upstream text: keep only the attempt count and status.
-		var exhausted *guardian.RetriesExhaustedError
-		if errors.As(err, &exhausted) {
+		if exhausted, ok := errors.AsType[*guardian.RetriesExhaustedError](err); ok {
 			return "", 0, fmt.Errorf("send request: giving up after %d attempt(s), final status %d", exhausted.Attempts, exhausted.StatusCode)
 		}
 		return "", 0, fmt.Errorf("send request: %w", err)

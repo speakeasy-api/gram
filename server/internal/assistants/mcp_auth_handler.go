@@ -792,7 +792,7 @@ func (s *Service) registerMCPAuthClient(ctx context.Context, endpoint, redirectU
 		return mcpAuthClientRegistrationResponse{}, fmt.Errorf("build registration request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := s.core.guardianPolicy.Client().Do(req)
+	resp, err := s.core.guardianPolicy.Client(guardian.WithoutRedirects()).Do(req)
 	if err != nil {
 		return mcpAuthClientRegistrationResponse{}, fmt.Errorf("send registration request: %w", err)
 	}
@@ -862,7 +862,7 @@ func (s *Service) consumeMCPAuthGrant(ctx context.Context, claims *assistanttoke
 	if err != nil {
 		return err
 	}
-	resp, err := s.core.guardianPolicy.Client(guardian.WithDefaultRetryConfig()).Do(req)
+	resp, err := s.core.guardianPolicy.Client(guardian.WithDefaultRetryConfig(), guardian.WithoutRedirects()).Do(req)
 	if err != nil {
 		return fmt.Errorf("send token request: %w", err)
 	}

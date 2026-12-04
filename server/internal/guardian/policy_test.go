@@ -773,3 +773,44 @@ func TestPolicy_ValidateHTTPURL_AllowsPublicHostname(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "cdn.example.com", u.Hostname())
 }
+
+func TestWithExtraBlockedCIDRBlocksKeepsDefaults(t *testing.T) {
+	t.Parallel()
+
+	extra, err := guardian.WithExtraBlockedCIDRBlocks("8.8.8.0/24")
+	require.NoError(t, err)
+	policy := guardian.NewDefaultPolicy(testenv.NewTracerProvider(t), extra)
+
+	require.ErrorIs(t, policy.ValidateHost(t.Context(), "8.8.8.8"), guardian.ErrBlockedIP)
+	for _, host := range []string{"169.254.169.254", "10.0.0.1", "127.0.0.1", "::1"} {
+		require.ErrorIs(t, policy.ValidateHost(t.Context(), host), guardian.ErrBlockedIP, host)
+	}
+	require.NoError(t, policy.ValidateHost(t.Context(), "1.1.1.1"))
+}
+
+func TestWithExtraBlockedCIDRBlocksRejectsInvalidBlocks(t *testing.T) {
+	t.Parallel()
+
+	_, err := guardian.WithExtraBlockedCIDRBlocks("10.0.0.0/8", "not-a-cidr")
+	require.Error(t, err)
+}
+
+func TestHTTPSRedirectPolicy(t *testing.T) {
+	t.Parallel()
+
+	policy := guardian.NewDefaultPolicy(testenv.NewTracerProvider(t))
+	check := policy.HTTPSRedirectPolicy(2)
+	via := func(n int) []*http.Request { return make([]*http.Request, n) }
+	request := func(raw string) *http.Request {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, raw, nil)
+		require.NoError(t, err)
+		return req
+	}
+
+	require.NoError(t, check(request("https://8.8.8.8/doc"), via(1)))
+	require.NoError(t, check(request("https://8.8.8.8/doc"), via(2)))
+	require.Error(t, check(request("https://8.8.8.8/doc"), via(3)), "hop cap")
+	require.Error(t, check(request("http://8.8.8.8/doc"), via(1)), "plain HTTP")
+	require.Error(t, check(request("https://user:secret@8.8.8.8/doc"), via(1)), "userinfo")
+	require.ErrorIs(t, check(request("https://169.254.169.254/doc"), via(1)), guardian.ErrBlockedIP)
+}

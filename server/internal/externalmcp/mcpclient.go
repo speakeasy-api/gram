@@ -9,11 +9,13 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"sync/atomic"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 )
 
 // AuthRejectedError is returned when an MCP server rejects authentication (401 or 403).
@@ -183,6 +185,10 @@ func (c *Client) beginRequest() {
 	c.bodyLimitRT.tripped.Store(false)
 }
 
+// maxRemoteMCPRedirects caps redirects on one MCP request, matching the
+// hosted proxy.
+const maxRemoteMCPRedirects = 10
+
 // NewClient creates a new client connection to an external MCP server.
 // This performs the MCP protocol initialization internally.
 func NewClient(ctx context.Context, logger *slog.Logger, guardianPolicy *guardian.Policy, remoteURL string, opts *ClientOptions) (*Client, error) {
@@ -192,7 +198,25 @@ func NewClient(ctx context.Context, logger *slog.Logger, guardianPolicy *guardia
 
 	logger.InfoContext(ctx, "connecting to external MCP server", attr.SlogURL(remoteURL))
 
-	httpClient := guardianPolicy.PooledClient(guardian.WithInternalCatalog())
+	configuredOrigin, err := url.Parse(remoteURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse remote MCP URL: %w", err)
+	}
+	// Redirects follow the hosted proxy's rules: each hop passes remote MCP
+	// URL validation, and a 307 or 308 never replays the request body to
+	// another origin.
+	httpClient := guardianPolicy.PooledClient(guardian.WithInternalCatalog(), guardian.WithCheckRedirect(func(req *http.Request, via []*http.Request) error {
+		if len(via) > maxRemoteMCPRedirects {
+			return fmt.Errorf("stopped after %d redirects", maxRemoteMCPRedirects)
+		}
+		if _, err := proxy.ValidateRemoteMCPURL(req.Context(), guardianPolicy, req.URL.String()); err != nil {
+			return fmt.Errorf("validate redirect url: %w", err)
+		}
+		if proxy.CrossOriginBodyReplay(configuredOrigin, req) {
+			return fmt.Errorf("redirect to %s: %w", req.URL.Host, proxy.ErrCrossOriginRemoteMCPRedirect)
+		}
+		return nil
+	}))
 	authRT := &authRoundTripper{
 		base:            httpClient.Transport,
 		authRejected:    false,
