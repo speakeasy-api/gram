@@ -37,7 +37,9 @@ type PendingAccessRequest struct {
 
 // ListPendingForAdmin lists the organization's pending requests, newest
 // first, at most 50, when the member is an organization administrator by
-// their live grants. Anyone else gets an empty list.
+// their live grants. Anyone else gets an empty list. A request names its
+// target only when the administrator's live grants, read blocks included, let
+// them read it, as on the dashboard and in Slack.
 func (s *Service) ListPendingForAdmin(ctx context.Context, organizationID, userID string) ([]PendingAccessRequest, error) {
 	logger := s.logger.With(attr.SlogOrganizationID(organizationID), attr.SlogUserID(userID))
 	admin, err := isOrganizationAdmin(ctx, s.db, organizationID, userID)
@@ -59,7 +61,7 @@ func (s *Service) ListPendingForAdmin(ctx context.Context, organizationID, userI
 	if len(rows) == 0 {
 		return []PendingAccessRequest{}, nil
 	}
-	views, err := s.accessRequestViews(ctx, s.db, rows, adminPendingReadChecker(organizationID, userID))
+	views, err := s.accessRequestViews(ctx, s.db, rows, userReadChecker(organizationID, userID))
 	if err != nil {
 		return nil, fmt.Errorf("render access requests: %w", err)
 	}

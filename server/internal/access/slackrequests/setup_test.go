@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/access/repo"
 	"github.com/speakeasy-api/gram/server/internal/access/slackrequests"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
@@ -32,6 +33,7 @@ import (
 	slackrepo "github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	slackapi "github.com/speakeasy-api/gram/server/internal/thirdparty/slack/api"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 	userrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
 
@@ -136,6 +138,17 @@ func (f *fixture) makeAdmin(t *testing.T, userID string) {
 	_, err = repo.New(f.db).UpsertOrganizationRoleAssignment(ctx, repo.UpsertOrganizationRoleAssignmentParams{
 		OrganizationID: f.organizationID, WorkosUserID: "workos_" + userID, UserID: conv.ToPGText(userID),
 		WorkosMembershipID: conv.ToPGTextEmpty(""), WorkosUpdatedAt: conv.ToPGTimestamptz(now), WorkosLastEventID: conv.ToPGTextEmpty(""), WorkosRoleSlug: "admin",
+	})
+	require.NoError(t, err)
+	// Deciding, and reading a decided request's outcome, need org:admin by
+	// the member's live grants.
+	selector, err := authz.NewSelector(authz.ScopeOrgAdmin, f.organizationID).MarshalJSON()
+	require.NoError(t, err)
+	_, err = repo.New(f.db).UpsertPrincipalGrant(ctx, repo.UpsertPrincipalGrantParams{
+		OrganizationID: f.organizationID,
+		PrincipalUrn:   urn.NewPrincipal(urn.PrincipalTypeUser, userID),
+		Scope:          string(authz.ScopeOrgAdmin),
+		Selectors:      selector,
 	})
 	require.NoError(t, err)
 }

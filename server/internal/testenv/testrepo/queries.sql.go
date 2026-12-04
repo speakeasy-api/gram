@@ -7743,6 +7743,23 @@ func (q *Queries) SetLocalLockTimeoutFixture(ctx context.Context, timeout string
 	return set_config, err
 }
 
+const setMCPServerNameFixture = `-- name: SetMCPServerNameFixture :exec
+UPDATE mcp_servers SET name = $1 WHERE id = $2 AND project_id = $3
+`
+
+type SetMCPServerNameFixtureParams struct {
+	Name      pgtype.Text
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// Test-only fixture: gives an MCP server its own display name, the label a
+// member sees for it when they connect.
+func (q *Queries) SetMCPServerNameFixture(ctx context.Context, arg SetMCPServerNameFixtureParams) error {
+	_, err := q.db.Exec(ctx, setMCPServerNameFixture, arg.Name, arg.ID, arg.ProjectID)
+	return err
+}
+
 const setMCPServerNetworkAccessModeFixture = `-- name: SetMCPServerNetworkAccessModeFixture :execrows
 UPDATE mcp_servers
 SET network_access_mode = $1

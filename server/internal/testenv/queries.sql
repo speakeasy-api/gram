@@ -1092,6 +1092,11 @@ RETURNING id;
 -- name: SetMCPServerVisibilityFixture :exec
 UPDATE mcp_servers SET visibility = @visibility WHERE id = @id AND project_id = @project_id;
 
+-- name: SetMCPServerNameFixture :exec
+-- Test-only fixture: gives an MCP server its own display name, the label a
+-- member sees for it when they connect.
+UPDATE mcp_servers SET name = @name WHERE id = @id AND project_id = @project_id;
+
 -- name: CreateMCPServerCatalogueFixtures :execrows
 INSERT INTO mcp_servers (id, project_id, name, slug, toolset_id, visibility)
 SELECT

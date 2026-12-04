@@ -808,26 +808,12 @@ FROM (
   SELECT
     ms.id::text AS id,
     COALESCE(ms.toolset_id, ms.id)::text AS grant_id,
-    COALESCE(
-      ms.name,
-      t.name,
-      rms.name,
-      tms.name,
-      ums.name,
-      ms.slug,
-      rms.slug,
-      ums.slug,
-      ms.id::text
-    )::text AS name,
+    COALESCE(NULLIF(ms.name, ''), NULLIF(ms.slug, ''), ms.id::text)::text AS name,
     ms.project_id::text AS project_id,
     FALSE AS is_gateway,
     0 AS source_rank
   FROM mcp_servers ms
   JOIN projects p ON p.id = ms.project_id
-  LEFT JOIN toolsets t ON t.id = ms.toolset_id AND t.project_id = ms.project_id AND t.deleted IS FALSE
-  LEFT JOIN remote_mcp_servers rms ON rms.id = ms.remote_mcp_server_id AND rms.project_id = ms.project_id AND rms.deleted IS FALSE
-  LEFT JOIN tunneled_mcp_servers tms ON tms.id = ms.tunneled_mcp_server_id AND tms.project_id = ms.project_id AND tms.deleted IS FALSE
-  LEFT JOIN unproxied_mcp_servers ums ON ums.id = ms.unproxied_mcp_server_id AND ums.project_id = ms.project_id AND ums.deleted IS FALSE
   WHERE p.organization_id = $1
     AND ms.id = ANY($2::uuid[])
     AND ms.deleted IS FALSE
@@ -881,7 +867,9 @@ type FindAccessRequestMCPServerNamesRow struct {
 // Resolves display names and read-permission metadata for concrete MCP
 // resources (server, toolset, gateway) inside the organization for scopes that
 // check endpoint admission (such as mcp:connect). Bare project IDs are
-// excluded.
+// excluded. A server is named by its own name, then its slug, then its id, the
+// label members see for it when they connect, never by a backing toolset or
+// upstream server.
 func (q *Queries) FindAccessRequestMCPServerNames(ctx context.Context, arg FindAccessRequestMCPServerNamesParams) ([]FindAccessRequestMCPServerNamesRow, error) {
 	rows, err := q.db.Query(ctx, findAccessRequestMCPServerNames, arg.OrganizationID, arg.ResourceIds)
 	if err != nil {

@@ -200,7 +200,8 @@ func (n *Notifier) Notify(ctx context.Context, target Target) (NotifyResult, err
 
 // Finish replaces every administrator's DM of a request that is no longer
 // pending with the outcome, without buttons, and tells the requester how it
-// ended. A request still pending is left alone.
+// ended. A recipient who is not an active administrator gets a closed card
+// instead. A pending request is left alone.
 func (n *Notifier) Finish(ctx context.Context, target Target) error {
 	row, err := n.cards.request(ctx, target)
 	if errors.Is(err, access.ErrAccessRequestNotFound) {
@@ -238,11 +239,11 @@ func (n *Notifier) Finish(ctx context.Context, target Target) error {
 			skipped = true
 			continue
 		}
-		content, err := n.cards.input(ctx, row, message.RecipientUserID)
+		card, err := n.cards.finishedCard(ctx, row, message.RecipientUserID)
 		if err != nil {
 			return err
 		}
-		if err := n.slack.Update(ctx, token, message.SlackChannelID.String, message.SlackMessageTs.String, decidedCard(content)); err != nil {
+		if err := n.slack.Update(ctx, token, message.SlackChannelID.String, message.SlackMessageTs.String, card); err != nil {
 			if slackdm.Retryable(err) {
 				retry = errors.Join(retry, err)
 				continue
@@ -363,6 +364,37 @@ func (n *Notifier) zone(ctx context.Context, token, slackUserID string) *time.Lo
 		return nil
 	}
 	return loc
+}
+
+// finishedCard is what a recipient's DM shows once the request has left
+// pending: the outcome for an active organization administrator who may decide
+// access requests (a member with the admin role, org:admin by their live
+// grants and an unblocked account), and a closed card for anyone else, such as
+// an administrator who has left the organization, lost the role or been
+// blocked since the DM was sent.
+func (c *Cards) finishedCard(ctx context.Context, row repo.GetAccessRequestRow, recipientUserID string) (slackdm.Message, error) {
+	_, err := repo.New(c.db).GetActiveOrganizationAdmin(ctx, repo.GetActiveOrganizationAdminParams{
+		OrganizationID: row.AccessRequest.OrganizationID,
+		UserID:         conv.ToPGText(recipientUserID),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return closedCard(), nil
+	}
+	if err != nil {
+		return slackdm.Message{Text: "", Blocks: nil}, fmt.Errorf("check access request recipient is an administrator: %w", err)
+	}
+	decider, err := access.IsActiveAccessRequestDecider(ctx, c.db, row.AccessRequest.OrganizationID, recipientUserID)
+	if err != nil {
+		return slackdm.Message{Text: "", Blocks: nil}, fmt.Errorf("check access request recipient may decide: %w", err)
+	}
+	if !decider {
+		return closedCard(), nil
+	}
+	content, err := c.input(ctx, row, recipientUserID)
+	if err != nil {
+		return slackdm.Message{Text: "", Blocks: nil}, err
+	}
+	return decidedCard(content), nil
 }
 
 // request reads one request with the deadline of the grant an approval gave.

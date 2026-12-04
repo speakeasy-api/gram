@@ -145,7 +145,9 @@ func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.Aut
 	if fromDevice {
 		if scope == authz.ScopeMCPConnect {
 			// RequestAccessFromDevice is only called after the device agent has
-			// verified the member was delivered this exact MCP server.
+			// verified the member was delivered this exact MCP server. Its
+			// label is the server's own name, slug or id, which the device
+			// agent already shows the member.
 			canReadTargets = allowAllReadChecker()
 		} else {
 			canReadTargets = userReadChecker(ac.ActiveOrganizationID, ac.UserID)
@@ -238,7 +240,7 @@ func (s *Service) recordAccessRequest(ctx context.Context, ac *contextvalues.Aut
 		ActorDisplayName:           ac.Email,
 		ActorSlug:                  nil,
 		AccessRequestURN:           urn.NewAccessRequest(inserted.ID),
-		AccessRequestSnapshotAfter: view,
+		AccessRequestSnapshotAfter: auditAccessRequestSnapshot(view),
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "log access request").LogError(ctx, logger)
 	}
@@ -308,11 +310,10 @@ type resolvedAccessRequestTarget struct {
 // directly; multiple checks represent authz.Either alternatives.
 type accessRequestReadRequirement struct {
 	alternatives []authz.Check
-	isMCPConnect bool
 }
 
 func singleReadRequirement(check authz.Check) accessRequestReadRequirement {
-	return accessRequestReadRequirement{alternatives: []authz.Check{check}, isMCPConnect: false}
+	return accessRequestReadRequirement{alternatives: []authz.Check{check}}
 }
 
 // accessRequestTargetReadCheck returns the authorization requirement for a
@@ -333,10 +334,7 @@ func accessRequestTargetReadCheck(kind accessRequestLookupKind, id string, targe
 			}
 			mcpCheck = authz.MCPServer(authz.MCPServerIDFrom(grantID), authz.ProjectIDFrom(target.projectID)).Read()
 		}
-		return accessRequestReadRequirement{
-			alternatives: []authz.Check{mcpCheck},
-			isMCPConnect: kind == accessRequestLookupMCPServer,
-		}, true
+		return singleReadRequirement(mcpCheck), true
 	case accessRequestLookupEnvironment:
 		return singleReadRequirement(authz.Project(authz.ProjectIDFrom(target.projectID)).Read()), true
 	case accessRequestLookupSkill:
@@ -345,7 +343,6 @@ func accessRequestTargetReadCheck(kind accessRequestLookupKind, id string, targe
 				authz.Skills(authz.ProjectIDFrom(target.projectID)).Read(),
 				authz.Skill(authz.SkillIDFrom(id)).Read(),
 			},
-			isMCPConnect: false,
 		}, true
 	case accessRequestLookupAssistant:
 		return singleReadRequirement(authz.Assistant(authz.AssistantIDFrom(id), authz.ProjectIDFrom(target.projectID)).Read()), true
@@ -354,9 +351,9 @@ func accessRequestTargetReadCheck(kind accessRequestLookupKind, id string, targe
 		accessRequestLookupProject,
 		accessRequestLookupChat,
 		accessRequestLookupAgent:
-		return accessRequestReadRequirement{alternatives: nil, isMCPConnect: false}, false
+		return accessRequestReadRequirement{alternatives: nil}, false
 	default:
-		return accessRequestReadRequirement{alternatives: nil, isMCPConnect: false}, false
+		return accessRequestReadRequirement{alternatives: nil}, false
 	}
 }
 
@@ -365,37 +362,6 @@ func allowAllReadChecker() accessRequestReadChecker {
 		allowed := make([]bool, len(reqs))
 		for i := range allowed {
 			allowed[i] = true
-		}
-		return allowed, nil
-	}
-}
-
-// adminPendingReadChecker authorizes labels for an administrator already
-// verified by isOrganizationAdmin in ListPendingForAdmin.
-func adminPendingReadChecker(organizationID, userID string) accessRequestReadChecker {
-	base := userReadChecker(organizationID, userID)
-	return func(ctx context.Context, db database.DBTX, reqs []accessRequestReadRequirement) ([]bool, error) {
-		allowed := make([]bool, len(reqs))
-		deferred := make([]accessRequestReadRequirement, 0, len(reqs))
-		deferredIdx := make([]int, 0, len(reqs))
-		for i, req := range reqs {
-			if req.isMCPConnect {
-				allowed[i] = true
-				continue
-			}
-			deferred = append(deferred, req)
-			deferredIdx = append(deferredIdx, i)
-		}
-		if len(deferred) > 0 {
-			res, err := base(ctx, db, deferred)
-			if err != nil {
-				return nil, err
-			}
-			for j, idx := range deferredIdx {
-				if j < len(res) {
-					allowed[idx] = res[j]
-				}
-			}
 		}
 		return allowed, nil
 	}
@@ -526,10 +492,12 @@ func AccessRequestResourceLabel(ctx context.Context, db database.DBTX, organizat
 
 func completedAccessRequestResourceLabel(ctx context.Context, db database.DBTX, organizationID string, scope authz.Scope, resourceID string, storedName pgtype.Text, canReadTargets accessRequestReadChecker) (string, error) {
 	snapshot := strings.TrimSpace(storedName.String)
-	if !storedName.Valid || snapshot == "" {
+	kind := accessRequestLookupKindForScope(scope)
+	// An mcp:connect endpoint is named by its own live label, so a blank
+	// stored label does not matter for it.
+	if (!storedName.Valid || snapshot == "") && kind != accessRequestLookupMCPServer {
 		return resourceID, nil
 	}
-	kind := accessRequestLookupKindForScope(scope)
 	switch kind {
 	case accessRequestLookupOrg:
 		if resourceID == organizationID {
@@ -604,6 +572,9 @@ func completedAccessRequestResourceLabel(ctx context.Context, db database.DBTX, 
 			if len(allowed) == 0 || !allowed[0] {
 				return resourceID, nil
 			}
+		}
+		if kind == accessRequestLookupMCPServer {
+			return target.name, nil
 		}
 		return snapshot, nil
 	case accessRequestLookupNone:
@@ -1246,8 +1217,8 @@ func (s *Service) decideAccessRequestAs(ctx context.Context, input DecideAccessR
 		ActorDisplayName:            input.DeciderEmail,
 		ActorSlug:                   nil,
 		AccessRequestURN:            urn.NewAccessRequest(input.RequestID),
-		AccessRequestSnapshotBefore: before,
-		AccessRequestSnapshotAfter:  after,
+		AccessRequestSnapshotBefore: auditAccessRequestSnapshot(before),
+		AccessRequestSnapshotAfter:  auditAccessRequestSnapshot(after),
 	}
 	logDecision := s.audit.LogAccessRequestDeny
 	if input.Approve {
@@ -1338,8 +1309,8 @@ func (s *Service) WithdrawAccessRequest(ctx context.Context, payload *gen.Withdr
 		ActorDisplayName:            ac.Email,
 		ActorSlug:                   nil,
 		AccessRequestURN:            urn.NewAccessRequest(requestID),
-		AccessRequestSnapshotBefore: before,
-		AccessRequestSnapshotAfter:  after,
+		AccessRequestSnapshotBefore: auditAccessRequestSnapshot(before),
+		AccessRequestSnapshotAfter:  auditAccessRequestSnapshot(after),
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "log access request withdrawal").LogError(ctx, logger)
 	}
@@ -1347,6 +1318,55 @@ func (s *Service) WithdrawAccessRequest(ctx context.Context, payload *gen.Withdr
 		return nil, oops.E(oops.CodeUnexpected, err, "commit access request withdrawal").LogError(ctx, logger)
 	}
 	return after, nil
+}
+
+// auditAccessRequestSnapshot is view as the audit log and its outbox event
+// record it. Audit reads need only org:read, so the snapshot names the target
+// by its selector: the resource id, or AccessRequestWildcardLabel for every
+// resource of the scope's kind.
+func auditAccessRequestSnapshot(view *gen.AccessRequest) *gen.AccessRequest {
+	if view == nil {
+		return nil
+	}
+	snapshot := *view
+	label := AccessRequestWildcardLabel
+	if resourceID := requestResourceID(view); resourceID != "" {
+		label = resourceID
+	}
+	snapshot.ResourceName = &label
+	return &snapshot
+}
+
+// AccessRequestAuditSnapshotForReaders rewrites a stored access request audit
+// snapshot so ResourceName names the target by its selector, the form
+// auditAccessRequestSnapshot records. Audit reads need only org:read, and an
+// entry may carry the label its writer could see. An empty or null snapshot is
+// returned as stored.
+func AccessRequestAuditSnapshotForReaders(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return raw, nil
+	}
+	var snapshot map[string]any
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		return nil, fmt.Errorf("decode access request audit snapshot: %w", err)
+	}
+	if snapshot == nil {
+		return raw, nil
+	}
+	label := AccessRequestWildcardLabel
+	if selector, ok := snapshot["Selector"].(map[string]any); ok {
+		if resourceID, ok := selector["ResourceID"].(string); ok {
+			if trimmed := strings.TrimSpace(resourceID); trimmed != "" && trimmed != authz.WildcardResource {
+				label = trimmed
+			}
+		}
+	}
+	snapshot["ResourceName"] = label
+	out, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, fmt.Errorf("encode access request audit snapshot: %w", err)
+	}
+	return out, nil
 }
 
 // EffectiveAccessRequestStatus reports a pending request whose window has
@@ -1398,7 +1418,9 @@ func (s *Service) accessRequestViews(ctx context.Context, db database.DBTX, rows
 		// project / gateway / backing-toolset metadata (project-kind rows only
 		// check project:read on resourceID directly, and org/agent/empty-name
 		// rows need no lookup).
-		needsLookup := row.Status == AccessRequestStatusPending
+		// Pending rows, and completed mcp:connect rows (named by the endpoint's
+		// live label), resolve the target whatever label is stored.
+		needsLookup := row.Status == AccessRequestStatusPending || kind == accessRequestLookupMCPServer
 		if !needsLookup && row.ResourceName.Valid && strings.TrimSpace(row.ResourceName.String) != "" {
 			switch kind {
 			case accessRequestLookupMCPServer,
@@ -1504,6 +1526,17 @@ func (s *Service) accessRequestViews(ctx context.Context, db database.DBTX, rows
 		switch {
 		case resourceID == "" || resourceID == authz.WildcardResource:
 			label = AccessRequestWildcardLabel
+		case row.Status != AccessRequestStatusPending && kind == accessRequestLookupMCPServer:
+			// An endpoint is named by its own live label: a stored one may be
+			// blank or name a backing toolset or upstream server instead.
+			key := accessRequestTargetKey{kind: kind, id: lookupID}
+			target, ok := resolvedByOrg[row.OrganizationID][key]
+			_, needsRead := accessRequestTargetReadCheck(kind, lookupID, target)
+			if ok && (!needsRead || allowedTargets[targetReadKey{orgID: row.OrganizationID, key: key}]) {
+				label = target.name
+			} else {
+				label = resourceID
+			}
 		case row.Status != AccessRequestStatusPending:
 			snapshot := strings.TrimSpace(row.ResourceName.String)
 			if !row.ResourceName.Valid || snapshot == "" {
@@ -1692,6 +1725,22 @@ func (s *Service) openChallengesForRequest(ctx context.Context, request repo.Acc
 		}
 	}
 	return ids
+}
+
+// IsActiveAccessRequestDecider reports whether the member may decide the
+// organization's access requests: an organization administrator by their live
+// grants whose account is not blocked from the platform. Callers that show a
+// request's outcome to a former decider, such as a Slack DM, use it to choose
+// between the outcome and a closed card.
+func IsActiveAccessRequestDecider(ctx context.Context, db database.DBTX, organizationID, userID string) (bool, error) {
+	blocked, err := usersrepo.New(db).IsUserBlacklisted(ctx, userID)
+	if err != nil {
+		return false, fmt.Errorf("check decider block state: %w", err)
+	}
+	if blocked {
+		return false, nil
+	}
+	return isOrganizationAdmin(ctx, db, organizationID, userID)
 }
 
 // isOrganizationAdmin reports whether the member holds org:admin in the

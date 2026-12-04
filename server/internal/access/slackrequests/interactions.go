@@ -185,6 +185,13 @@ func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, ac
 	target := Target{OrganizationID: message.OrganizationID, RequestID: message.AccessRequestID}
 	logger := h.logger.With(attr.SlogOrganizationID(message.OrganizationID), attr.SlogUserID(message.RecipientUserID))
 
+	// A request that has left pending is shown as it stands, whatever the
+	// menu says, so a stale card never keeps its details or buttons.
+	current, err := h.cards.request(ctx, target)
+	if err == nil && access.EffectiveAccessRequestStatus(current.AccessRequest, h.now()) != access.AccessRequestStatusPending {
+		return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID)
+	}
+
 	approve := actionID == actionAllow
 	deadline := time.Time{}
 	switch {
@@ -227,19 +234,23 @@ func (h *Interactions) handleClick(ctx context.Context, payload clickPayload, ac
 	return h.replaceWithCurrent(ctx, logger, target, message.RecipientUserID)
 }
 
-// replaceWithCurrent shows the request as it stands now.
+// replaceWithCurrent shows the request as it stands, or a closed card when
+// the clicker is not an active administrator. It is only called for a
+// request that has left pending, so when the request or its outcome cannot be
+// read it replaces the card with the closed card, which names nothing and
+// has no buttons.
 func (h *Interactions) replaceWithCurrent(ctx context.Context, logger *slog.Logger, target Target, viewerUserID string) slackdm.ResponseMessage {
 	row, err := h.cards.request(ctx, target)
 	if err != nil {
 		logger.ErrorContext(ctx, "reload access request after a Slack click", attr.SlogError(err))
-		return slackdm.Ephemeral("This request was already decided or has expired.")
+		return slackdm.Replace(closedCard())
 	}
-	content, err := h.cards.input(ctx, row, viewerUserID)
+	card, err := h.cards.finishedCard(ctx, row, viewerUserID)
 	if err != nil {
 		logger.ErrorContext(ctx, "build decided access request card", attr.SlogError(err))
-		return slackdm.Ephemeral("Your decision was recorded.")
+		return slackdm.Replace(closedCard())
 	}
-	return slackdm.Replace(decidedCard(content))
+	return slackdm.Replace(card)
 }
 
 // memberEmail names a decider in the audit log the way dashboard decisions
