@@ -94,6 +94,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/plugins/marketplacetokens"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -1238,9 +1239,11 @@ func newTriggersApp(
 	slackClient *slack_client.SlackClient,
 	cacheImpl cache.Cache,
 	identities *assistantidentity.Service,
+	rateLimitStore ratelimit.Store,
+	meterProvider metric.MeterProvider,
 ) *bgtriggers.App {
 	envEntries := environments.NewEnvironmentEntries(logger, db, enc, nil)
-	return bgtriggers.NewApp(
+	app := bgtriggers.NewApp(
 		logger,
 		db,
 		temporalEnv,
@@ -1275,6 +1278,8 @@ func newTriggersApp(
 		identities,
 		bgtriggers.NewNoopDispatcher(logger),
 	)
+	app.SetMSTeamsRateLimitStore(rateLimitStore, meterProvider)
+	return app
 }
 
 // newAssistantIdentities binds assistant trigger workloads to the deployment's

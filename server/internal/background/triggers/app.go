@@ -61,6 +61,10 @@ var (
 	ErrBadRequest = errors.New("trigger bad request")
 	ErrAuthFailed = errors.New("trigger webhook authentication failed")
 
+	// ErrRateLimited reports that a webhook delivery exceeded a dispatch rate
+	// limit and was not dispatched; the sender may retry it.
+	ErrRateLimited = errors.New("trigger webhook rate limit exceeded")
+
 	// ErrTargetUnavailable reports that this deployment cannot run the
 	// trigger's target kind, so the trigger is refused rather than stored.
 	ErrTargetUnavailable = errors.New("trigger target is not available on this deployment")
@@ -168,6 +172,7 @@ func (l *triggerDeliveryLogger) LogTriggerDelivery(
 
 type App struct {
 	identities     AssistantIdentityLifecycle
+	msteamsGuard   *msteamsActivityGuard
 	logger         *slog.Logger
 	db             *pgxpool.Pool
 	repo           *triggerrepo.Queries
@@ -265,11 +270,12 @@ func NewApp(
 
 	return &App{
 		identities:     identities,
+		msteamsGuard:   newMSTeamsActivityGuard(cacheImpl),
 		logger:         logger,
 		db:             db,
 		repo:           triggerrepo.New(db),
 		envLoader:      envLoader,
-		deliveryLogger: deliveryLogger,
+		deliveryLogger: wrapMSTeamsDeliveryLogger(deliveryLogger),
 		temporalEnv:    temporalEnv,
 		serverURL:      serverURL,
 		siteURL:        siteURL,
@@ -887,6 +893,8 @@ func (a *App) ListActiveAssistantWakes(ctx context.Context, projectID uuid.UUID,
 }
 
 func (a *App) ProcessWebhook(ctx context.Context, instanceID uuid.UUID, body []byte, headers http.Header) (*WebhookIngressResult, error) {
+	ctx = a.withMSTeamsAuth(ctx)
+
 	instance, err := a.repo.GetTriggerInstanceByIDPublic(ctx, instanceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Acknowledge deliveries to missing or deleted triggers without processing them.
@@ -959,6 +967,10 @@ func (a *App) ProcessWebhook(ctx context.Context, instanceID uuid.UUID, body []b
 // ingestWebhook turns an authenticated webhook delivery into a dispatched task.
 // envMap supplies the Slack bot token for Slack definitions.
 func (a *App) ingestWebhook(ctx context.Context, instance triggerrepo.TriggerInstance, definition Definition, config Config, envMap map[string]string, body []byte, headers http.Header) (*WebhookIngressResult, error) {
+	if instance.DefinitionSlug == DefinitionSlugMSTeams {
+		return a.ingestMSTeamsWebhook(ctx, instance, definition, config, body, headers)
+	}
+
 	result, err := definition.HandleWebhook(body, headers, config)
 	if err != nil {
 		return nil, fmt.Errorf("handle webhook: %w", err)

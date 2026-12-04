@@ -63,6 +63,7 @@ type Result struct {
 // seam is kept so an alternative backend can be added without touching callers.
 type Store interface {
 	take(ctx context.Context, key string, rate Rate, n int) (Result, error)
+	peek(ctx context.Context, key string, rate Rate) (Result, error)
 }
 
 // Limiter enforces a single Rate across many keys via a Store. It is safe for
@@ -94,6 +95,19 @@ func New(store Store, name string, rate Rate, opts ...Option) *Limiter {
 // outage is not a throttle, so do not treat !Allowed and a non-nil error alike.
 func (l *Limiter) Allow(ctx context.Context, key string) (Result, error) {
 	return l.AllowN(ctx, key, 1)
+}
+
+// Peek reports whether at least one token is available for key without
+// consuming any tokens or recording a decision metric.
+func (l *Limiter) Peek(ctx context.Context, key string) (Result, error) {
+	if !l.rate.Valid() {
+		return Result{Allowed: false, Remaining: 0, RetryAfter: 0}, fmt.Errorf("ratelimit %q: invalid rate %+v", l.name, l.rate)
+	}
+	res, err := l.store.peek(ctx, keyPrefix+l.name+":"+key, l.rate)
+	if err != nil {
+		return res, fmt.Errorf("ratelimit %q: %w", l.name, err)
+	}
+	return res, nil
 }
 
 // AllowN consumes n tokens for key — charge a batch its real request count up

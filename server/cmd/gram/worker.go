@@ -772,7 +772,7 @@ func newWorkerCommand() *cli.Command {
 			// the HTTP server), so the dashboard site URL used for Slack link
 			// unfurls is not needed here.
 			assistantIdentities := newAssistantIdentities(c, auditLogger)
-			triggerApp := newTriggersApp(logger, db, encryptionClient, temporalEnv, telemetryLogger, auditLogger, serverURL, nil, nil, slackClient, cache.NewRedisCacheAdapter(redisClient), assistantIdentities)
+			triggerApp := newTriggersApp(logger, db, encryptionClient, temporalEnv, telemetryLogger, auditLogger, serverURL, nil, nil, slackClient, cache.NewRedisCacheAdapter(redisClient), assistantIdentities, ratelimit.NewRedisStore(redisClient), meterProvider)
 			speakeasySlackDirectory := newSpeakeasySlackDirectory(c, db, encryptionClient, guardianPolicy, auditLogger)
 			triggerApp.SetSpeakeasySlackTokens(speakeasySlackDirectory)
 			slackAppCredentials := authclients.NewSlackAppCredentialStore(db, authzEngine, encryptionClient)

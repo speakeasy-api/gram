@@ -575,6 +575,10 @@ func toTriggerError(ctx context.Context, logger *slog.Logger, err error, message
 		// endpoint, commonly a single trigger with a stale or wrong signing
 		// secret whose sender keeps retrying.
 		return oops.E(oops.CodeUnauthorized, fmt.Errorf("trigger webhook authentication failed: %w", err), "%s", public).LogWarn(ctx, logger)
+	case errors.Is(err, bgtriggers.ErrRateLimited):
+		// A throttled webhook delivery was not dispatched: 429 tells the
+		// sender to retry it later.
+		return oops.E(oops.CodeRateLimitExceeded, err, "%s", public).LogWarn(ctx, logger)
 	case errors.Is(err, pgx.ErrNoRows):
 		code = oops.CodeNotFound
 	}
