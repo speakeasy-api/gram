@@ -306,6 +306,11 @@ func TestGetAssistantMemory_RBACDenied(t *testing.T) {
 	h.svc.authz = authz.NewEngine(logger, nil, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 	ctx = authztest.WithExactGrants(t, ctx)
 
+	assistantID := uuid.New()
+	h.mem.getFn = func(_ context.Context, projectID, id uuid.UUID) (repo.GetAssistantMemoryByIDRow, error) {
+		return repo.GetAssistantMemoryByIDRow(makeRepoMemory(id, assistantID, projectID, time.Now().UTC())), nil
+	}
+
 	_, err := h.svc.GetAssistantMemory(ctx, &gen.GetAssistantMemoryPayload{
 		ID:               uuid.NewString(),
 		SessionToken:     nil,
@@ -376,6 +381,11 @@ func TestDeleteAssistantMemory_RBACDenied(t *testing.T) {
 	logger := testenv.NewLogger(t)
 	h.svc.authz = authz.NewEngine(logger, nil, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 
+	assistantID := uuid.New()
+	h.mem.getFn = func(_ context.Context, projectID, id uuid.UUID) (repo.GetAssistantMemoryByIDRow, error) {
+		return repo.GetAssistantMemoryByIDRow(makeRepoMemory(id, assistantID, projectID, time.Now().UTC())), nil
+	}
+
 	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeProjectRead, h.projectID.String()))
 
 	err := h.svc.DeleteAssistantMemory(ctx, &gen.DeleteAssistantMemoryPayload{
@@ -390,7 +400,14 @@ func TestDeleteAssistantMemory_HappyPathDelegatesToMemoryService(t *testing.T) {
 	t.Parallel()
 
 	h, ctx := newTestHarness(t)
+	assistantID := uuid.New()
 	memoryID := uuid.New()
+
+	h.mem.getFn = func(_ context.Context, projectID, id uuid.UUID) (repo.GetAssistantMemoryByIDRow, error) {
+		require.Equal(t, h.projectID, projectID)
+		require.Equal(t, memoryID, id)
+		return repo.GetAssistantMemoryByIDRow(makeRepoMemory(id, assistantID, projectID, time.Now().UTC())), nil
+	}
 
 	called := false
 	h.mem.deleteFn = func(ctx context.Context, projectID, id uuid.UUID) error {
@@ -414,8 +431,8 @@ func TestDeleteAssistantMemory_PropagatesError(t *testing.T) {
 
 	h, ctx := newTestHarness(t)
 	notFound := oops.E(oops.CodeNotFound, nil, "memory not found")
-	h.mem.deleteFn = func(ctx context.Context, projectID, id uuid.UUID) error {
-		return notFound
+	h.mem.getFn = func(_ context.Context, _, _ uuid.UUID) (repo.GetAssistantMemoryByIDRow, error) {
+		return repo.GetAssistantMemoryByIDRow{}, notFound
 	}
 
 	err := h.svc.DeleteAssistantMemory(ctx, &gen.DeleteAssistantMemoryPayload{
@@ -461,6 +478,371 @@ func TestMemoryToView_NullableFields(t *testing.T) {
 	require.NotNil(t, v.SupersedesID)
 	require.Equal(t, supersededID.String(), *v.SupersedesID)
 	require.Nil(t, v.DeletedAt)
+}
+
+func TestAssistantMemories_ProjectGrantsAloneDoNotAuthorize(t *testing.T) {
+	t.Parallel()
+
+	h, ctx := newTestHarness(t)
+	assistantID := uuid.New()
+	memoryID := uuid.New()
+
+	h.mem.getFn = func(_ context.Context, projectID, id uuid.UUID) (repo.GetAssistantMemoryByIDRow, error) {
+		return repo.GetAssistantMemoryByIDRow(makeRepoMemory(id, assistantID, projectID, time.Now().UTC())), nil
+	}
+
+	deleteCalled := false
+	h.mem.deleteFn = func(_ context.Context, _, _ uuid.UUID) error {
+		deleteCalled = true
+		return nil
+	}
+
+	ctx = authztest.WithExactGrants(t, ctx,
+		authz.NewGrant(authz.ScopeProjectRead, h.projectID.String()),
+		authz.NewGrant(authz.ScopeProjectWrite, h.projectID.String()),
+	)
+
+	_, err := h.svc.ListAssistantMemories(ctx, &gen.ListAssistantMemoriesPayload{
+		AssistantID:      assistantID.String(),
+		Tags:             nil,
+		IncludeDeleted:   false,
+		Cursor:           nil,
+		Limit:            50,
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	_, err = h.svc.GetAssistantMemory(ctx, &gen.GetAssistantMemoryPayload{
+		ID:               memoryID.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	err = h.svc.DeleteAssistantMemory(ctx, &gen.DeleteAssistantMemoryPayload{
+		ID:               memoryID.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+	require.False(t, deleteCalled)
+}
+
+func TestAssistantMemories_PerAssistantGrantIsolatesAssistants(t *testing.T) {
+	t.Parallel()
+
+	h, baseCtx := newTestHarness(t)
+	assistantA := uuid.New()
+	assistantB := uuid.New()
+	memoryA := uuid.New()
+	memoryB := uuid.New()
+	missingMemory := uuid.New()
+	createdAt := time.Date(2026, 5, 5, 12, 0, 0, 0, time.UTC)
+
+	h.mem.listFn = func(_ context.Context, projectID uuid.UUID, params memory.ListParams) (memory.ListResult, error) {
+		switch params.AssistantID {
+		case assistantA:
+			return memory.ListResult{
+				Memories: []repo.ListAssistantMemoriesForAdminRow{
+					makeRepoMemory(memoryA, assistantA, projectID, createdAt),
+				},
+			}, nil
+		case assistantB:
+			return memory.ListResult{
+				Memories: []repo.ListAssistantMemoriesForAdminRow{
+					makeRepoMemory(memoryB, assistantB, projectID, createdAt),
+				},
+			}, nil
+		default:
+			return memory.ListResult{Memories: nil}, nil
+		}
+	}
+
+	h.mem.getFn = func(_ context.Context, projectID, id uuid.UUID) (repo.GetAssistantMemoryByIDRow, error) {
+		switch id {
+		case memoryA:
+			return repo.GetAssistantMemoryByIDRow(makeRepoMemory(memoryA, assistantA, projectID, createdAt)), nil
+		case memoryB:
+			return repo.GetAssistantMemoryByIDRow(makeRepoMemory(memoryB, assistantB, projectID, createdAt)), nil
+		default:
+			return repo.GetAssistantMemoryByIDRow{}, oops.E(oops.CodeNotFound, nil, "memory not found")
+		}
+	}
+
+	var deletedIDs []uuid.UUID
+	h.mem.deleteFn = func(_ context.Context, _ uuid.UUID, id uuid.UUID) error {
+		deletedIDs = append(deletedIDs, id)
+		return nil
+	}
+
+	// Read grant on assistant A alongside project read/write: allows reading
+	// assistant A only, refuses deleting assistant A and any operation on B.
+	readACtx := authztest.WithExactGrants(t, baseCtx,
+		authz.NewGrant(authz.ScopeProjectRead, h.projectID.String()),
+		authz.NewGrant(authz.ScopeProjectWrite, h.projectID.String()),
+		authz.NewGrant(authz.ScopeAssistantRead, assistantA.String()),
+	)
+
+	listed, err := h.svc.ListAssistantMemories(readACtx, &gen.ListAssistantMemoriesPayload{
+		AssistantID:      assistantA.String(),
+		Tags:             nil,
+		IncludeDeleted:   false,
+		Cursor:           nil,
+		Limit:            50,
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Len(t, listed.Memories, 1)
+	require.Equal(t, memoryA.String(), listed.Memories[0].ID)
+
+	got, err := h.svc.GetAssistantMemory(readACtx, &gen.GetAssistantMemoryPayload{
+		ID:               memoryA.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, memoryA.String(), got.ID)
+
+	err = h.svc.DeleteAssistantMemory(readACtx, &gen.DeleteAssistantMemoryPayload{
+		ID:               memoryA.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	_, err = h.svc.ListAssistantMemories(readACtx, &gen.ListAssistantMemoriesPayload{
+		AssistantID:      assistantB.String(),
+		Tags:             nil,
+		IncludeDeleted:   false,
+		Cursor:           nil,
+		Limit:            50,
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	_, err = h.svc.GetAssistantMemory(readACtx, &gen.GetAssistantMemoryPayload{
+		ID:               memoryB.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	err = h.svc.DeleteAssistantMemory(readACtx, &gen.DeleteAssistantMemoryPayload{
+		ID:               memoryB.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	// Missing memory returns forbidden rather than not found for a scoped caller.
+	_, err = h.svc.GetAssistantMemory(readACtx, &gen.GetAssistantMemoryPayload{
+		ID:               missingMemory.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	// Write grant on assistant A alongside project read: allows list, get, and
+	// delete on assistant A, while refusing all operations on assistant B.
+	writeACtx := authztest.WithExactGrants(t, baseCtx,
+		authz.NewGrant(authz.ScopeProjectRead, h.projectID.String()),
+		authz.NewGrant(authz.ScopeAssistantWrite, assistantA.String()),
+	)
+
+	_, err = h.svc.ListAssistantMemories(writeACtx, &gen.ListAssistantMemoriesPayload{
+		AssistantID:      assistantB.String(),
+		Tags:             nil,
+		IncludeDeleted:   false,
+		Cursor:           nil,
+		Limit:            50,
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	_, err = h.svc.GetAssistantMemory(writeACtx, &gen.GetAssistantMemoryPayload{
+		ID:               memoryB.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	err = h.svc.DeleteAssistantMemory(writeACtx, &gen.DeleteAssistantMemoryPayload{
+		ID:               memoryB.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	err = h.svc.DeleteAssistantMemory(writeACtx, &gen.DeleteAssistantMemoryPayload{
+		ID:               missingMemory.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	err = h.svc.DeleteAssistantMemory(writeACtx, &gen.DeleteAssistantMemoryPayload{
+		ID:               memoryA.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{memoryA}, deletedIDs)
+}
+
+func TestAssistantMemories_BlockedAssistantDenied(t *testing.T) {
+	t.Parallel()
+
+	h, baseCtx := newTestHarness(t)
+	assistantA := uuid.New()
+	assistantB := uuid.New()
+	memoryA := uuid.New()
+	memoryB := uuid.New()
+	createdAt := time.Date(2026, 5, 5, 12, 0, 0, 0, time.UTC)
+
+	h.mem.getFn = func(_ context.Context, projectID, id uuid.UUID) (repo.GetAssistantMemoryByIDRow, error) {
+		switch id {
+		case memoryA:
+			return repo.GetAssistantMemoryByIDRow(makeRepoMemory(memoryA, assistantA, projectID, createdAt)), nil
+		case memoryB:
+			return repo.GetAssistantMemoryByIDRow(makeRepoMemory(memoryB, assistantB, projectID, createdAt)), nil
+		default:
+			return repo.GetAssistantMemoryByIDRow{}, oops.E(oops.CodeNotFound, nil, "memory not found")
+		}
+	}
+
+	ctx := authztest.WithExactGrants(t, baseCtx,
+		authz.NewGrant(authz.ScopeAssistantWrite, authz.WildcardResource),
+		authz.NewGrant(authz.ScopeAssistantBlockedRead, assistantB.String()),
+	)
+
+	_, err := h.svc.ListAssistantMemories(ctx, &gen.ListAssistantMemoriesPayload{
+		AssistantID:      assistantA.String(),
+		Tags:             nil,
+		IncludeDeleted:   false,
+		Cursor:           nil,
+		Limit:            50,
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+
+	_, err = h.svc.ListAssistantMemories(ctx, &gen.ListAssistantMemoriesPayload{
+		AssistantID:      assistantB.String(),
+		Tags:             nil,
+		IncludeDeleted:   false,
+		Cursor:           nil,
+		Limit:            50,
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	// The caller holds a project-wide grant, so a memory of the blocked
+	// assistant is answered the same way as a missing memory.
+	_, err = h.svc.GetAssistantMemory(ctx, &gen.GetAssistantMemoryPayload{
+		ID:               memoryB.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeNotFound)
+
+	err = h.svc.DeleteAssistantMemory(ctx, &gen.DeleteAssistantMemoryPayload{
+		ID:               memoryB.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeNotFound)
+}
+
+func TestAssistantMemories_OrphanedMemoryRequiresProjectWideAssistantGrant(t *testing.T) {
+	t.Parallel()
+
+	h, baseCtx := newTestHarness(t)
+	assistantA := uuid.New()
+	orphanedID := uuid.New()
+	createdAt := time.Date(2026, 5, 5, 12, 0, 0, 0, time.UTC)
+
+	h.mem.getFn = func(_ context.Context, projectID, id uuid.UUID) (repo.GetAssistantMemoryByIDRow, error) {
+		row := repo.GetAssistantMemoryByIDRow(makeRepoMemory(id, uuid.Nil, projectID, createdAt))
+		row.AssistantID = uuid.NullUUID{UUID: uuid.Nil, Valid: false}
+		return row, nil
+	}
+
+	scopedCtx := authztest.WithExactGrants(t, baseCtx,
+		authz.NewGrant(authz.ScopeAssistantWrite, assistantA.String()),
+	)
+
+	_, err := h.svc.GetAssistantMemory(scopedCtx, &gen.GetAssistantMemoryPayload{
+		ID:               orphanedID.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	err = h.svc.DeleteAssistantMemory(scopedCtx, &gen.DeleteAssistantMemoryPayload{
+		ID:               orphanedID.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
+	projectWideCtx := authztest.WithExactGrants(t, baseCtx,
+		authz.NewGrantWithSelector(authz.ScopeAssistantWrite, authz.Selector{
+			authz.SelectorKeyResourceKind: authz.ResourceKindAssistant,
+			authz.SelectorKeyResourceID:   authz.WildcardResource,
+			authz.SelectorKeyProjectID:    h.projectID.String(),
+		}),
+	)
+
+	got, err := h.svc.GetAssistantMemory(projectWideCtx, &gen.GetAssistantMemoryPayload{
+		ID:               orphanedID.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, orphanedID.String(), got.ID)
+
+	err = h.svc.DeleteAssistantMemory(projectWideCtx, &gen.DeleteAssistantMemoryPayload{
+		ID:               orphanedID.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+}
+
+func TestAssistantMemories_NilUUIDRejectedAsBadRequest(t *testing.T) {
+	t.Parallel()
+
+	h, ctx := newTestHarness(t)
+
+	_, err := h.svc.ListAssistantMemories(ctx, &gen.ListAssistantMemoriesPayload{
+		AssistantID:      uuid.Nil.String(),
+		Tags:             nil,
+		IncludeDeleted:   false,
+		Cursor:           nil,
+		Limit:            50,
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeBadRequest)
+
+	_, err = h.svc.GetAssistantMemory(ctx, &gen.GetAssistantMemoryPayload{
+		ID:               uuid.Nil.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeBadRequest)
+
+	err = h.svc.DeleteAssistantMemory(ctx, &gen.DeleteAssistantMemoryPayload{
+		ID:               uuid.Nil.String(),
+		SessionToken:     nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeBadRequest)
 }
 
 func makeRepoMemory(id, assistantID, projectID uuid.UUID, createdAt time.Time) repo.ListAssistantMemoriesForAdminRow {
