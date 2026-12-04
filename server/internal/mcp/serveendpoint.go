@@ -342,6 +342,7 @@ func hostedServingFromWrapper(endpointID uuid.UUID, mcpServer *mcpserversrepo.Mc
 		mcpServerID:           &serverID,
 		mcpEndpointID:         &endpointID,
 		feedbackToolEnabled:   feedbackToolEnabled,
+		environmentID:         mcpServer.EnvironmentID,
 	}
 }
 

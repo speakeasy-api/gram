@@ -398,6 +398,19 @@ WHERE ams.assistant_id = ANY(@assistant_ids::UUID[])
   AND ams.project_id = @project_id
 ORDER BY (t.id IS NULL), ams.created_at, ams.mcp_server_id;
 
+-- name: GetAssistantMcpServerEnvironment :one
+-- The live environment bound to one assistant's attachment of one MCP server,
+-- when that environment is in the attachment's project.
+SELECT e.id, e.slug
+FROM assistant_mcp_servers ams
+JOIN environments e
+  ON e.id = ams.environment_id
+  AND e.project_id = ams.project_id
+  AND e.deleted IS FALSE
+WHERE ams.assistant_id = @assistant_id
+  AND ams.mcp_server_id = @mcp_server_id
+  AND ams.project_id = @project_id;
+
 -- name: ClearAssistantHostedMcpServers :exec
 -- Detaches the assistant's toolset-backed (canonical wrapper) servers only.
 DELETE FROM assistant_mcp_servers ams

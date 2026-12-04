@@ -437,11 +437,14 @@ func (m *mcpInputs) mcpConnectResourceID(toolsetID string) string {
 
 type mcpInputs struct {
 	// request is the caller's request, read only if a row is written.
-	request          *http.Request
-	projectID        uuid.UUID
-	organizationID   string
-	toolset          string
-	environment      string
+	request        *http.Request
+	projectID      uuid.UUID
+	organizationID string
+	toolset        string
+	environment    string
+	// environmentID is the environment admitted for a header selection, or
+	// uuid.Nil when environment holds only the toolset's default slug.
+	environmentID    uuid.UUID
 	mcpEnvVariables  map[string]string
 	oauthTokenInputs []oauthTokenInputs
 	authenticated    bool
@@ -672,7 +675,7 @@ func NewService(aiCatalog *aivendors.Store,
 		orgsRepo:                  organizations_repo.New(db),
 		deploymentsRepo:           deployments_repo.New(db),
 		auth:                      auth.New(logger, db, sessions, authzEngine),
-		env:                       env,
+		env:                       liveEnvironmentLoader{EnvironmentLoader: env, db: db},
 		serverURL:                 serverURL,
 		callbackOrigins:           remotesessions.CallbackOrigins{Outbound: nil, Registration: nil, OrganizationHosts: nil},
 		authenticationHostBaseURL: "",
@@ -1351,6 +1354,10 @@ type hostedServing struct {
 	// feedbackToolEnabled reports whether the server has its feedback tool
 	// switched on, read with its mcp_servers row.
 	feedbackToolEnabled bool
+
+	// environmentID is the environment bound directly on the fronting
+	// mcp_servers row, if any.
+	environmentID uuid.NullUUID
 }
 
 // serveToolsetResolved serves an MCP runtime request after the slug has
@@ -1475,6 +1482,7 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 	}
 
 	var selectedEnvironment string
+	var selectedEnvironmentID uuid.UUID
 	ctx = withMandatoryAdmission(ctx)
 	authorizedCtx, authenticated, err := s.admitHostedRequest(ctx, r, toolset, cfg, connect)
 	if err != nil {
@@ -1505,9 +1513,15 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 	}
 	tags := parseTagsFilter(r.URL.Query().Get("tags"))
 	if authenticated {
-		selectedEnvironment = conv.PtrValOr(conv.FromPGText[string](toolset.DefaultEnvironmentSlug), "")
+		defaultEnvironment := conv.PtrValOr(conv.FromPGText[string](toolset.DefaultEnvironmentSlug), "")
+		selectedEnvironment = defaultEnvironment
 		if passedEnv := r.Header.Get("Gram-Environment"); passedEnv != "" {
-			selectedEnvironment = conv.ToSlug(passedEnv)
+			resolvedEnvironment, err := s.resolveHeaderEnvironment(ctx, toolset, cfg, defaultEnvironment, passedEnv)
+			if err != nil {
+				return err
+			}
+			selectedEnvironment = resolvedEnvironment.slug
+			selectedEnvironmentID = resolvedEnvironment.id
 		}
 	}
 	tokenInputs, err = appendRemoteSessionTokenInputs(tokenInputs, extraUpstreamTokens)
@@ -1547,6 +1561,7 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 		organizationID:           toolset.OrganizationID,
 		toolset:                  toolset.Slug,
 		environment:              selectedEnvironment,
+		environmentID:            selectedEnvironmentID,
 		mcpEnvVariables:          parseMcpEnvVariables(r, headerDisplayNames),
 		authenticated:            authenticated,
 		oauthTokenInputs:         tokenInputs,
@@ -1858,7 +1873,7 @@ func (s *Service) checkToolsetSecurityOutcome(ctx context.Context, toolset *tool
 
 	// Load authenticated user's Speakeasy environment.
 	if payload.environment != "" && payload.authenticated {
-		storedEnvVars, err := s.env.Load(ctx, payload.projectID, toolconfig.Slug(payload.environment))
+		storedEnvVars, err := s.env.Load(ctx, payload.projectID, payload.environmentRef())
 		if err != nil && !errors.Is(err, toolconfig.ErrNotFound) {
 			s.logger.WarnContext(ctx, "failed to load user environment for security check", attr.SlogError(err))
 		}

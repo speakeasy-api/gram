@@ -1483,6 +1483,38 @@ func (q *Queries) GetAssistantMCPOAuthClientDeleted(ctx context.Context, arg Get
 	return deleted, err
 }
 
+const getAssistantMcpServerEnvironment = `-- name: GetAssistantMcpServerEnvironment :one
+SELECT e.id, e.slug
+FROM assistant_mcp_servers ams
+JOIN environments e
+  ON e.id = ams.environment_id
+  AND e.project_id = ams.project_id
+  AND e.deleted IS FALSE
+WHERE ams.assistant_id = $1
+  AND ams.mcp_server_id = $2
+  AND ams.project_id = $3
+`
+
+type GetAssistantMcpServerEnvironmentParams struct {
+	AssistantID uuid.UUID
+	McpServerID uuid.UUID
+	ProjectID   uuid.UUID
+}
+
+type GetAssistantMcpServerEnvironmentRow struct {
+	ID   uuid.UUID
+	Slug string
+}
+
+// The live environment bound to one assistant's attachment of one MCP server,
+// when that environment is in the attachment's project.
+func (q *Queries) GetAssistantMcpServerEnvironment(ctx context.Context, arg GetAssistantMcpServerEnvironmentParams) (GetAssistantMcpServerEnvironmentRow, error) {
+	row := q.db.QueryRow(ctx, getAssistantMcpServerEnvironment, arg.AssistantID, arg.McpServerID, arg.ProjectID)
+	var i GetAssistantMcpServerEnvironmentRow
+	err := row.Scan(&i.ID, &i.Slug)
+	return i, err
+}
+
 const getAssistantRuntime = `-- name: GetAssistantRuntime :one
 SELECT id, assistant_thread_id, assistant_id, project_id, backend, state, warm_until, lease_owner, last_heartbeat_at, backend_metadata_json, ended_at, runtime_version, created_at, updated_at, deleted_at, deleted, ended FROM assistant_runtimes
 WHERE id = $1

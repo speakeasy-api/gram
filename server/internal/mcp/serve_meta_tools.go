@@ -667,6 +667,7 @@ func (s *Service) buildMemberDispatch(
 		organizationID:        toolset.OrganizationID,
 		toolset:               toolset.Slug,
 		environment:           environment,
+		environmentID:         uuid.Nil,
 		mcpEnvVariables:       nil,
 		oauthTokenInputs:      tokenInputs,
 		authenticated:         gate.authenticated,
