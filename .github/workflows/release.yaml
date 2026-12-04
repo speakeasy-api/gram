@@ -36,7 +36,10 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # changesets pushes with its own github-token, not checkout's.
+        # Full history: `changeset version` deepens a shallow clone with
+        # `git fetch`, which fails without persisted credentials.
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       # No caches in this job: it publishes to npm, so nothing it installs
