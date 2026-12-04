@@ -120,8 +120,7 @@ func TestAuthenticate_SupportAdminCanAccessNonMemberOrg(t *testing.T) {
 	}
 	require.NoError(t, instance.sessionManager.StoreSession(ctx, session))
 
-	// No manual cache priming — Authenticate must handle a cold cache.
-	// HasAccessToOrganization populates the cache, and IsAdmin is checked after.
+	// No manual cache priming: Authenticate handles a cold cache.
 	ctx, err := instance.sessionManager.Authenticate(ctx, session.SessionID)
 	require.NoError(t, err, "admin must be able to authenticate into a non-member org")
 

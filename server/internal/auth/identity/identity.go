@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -586,15 +587,17 @@ func (r *Resolver) CompleteIDPLogin(ctx context.Context, idpUser *IDPUserInfo, o
 		membershipRoles = idpMembershipRoles(members)
 	}
 	// Read the login result directly from the database, independent of cache
-	// freshness. Refreshing the cache is best-effort: a concurrent cache-miss
-	// reader can still store an older snapshot afterward. Login membership
-	// gates must use IsOrganizationMember rather than the cached org list.
+	// freshness. Refreshing the cache is best effort, and a membership change
+	// that lands during this read leaves the cache empty.
+	// Login membership gates use IsOrganizationMember rather than the cached
+	// org list.
 	userInfo, err := r.BuildUserInfoFromDB(ctx, upserted.UserID)
 	if err != nil {
 		return IDPLoginResult{}, err
 	}
-	if err := r.userInfoCache.Store(ctx, *userInfo); err != nil {
-		r.logger.ErrorContext(ctx, "failed to store user info in cache", attr.SlogError(err))
+	userInfo, err = r.storeUserInfo(ctx, *userInfo)
+	if err != nil {
+		return IDPLoginResult{}, err
 	}
 
 	return IDPLoginResult{
@@ -815,12 +818,67 @@ func (r *Resolver) GetUserInfo(ctx context.Context, userID string) (*sessions.Ca
 	if err != nil {
 		return nil, false, fmt.Errorf("fetch user info: %w", err)
 	}
+	confirmed, err := r.storeUserInfo(ctx, *userInfo)
+	if err != nil {
+		return nil, false, err
+	}
+	return confirmed, false, nil
+}
 
-	if err = r.userInfoCache.Store(ctx, *userInfo); err != nil {
+// userInfoRecheckTimeout bounds the second read, and separately the cleanup
+// delete, that follow a user-info cache write. Both run detached from the
+// request so a cancelled request cannot skip them; one database read or one
+// Redis delete finishes well within five seconds.
+const userInfoRecheckTimeout = 5 * time.Second
+
+// storeUserInfo caches userInfo, then reads the user's access from the
+// database again and deletes the entry when it differs or cannot be read.
+// Every membership change deletes the entry after it commits, so a change
+// that commits after this second read also comes after the write and removes
+// it, and a change that commits before the second read is seen by it. Either
+// way the cache does not keep user info read before the change. The second
+// read runs even when the write reports an error, because the write may have
+// landed. It returns the second read, so the caller acts on access confirmed
+// after the write, or an error when the second read fails.
+func (r *Resolver) storeUserInfo(ctx context.Context, userInfo sessions.CachedUserInfo) (*sessions.CachedUserInfo, error) {
+	if err := r.userInfoCache.Store(ctx, userInfo); err != nil {
 		r.logger.ErrorContext(ctx, "failed to store user info in cache", attr.SlogError(err))
 	}
 
-	return userInfo, false, nil
+	recheckCtx, cancelRecheck := context.WithTimeout(context.WithoutCancel(ctx), userInfoRecheckTimeout)
+	defer cancelRecheck()
+	current, recheckErr := r.BuildUserInfoFromDB(recheckCtx, userInfo.UserID)
+	if recheckErr == nil && sameAccess(userInfo, *current) {
+		return current, nil
+	}
+
+	cleanupCtx, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), userInfoRecheckTimeout)
+	defer cancelCleanup()
+	if err := r.InvalidateUserInfoCache(cleanupCtx, userInfo.UserID); err != nil {
+		r.logger.ErrorContext(ctx, "failed to remove changed user info from cache", attr.SlogError(err))
+	}
+	if recheckErr != nil {
+		return nil, fmt.Errorf("recheck user info: %w", recheckErr)
+	}
+	return current, nil
+}
+
+// sameAccess reports whether two reads of a user's info grant the same
+// platform-admin status and organization memberships.
+func sameAccess(a, b sessions.CachedUserInfo) bool {
+	if a.Admin != b.Admin || len(a.Organizations) != len(b.Organizations) {
+		return false
+	}
+	ids := make(map[string]struct{}, len(a.Organizations))
+	for _, org := range a.Organizations {
+		ids[org.ID] = struct{}{}
+	}
+	for _, org := range b.Organizations {
+		if _, ok := ids[org.ID]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // IsOrganizationMember reports whether the user holds an active membership in
@@ -852,27 +910,10 @@ func (r *Resolver) HasAccessToOrganization(ctx context.Context, organizationID, 
 	return nil, userInfo.Email, false
 }
 
-// IsAdmin returns whether the user is an admin. Cache miss returns false (safe default).
-func (r *Resolver) IsAdmin(ctx context.Context, userID string) bool {
-	if userInfo, err := r.userInfoCache.Get(ctx, sessions.UserInfoCacheKey(userID)); err == nil {
-		return userInfo.Admin
-	}
-	return false
-}
-
 // InvalidateUserInfoCache removes cached user info so the next GetUserInfo
 // call rebuilds it from the database.
 func (r *Resolver) InvalidateUserInfoCache(ctx context.Context, userID string) error {
-	err := r.userInfoCache.Delete(ctx, sessions.CachedUserInfo{
-		UserID:             userID,
-		Admin:              false,
-		Email:              "",
-		DisplayName:        nil,
-		PhotoURL:           nil,
-		UserPylonSignature: nil,
-		Organizations:      nil,
-	})
-	if err != nil {
+	if err := sessions.InvalidateCachedUserInfo(ctx, &r.userInfoCache, userID); err != nil {
 		return fmt.Errorf("cache delete: %w", err)
 	}
 	return nil

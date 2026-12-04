@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
@@ -338,18 +339,24 @@ func resolveDeveloper(ctx context.Context, email string) (developer, error) {
 	}, nil
 }
 
-// bustLocalCaches drops the cached entitlement and user-info entries the
+// bustLocalCaches drops the cached user-info and entitlement entries the
 // fixtures just invalidated. Best effort: a stale cache only means a running
 // server needs a restart, so a failure is logged rather than returned.
-func bustLocalCaches(ctx context.Context, logger *slog.Logger, cache *redis.Client, orgID, userID string) {
-	if cache == nil {
+func bustLocalCaches(ctx context.Context, logger *slog.Logger, redisClient *redis.Client, orgID, userID string) {
+	if redisClient == nil {
 		return
+	}
+
+	// User info goes through the typed cache so the delete uses its full key.
+	userInfoCache := cache.NewTypedObjectCache[sessions.CachedUserInfo](logger, cache.NewRedisCacheAdapter(redisClient), cache.SuffixNone)
+	if err := sessions.InvalidateCachedUserInfo(ctx, &userInfoCache, userID); err != nil {
+		logger.WarnContext(ctx, "could not clear the local user info cache; restart the server if organizations look stale", attr.SlogError(err))
 	}
 
 	// Built through the owning packages' key functions rather than assembled
 	// by hand: redis.Del matches exactly, so a key that is even one character
 	// off deletes nothing and reports success.
-	keys := []string{sessions.UserInfoCacheKey(userID)}
+	keys := make([]string, 0, 8)
 	for _, feature := range []productfeatures.Feature{
 		productfeatures.FeatureLogs,
 		productfeatures.FeatureToolIOLogs,
@@ -362,7 +369,7 @@ func bustLocalCaches(ctx context.Context, logger *slog.Logger, cache *redis.Clie
 	} {
 		keys = append(keys, productfeatures.FeatureCacheKey(orgID, feature))
 	}
-	if err := cache.Del(ctx, keys...).Err(); err != nil {
+	if err := redisClient.Del(ctx, keys...).Err(); err != nil {
 		logger.WarnContext(ctx, "could not clear the local feature cache; restart the server if entitlements look stale", attr.SlogError(err))
 	}
 }

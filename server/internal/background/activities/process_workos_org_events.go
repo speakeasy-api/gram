@@ -291,15 +291,7 @@ func (p *ProcessWorkOSOrganizationEvents) runPostCommitEffects(ctx context.Conte
 	}
 
 	if userID := effects.invalidateUserInfoCacheUserID; userID != "" {
-		if err := p.userInfoCache.Delete(ctx, sessions.CachedUserInfo{
-			UserID:             userID,
-			Admin:              false,
-			Email:              "",
-			DisplayName:        nil,
-			PhotoURL:           nil,
-			UserPylonSignature: nil,
-			Organizations:      nil,
-		}); err != nil {
+		if err := sessions.InvalidateCachedUserInfo(ctx, &p.userInfoCache, userID); err != nil {
 			logger.WarnContext(ctx, "failed to invalidate user info cache after membership change",
 				attr.SlogError(err),
 				attr.SlogUserID(userID),
