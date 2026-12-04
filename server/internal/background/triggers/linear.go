@@ -1,6 +1,7 @@
 package triggers
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
@@ -8,11 +9,13 @@ import (
 	"hash"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/cel-go/cel"
-	"slices"
+
+	"github.com/speakeasy-api/gram/server/internal/toolconfig"
 )
 
 // linearTriggerConfig is the instance config for the Linear trigger. It
@@ -56,12 +59,11 @@ type linearWebhookPayload struct {
 	WebhookTimestamp int64 `json:"webhookTimestamp,omitempty"`
 }
 
-// linearWebhookMaxAge bounds how stale a Linear webhook may be. Linear signs
-// only the raw body, so the Linear-Delivery header (the dedup id) can be
-// mutated on a replay of an otherwise-valid signed body to dodge dedup.
-// webhookTimestamp lives in the signed body and cannot, so bounding its age
-// caps the replay window. The window is generous relative to Linear's ~1 min
-// recommendation to tolerate clock skew. See https://linear.app/developers/webhooks.
+// linearWebhookMaxAge bounds how far a Linear webhook's signed
+// webhookTimestamp may deviate from the current time. Linear signs the raw
+// body, and webhookTimestamp is required inside that signed body to bound the
+// acceptance window. Five minutes accommodates clock skew relative to Linear's
+// one-minute guidance. See https://linear.app/developers/webhooks.
 const linearWebhookMaxAge = 5 * time.Minute
 
 // linearEntityData is the subset of the `data` object common across Linear
@@ -148,6 +150,37 @@ var supportedLinearEventTypes = []string{
 // "SECRET" as potential hardcoded credentials.
 const linearSigningSecretEnv = "LINEAR_SIGNING_SECRET"
 
+var linearSignature = HMACScheme{
+	NewHash:         func(key []byte) hash.Hash { return hmac.New(sha256.New, key) },
+	Header:          "Linear-Signature",
+	Encoding:        "hex",
+	Prefix:          "",
+	Template:        "{body}",
+	TimestampHeader: "",
+	TimestampSkew:   0,
+}
+
+func validateLinearTimestamp(timestampMillis int64, now time.Time) error {
+	if timestampMillis <= 0 {
+		return fmt.Errorf("%w: missing linear webhook timestamp", ErrAuthFailed)
+	}
+	age := absInt64(now.UnixMilli() - timestampMillis)
+	if age > linearWebhookMaxAge.Milliseconds() {
+		return fmt.Errorf("%w: linear webhook timestamp outside freshness window", ErrAuthFailed)
+	}
+	return nil
+}
+
+func verifyLinearBodyTimestamp(body []byte, now time.Time) error {
+	var envelope struct {
+		WebhookTimestamp int64 `json:"webhookTimestamp"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return fmt.Errorf("decode linear payload: %w", err)
+	}
+	return validateLinearTimestamp(envelope.WebhookTimestamp, now)
+}
+
 func newLinearDefinition() Definition {
 	schema := buildInputSchema[linearTriggerConfig](
 		withArrayItemsEnum("event_types", toAnySlice(supportedLinearEventTypes)...),
@@ -161,18 +194,27 @@ func newLinearDefinition() Definition {
 		EnvRequirements: []EnvRequirement{{Name: linearSigningSecretEnv, Description: "Linear webhook signing secret.", Required: true}},
 		SecretEnv:       linearSigningSecretEnv,
 		Signature: HMACScheme{
-			NewHash:         func(key []byte) hash.Hash { return hmac.New(sha256.New, key) },
-			Header:          "Linear-Signature",
-			Encoding:        "hex",
+			NewHash:         nil,
+			Header:          "",
+			Encoding:        "",
 			Prefix:          "",
-			Template:        "{body}",
+			Template:        "",
 			TimestampHeader: "",
 			TimestampSkew:   0,
 		},
 		SupportedEventTypes: supportedLinearEventTypes,
-		Authenticate:        nil,
-		Handshake:           nil,
-		Ingest:              linearIngest,
+		Authenticate: func(_ context.Context, body []byte, headers http.Header, env map[string]string) error {
+			secret := toolconfig.CIEnvFrom(env).Get(linearSigningSecretEnv)
+			if secret == "" {
+				return fmt.Errorf("missing signing secret")
+			}
+			if err := linearSignature.Verify(body, headers, secret); err != nil {
+				return err
+			}
+			return verifyLinearBodyTimestamp(body, time.Now())
+		},
+		Handshake: nil,
+		Ingest:    linearIngest,
 	}
 	return NewWebhookDefinition(vendor, schema, compiled, func(raw map[string]any) (Config, error) {
 		cfg, err := decodeConfig[linearTriggerConfig](raw, compiled)
@@ -193,26 +235,17 @@ func newLinearDefinition() Definition {
 	})
 }
 
-func linearIngest(body []byte, headers http.Header) (*WebhookIngest, error) {
+func linearIngest(body []byte, _ http.Header) (*WebhookIngest, error) {
 	var payload linearWebhookPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, fmt.Errorf("decode linear payload: %w", err)
+		return nil, fmt.Errorf("%w: decode linear payload: %w", ErrBadRequest, err)
 	}
 	if payload.Type == "" {
-		return nil, fmt.Errorf("decode linear payload: missing type")
+		return nil, fmt.Errorf("%w: decode linear payload: missing type", ErrBadRequest)
 	}
 
-	// Reject stale deliveries. webhookTimestamp is part of the signed body, so
-	// (unlike the Linear-Delivery header used as the dedup id below) it can't be
-	// tampered with on a replay; bounding its age caps the replay window.
-	if payload.WebhookTimestamp != 0 {
-		age := time.Now().UnixMilli() - payload.WebhookTimestamp
-		if age < 0 {
-			age = -age
-		}
-		if age > linearWebhookMaxAge.Milliseconds() {
-			return nil, fmt.Errorf("linear webhook timestamp outside freshness window")
-		}
+	if err := validateLinearTimestamp(payload.WebhookTimestamp, time.Now()); err != nil {
+		return nil, err
 	}
 
 	eventType := payload.Type
@@ -225,9 +258,10 @@ func linearIngest(body []byte, headers http.Header) (*WebhookIngest, error) {
 		_ = json.Unmarshal(payload.Data, &entity)
 	}
 
-	// Linear-Delivery is the per-delivery id Linear sends for dedup; fall back
-	// to a content hash when absent so redeliveries of the same body collapse.
-	eventID := headers.Get("Linear-Delivery")
+	// Deduplicate strictly on the signed body digest (scoped per trigger
+	// instance by the dispatcher) rather than the unsigned Linear-Delivery
+	// header.
+	eventID := webhookBodyDigest(body)
 
 	correlationID := linearCorrelationID(payload.Type, entity)
 

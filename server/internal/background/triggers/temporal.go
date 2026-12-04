@@ -141,8 +141,13 @@ func DeleteTriggerCronWorkflowSchedule(ctx context.Context, temporalEnv *tenv.En
 }
 
 func ExecuteTriggerDispatchWorkflow(ctx context.Context, temporalEnv *tenv.Environment, input TriggerDispatchWorkflowInput) error {
+	_, err := executeTriggerDispatchWorkflow(ctx, temporalEnv, input)
+	return err
+}
+
+func executeTriggerDispatchWorkflow(ctx context.Context, temporalEnv *tenv.Environment, input TriggerDispatchWorkflowInput) (bool, error) {
 	if temporalEnv == nil {
-		return tenv.ErrNotConfigured
+		return false, tenv.ErrNotConfigured
 	}
 	tclient := temporalEnv.Client()
 	queue := temporalEnv.Queue()
@@ -151,15 +156,19 @@ func ExecuteTriggerDispatchWorkflow(ctx context.Context, temporalEnv *tenv.Envir
 		ID:                    triggerDispatchWorkflowID(input.Task.EventID),
 		TaskQueue:             string(queue),
 		WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
+		// Report a running execution with the same id as already started,
+		// rather than returning its handle, so duplicates are not counted as
+		// new dispatches.
+		WorkflowExecutionErrorWhenAlreadyStarted: true,
 	}, "TriggerDispatchWorkflow", input)
 	var alreadyStarted *serviceerror.WorkflowExecutionAlreadyStarted
 	switch {
 	case errors.As(err, &alreadyStarted):
-		return nil
+		return false, nil
 	case err != nil:
-		return fmt.Errorf("start trigger dispatch workflow: %w", err)
+		return false, fmt.Errorf("start trigger dispatch workflow: %w", err)
 	default:
-		return nil
+		return true, nil
 	}
 }
 

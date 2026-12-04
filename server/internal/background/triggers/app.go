@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -197,7 +198,35 @@ type App struct {
 	// trigger instances bound to a slack_app typed auth client.
 	slackAppAuthClients SlackAppAuthClientLoader
 
+	// cache stores webhook delivery deduplication claims across requests.
+	cache cache.Cache
+
 	slackBotIdentities cache.TypedCacheObject[slackBotIdentity]
+}
+
+// webhookDeliveryDedupeKeyPrefix namespaces webhook delivery deduplication
+// entries in the shared cache.
+const webhookDeliveryDedupeKeyPrefix = "trigger_webhook_delivery:"
+
+// webhookDeliveryDedupeTTLs holds the deduplication window for webhook
+// providers whose signature carries no freshness bound. GitHub signs only the
+// body and retains deliveries for redelivery for 30 days; 31 days covers that
+// window with headroom. Providers with a signed timestamp (Slack, Linear) or a
+// short-lived bearer token (Microsoft Teams) bound the replay window at
+// authentication and rely on the dispatch workflow id for deduplication.
+var webhookDeliveryDedupeTTLs = map[string]time.Duration{
+	DefinitionSlugGithub: 31 * 24 * time.Hour,
+}
+
+type skipSentDeliveryLogContextKey struct{}
+
+func withSkipSentDeliveryLog(ctx context.Context) context.Context {
+	return context.WithValue(ctx, skipSentDeliveryLogContextKey{}, true)
+}
+
+func skipSentDeliveryLog(ctx context.Context) bool {
+	skip, _ := ctx.Value(skipSentDeliveryLogContextKey{}).(bool)
+	return skip
 }
 
 // SetSlackAppAuthClientLoader wires the slack_app typed auth client loader for
@@ -286,6 +315,7 @@ func NewApp(
 
 		speakeasySlackTokens: nil,
 		slackAppAuthClients:  nil,
+		cache:                cacheImpl,
 		slackBotIdentities:   cache.NewTypedObjectCache[slackBotIdentity](logger.With(attr.SlogCacheNamespace("slack_bot_identity")), cacheImpl, cache.SuffixNone),
 	}
 }
@@ -1004,25 +1034,116 @@ func (a *App) ingestWebhook(ctx context.Context, instance triggerrepo.TriggerIns
 	// not an assistant subscribes to app_home_opened.
 	a.publishSlackAppHome(ctx, instance, envMap, body, *result.Event)
 
-	task, err := a.ProcessEvent(ctx, instance, *result.Event)
+	task, err := a.ProcessEvent(withSkipSentDeliveryLog(ctx), instance, *result.Event)
 	if err != nil {
 		a.clearSlackThreadStatus(ctx, instance, envMap, *result.Event)
 		return nil, fmt.Errorf("process event: %w", err)
 	}
-	result.Task = task
 	if task == nil {
 		a.clearSlackThreadStatus(ctx, instance, envMap, *result.Event)
 		return result, nil
 	}
 
+	seen, err := a.webhookDeliveryDispatched(ctx, instance.DefinitionSlug, task.EventID)
+	if err != nil {
+		a.clearSlackThreadStatus(ctx, instance, envMap, *result.Event)
+		return nil, err
+	}
+	if seen {
+		a.logWebhookReplay(ctx, instance, *result.Event, task.EventID)
+		return result, nil
+	}
+
 	a.ackSlackThreadStatus(ctx, instance, envMap, *result.Event)
 
-	if err := ExecuteTriggerDispatchWorkflow(ctx, a.temporalEnv, TriggerDispatchWorkflowInput{Task: *task}); err != nil {
+	// The dispatch workflow id is derived from the event id, so Temporal
+	// decides which of two concurrent deliveries starts the workflow. The
+	// long-lived marker is written only once Temporal confirms that a workflow
+	// for this event exists.
+	dispatched, err := executeTriggerDispatchWorkflow(ctx, a.temporalEnv, TriggerDispatchWorkflowInput{Task: *task})
+	if err != nil {
 		a.clearSlackThreadStatus(ctx, instance, envMap, *result.Event)
 		return nil, fmt.Errorf("execute trigger dispatch workflow: %w", err)
 	}
+	if !dispatched {
+		a.logWebhookReplay(ctx, instance, *result.Event, task.EventID)
+	} else if a.deliveryLogger != nil {
+		sentEnvelope := *result.Event
+		sentEnvelope.EventID = task.EventID
+		a.deliveryLogger.LogTriggerDelivery(ctx, instance, sentEnvelope, DeliveryStatusSent, "trigger event enqueued", nil)
+	}
 
+	// A marker write that fails is reported as a retryable error. The next
+	// delivery of the same body finds the existing workflow and writes the
+	// marker then.
+	if err := a.markWebhookDeliveryDispatched(ctx, instance.DefinitionSlug, task.EventID); err != nil {
+		return nil, err
+	}
+
+	if dispatched {
+		result.Task = task
+	}
 	return result, nil
+}
+
+func webhookDeliveryDedupeKey(eventID string) string {
+	return webhookDeliveryDedupeKeyPrefix + eventID
+}
+
+// webhookDeliveryDispatched reports whether eventID carries a dispatch marker
+// for providers listed in webhookDeliveryDedupeTTLs. A cache read failure
+// other than a miss is returned so the delivery is refused with a retryable
+// error.
+func (a *App) webhookDeliveryDispatched(ctx context.Context, definitionSlug string, eventID string) (bool, error) {
+	if _, ok := webhookDeliveryDedupeTTLs[definitionSlug]; !ok || a.cache == nil {
+		return false, nil
+	}
+	var marker bool
+	err := a.cache.Get(ctx, webhookDeliveryDedupeKey(eventID), &marker)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, redisCache.ErrCacheMiss):
+		return false, nil
+	default:
+		return false, fmt.Errorf("read webhook delivery marker: %w", err)
+	}
+}
+
+// webhookDeliveryMarkerAttempts bounds the attempts to write a dispatch
+// marker before the delivery is refused with a retryable error.
+const webhookDeliveryMarkerAttempts = 3
+
+// markWebhookDeliveryDispatched records that a dispatch workflow exists for
+// eventID, for the provider's deduplication window.
+func (a *App) markWebhookDeliveryDispatched(ctx context.Context, definitionSlug string, eventID string) error {
+	ttl, ok := webhookDeliveryDedupeTTLs[definitionSlug]
+	if !ok || a.cache == nil {
+		return nil
+	}
+	writeCtx := context.WithoutCancel(ctx)
+	var err error
+	for range webhookDeliveryMarkerAttempts {
+		if err = a.cache.Set(writeCtx, webhookDeliveryDedupeKey(eventID), true, ttl); err == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("record webhook delivery marker: %w", err)
+}
+
+func (a *App) logWebhookReplay(ctx context.Context, instance triggerrepo.TriggerInstance, envelope EventEnvelope, eventID string) {
+	envelope.EventID = eventID
+	if a.logger != nil {
+		a.logger.InfoContext(ctx, "ignoring replayed webhook delivery",
+			attr.SlogTriggerDefinitionSlug(instance.DefinitionSlug),
+			attr.SlogTriggerInstanceID(instance.ID.String()),
+			attr.SlogTriggerEventID(eventID),
+			attr.SlogTriggerCorrelationID(envelope.CorrelationID),
+		)
+	}
+	if a.deliveryLogger != nil {
+		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusSkipped, "duplicate webhook delivery", nil)
+	}
 }
 
 // ackSlackThreadStatus shows Slack's native loading indicator on the thread the
@@ -1204,7 +1325,9 @@ func (a *App) ProcessEvent(ctx context.Context, instance triggerrepo.TriggerInst
 		task.EventJSON = eventJSON
 	}
 
-	a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusSent, "trigger event enqueued", nil)
+	if !skipSentDeliveryLog(ctx) && a.deliveryLogger != nil {
+		a.deliveryLogger.LogTriggerDelivery(ctx, instance, envelope, DeliveryStatusSent, "trigger event enqueued", nil)
+	}
 	return task, nil
 }
 
