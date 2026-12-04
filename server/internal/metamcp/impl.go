@@ -569,7 +569,7 @@ func (s *Service) DeleteMetaMcpServer(ctx context.Context, payload *gen.DeleteMe
 	}
 	domainsRepo := customdomainsrepo.New(dbtx)
 	for _, domainID := range affectedDomainIDs {
-		if _, err := domainsRepo.LockCustomDomainByID(ctx, domainID); err != nil {
+		if _, err := domainsRepo.LockCustomDomainByIDAndOrganization(ctx, customdomainsrepo.LockCustomDomainByIDAndOrganizationParams{ID: domainID, OrganizationID: authCtx.ActiveOrganizationID}); err != nil {
 			return oops.E(oops.CodeUnexpected, err, "lock custom domain").LogError(ctx, logger)
 		}
 	}

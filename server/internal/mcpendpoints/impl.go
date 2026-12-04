@@ -164,7 +164,7 @@ func (s *Service) CreateMcpEndpoint(ctx context.Context, payload *gen.CreateMcpE
 	// backend rows — so a create racing a backend deletion cannot deadlock:
 	// the insert's FK share on the domain row must not be requested while
 	// this transaction already holds the backend row a deleter is waiting on.
-	if err := lockCustomDomains(ctx, dbtx, uniqueIDs(customDomainID)); err != nil {
+	if err := lockCustomDomainsForOrganization(ctx, dbtx, authCtx.ActiveOrganizationID, uniqueIDs(customDomainID)); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeInvalid, err, "custom_domain_id does not reference a live custom domain").LogError(ctx, logger)
 		}
@@ -515,7 +515,7 @@ func (s *Service) UpdateMcpEndpoint(ctx context.Context, payload *gen.UpdateMcpE
 	}
 
 	domainIDs := uniqueIDs(preexisting.CustomDomainID, customDomainID)
-	if err := lockCustomDomains(ctx, dbtx, domainIDs); err != nil {
+	if err := lockCustomDomainsForOrganization(ctx, dbtx, authCtx.ActiveOrganizationID, domainIDs); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeInvalid, err, "custom_domain_id does not reference a live custom domain").LogError(ctx, logger)
 		}
@@ -757,7 +757,7 @@ func (s *Service) DeleteMcpEndpoint(ctx context.Context, payload *gen.DeleteMcpE
 		}
 	}
 
-	if err := lockCustomDomains(ctx, dbtx, uniqueIDs(preexisting.CustomDomainID)); err != nil {
+	if err := lockCustomDomainsForOrganization(ctx, dbtx, authCtx.ActiveOrganizationID, uniqueIDs(preexisting.CustomDomainID)); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "lock custom domain").LogError(ctx, logger)
 	}
 	existing, err := txRepo.LockMCPEndpointByID(ctx, repo.LockMCPEndpointByIDParams{
@@ -906,16 +906,6 @@ func lockEndpointMutationScope(ctx context.Context, tx pgx.Tx, authCtx *contextv
 	}
 	if err := admission.LockProject(ctx, tx, *authCtx.ProjectID); err != nil {
 		return fmt.Errorf("lock distribution admission: %w", err)
-	}
-	return nil
-}
-
-func lockCustomDomains(ctx context.Context, dbtx pgx.Tx, domainIDs []uuid.UUID) error {
-	repository := customdomainsrepo.New(dbtx)
-	for _, domainID := range domainIDs {
-		if _, err := repository.LockCustomDomainByID(ctx, domainID); err != nil {
-			return fmt.Errorf("lock custom domain %s: %w", domainID, err)
-		}
 	}
 	return nil
 }
