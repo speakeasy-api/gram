@@ -9,6 +9,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
 // Which tools draw a result card, and where each card's button goes.
@@ -331,8 +332,9 @@ func newCardLinks(dashboardURL, serverURL *url.URL, db platformrepo.DBTX) cardLi
 }
 
 // link is the card's dashboard button, or nil when the route cannot be filled
-// exactly. It never guesses: a missing project, organization or id leaves the
-// card without a button rather than pointing somewhere else.
+// exactly. It never guesses: a missing project, organization or id, or a value
+// that is not exactly one path segment, leaves the card without a button
+// rather than pointing somewhere else.
 //
 // When a page's own id cannot be filled, the card links to that section's
 // index instead, such as the MCP servers list for an MCP server page.
@@ -398,11 +400,11 @@ func (l cardLinks) exactLink(ctx context.Context, spec cardSpec, object, input j
 				path = current.firstString([]string{"dashboard_path"})
 			}
 		}
-		prefix := "/" + org + "/projects/"
-		if !strings.HasPrefix(path, prefix) || strings.Contains(path, "..") {
+		segments, ok := cardDashboardPathSegments(org, path)
+		if !ok {
 			return nil
 		}
-		return &cardAction{Label: spec.label, URL: base.JoinPath(strings.Split(strings.TrimPrefix(path, "/"), "/")...).String()}
+		return cardActionAt(base, spec.label, segments)
 	}
 
 	scope, rest, _ := strings.Cut(spec.route, "/")
@@ -433,7 +435,47 @@ func (l cardLinks) exactLink(ctx context.Context, spec cardSpec, object, input j
 			segments = append(segments, value)
 		}
 	}
-	return &cardAction{Label: spec.label, URL: base.JoinPath(segments...).String()}
+	return cardActionAt(base, spec.label, segments)
+}
+
+// cardActionAt is a card button for the dashboard page at segments under
+// base, or nil when any value is not exactly one path segment. Each segment
+// is percent-escaped, so "?", "#" and "%" stay inside the path, and the link
+// is checked to stay under base.
+func cardActionAt(base *url.URL, label string, segments []string) *cardAction {
+	for _, segment := range segments {
+		if !cardPathSegment(segment) {
+			return nil
+		}
+	}
+	link, err := urls.JoinURLPath(base, segments...)
+	if err != nil {
+		return nil
+	}
+	return &cardAction{Label: label, URL: link.String()}
+}
+
+// cardPathSegment reports whether value is exactly one non-empty path
+// segment: no "/" or "\", and no "." or ".." segment, literal or
+// percent-encoded.
+func cardPathSegment(value string) bool {
+	parts, err := urls.SplitRelativePath(value)
+	return err == nil && len(parts) == 1
+}
+
+// cardDashboardPathSegments splits a result's dashboard path into its
+// segments. The path must be absolute, name the caller's organization, and
+// lead to a page inside one of its projects: /<org>/projects/<project>/...
+func cardDashboardPathSegments(org, dashboardPath string) ([]string, bool) {
+	relative, absolute := strings.CutPrefix(dashboardPath, "/")
+	if !absolute {
+		return nil, false
+	}
+	segments, err := urls.SplitRelativePath(relative)
+	if err != nil || len(segments) < 3 || segments[0] != org || segments[1] != "projects" {
+		return nil, false
+	}
+	return segments, true
 }
 
 func cardRouteValue(param cardRouteParam, object, subject, input jsonObject) string {
