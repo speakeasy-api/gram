@@ -143,6 +143,8 @@ func TestIngressProvisioner_Setup_CreateNew(t *testing.T) {
 	require.Equal(t, domain, ingress.Labels["custom-domain"])
 	require.Len(t, ingress.Spec.TLS, 1)
 	require.Equal(t, expectedSecret, ingress.Spec.TLS[0].SecretName)
+	require.Equal(t, "gram-letsencrypt", ingress.Annotations["cert-manager.io/cluster-issuer"])
+	require.Equal(t, "Always", ingress.Annotations["cert-manager.io/private-key-rotation-policy"])
 	require.Contains(t, ingress.Spec.Rules[0].HTTP.Paths, networkingv1.HTTPIngressPath{
 		Path:     "/.well-known/openai-apps-challenge",
 		PathType: new(networkingv1.PathTypeExact),

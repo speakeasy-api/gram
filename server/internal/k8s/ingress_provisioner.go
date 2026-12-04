@@ -659,7 +659,12 @@ func (p *IngressProvisioner) buildIngress(config RouteConfig, normalizedDomain s
 	}
 
 	annotations := map[string]string{
-		"cert-manager.io/cluster-issuer":              "gram-letsencrypt",
+		"cert-manager.io/cluster-issuer": "gram-letsencrypt",
+		// cert-manager below 1.18 keeps the same private key when it renews a
+		// certificate. Always makes every renewal generate a new key. Update
+		// replaces the whole object, so the annotation has to be set here: one
+		// added by hand is removed at the next Apply.
+		"cert-manager.io/private-key-rotation-policy": "Always",
 		"nginx.ingress.kubernetes.io/proxy-body-size": ingressProxyBodySize,
 		"nginx.ingress.kubernetes.io/use-regex":       "true",
 	}
