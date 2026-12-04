@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/skills/repo"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
 //go:embed shared_skill_page.html.tmpl
@@ -23,11 +24,27 @@ var sharedSkillPageTmplData string
 
 var sharedSkillPageTmpl = template.Must(template.New("shared_skill_page").Parse(sharedSkillPageTmplData))
 
-// Token bounds mirror the getShared design payload validation.
+// Token bounds mirror the getShared design payload validation. Share tokens
+// are unpadded URL-safe base64 strings, so only ASCII letters, digits, '-' and
+// '_' are valid characters.
 const (
 	minShareTokenLength = 32
 	maxShareTokenLength = 128
 )
+
+func isValidShareToken(token string) bool {
+	if len(token) < minShareTokenLength || len(token) > maxShareTokenLength {
+		return false
+	}
+	for i := range len(token) {
+		c := token[i]
+		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
+		if !isValid {
+			return false
+		}
+	}
+	return true
+}
 
 type sharedSkillPageData struct {
 	Unavailable  bool
@@ -47,13 +64,7 @@ func (s *Service) ServeSharedSkillPage(w http.ResponseWriter, r *http.Request) e
 	ctx := r.Context()
 	token := chi.URLParam(r, "token")
 
-	domainCtx := customdomains.FromContext(ctx)
-	if domainCtx == nil {
-		http.Redirect(w, r, s.siteURL.JoinPath("shared", "skills", token).String(), http.StatusFound)
-		return nil
-	}
-
-	if len(token) < minShareTokenLength || len(token) > maxShareTokenLength {
+	if !isValidShareToken(token) {
 		return renderSharedSkillPage(w, http.StatusNotFound, sharedSkillPageData{
 			Unavailable:  true,
 			DisplayName:  "",
@@ -62,6 +73,23 @@ func (s *Service) ServeSharedSkillPage(w http.ResponseWriter, r *http.Request) e
 			ContentHTML:  "",
 			DownloadPath: "",
 		})
+	}
+
+	domainCtx := customdomains.FromContext(ctx)
+	if domainCtx == nil {
+		redirectURL, err := urls.JoinURLPath(s.siteURL, "shared", "skills", token)
+		if err != nil {
+			return renderSharedSkillPage(w, http.StatusNotFound, sharedSkillPageData{
+				Unavailable:  true,
+				DisplayName:  "",
+				Summary:      "",
+				UpdatedAt:    "",
+				ContentHTML:  "",
+				DownloadPath: "",
+			})
+		}
+		http.Redirect(w, r, redirectURL.String(), http.StatusFound)
+		return nil
 	}
 
 	row, err := repo.New(s.db).GetSharedSkillByTokenForOrganization(ctx, repo.GetSharedSkillByTokenForOrganizationParams{
@@ -114,14 +142,18 @@ func (s *Service) ServeSharedSkillMarkdown(w http.ResponseWriter, r *http.Reques
 	ctx := r.Context()
 	token := chi.URLParam(r, "token")
 
-	domainCtx := customdomains.FromContext(ctx)
-	if domainCtx == nil {
-		http.Redirect(w, r, s.siteURL.JoinPath("shared", "skills", token).String(), http.StatusFound)
-		return nil
+	if !isValidShareToken(token) {
+		return oops.E(oops.CodeNotFound, nil, "link not found or no longer available")
 	}
 
-	if len(token) < minShareTokenLength || len(token) > maxShareTokenLength {
-		return oops.E(oops.CodeNotFound, nil, "link not found or no longer available")
+	domainCtx := customdomains.FromContext(ctx)
+	if domainCtx == nil {
+		redirectURL, err := urls.JoinURLPath(s.siteURL, "shared", "skills", token)
+		if err != nil {
+			return oops.E(oops.CodeNotFound, nil, "link not found or no longer available")
+		}
+		http.Redirect(w, r, redirectURL.String(), http.StatusFound)
+		return nil
 	}
 
 	row, err := repo.New(s.db).GetSharedSkillByTokenForOrganization(ctx, repo.GetSharedSkillByTokenForOrganizationParams{

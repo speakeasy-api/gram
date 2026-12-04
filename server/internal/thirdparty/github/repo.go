@@ -24,6 +24,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
 const apiBase = "https://api.github.com"
@@ -102,8 +103,11 @@ func (c *Client) CreatePrivateRepository(ctx context.Context, installationID int
 		return 0, fmt.Errorf("marshal create repo: %w", err)
 	}
 
-	createURL := apiBase + "/orgs/" + org + "/repos"
-	resp, err := c.doAPIWithClient(ctx, withoutRedirects(c.httpClient), installationID, http.MethodPost, createURL, bytes.NewReader(body))
+	createURL, err := urls.JoinPath(apiBase, "orgs", org, "repos")
+	if err != nil {
+		return 0, fmt.Errorf("build create repo url: %w", err)
+	}
+	resp, err := c.doAPIWithClient(ctx, withoutRedirects(c.httpClient), installationID, http.MethodPost, createURL.String(), bytes.NewReader(body))
 	if err != nil {
 		return 0, fmt.Errorf("create repo: %w", err)
 	}
@@ -225,8 +229,11 @@ func (c *Client) AddCollaborator(ctx context.Context, installationID int64, owne
 		return fmt.Errorf("marshal add collaborator: %w", err)
 	}
 
-	url, _ := url.JoinPath(apiBase, "repos", owner, repo, "collaborators", username)
-	resp, err := c.doAPI(ctx, installationID, http.MethodPut, url, bytes.NewReader(body))
+	reqURL, err := urls.JoinPath(apiBase, "repos", owner, repo, "collaborators", username)
+	if err != nil {
+		return fmt.Errorf("add collaborator: %w", err)
+	}
+	resp, err := c.doAPI(ctx, installationID, http.MethodPut, reqURL.String(), bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("add collaborator: %w", err)
 	}
@@ -262,10 +269,13 @@ func (c *Client) HasDirectCollaborator(ctx context.Context, installationID int64
 }
 
 func (c *Client) hasPendingInvitation(ctx context.Context, installationID int64, owner, repo string) (bool, error) {
-	url, _ := url.JoinPath(apiBase, "repos", owner, repo, "invitations")
-	url += "?per_page=1"
+	reqURL, err := urls.JoinPath(apiBase, "repos", owner, repo, "invitations")
+	if err != nil {
+		return false, fmt.Errorf("list invitations: %w", err)
+	}
+	reqURL.RawQuery = url.Values{"per_page": {"1"}}.Encode()
 
-	resp, err := c.doAPI(ctx, installationID, http.MethodGet, url, nil)
+	resp, err := c.doAPI(ctx, installationID, http.MethodGet, reqURL.String(), nil)
 	if err != nil {
 		return false, fmt.Errorf("list invitations: %w", err)
 	}
@@ -286,10 +296,13 @@ func (c *Client) hasPendingInvitation(ctx context.Context, installationID int64,
 }
 
 func (c *Client) hasAcceptedDirectCollaborator(ctx context.Context, installationID int64, owner, repo string) (bool, error) {
-	url, _ := url.JoinPath(apiBase, "repos", owner, repo, "collaborators")
-	url += "?affiliation=direct&per_page=1"
+	reqURL, err := urls.JoinPath(apiBase, "repos", owner, repo, "collaborators")
+	if err != nil {
+		return false, fmt.Errorf("list collaborators: %w", err)
+	}
+	reqURL.RawQuery = url.Values{"affiliation": {"direct"}, "per_page": {"1"}}.Encode()
 
-	resp, err := c.doAPI(ctx, installationID, http.MethodGet, url, nil)
+	resp, err := c.doAPI(ctx, installationID, http.MethodGet, reqURL.String(), nil)
 	if err != nil {
 		return false, fmt.Errorf("list collaborators: %w", err)
 	}
@@ -348,9 +361,19 @@ const repoFileFetchConcurrency = 8
 // the existing repo into a fresh push, so publishing one component leaves the
 // other's files — including their embedded API keys — untouched.
 func (c *Client) GetRepoFiles(ctx context.Context, installationID int64, owner, repo, branch string, include func(path string) bool) (map[string][]byte, error) {
-	treeURL, _ := url.JoinPath(apiBase, "repos", owner, repo, "git", "trees", branch)
-	treeURL += "?recursive=1"
-	resp, err := c.doAPI(ctx, installationID, http.MethodGet, treeURL, nil)
+	branchSegments, err := urls.SplitRelativePath(branch)
+	if err != nil {
+		return nil, fmt.Errorf("get tree: %w", err)
+	}
+	segments := make([]string, 0, 5+len(branchSegments))
+	segments = append(segments, "repos", owner, repo, "git", "trees")
+	segments = append(segments, branchSegments...)
+	treeURL, err := urls.JoinPath(apiBase, segments...)
+	if err != nil {
+		return nil, fmt.Errorf("get tree: %w", err)
+	}
+	treeURL.RawQuery = url.Values{"recursive": {"1"}}.Encode()
+	resp, err := c.doAPI(ctx, installationID, http.MethodGet, treeURL.String(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("get tree: %w", err)
 	}
@@ -415,9 +438,19 @@ func (c *Client) GetRepoFiles(ctx context.Context, installationID int64, owner, 
 // it is cheap enough for read paths that only need one known file. Returns
 // ErrFileNotFound when the repo, branch, or path does not exist.
 func (c *Client) GetFileContent(ctx context.Context, installationID int64, owner, repo, branch, filePath string) ([]byte, error) {
-	fileURL, _ := url.JoinPath(apiBase, "repos", owner, repo, "contents", filePath)
-	fileURL += "?ref=" + url.QueryEscape(branch)
-	resp, err := c.doAPI(ctx, installationID, http.MethodGet, fileURL, nil)
+	fileSegments, err := urls.SplitRelativePath(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("get file content: %w", err)
+	}
+	segments := make([]string, 0, 4+len(fileSegments))
+	segments = append(segments, "repos", owner, repo, "contents")
+	segments = append(segments, fileSegments...)
+	fileURL, err := urls.JoinPath(apiBase, segments...)
+	if err != nil {
+		return nil, fmt.Errorf("get file content: %w", err)
+	}
+	fileURL.RawQuery = url.Values{"ref": {branch}}.Encode()
+	resp, err := c.doAPI(ctx, installationID, http.MethodGet, fileURL.String(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("get file content: %w", err)
 	}
@@ -450,8 +483,11 @@ func (c *Client) GetFileContent(ctx context.Context, installationID int64, owner
 }
 
 func (c *Client) getBlob(ctx context.Context, installationID int64, owner, repo, sha string) ([]byte, error) {
-	blobURL, _ := url.JoinPath(apiBase, "repos", owner, repo, "git", "blobs", sha)
-	resp, err := c.doAPI(ctx, installationID, http.MethodGet, blobURL, nil)
+	blobURL, err := urls.JoinPath(apiBase, "repos", owner, repo, "git", "blobs", sha)
+	if err != nil {
+		return nil, fmt.Errorf("build blob url: %w", err)
+	}
+	resp, err := c.doAPI(ctx, installationID, http.MethodGet, blobURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -481,8 +517,18 @@ func (c *Client) getBlob(ctx context.Context, installationID int64, owner, repo,
 }
 
 func (c *Client) getRef(ctx context.Context, installationID int64, owner, repo, branch string) (string, error) {
-	url, _ := url.JoinPath(apiBase, "repos", owner, repo, "git", "ref", "heads", branch)
-	resp, err := c.doAPI(ctx, installationID, http.MethodGet, url, nil)
+	branchSegments, err := urls.SplitRelativePath(branch)
+	if err != nil {
+		return "", fmt.Errorf("build ref url: %w", err)
+	}
+	segments := make([]string, 0, 6+len(branchSegments))
+	segments = append(segments, "repos", owner, repo, "git", "ref", "heads")
+	segments = append(segments, branchSegments...)
+	reqURL, err := urls.JoinPath(apiBase, segments...)
+	if err != nil {
+		return "", fmt.Errorf("build ref url: %w", err)
+	}
+	resp, err := c.doAPI(ctx, installationID, http.MethodGet, reqURL.String(), nil)
 	if err != nil {
 		return "", err
 	}
@@ -597,8 +643,12 @@ func (c *Client) createTreeAttempt(ctx context.Context, installationID int64, ow
 	}
 
 	span.SetAttributes(attribute.Int("github.upload.request_bytes", len(body)))
-	url, _ := url.JoinPath(apiBase, "repos", owner, repo, "git", "trees")
-	resp, err := c.doAPI(ctx, installationID, http.MethodPost, url, bytes.NewReader(body))
+	reqURL, err := urls.JoinPath(apiBase, "repos", owner, repo, "git", "trees")
+	if err != nil {
+		span.SetStatus(codes.Error, "invalid GitHub request path")
+		return "", fmt.Errorf("build tree url: %w", err)
+	}
+	resp, err := c.doAPI(ctx, installationID, http.MethodPost, reqURL.String(), bytes.NewReader(body))
 	if err != nil {
 		span.SetStatus(codes.Error, "GitHub request failed")
 		return "", err
@@ -644,8 +694,12 @@ func (c *Client) createBlob(ctx context.Context, installationID int64, owner, re
 	}
 
 	span.SetAttributes(attribute.Int("github.upload.request_bytes", len(body)))
-	url, _ := url.JoinPath(apiBase, "repos", owner, repo, "git", "blobs")
-	resp, err := c.doAPI(ctx, installationID, http.MethodPost, url, bytes.NewReader(body))
+	reqURL, err := urls.JoinPath(apiBase, "repos", owner, repo, "git", "blobs")
+	if err != nil {
+		span.SetStatus(codes.Error, "invalid GitHub request path")
+		return "", fmt.Errorf("build create blob url: %w", err)
+	}
+	resp, err := c.doAPI(ctx, installationID, http.MethodPost, reqURL.String(), bytes.NewReader(body))
 	if err != nil {
 		span.SetStatus(codes.Error, "GitHub request failed")
 		return "", err
@@ -679,8 +733,11 @@ func (c *Client) createCommit(ctx context.Context, installationID int64, owner, 
 		return "", fmt.Errorf("marshal commit: %w", err)
 	}
 
-	url, _ := url.JoinPath(apiBase, "repos", owner, repo, "git", "commits")
-	resp, err := c.doAPI(ctx, installationID, http.MethodPost, url, bytes.NewReader(body))
+	reqURL, err := urls.JoinPath(apiBase, "repos", owner, repo, "git", "commits")
+	if err != nil {
+		return "", fmt.Errorf("build commit url: %w", err)
+	}
+	resp, err := c.doAPI(ctx, installationID, http.MethodPost, reqURL.String(), bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
@@ -712,8 +769,18 @@ func (c *Client) updateRef(ctx context.Context, installationID int64, owner, rep
 		return fmt.Errorf("marshal ref update: %w", err)
 	}
 
-	url, _ := url.JoinPath(apiBase, "repos", owner, repo, "git", "refs", "heads", branch)
-	resp, err := c.doAPI(ctx, installationID, http.MethodPatch, url, bytes.NewReader(body))
+	branchSegments, err := urls.SplitRelativePath(branch)
+	if err != nil {
+		return fmt.Errorf("build update ref url: %w", err)
+	}
+	segments := make([]string, 0, 6+len(branchSegments))
+	segments = append(segments, "repos", owner, repo, "git", "refs", "heads")
+	segments = append(segments, branchSegments...)
+	reqURL, err := urls.JoinPath(apiBase, segments...)
+	if err != nil {
+		return fmt.Errorf("build update ref url: %w", err)
+	}
+	resp, err := c.doAPI(ctx, installationID, http.MethodPatch, reqURL.String(), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

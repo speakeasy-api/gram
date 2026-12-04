@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
 // RegistryReader is the narrow, normalized registry contract consumed by both
@@ -717,7 +718,10 @@ func (c *RegistryClient) GetServerDetails(ctx context.Context, registry Registry
 	if err != nil {
 		return nil, oops.Permanent(err)
 	}
-	u = u.JoinPath("v0.1", "servers", url.PathEscape(serverName), "versions", "latest")
+	u, err = urls.JoinURLPath(u, "v0.1", "servers", serverName, "versions", "latest")
+	if err != nil {
+		return nil, oops.Permanent(fmt.Errorf("build external mcp server details url: %w", err))
+	}
 
 	c.logger.InfoContext(ctx, "fetching server details from registry", attr.SlogURL(u.String()))
 

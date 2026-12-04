@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
@@ -15,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
 // ContextWindowResolver returns the smallest context_length advertised by any
@@ -75,8 +75,11 @@ func (r *ContextWindowResolver) fetchMin(ctx context.Context, modelID string) (i
 		return 0, fmt.Errorf("invalid model id %q: expected <author>/<slug>", modelID)
 	}
 
-	endpoint := fmt.Sprintf("%s/v1/models/%s/%s/endpoints", r.baseURL, url.PathEscape(author), url.PathEscape(slug))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	endpoint, err := urls.JoinPath(r.baseURL, "v1", "models", author, slug, "endpoints")
+	if err != nil {
+		return 0, fmt.Errorf("build endpoints url for model %q: %w", modelID, err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 	if err != nil {
 		return 0, fmt.Errorf("build endpoints request: %w", err)
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
 const (
@@ -308,7 +309,7 @@ func (c *httpClient) ListApps(ctx context.Context, req ListAppsRequest) ([]App, 
 	}
 	setLimit(q, req.Limit)
 
-	raw, err := listAll[appJSON](ctx, c, "/api/v1/apps", q, req.MaxPages)
+	raw, err := listAll[appJSON](ctx, c, []string{"api", "v1", "apps"}, q, req.MaxPages)
 	if err != nil && !errors.Is(err, ErrTooManyPages) {
 		return nil, err
 	}
@@ -323,7 +324,11 @@ func (c *httpClient) GetApp(ctx context.Context, appID string) (*App, error) {
 	if err := validateAppID(appID); err != nil {
 		return nil, err
 	}
-	raw, _, err := getJSON[appJSON](ctx, c, c.apiURL("/api/v1/apps", url.PathEscape(appID), nil))
+	target, err := c.apiSegmentsURL(nil, "api", "v1", "apps", appID)
+	if err != nil {
+		return nil, err
+	}
+	raw, _, err := getJSON[appJSON](ctx, c, target)
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +343,7 @@ func (c *httpClient) ListAppUsers(ctx context.Context, req ListAppUsersRequest) 
 	q := url.Values{}
 	setLimit(q, req.Limit)
 
-	raw, err := listAll[appUserJSON](ctx, c, "/api/v1/apps/"+url.PathEscape(req.AppID)+"/users", q, req.MaxPages)
+	raw, err := listAll[appUserJSON](ctx, c, []string{"api", "v1", "apps", req.AppID, "users"}, q, req.MaxPages)
 	if err != nil && !errors.Is(err, ErrTooManyPages) {
 		return nil, err
 	}
@@ -363,7 +368,7 @@ func (c *httpClient) ListAppGroups(ctx context.Context, req ListAppGroupsRequest
 	q := url.Values{}
 	setLimit(q, req.Limit)
 
-	raw, err := listAll[appGroupJSON](ctx, c, "/api/v1/apps/"+url.PathEscape(req.AppID)+"/groups", q, req.MaxPages)
+	raw, err := listAll[appGroupJSON](ctx, c, []string{"api", "v1", "apps", req.AppID, "groups"}, q, req.MaxPages)
 	if err != nil && !errors.Is(err, ErrTooManyPages) {
 		return nil, err
 	}
@@ -460,6 +465,18 @@ func setLimit(q url.Values, limit int) {
 	}
 }
 
+// apiSegmentsURL validates and escapes path segments under the org origin.
+func (c *httpClient) apiSegmentsURL(q url.Values, segments ...string) (*url.URL, error) {
+	target, err := urls.JoinURLPath(c.orgURL, segments...)
+	if err != nil {
+		return nil, fmt.Errorf("okta: invalid request path: %w", err)
+	}
+	if len(q) > 0 {
+		target.RawQuery = q.Encode()
+	}
+	return target, nil
+}
+
 // apiURL joins base and an already path-escaped id under the org origin.
 func (c *httpClient) apiURL(base, id string, q url.Values) *url.URL {
 	target := c.orgURL.JoinPath(base)
@@ -475,17 +492,21 @@ func (c *httpClient) apiURL(base, id string, q url.Values) *url.URL {
 // listAll follows Link pages up to maxPages (zero uses the client cap; the
 // hard ceiling applies regardless of which caller memoized the client). On
 // ErrTooManyPages it returns the pages it did fetch alongside the error.
-func listAll[T any](ctx context.Context, c *httpClient, path string, q url.Values, maxPages int) ([]T, error) {
+func listAll[T any](ctx context.Context, c *httpClient, segments []string, q url.Values, maxPages int) ([]T, error) {
 	if maxPages <= 0 {
 		maxPages = c.maxPages
 	}
 	maxPages = min(maxPages, hardMaxPages)
-	target := c.apiURL(path, "", q)
+	target, err := c.apiSegmentsURL(q, segments...)
+	if err != nil {
+		return nil, err
+	}
+	pathLabel := target.EscapedPath()
 	items := make([]T, 0)
 	pages := 0
 	for target != nil {
 		if pages >= maxPages {
-			return items, fmt.Errorf("%w: %s after %d pages", ErrTooManyPages, path, pages)
+			return items, fmt.Errorf("%w: %s after %d pages", ErrTooManyPages, pathLabel, pages)
 		}
 		pages++
 

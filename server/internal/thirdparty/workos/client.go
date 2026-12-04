@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/workos/workos-go/v6/pkg/directorysync"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/urls"
 )
 
 const workosBaseURL = "https://api.workos.com"
@@ -157,8 +157,13 @@ func (wc *Client) ListEvents(ctx context.Context, opts events.ListEventsOpts) (e
 
 // do performs a raw HTTP request against the WorkOS REST API.
 // Pass a non-nil out pointer to decode a JSON response body; pass nil to discard it (e.g. DELETE).
-func (wc *Client) do(ctx context.Context, method, path string, body []byte, out any) error {
-	req, err := wc.newRequest(ctx, method, path, body)
+func (wc *Client) do(ctx context.Context, method string, segments []string, body []byte, out any) error {
+	reqURL, err := urls.JoinPath(wc.endpoint, segments...)
+	if err != nil {
+		return fmt.Errorf("build url: %w", err)
+	}
+
+	req, err := wc.newRequest(ctx, method, reqURL, body)
 	if err != nil {
 		return err
 	}
@@ -171,7 +176,7 @@ func (wc *Client) do(ctx context.Context, method, path string, body []byte, out 
 
 	if resp.StatusCode >= http.StatusBadRequest {
 		respBody, _ := io.ReadAll(resp.Body)
-		return &APIError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: string(respBody)}
+		return &APIError{Method: method, Path: reqURL.EscapedPath(), StatusCode: resp.StatusCode, Body: string(respBody)}
 	}
 
 	if out != nil {
@@ -184,26 +189,13 @@ func (wc *Client) do(ctx context.Context, method, path string, body []byte, out 
 }
 
 // newRequest builds an authenticated HTTP request targeting the WorkOS API.
-// The path may include a query string (e.g. "/connections?organization_id=abc");
-// the query is preserved after joining with the base endpoint.
-func (wc *Client) newRequest(ctx context.Context, method, path string, body []byte) (*http.Request, error) {
-	// Split path from query string before JoinPath (which escapes '?').
-	pathOnly, query, _ := strings.Cut(path, "?")
-
-	reqURL, err := url.JoinPath(wc.endpoint, pathOnly)
-	if err != nil {
-		return nil, fmt.Errorf("build url: %w", err)
-	}
-	if query != "" {
-		reqURL += "?" + query
-	}
-
+func (wc *Client) newRequest(ctx context.Context, method string, reqURL *url.URL, body []byte) (*http.Request, error) {
 	var bodyReader io.Reader
 	if body != nil {
 		bodyReader = bytes.NewReader(body)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, reqURL, bodyReader)
+	req, err := http.NewRequestWithContext(ctx, method, reqURL.String(), bodyReader)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
