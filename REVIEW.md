@@ -14,10 +14,24 @@ This document consolidates the project's coding conventions and review rules so 
 - `server/gen/` — Generated code (DO NOT EDIT)
 - `server/internal/*/repo/` — SQLc-generated code (DO NOT EDIT)
 
-## Product Naming
+## Nomenclature
+
+Every change must follow the nomenclature in `.agents/skills/nomenclature/` (`SKILL.md` routes to each vocabulary). Flag added or edited text, identifiers, comments, docs, changesets, and PR titles that break it. Do not flag existing schema, package, API, or generated names, fields that mirror them, or an old name quoted as the thing being renamed.
+
+### Product Nomenclature
+
+Names customers see, in dashboard copy, toasts, user-facing errors, changesets, customer docs, and API reference text (Goa descriptions, OpenAPI, SDK docs, CLI help). Full rule: `.agents/skills/nomenclature/product.md`.
 
 - The product is called Speakeasy, not Gram. Flag any new "Gram" in user-facing text, error messages, comments, docs, or changesets. `mise run lint:brand` enforces this on added lines. <!-- brand-ok: states the naming rule -->
 - Still allowed until their own renames land: HTTP headers (`Gram-Key`, `X-Gram-*`), `GRAM_*` environment variables, import lines, and code uses of the SDK/Functions `Gram` class in code files. Lowercase `gram` (package names, URLs) is not checked. Other intentional uses need a `brand-ok: <reason>` comment on the line.
+- A client signing in to Speakeasy is **MCP Sign-in**. Where Speakeasy signs in on a user's behalf is **Authorization Servers** ("an Authorization Server" for one). Flag "Remote Identity Provider" used as a current name (it is retired; quoting it to explain the rename is fine) and system terms such as "user session issuer" or "outbound session client" in customer-facing text.
+
+### System Nomenclature
+
+Vocabulary for identifiers, comments, log messages, internal errors, and engineering docs. Full rule and glossary: `.agents/skills/nomenclature/system.md`.
+
+- Name an authentication direction relative to Speakeasy as **inbound** (a client signs in to Speakeasy) or **outbound** (Speakeasy signs in to a server on a user's behalf). Flag user/remote, upstream/downstream, or ingress/egress used for these directions.
+- Existing schema and package names (`user_session_issuers`, `remote_session_issuers`, `remote_session_clients`, `upstreamtokens`, and so on) stay until a dedicated rename. Do not flag network ingress/egress, telemetry ingestion types such as `InboundLogRecord`, git upstreams, "upstream" for the server a request is proxied to, or "remote MCP server". When a replaced word names something other than an authentication direction (Device Agent's "Remote sessions" are Claude Code sessions on shared VMs), raise the collision with the author rather than rewriting it or letting it pass.
 
 ---
 
