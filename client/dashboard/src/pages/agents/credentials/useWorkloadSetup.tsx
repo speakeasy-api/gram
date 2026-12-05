@@ -483,7 +483,20 @@ export function useWorkloadSetup({
           <div className="space-y-4">
             {step.body(context)}
             {step.phase === "create" && shadows.length > 0 && (
-              <ShadowingIssuers shadows={shadows} platformName={platformName} />
+              <ShadowingIssuers
+                shadows={shadows}
+                platformName={platformName}
+                onWithdrawn={(projectId, policy) => {
+                  queryClient.setQueryData(
+                    projectIssuersKey(organization.id, projectId),
+                    policy,
+                  );
+                  void queryClient.invalidateQueries({
+                    queryKey: projectIssuersKey(organization.id, projectId),
+                  });
+                  void invalidateAllWorkloadIdentities(queryClient);
+                }}
+              />
             )}
             {step.phase === "create" && unchecked.length > 0 && (
               <p className="text-muted-foreground text-sm">
@@ -522,6 +535,10 @@ export function useWorkloadSetup({
   };
 }
 
+function projectIssuersKey(organizationId: string, projectId: string) {
+  return ["workload-setup-project-issuers", organizationId, projectId];
+}
+
 /** How long one project's issuers, read for the warning, are reused. */
 const PROJECT_ISSUERS_STALE_TIME_MS = 60_000;
 
@@ -547,7 +564,7 @@ function useProjectIssuers(issuer: string | null): {
   );
   const reads = useQueries({
     queries: projects.map((project) => ({
-      queryKey: ["workload-setup-project-issuers", organization.id, project.id],
+      queryKey: projectIssuersKey(organization.id, project.id),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         sdk.workloadIdentities.list({ gramProject: project.slug }, undefined, {
           signal,
@@ -561,16 +578,23 @@ function useProjectIssuers(issuer: string | null): {
     })),
   });
   if (issuer === null) return { shadows: [], unchecked: [] };
-  const shadows = projects.flatMap((project, index) =>
-    (reads[index]?.data?.issuers ?? [])
+  const shadows = projects.flatMap((project, index) => {
+    const policy = reads[index]?.data;
+    return (policy?.issuers ?? [])
       .filter(
         (row) =>
           row.organizationId === organization.id &&
           row.projectId === project.id &&
           row.issuer === issuer,
       )
-      .map((row) => ({ project, issuer: row })),
-  );
+      .map((row) => ({
+        project,
+        issuer: row,
+        rules: (policy?.admissions ?? []).filter(
+          (admission) => admission.workloadIssuerId === row.id,
+        ),
+      }));
+  });
   const unchecked = projects.filter((_, index) => reads[index]?.isError);
   return { shadows, unchecked };
 }

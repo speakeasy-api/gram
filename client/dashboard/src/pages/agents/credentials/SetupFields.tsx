@@ -16,12 +16,18 @@ import { Text } from "@/components/ui/Text";
 import { mcpServerRouteParam } from "@/lib/sources";
 import { useRoutes } from "@/routes";
 import { ExternalLink } from "lucide-react";
+import type { WorkloadAdmission } from "@gram/client/models/components/workloadadmission.js";
 import type { WorkloadIssuer } from "@gram/client/models/components/workloadissuer.js";
+import { ServiceError } from "@gram/client/models/errors/serviceerror.js";
+import type { WorkloadIdentityPolicy } from "@gram/client/models/components/workloadidentitypolicy.js";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Fragment, useState, type JSX, type ReactNode } from "react";
 import { Link } from "react-router";
 import { RequireScope } from "@/components/require-scope";
 import { useOrganization } from "@/contexts/Auth";
 import { useSdkClient } from "@/contexts/Sdk";
+import { isGramSessionUnauthorizedError } from "@/lib/route-errors";
+import { redirectToLoginOnUnauthorized } from "@/lib/session-expired";
 import { linkMcpServerUserSessionIssuer } from "@/lib/linkUserSessionIssuer";
 import { ChangeIssuerConfirmDialog } from "@/pages/mcp/x/tabs/settings/sections/authentication/ChangeIssuerConfirmDialog";
 import { useMutation } from "@tanstack/react-query";
@@ -584,19 +590,24 @@ export function PendingValues({
 export type ProjectIssuer = {
   project: { id: string; name: string; slug: string };
   issuer: WorkloadIssuer;
+  /** The project's access rules admitted under that issuer. */
+  rules: WorkloadAdmission[];
 };
 
 /**
  * Names every project whose own issuer takes precedence over the
- * organization-wide rule for that project's MCP servers, and how to withdraw
- * each one.
+ * organization-wide rule for that project's MCP servers, the access rules
+ * each one carries, and a way to withdraw it.
  */
 export function ShadowingIssuers({
   shadows,
   platformName,
+  onWithdrawn,
 }: {
   shadows: ProjectIssuer[];
   platformName: string;
+  /** A project's issuer was withdrawn; `policy` is what the project has left. */
+  onWithdrawn: (projectId: string, policy: WorkloadIdentityPolicy) => void;
 }): JSX.Element {
   const one = shadows.length === 1;
   const names = shadows.map(({ project }, index) => (
@@ -612,32 +623,164 @@ export function ShadowingIssuers({
         so this rule won&apos;t work for {one ? "that project's" : "their"} MCP
         servers.
       </p>
-      {/* DNO-1477 tracks a dashboard control for withdrawing a project's
-            own issuer; until it ships, the API is the only way. */}
       <p>
-        To fix it, withdraw that setup. This also removes the access rules that
-        use it. The dashboard can&apos;t do this yet, so use the request under
-        Technical details. It needs permission to manage workload identities in
-        that project. If you don&apos;t have it, send the request to someone who
-        does.
+        To fix it, withdraw that setup below. This also removes the access rules
+        listed with it. It needs permission to manage your organization&apos;s
+        workload identities, and access to that project.
       </p>
+      <ul className="space-y-3">
+        {shadows.map((shadow) => (
+          <ShadowingIssuerRow
+            key={shadow.issuer.id}
+            shadow={shadow}
+            platformName={platformName}
+            onWithdrawn={onWithdrawn}
+          />
+        ))}
+      </ul>
       <p className="text-muted-foreground">
         Projects you can&apos;t open weren&apos;t checked.
       </p>
-      <details>
-        <summary className="cursor-pointer">Technical details</summary>
-        <p className="mt-2">Withdraw each through the API:</p>
-        <ul className="mt-1 list-disc space-y-1 pl-5">
-          {shadows.map(({ project, issuer }) => (
-            <li key={issuer.id}>
-              <code>{`DELETE /rpc/workloadIdentities.withdrawIssuer?id=${issuer.id}`}</code>{" "}
-              with the header <code>Gram-Project: {project.slug}</code>, for{" "}
-              {project.name || project.slug} ({issuer.name},{" "}
-              <code>{issuer.issuer}</code>)
+    </SetupWarning>
+  );
+}
+
+/** One access rule, as the agent it admits and the jobs it matches. */
+function ruleLabel(rule: WorkloadAdmission): string {
+  const agent = !rule.agentId
+    ? "No agent assigned"
+    : rule.agentName || "An unnamed agent";
+  return `${agent}: ${rule.subject}`;
+}
+
+function ShadowingIssuerRow({
+  shadow: { project, issuer, rules },
+  platformName,
+  onWithdrawn,
+}: {
+  shadow: ProjectIssuer;
+  platformName: string;
+  onWithdrawn: (projectId: string, policy: WorkloadIdentityPolicy) => void;
+}): JSX.Element {
+  const sdk = useSdkClient();
+  const [confirming, setConfirming] = useState(false);
+  const projectName = project.name || project.slug;
+  // Withdrawing removes every rule under the issuer, so the dialog lists them
+  // from a fresh read rather than from the warning's cached one. A mutation
+  // rather than a query: query invalidation elsewhere must not swap the rules
+  // the operator reviewed. Only opening the dialog or a conflict reads again.
+  const current = useMutation({
+    mutationFn: () =>
+      sdk.workloadIdentities.list({ gramProject: project.slug }),
+    // The dialog shows the failure itself, so skip the default toast; a dead
+    // session still goes to sign-in, as it would for a query.
+    onError: (error) => {
+      if (isGramSessionUnauthorizedError(error)) {
+        void redirectToLoginOnUnauthorized();
+      }
+    },
+  });
+  const removed =
+    current.data?.admissions.filter(
+      (admission) => admission.workloadIssuerId === issuer.id,
+    ) ?? [];
+  const withdraw = useMutation({
+    mutationFn: () =>
+      sdk.workloadIdentities.withdrawIssuer({
+        id: issuer.id,
+        gramProject: project.slug,
+        // An empty list still checks: it means the dialog showed no rules.
+        checkExpectedRules: true,
+        expectedRules: removed.map((rule) => `${rule.id}:${rule.agentId}`),
+      }),
+    onError: (error) => {
+      // The rules changed since they were read; show the current ones.
+      if (error instanceof ServiceError && error.statusCode === 409) {
+        current.mutate();
+      } else if (isGramSessionUnauthorizedError(error)) {
+        void redirectToLoginOnUnauthorized();
+      }
+    },
+    onSuccess: (policy) => {
+      setConfirming(false);
+      toast.success(`Withdrew the ${platformName} setup in ${projectName}`);
+      onWithdrawn(project.id, policy);
+    },
+  });
+  const ruleCount =
+    rules.length === 0
+      ? "No access rules use it."
+      : rules.length === 1
+        ? "1 access rule uses it:"
+        : `${rules.length} access rules use it:`;
+  return (
+    <li className="bg-background/60 border-border space-y-2 border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span>
+          <strong>{projectName}</strong>, {issuer.name} (
+          <code>{issuer.issuer}</code>)
+        </span>
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={`Withdraw the setup in ${projectName}`}
+          onClick={() => {
+            withdraw.reset();
+            current.mutate();
+            setConfirming(true);
+          }}
+        >
+          <Button.Text>Withdraw setup</Button.Text>
+        </Button>
+      </div>
+      <Text small muted as="div">
+        {ruleCount}
+      </Text>
+      {rules.length > 0 && (
+        <ul className="list-disc pl-5">
+          {rules.map((rule) => (
+            <li key={rule.id}>
+              <Text small as="span">
+                {ruleLabel(rule)}
+              </Text>
             </li>
           ))}
         </ul>
-      </details>
-    </SetupWarning>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`Withdraw the ${platformName} setup in ${projectName}?`}
+        description={`This takes effect immediately. MCP servers in ${projectName} will use the rule you are setting up only after you save it.`}
+        confirmLabel="Withdraw"
+        pendingLabel="Withdrawing…"
+        isPending={withdraw.isPending}
+        onConfirm={() => withdraw.mutate()}
+        confirmDisabled={!current.isSuccess}
+        error={
+          current.isError
+            ? `Could not check which access rules it removes: ${current.error.message}. Close this and try again.`
+            : withdraw.error instanceof ServiceError &&
+                withdraw.error.statusCode === 409
+              ? "The access rules changed while this was open. Review the updated list, then withdraw again."
+              : withdraw.error
+                ? `Could not withdraw it: ${withdraw.error.message}`
+                : undefined
+        }
+        impact={
+          current.isError
+            ? undefined
+            : {
+                isLoading: !current.isSuccess,
+                summary:
+                  removed.length === 0
+                    ? `No access rules in ${projectName} are removed with it.`
+                    : `${removed.length === 1 ? "This access rule" : `These ${removed.length} access rules`} in ${projectName} ${removed.length === 1 ? "is" : "are"} removed with it. Jobs it admitted lose access unless another rule still admits them.`,
+                mcpServerNames: removed.map(ruleLabel),
+                namesLabel: "Removed access rules (agent: jobs it admits):",
+              }
+        }
+      />
+    </li>
   );
 }

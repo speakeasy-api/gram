@@ -807,6 +807,15 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 	if err != nil {
 		return nil, oops.E(oops.CodeInvalid, err, "id is not a valid uuid")
 	}
+	// The rules the caller reviewed, or nil when it asked for no check. A
+	// check of an empty set is an empty, non-nil map.
+	var expected map[string]struct{}
+	if payload.CheckExpectedRules != nil && *payload.CheckExpectedRules {
+		expected = make(map[string]struct{}, len(payload.ExpectedRules))
+		for _, rule := range payload.ExpectedRules {
+			expected[rule] = struct{}{}
+		}
+	}
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -866,6 +875,13 @@ func (s *Service) WithdrawIssuer(ctx context.Context, payload *gen.WithdrawIssue
 	agentBySubject := make(map[string]uuid.UUID, len(assignments))
 	for _, assignment := range assignments {
 		agentBySubject[assignment.MatchKind+"\x00"+assignment.Subject] = assignment.AgentID
+	}
+
+	// The issuer is locked, and assignment changes take the same lock, so the
+	// rows just tombstoned are all of them. Anything other than what the
+	// caller reviewed, including a reassigned agent, rolls the withdrawal back.
+	if expected != nil && !sameRules(expected, admissions, agentBySubject) {
+		return nil, oops.E(oops.CodeConflict, nil, "the access rules under this issuer changed; review them and try again")
 	}
 
 	// An admission whose admit is in the security log has its history there, so
@@ -1525,4 +1541,22 @@ func (s *Service) WithdrawSubject(ctx context.Context, payload *gen.WithdrawSubj
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation
+}
+
+// sameRules reports whether the withdrawn admissions, each with its assigned
+// agent, are exactly the expected admission_id:agent_id set.
+func sameRules(expected map[string]struct{}, withdrawn []repo.WorkloadIdentityAdmission, agentBySubject map[string]uuid.UUID) bool {
+	if len(withdrawn) != len(expected) {
+		return false
+	}
+	for _, admission := range withdrawn {
+		agent := ""
+		if id, ok := agentBySubject[admission.MatchKind+"\x00"+admission.Subject]; ok {
+			agent = id.String()
+		}
+		if _, ok := expected[admission.ID.String()+":"+agent]; !ok {
+			return false
+		}
+	}
+	return true
 }

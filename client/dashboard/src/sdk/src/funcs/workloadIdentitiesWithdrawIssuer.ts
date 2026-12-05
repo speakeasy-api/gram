@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * withdrawIssuer workloadIdentities
  *
  * @remarks
- * Stop trusting an issuer. Every subject admitted under it is withdrawn in the same transaction, so no admission can outlive the issuer it names. Requires workload:write.
+ * Stop trusting an issuer. Every subject admitted under it is withdrawn in the same transaction, so no admission can outlive the issuer it names. Pass check_expected_rules with expected_rules to refuse with a conflict when the admissions under the issuer, or the agents assigned to them, are no longer exactly those. Requires workload:write.
  */
 export function workloadIdentitiesWithdrawIssuer(
   client: GramCore,
@@ -107,6 +107,8 @@ async function $do(
   const path = pathToFunc("/rpc/workloadIdentities.withdrawIssuer")();
 
   const query = encodeFormQuery({
+    "check_expected_rules": payload.check_expected_rules,
+    "expected_rules": payload.expected_rules,
     "id": payload.id,
   });
 

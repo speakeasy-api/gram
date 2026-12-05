@@ -50,8 +50,10 @@ type Service interface {
 	// rather than merging into it.
 	UpdateIssuer(context.Context, *UpdateIssuerPayload) (res *WorkloadIdentityPolicy, err error)
 	// Stop trusting an issuer. Every subject admitted under it is withdrawn in the
-	// same transaction, so no admission can outlive the issuer it names. Requires
-	// workload:write.
+	// same transaction, so no admission can outlive the issuer it names. Pass
+	// check_expected_rules with expected_rules to refuse with a conflict when the
+	// admissions under the issuer, or the agents assigned to them, are no longer
+	// exactly those. Requires workload:write.
 	WithdrawIssuer(context.Context, *WithdrawIssuerPayload) (res *WorkloadIdentityPolicy, err error)
 	// Admit a subject one of the trusted issuers asserts, and assign the agent it
 	// inherits its policy from. Both happen in one transaction: a subject admitted
@@ -289,7 +291,15 @@ type UpdateSubjectPayload struct {
 // withdrawIssuer method.
 type WithdrawIssuerPayload struct {
 	// The workload issuer id.
-	ID               string
+	ID string
+	// When true, the withdrawal is refused with a conflict unless the issuer's
+	// active admissions and their assigned agents are exactly expected_rules. An
+	// empty expected_rules then means none.
+	CheckExpectedRules *bool
+	// The rules the caller reviewed, each as admission_id:agent_id, with an empty
+	// agent_id for an admission with no assigned agent. Read only when
+	// check_expected_rules is true.
+	ExpectedRules    []string
 	SessionToken     *string
 	ApikeyToken      *string
 	ProjectSlugInput *string

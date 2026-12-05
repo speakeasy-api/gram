@@ -262,7 +262,7 @@ export class WorkloadIdentities extends ClientSDK {
    * withdrawIssuer workloadIdentities
    *
    * @remarks
-   * Stop trusting an issuer. Every subject admitted under it is withdrawn in the same transaction, so no admission can outlive the issuer it names. Requires workload:write.
+   * Stop trusting an issuer. Every subject admitted under it is withdrawn in the same transaction, so no admission can outlive the issuer it names. Pass check_expected_rules with expected_rules to refuse with a conflict when the admissions under the issuer, or the agents assigned to them, are no longer exactly those. Requires workload:write.
    */
   async withdrawIssuer(
     request: WithdrawWorkloadIssuerRequest,

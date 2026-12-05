@@ -93,7 +93,7 @@ export function ConfirmDialog({
                     <Text small as="div">
                       {impact.namesLabel ?? "Affected MCP Servers:"}
                     </Text>
-                    <ul className="mt-1 list-disc pl-5">
+                    <ul className="mt-1 max-h-60 list-disc overflow-y-auto pl-5">
                       {impact.mcpServerNames.map((name, index) => (
                         // Index-keyed: callers pass display labels, and some
                         // (OAuth client_id values) legitimately repeat across

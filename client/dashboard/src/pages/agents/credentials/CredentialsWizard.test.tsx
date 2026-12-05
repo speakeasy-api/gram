@@ -3,12 +3,14 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
+import { ServiceError } from "@gram/client/models/errors/serviceerror.js";
 import {
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { toast } from "sonner";
@@ -41,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   registerIssuer: vi.fn(),
   admitSubject: vi.fn(),
   withdrawSubject: vi.fn(),
+  withdrawIssuer: vi.fn(),
   workloadIssuers: vi.fn(),
   workloadAdmissions: vi.fn(),
   workloadList: vi.fn(),
@@ -199,7 +202,10 @@ vi.mock("@/contexts/Sdk", () => ({
     mcpServers: { get: mocks.getMcpServer, update: mocks.updateMcpServer },
     // Read per project, for the projects that trust a platform on their own.
     // Each project sees its own rows among every issuer listed.
-    workloadIdentities: { list: mocks.workloadList },
+    workloadIdentities: {
+      list: mocks.workloadList,
+      withdrawIssuer: mocks.withdrawIssuer,
+    },
     authClients: {
       listMcpServerChoices: async () => ({ choices: mocks.choices }),
       // How each server signs in upstream, read from its own auth clients.
@@ -559,6 +565,7 @@ beforeEach(() => {
   mocks.registerIssuer.mockResolvedValue({});
   mocks.admitSubject.mockResolvedValue({});
   mocks.withdrawSubject.mockResolvedValue({});
+  mocks.withdrawIssuer.mockResolvedValue({ issuers: [], admissions: [] });
   mocks.workloadIssuers.mockReturnValue([]);
   mocks.workloadAdmissions.mockReturnValue([]);
   mocks.workloadList.mockImplementation(async () => ({
@@ -4932,18 +4939,17 @@ describe("Connecting a GitHub repository", () => {
       "Project one has its own GitHub Actions setup, so this rule won't work for that project's MCP servers.",
     );
     // The remedy is withdrawing the project's own issuer, not an agent's
-    // access, which would leave the issuer shadowing the rule. The call that
-    // does it is under the technical details.
-    expect(screen.getByText(/To fix it, withdraw that setup/)).toBeTruthy();
-    expect(screen.getByText("Technical details")).toBeTruthy();
+    // access, which would leave the issuer shadowing the rule.
     expect(
-      screen.getByText(/send the request to someone who does/),
+      screen.getByText(/To fix it, withdraw that setup below/),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "DELETE /rpc/workloadIdentities.withdrawIssuer?id=issuer_project",
+        /manage your organization's workload identities, and access to that project/,
       ),
     ).toBeTruthy();
+    expect(screen.queryByText("Technical details")).toBeNull();
+    expect(screen.queryByText(/withdrawIssuer/)).toBeNull();
     fireEvent.click(
       screen.getByRole("button", { name: "Connect GitHub Actions" }),
     );
@@ -4975,18 +4981,339 @@ describe("Connecting a GitHub repository", () => {
     ).toBe(
       "Project one, Project two each have their own GitHub Actions setup, so this rule won't work for their MCP servers.",
     );
-    for (const [id, slug] of [
-      ["issuer_one", "project-one"],
-      ["issuer_two", "project-two"],
-    ]) {
-      const call = screen.getByText(
-        `DELETE /rpc/workloadIdentities.withdrawIssuer?id=${id}`,
-      );
-      expect(call.parentElement?.textContent).toContain(
-        `Gram-Project: ${slug}`,
-      );
-    }
+    expect(
+      screen.getByRole("button", { name: "Withdraw the setup in Project one" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Withdraw the setup in Project two" }),
+    ).toBeTruthy();
     expect(screen.queryByText(/issuer_other/)).toBeNull();
+  });
+
+  it("lists the rules a project's own issuer carries, and withdraws it only once confirmed", async () => {
+    const projectIssuer = {
+      id: "issuer_project",
+      organizationId: "org_example",
+      projectId: "project_one",
+      name: "Project GitHub",
+      issuer: "https://token.actions.githubusercontent.com",
+      jwksUri: "https://token.actions.githubusercontent.com/.well-known/jwks",
+    };
+    const rule = (id: string, agentName: string, subject: string) => ({
+      id,
+      agentId: `agent_${id}`,
+      agentName,
+      subject,
+      matchKind: "exact",
+      issuer: projectIssuer.issuer,
+      issuerName: projectIssuer.name,
+      workloadIssuerId: projectIssuer.id,
+      organizationId: "org_example",
+      projectId: "project_one",
+      name: "",
+      tags: [],
+      wildcardActive: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    let withdrawn = false;
+    mocks.workloadList.mockImplementation(
+      async (request: { gramProject: string }) =>
+        request.gramProject === "project-one" && !withdrawn
+          ? {
+              issuers: [projectIssuer],
+              admissions: [
+                rule(
+                  "rule_deploy",
+                  "Deploy bot",
+                  "repo:acme/api:ref:refs/heads/main",
+                ),
+                rule("rule_review", "Review bot", "repo:acme/api:pull_request"),
+              ],
+            }
+          : { issuers: [], admissions: [] },
+    );
+    mocks.withdrawIssuer.mockImplementation(async () => {
+      withdrawn = true;
+      return { issuers: [], admissions: [] };
+    });
+    await reachRepositoryStep();
+    await screen.findByText(/has its own GitHub Actions setup/);
+    expect(screen.getByText("2 access rules use it:")).toBeTruthy();
+    expect(
+      screen.getByText("Deploy bot: repo:acme/api:ref:refs/heads/main"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Review bot: repo:acme/api:pull_request"),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Withdraw the setup in Project one" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "These 2 access rules in Project one are removed with it.",
+      ),
+    );
+    expect(dialog.textContent).toContain(
+      "Review bot: repo:acme/api:pull_request",
+    );
+    expect(dialog.textContent).toContain("This takes effect immediately.");
+    expect(dialog.textContent).toContain("only after you save it.");
+    expect(mocks.withdrawIssuer).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Withdraw" }));
+    await waitFor(() =>
+      expect(mocks.withdrawIssuer).toHaveBeenCalledWith({
+        id: "issuer_project",
+        gramProject: "project-one",
+        checkExpectedRules: true,
+        expectedRules: [
+          "rule_deploy:agent_rule_deploy",
+          "rule_review:agent_rule_review",
+        ],
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/has its own GitHub Actions setup/)).toBeNull(),
+    );
+  });
+
+  it("keeps the confirmation open and says why when withdrawing fails", async () => {
+    mocks.workloadIssuers.mockReturnValue([
+      {
+        id: "issuer_project",
+        organizationId: "org_example",
+        projectId: "project_one",
+        name: "Project GitHub",
+        issuer: "https://token.actions.githubusercontent.com",
+        jwksUri: "https://token.actions.githubusercontent.com/.well-known/jwks",
+      },
+    ]);
+    mocks.withdrawIssuer.mockRejectedValue(new Error("forbidden"));
+    await reachRepositoryStep();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Withdraw the setup in Project one",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "No access rules in Project one are removed with it.",
+      ),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Withdraw" }));
+    expect(
+      await within(dialog).findByText("Could not withdraw it: forbidden"),
+    ).toBeTruthy();
+  });
+
+  describe("withdrawal impact", () => {
+    const projectIssuer = {
+      id: "issuer_project",
+      organizationId: "org_example",
+      projectId: "project_one",
+      name: "Project GitHub",
+      issuer: "https://token.actions.githubusercontent.com",
+      jwksUri: "https://token.actions.githubusercontent.com/.well-known/jwks",
+    };
+    const rule = (agentId: string, agentName: string) => ({
+      id: `rule_${agentName || "none"}`,
+      agentId,
+      agentName,
+      subject: "repo:acme/api:pull_request",
+      matchKind: "exact",
+      issuer: projectIssuer.issuer,
+      issuerName: projectIssuer.name,
+      workloadIssuerId: projectIssuer.id,
+      organizationId: "org_example",
+      projectId: "project_one",
+      name: "",
+      tags: [],
+      wildcardActive: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const openWithdrawal = async () => {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Withdraw the setup in Project one",
+        }),
+      );
+      return screen.findByRole("dialog");
+    };
+
+    it("lists the rules that exist when the dialog opens", async () => {
+      let admissions: ReturnType<typeof rule>[] = [];
+      mocks.workloadList.mockImplementation(
+        async (request: { gramProject: string }) =>
+          request.gramProject === "project-one"
+            ? { issuers: [projectIssuer], admissions }
+            : { issuers: [], admissions: [] },
+      );
+      await reachRepositoryStep();
+      await screen.findByText("No access rules use it.");
+      admissions = [rule("agent_review", "Review bot")];
+      const dialog = await openWithdrawal();
+      await waitFor(() =>
+        expect(dialog.textContent).toContain(
+          "Review bot: repo:acme/api:pull_request",
+        ),
+      );
+    });
+
+    it("cannot be confirmed when the rules cannot be read", async () => {
+      let reads = 0;
+      mocks.workloadList.mockImplementation(
+        async (request: { gramProject: string }) => {
+          if (request.gramProject !== "project-one")
+            return { issuers: [], admissions: [] };
+          if (++reads > 1) throw new Error("denied");
+          return { issuers: [projectIssuer], admissions: [] };
+        },
+      );
+      await reachRepositoryStep();
+      const dialog = await openWithdrawal();
+      expect(
+        await within(dialog).findByText(
+          "Could not check which access rules it removes: denied. Close this and try again.",
+        ),
+      ).toBeTruthy();
+      expect(dialog.textContent).not.toContain("No access rules");
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "Withdraw" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    });
+
+    it("shows the current rules when they changed before withdrawing", async () => {
+      let admissions: ReturnType<typeof rule>[] = [];
+      mocks.workloadList.mockImplementation(
+        async (request: { gramProject: string }) =>
+          request.gramProject === "project-one"
+            ? { issuers: [projectIssuer], admissions }
+            : { issuers: [], admissions: [] },
+      );
+      mocks.withdrawIssuer.mockRejectedValue(
+        new ServiceError(
+          {
+            name: "conflict",
+            id: "err-1",
+            message: "the access rules under this issuer changed",
+            temporary: false,
+            timeout: false,
+            fault: false,
+          },
+          {
+            response: new Response(null, { status: 409 }),
+            request: new Request("https://example.test"),
+            body: "",
+          },
+        ),
+      );
+      await reachRepositoryStep();
+      const dialog = await openWithdrawal();
+      const confirm = within(dialog).getByRole("button", { name: "Withdraw" });
+      await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+      admissions = [rule("agent_review", "Review bot")];
+      fireEvent.click(confirm);
+      expect(
+        await within(dialog).findByText(/The access rules changed/),
+      ).toBeTruthy();
+      await waitFor(() =>
+        expect(dialog.textContent).toContain(
+          "Review bot: repo:acme/api:pull_request",
+        ),
+      );
+    });
+
+    it("says the refresh failed when it cannot show the changed rules", async () => {
+      let fail = false;
+      mocks.workloadList.mockImplementation(
+        async (request: { gramProject: string }) => {
+          if (request.gramProject !== "project-one")
+            return { issuers: [], admissions: [] };
+          if (fail) throw new Error("unavailable");
+          return { issuers: [projectIssuer], admissions: [] };
+        },
+      );
+      mocks.withdrawIssuer.mockImplementation(async () => {
+        fail = true;
+        throw new ServiceError(
+          {
+            name: "conflict",
+            id: "err-1",
+            message: "the access rules under this issuer changed",
+            temporary: false,
+            timeout: false,
+            fault: false,
+          },
+          {
+            response: new Response(null, { status: 409 }),
+            request: new Request("https://example.test"),
+            body: "",
+          },
+        );
+      });
+      await reachRepositoryStep();
+      const dialog = await openWithdrawal();
+      const confirm = within(dialog).getByRole("button", { name: "Withdraw" });
+      await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+      fireEvent.click(confirm);
+      expect(
+        await within(dialog).findByText(
+          /Could not check which access rules it removes/,
+        ),
+      ).toBeTruthy();
+      expect(dialog.textContent).not.toContain("Review the updated list");
+      expect(confirm.hasAttribute("disabled")).toBe(true);
+    });
+
+    it("says when a rule has no agent assigned", async () => {
+      mocks.workloadList.mockImplementation(
+        async (request: { gramProject: string }) =>
+          request.gramProject === "project-one"
+            ? { issuers: [projectIssuer], admissions: [rule("", "")] }
+            : { issuers: [], admissions: [] },
+      );
+      await reachRepositoryStep();
+      expect(
+        await screen.findByText(
+          "No agent assigned: repo:acme/api:pull_request",
+        ),
+      ).toBeTruthy();
+    });
+
+    it("clears the warning from the withdrawal's answer when the refresh fails", async () => {
+      let withdrawn = false;
+      mocks.workloadList.mockImplementation(
+        async (request: { gramProject: string }) => {
+          if (request.gramProject !== "project-one")
+            return { issuers: [], admissions: [] };
+          if (withdrawn) throw new Error("unavailable");
+          return { issuers: [projectIssuer], admissions: [] };
+        },
+      );
+      mocks.withdrawIssuer.mockImplementation(async () => {
+        withdrawn = true;
+        return { issuers: [], admissions: [] };
+      });
+      await reachRepositoryStep();
+      const dialog = await openWithdrawal();
+      const confirm = within(dialog).getByRole("button", { name: "Withdraw" });
+      await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+      fireEvent.click(confirm);
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", {
+            name: "Withdraw the setup in Project one",
+          }),
+        ).toBeNull(),
+      );
+    });
   });
 
   // Nothing can shadow a rule that does not exist yet, so no project is read

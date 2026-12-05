@@ -1,6 +1,8 @@
 package workloadpolicy_test
 
 import (
+	"context"
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -82,10 +84,12 @@ func TestWithdrawIssuer_CascadesToItsAdmittedSubjects(t *testing.T) {
 	require.NoError(t, err)
 
 	after, err := ti.service.WithdrawIssuer(ctx, &gen.WithdrawIssuerPayload{
-		SessionToken:     nil,
-		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
-		ID:               policy.Issuers[0].ID,
+		SessionToken:       nil,
+		ApikeyToken:        nil,
+		ProjectSlugInput:   nil,
+		ID:                 policy.Issuers[0].ID,
+		CheckExpectedRules: nil,
+		ExpectedRules:      nil,
 	})
 	require.NoError(t, err)
 	require.Empty(t, after.Issuers)
@@ -152,10 +156,12 @@ func TestWithdrawIssuer_CascadedRuntimeAdmissionsGoToTheSecurityLog(t *testing.T
 	require.NoError(t, err)
 
 	_, err = ti.service.WithdrawIssuer(ctx, &gen.WithdrawIssuerPayload{
-		SessionToken:     nil,
-		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
-		ID:               policy.Issuers[0].ID,
+		SessionToken:       nil,
+		ApikeyToken:        nil,
+		ProjectSlugInput:   nil,
+		ID:                 policy.Issuers[0].ID,
+		CheckExpectedRules: nil,
+		ExpectedRules:      nil,
 	})
 	require.NoError(t, err)
 
@@ -178,10 +184,12 @@ func TestWithdrawIssuer_RefusesAnIssuerOutsideTheCallersTenancy(t *testing.T) {
 	ctx, ti := newTestService(t)
 
 	_, err := ti.service.WithdrawIssuer(ctx, &gen.WithdrawIssuerPayload{
-		SessionToken:     nil,
-		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
-		ID:               uuid.NewString(),
+		SessionToken:       nil,
+		ApikeyToken:        nil,
+		ProjectSlugInput:   nil,
+		ID:                 uuid.NewString(),
+		CheckExpectedRules: nil,
+		ExpectedRules:      nil,
 	})
 	requireOopsCode(t, err, oops.CodeNotFound)
 }
@@ -194,10 +202,12 @@ func TestWithdrawIssuer_RequiresWorkloadWrite(t *testing.T) {
 
 	readOnly := withScopes(t, ctx, ti, authz.ScopeWorkloadRead)
 	_, err := ti.service.WithdrawIssuer(readOnly, &gen.WithdrawIssuerPayload{
-		SessionToken:     nil,
-		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
-		ID:               policy.Issuers[0].ID,
+		SessionToken:       nil,
+		ApikeyToken:        nil,
+		ProjectSlugInput:   nil,
+		ID:                 policy.Issuers[0].ID,
+		CheckExpectedRules: nil,
+		ExpectedRules:      nil,
 	})
 	requireOopsCode(t, err, oops.CodeForbidden)
 }
@@ -340,10 +350,12 @@ func TestWithdrawIssuer_RefusesASiblingProjectsIssuer(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = ti.service.WithdrawIssuer(ctx, &gen.WithdrawIssuerPayload{
-		SessionToken:     nil,
-		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
-		ID:               siblingIssuer.String(),
+		SessionToken:       nil,
+		ApikeyToken:        nil,
+		ProjectSlugInput:   nil,
+		ID:                 siblingIssuer.String(),
+		CheckExpectedRules: nil,
+		ExpectedRules:      nil,
 	})
 	requireOopsCode(t, err, oops.CodeNotFound)
 
@@ -351,4 +363,90 @@ func TestWithdrawIssuer_RefusesASiblingProjectsIssuer(t *testing.T) {
 	deleted, err := repo.New(ti.conn).GetWorkloadIssuerDeletedFixture(ctx, siblingIssuer)
 	require.NoError(t, err)
 	require.False(t, deleted, "a sibling project's issuer must survive a withdrawal it was never visible to")
+}
+
+// A caller that names the rules it reviewed withdraws only if those are still
+// exactly the issuer's admissions and agents; otherwise nothing changes.
+func withdrawChecked(ctx context.Context, ti *testInstance, issuerID string, rules ...string) (*gen.WorkloadIdentityPolicy, error) {
+	policy, err := ti.service.WithdrawIssuer(ctx, &gen.WithdrawIssuerPayload{
+		SessionToken:       nil,
+		ApikeyToken:        nil,
+		ProjectSlugInput:   nil,
+		ID:                 issuerID,
+		CheckExpectedRules: new(true),
+		ExpectedRules:      rules,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("withdraw issuer: %w", err)
+	}
+	return policy, nil
+}
+
+func requireIssuerKept(t *testing.T, ctx context.Context, ti *testInstance, admissions int) {
+	t.Helper()
+	listed, err := ti.service.List(ctx, &gen.ListPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
+	require.Len(t, listed.Issuers, 1)
+	require.Len(t, listed.Admissions, admissions)
+}
+
+func TestWithdrawIssuer_RefusesWhenTheReviewedAdmissionsChanged(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+
+	policy := registerAnthropic(t, ctx, ti, true)
+	agentID := newAgent(t, ctx, ti, "claude-tag-poc")
+	reviewed, err := admit(t, ctx, ti, fleetRule, string(workloadidentity.MatchKindWildcard), agentID)
+	require.NoError(t, err)
+	_, err = admit(t, ctx, ti, channelOne, string(workloadidentity.MatchKindExact), agentID)
+	require.NoError(t, err)
+
+	_, err = withdrawChecked(ctx, ti, policy.Issuers[0].ID, reviewed.Admissions[0].ID+":"+agentID.String())
+	requireOopsCode(t, err, oops.CodeConflict)
+	requireIssuerKept(t, ctx, ti, 2)
+}
+
+// An empty reviewed set is a check that there are none, not a missing check.
+func TestWithdrawIssuer_RefusesAnEmptyReviewWhenARuleWasAdded(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+
+	policy := registerAnthropic(t, ctx, ti, true)
+	agentID := newAgent(t, ctx, ti, "claude-tag-poc")
+	_, err := admit(t, ctx, ti, fleetRule, string(workloadidentity.MatchKindWildcard), agentID)
+	require.NoError(t, err)
+
+	_, err = withdrawChecked(ctx, ti, policy.Issuers[0].ID)
+	requireOopsCode(t, err, oops.CodeConflict)
+	requireIssuerKept(t, ctx, ti, 1)
+}
+
+func TestWithdrawIssuer_RefusesWhenTheReviewedAgentChanged(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+
+	policy := registerAnthropic(t, ctx, ti, true)
+	agentID := newAgent(t, ctx, ti, "claude-tag-poc")
+	other := newAgent(t, ctx, ti, "claude-tag-other")
+	admitted, err := admit(t, ctx, ti, fleetRule, string(workloadidentity.MatchKindWildcard), other)
+	require.NoError(t, err)
+
+	_, err = withdrawChecked(ctx, ti, policy.Issuers[0].ID, admitted.Admissions[0].ID+":"+agentID.String())
+	requireOopsCode(t, err, oops.CodeConflict)
+	requireIssuerKept(t, ctx, ti, 1)
+}
+
+func TestWithdrawIssuer_WithdrawsWhenTheReviewedRulesMatch(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+
+	policy := registerAnthropic(t, ctx, ti, true)
+	agentID := newAgent(t, ctx, ti, "claude-tag-poc")
+	admitted, err := admit(t, ctx, ti, fleetRule, string(workloadidentity.MatchKindWildcard), agentID)
+	require.NoError(t, err)
+
+	after, err := withdrawChecked(ctx, ti, policy.Issuers[0].ID, admitted.Admissions[0].ID+":"+agentID.String())
+	require.NoError(t, err)
+	require.Empty(t, after.Issuers)
+	require.Empty(t, after.Admissions)
 }

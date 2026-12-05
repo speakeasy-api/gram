@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	types "github.com/speakeasy-api/gram/server/gen/types"
@@ -1380,17 +1381,31 @@ func DecodeWithdrawIssuerRequest(mux goahttp.Muxer, decoder func(*http.Request) 
 	return func(r *http.Request) (*workloadidentities.WithdrawIssuerPayload, error) {
 		var payload *workloadidentities.WithdrawIssuerPayload
 		var (
-			id               string
-			sessionToken     *string
-			apikeyToken      *string
-			projectSlugInput *string
-			err              error
+			id                 string
+			checkExpectedRules *bool
+			expectedRules      []string
+			sessionToken       *string
+			apikeyToken        *string
+			projectSlugInput   *string
+			err                error
 		)
-		id = r.URL.Query().Get("id")
+		qp := r.URL.Query()
+		id = qp.Get("id")
 		if id == "" {
 			err = goa.MergeErrors(err, goa.MissingFieldError("id", "query string"))
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
+		{
+			checkExpectedRulesRaw := qp.Get("check_expected_rules")
+			if checkExpectedRulesRaw != "" {
+				v, err2 := strconv.ParseBool(checkExpectedRulesRaw)
+				if err2 != nil {
+					err = goa.MergeErrors(err, goa.InvalidFieldTypeError("check_expected_rules", checkExpectedRulesRaw, "boolean"))
+				}
+				checkExpectedRules = &v
+			}
+		}
+		expectedRules = qp["expected_rules"]
 		sessionTokenRaw := r.Header.Get("Gram-Session")
 		if sessionTokenRaw != "" {
 			sessionToken = &sessionTokenRaw
@@ -1406,7 +1421,7 @@ func DecodeWithdrawIssuerRequest(mux goahttp.Muxer, decoder func(*http.Request) 
 		if err != nil {
 			return payload, err
 		}
-		payload = NewWithdrawIssuerPayload(id, sessionToken, apikeyToken, projectSlugInput)
+		payload = NewWithdrawIssuerPayload(id, checkExpectedRules, expectedRules, sessionToken, apikeyToken, projectSlugInput)
 		if payload.SessionToken != nil {
 			if strings.Contains(*payload.SessionToken, " ") {
 				// Remove authorization scheme prefix (e.g. "Bearer")

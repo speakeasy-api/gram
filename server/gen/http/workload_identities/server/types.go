@@ -4890,9 +4890,11 @@ func NewUpdateIssuerPayload(body *UpdateIssuerRequestBody, sessionToken *string,
 
 // NewWithdrawIssuerPayload builds a workloadIdentities service withdrawIssuer
 // endpoint payload.
-func NewWithdrawIssuerPayload(id string, sessionToken *string, apikeyToken *string, projectSlugInput *string) *workloadidentities.WithdrawIssuerPayload {
+func NewWithdrawIssuerPayload(id string, checkExpectedRules *bool, expectedRules []string, sessionToken *string, apikeyToken *string, projectSlugInput *string) *workloadidentities.WithdrawIssuerPayload {
 	v := &workloadidentities.WithdrawIssuerPayload{}
 	v.ID = id
+	v.CheckExpectedRules = checkExpectedRules
+	v.ExpectedRules = expectedRules
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken
 	v.ProjectSlugInput = projectSlugInput

@@ -45,7 +45,7 @@ func TestLegacyAPIKey_CannotChangeTheOrganizationTier(t *testing.T) {
 			return refusal(err)
 		}},
 		{name: "withdraw issuer", write: func(ctx context.Context, ti *testInstance, issuerID, _, _ string) error {
-			_, err := ti.service.WithdrawIssuer(ctx, &gen.WithdrawIssuerPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil, ID: issuerID})
+			_, err := ti.service.WithdrawIssuer(ctx, &gen.WithdrawIssuerPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil, ID: issuerID, CheckExpectedRules: nil, ExpectedRules: nil})
 			return refusal(err)
 		}},
 		{name: "admit subject", write: func(ctx context.Context, ti *testInstance, _, _, agentID string) error {
@@ -117,7 +117,7 @@ func TestLegacyAPIKey_KeepsItsProjectTier(t *testing.T) {
 	_, err := ti.service.UpdateIssuer(asAPIKey(t, ctx), payload)
 	require.NoError(t, err)
 
-	_, err = ti.service.WithdrawIssuer(asAPIKey(t, ctx), &gen.WithdrawIssuerPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil, ID: issuer.ID})
+	_, err = ti.service.WithdrawIssuer(asAPIKey(t, ctx), &gen.WithdrawIssuerPayload{SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil, ID: issuer.ID, CheckExpectedRules: nil, ExpectedRules: nil})
 	require.NoError(t, err)
 }
 

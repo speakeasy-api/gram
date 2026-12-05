@@ -89910,7 +89910,7 @@ paths:
         name: UpdateWorkloadSubject
   /rpc/workloadIdentities.withdrawIssuer:
     delete:
-      description: Stop trusting an issuer. Every subject admitted under it is withdrawn in the same transaction, so no admission can outlive the issuer it names. Requires workload:write.
+      description: Stop trusting an issuer. Every subject admitted under it is withdrawn in the same transaction, so no admission can outlive the issuer it names. Pass check_expected_rules with expected_rules to refuse with a conflict when the admissions under the issuer, or the agents assigned to them, are no longer exactly those. Requires workload:write.
       operationId: withdrawWorkloadIssuer
       parameters:
         - allowEmptyValue: true
@@ -89922,6 +89922,22 @@ paths:
             description: The workload issuer id.
             format: uuid
             type: string
+        - allowEmptyValue: true
+          description: When true, the withdrawal is refused with a conflict unless the issuer's active admissions and their assigned agents are exactly expected_rules. An empty expected_rules then means none.
+          in: query
+          name: check_expected_rules
+          schema:
+            description: When true, the withdrawal is refused with a conflict unless the issuer's active admissions and their assigned agents are exactly expected_rules. An empty expected_rules then means none.
+            type: boolean
+        - allowEmptyValue: true
+          description: The rules the caller reviewed, each as admission_id:agent_id, with an empty agent_id for an admission with no assigned agent. Read only when check_expected_rules is true.
+          in: query
+          name: expected_rules
+          schema:
+            description: The rules the caller reviewed, each as admission_id:agent_id, with an empty agent_id for an admission with no assigned agent. Read only when check_expected_rules is true.
+            items:
+              type: string
+            type: array
         - allowEmptyValue: true
           description: Session header
           in: header
