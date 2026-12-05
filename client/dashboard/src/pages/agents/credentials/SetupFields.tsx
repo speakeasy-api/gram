@@ -607,22 +607,22 @@ export function ShadowingIssuers({
   ));
   return (
     <SetupWarning>
-      <p>
-        {one ? "The project " : "The projects "}
-        {names} also {one ? "trusts" : "trust"} {platformName} on{" "}
-        {one ? "its" : "their"} own, at the same issuer URL.{" "}
-        {one ? "Its" : "Their"} MCP servers check a job against the
-        project&apos;s own issuer instead of the rule saved here, so the job
-        reaches them as another identity, or not at all. Projects you cannot
-        open were not checked.
+      <p className="font-medium">
+        {names} {one ? "has its" : "each have their"} own {platformName} setup,
+        so this rule won&apos;t work for {one ? "that project's" : "their"} MCP
+        servers.
       </p>
       {/* DNO-1477 tracks a dashboard control for withdrawing a project's
             own issuer; until it ships, the API is the only way. */}
       <p>
-        Removing an agent&apos;s access does not fix this: the project&apos;s
-        own issuer has to be withdrawn, which also withdraws every rule admitted
-        under it. The dashboard has no control for that yet, so ask someone who
-        can manage workload identities to withdraw it.
+        To fix it, withdraw that setup. This also removes the access rules that
+        use it. The dashboard can&apos;t do this yet, so use the request under
+        Technical details. It needs permission to manage workload identities in
+        that project. If you don&apos;t have it, send the request to someone who
+        does.
+      </p>
+      <p className="text-muted-foreground">
+        Projects you can&apos;t open weren&apos;t checked.
       </p>
       <details>
         <summary className="cursor-pointer">Technical details</summary>
@@ -632,7 +632,8 @@ export function ShadowingIssuers({
             <li key={issuer.id}>
               <code>{`DELETE /rpc/workloadIdentities.withdrawIssuer?id=${issuer.id}`}</code>{" "}
               with the header <code>Gram-Project: {project.slug}</code>, for{" "}
-              {project.name || project.slug}
+              {project.name || project.slug} ({issuer.name},{" "}
+              <code>{issuer.issuer}</code>)
             </li>
           ))}
         </ul>

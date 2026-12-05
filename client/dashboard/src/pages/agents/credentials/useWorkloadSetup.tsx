@@ -488,10 +488,10 @@ export function useWorkloadSetup({
             {step.phase === "create" && unchecked.length > 0 && (
               <p className="text-muted-foreground text-sm">
                 Speakeasy could not check whether{" "}
-                {unchecked.map((project) => project.name).join(", ")} also{" "}
-                {unchecked.length === 1 ? "trusts" : "trust"} {platformName} on
-                {unchecked.length === 1 ? " its" : " their"} own, nor any
-                project you cannot open.
+                {unchecked.map((project) => project.name).join(", ")}{" "}
+                {unchecked.length === 1 ? "has its" : "have their"} own{" "}
+                {platformName} setup. Projects you can&apos;t open weren&apos;t
+                checked either.
               </p>
             )}
             {step.phase === "create" && !isTrusted && (

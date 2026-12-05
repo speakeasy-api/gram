@@ -4927,18 +4927,18 @@ describe("Connecting a GitHub repository", () => {
     ]);
     await reachRepositoryStep();
     expect(
-      (await screen.findByText(/also trusts GitHub Actions on its own/))
-        .textContent,
+      (await screen.findByText(/has its own GitHub Actions setup/)).textContent,
     ).toBe(
-      "The project Project one also trusts GitHub Actions on its own, at the same issuer URL. Its MCP servers check a job against the project's own issuer instead of the rule saved here, so the job reaches them as another identity, or not at all. Projects you cannot open were not checked.",
+      "Project one has its own GitHub Actions setup, so this rule won't work for that project's MCP servers.",
     );
     // The remedy is withdrawing the project's own issuer, not an agent's
     // access, which would leave the issuer shadowing the rule. The call that
     // does it is under the technical details.
-    expect(
-      screen.getByText(/the project's own issuer has to be withdrawn/),
-    ).toBeTruthy();
+    expect(screen.getByText(/To fix it, withdraw that setup/)).toBeTruthy();
     expect(screen.getByText("Technical details")).toBeTruthy();
+    expect(
+      screen.getByText(/send the request to someone who does/),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "DELETE /rpc/workloadIdentities.withdrawIssuer?id=issuer_project",
@@ -4970,9 +4970,11 @@ describe("Connecting a GitHub repository", () => {
     ]);
     await reachRepositoryStep();
     expect(
-      (await screen.findByText(/also trust GitHub Actions on their own/))
+      (await screen.findByText(/each have their own GitHub Actions setup/))
         .textContent,
-    ).toMatch(/^The projects Project one, Project two also trust/);
+    ).toBe(
+      "Project one, Project two each have their own GitHub Actions setup, so this rule won't work for their MCP servers.",
+    );
     for (const [id, slug] of [
       ["issuer_one", "project-one"],
       ["issuer_two", "project-two"],
@@ -5006,11 +5008,11 @@ describe("Connecting a GitHub repository", () => {
     await reachRepositoryStep();
     expect(
       await screen.findByText(
-        "Speakeasy could not check whether Project two also trusts GitHub Actions on its own, nor any project you cannot open.",
+        "Speakeasy could not check whether Project two has its own GitHub Actions setup. Projects you can't open weren't checked either.",
       ),
     ).toBeTruthy();
     expect(
-      screen.queryByText(/also trusts GitHub Actions on its own, at/),
+      screen.queryByText(/has its own GitHub Actions setup, so/),
     ).toBeNull();
   });
 
