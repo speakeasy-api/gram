@@ -75,6 +75,11 @@ type cimdDocServer struct {
 	// jwksRequests counts key set fetches, so tests can assert that a
 	// warm key cache costs no request and a cold one costs exactly one.
 	jwksRequests atomic.Int64
+
+	// onFetch, when set, runs at the start of each document fetch, before
+	// the lock is taken, so a test can change server-side state while a
+	// fetch is in flight.
+	onFetch func()
 }
 
 // jwksURI is the URL a document names to publish keys from this host.
@@ -107,10 +112,14 @@ func startCIMDDocServer(t *testing.T) *cimdDocServer {
 		conditionalRequests: atomic.Int64{},
 		jwks:                nil,
 		jwksRequests:        atomic.Int64{},
+		onFetch:             nil,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/oauth/client.json", func(w http.ResponseWriter, r *http.Request) {
 		ds.requests.Add(1)
+		if ds.onFetch != nil {
+			ds.onFetch()
+		}
 		conditional := r.Header.Get("If-None-Match")
 		if conditional != "" {
 			ds.conditionalRequests.Add(1)

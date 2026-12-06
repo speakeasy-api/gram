@@ -129,6 +129,7 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 		AuthnChallengeMode:            pgtype.Text{String: "", Valid: false},
 		SessionDuration:               pgtype.Interval{Microseconds: 0, Days: 0, Months: 0, Valid: false},
 		ClientIDMetadataAdmissionMode: conv.ToPGText(mode),
+		AllowedRedirectHosts:          nil,
 		ID:                            issuerID,
 		ProjectID:                     project.ID,
 	})

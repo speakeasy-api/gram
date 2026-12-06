@@ -23,6 +23,12 @@ const (
 	dashboardInspectCallbackPath = "/inspect/oauth/callback"
 )
 
+// DashboardInspectClientRedirects exposes the built-in client's current callback
+// registration for issuer management inventory.
+func (s *Service) DashboardInspectClientRedirects() (clientID string, redirectURIs []string) {
+	return dashboardInspectClientID, s.dashboardInspectRedirectURIs()
+}
+
 // dashboardInspectRedirectURIs is deployment configuration, not request data.
 // The dashboard can run on its own origin (including each dev worktree), or
 // on the server and configured first-party aliases in production.

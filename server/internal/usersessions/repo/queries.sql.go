@@ -562,7 +562,8 @@ INSERT INTO user_session_issuers (
     session_duration,
     client_id_metadata_admission_mode,
     trusted_remote_session_issuer_id,
-    trusted_remote_session_client_id
+    trusted_remote_session_client_id,
+    allowed_redirect_hosts
 )
 VALUES (
     NULL,
@@ -572,7 +573,8 @@ VALUES (
     $4,
     'open',
     $5::uuid,
-    $6::uuid
+    $6::uuid,
+    COALESCE($7::text[], '{}'::text[])
 )
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, classification, client_id_metadata_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
@@ -584,6 +586,7 @@ type CreateOrganizationUserSessionIssuerParams struct {
 	SessionDuration              pgtype.Interval
 	TrustedRemoteSessionIssuerID uuid.NullUUID
 	TrustedRemoteSessionClientID uuid.NullUUID
+	AllowedRedirectHosts         []string
 }
 
 func (q *Queries) CreateOrganizationUserSessionIssuer(ctx context.Context, arg CreateOrganizationUserSessionIssuerParams) (UserSessionIssuer, error) {
@@ -594,6 +597,7 @@ func (q *Queries) CreateOrganizationUserSessionIssuer(ctx context.Context, arg C
 		arg.SessionDuration,
 		arg.TrustedRemoteSessionIssuerID,
 		arg.TrustedRemoteSessionClientID,
+		arg.AllowedRedirectHosts,
 	)
 	var i UserSessionIssuer
 	err := row.Scan(
@@ -1065,7 +1069,8 @@ INSERT INTO user_session_issuers (
     session_duration,
     client_id_metadata_admission_mode,
     authorization_server_mode,
-    use_authentication_host
+    use_authentication_host,
+    allowed_redirect_hosts
 )
 VALUES (
     $1::uuid,
@@ -1080,7 +1085,8 @@ VALUES (
     -- the mode afterwards through the update endpoint.
     'open',
     COALESCE($6::text, 'endpoint'),
-    COALESCE($7::boolean, false)
+    COALESCE($7::boolean, false),
+    COALESCE($8::text[], '{}'::text[])
 )
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, classification, client_id_metadata_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
@@ -1093,6 +1099,7 @@ type CreateUserSessionIssuerParams struct {
 	SessionDuration         pgtype.Interval
 	AuthorizationServerMode pgtype.Text
 	UseAuthenticationHost   pgtype.Bool
+	AllowedRedirectHosts    []string
 }
 
 func (q *Queries) CreateUserSessionIssuer(ctx context.Context, arg CreateUserSessionIssuerParams) (UserSessionIssuer, error) {
@@ -1104,6 +1111,7 @@ func (q *Queries) CreateUserSessionIssuer(ctx context.Context, arg CreateUserSes
 		arg.SessionDuration,
 		arg.AuthorizationServerMode,
 		arg.UseAuthenticationHost,
+		arg.AllowedRedirectHosts,
 	)
 	var i UserSessionIssuer
 	err := row.Scan(
@@ -3669,6 +3677,75 @@ func (q *Queries) ListOrganizationUserSessionIssuerMCPServers(ctx context.Contex
 	return items, nil
 }
 
+const listOrganizationUserSessionIssuerRedirectClients = `-- name: ListOrganizationUserSessionIssuerRedirectClients :many
+SELECT client.id, client.client_id, client.project_id, client.client_name, client.redirect_uris,
+       (client.client_id_metadata_uri IS NOT NULL)::boolean AS is_cimd
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+LEFT JOIN projects AS client_project ON client_project.id = client.project_id
+WHERE issuer.id = $1::uuid
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = $2::text)
+    OR (issuer_project.organization_id = $2::text AND issuer_project.deleted IS FALSE)
+  )
+  AND client.deleted IS FALSE
+  AND cardinality(client.redirect_uris) > 0
+  AND (client.organization_id IS NULL OR client.organization_id = $2::text)
+  AND (
+    client.project_id IS NULL
+    OR (
+      client_project.organization_id = $2::text
+      AND client_project.deleted IS FALSE
+      AND (issuer.project_id IS NULL OR issuer.project_id = client.project_id)
+    )
+  )
+ORDER BY client.id
+`
+
+type ListOrganizationUserSessionIssuerRedirectClientsParams struct {
+	UserSessionIssuerID uuid.UUID
+	OrganizationID      string
+}
+
+type ListOrganizationUserSessionIssuerRedirectClientsRow struct {
+	ID           uuid.UUID
+	ClientID     string
+	ProjectID    uuid.NullUUID
+	ClientName   string
+	RedirectUris []string
+	IsCimd       bool
+}
+
+// Read callback registrations for a visible issuer without selecting OAuth credentials.
+func (q *Queries) ListOrganizationUserSessionIssuerRedirectClients(ctx context.Context, arg ListOrganizationUserSessionIssuerRedirectClientsParams) ([]ListOrganizationUserSessionIssuerRedirectClientsRow, error) {
+	rows, err := q.db.Query(ctx, listOrganizationUserSessionIssuerRedirectClients, arg.UserSessionIssuerID, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrganizationUserSessionIssuerRedirectClientsRow
+	for rows.Next() {
+		var i ListOrganizationUserSessionIssuerRedirectClientsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClientID,
+			&i.ProjectID,
+			&i.ClientName,
+			&i.RedirectUris,
+			&i.IsCimd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrganizationUserSessionIssuerToolsets = `-- name: ListOrganizationUserSessionIssuerToolsets :many
 SELECT listed.id, listed.name, listed.project_id, listed.project_name
 FROM (
@@ -5539,6 +5616,66 @@ SELECT pg_advisory_xact_lock(hashtextextended(($1::uuid)::text, 1))
 func (q *Queries) LockUserSessionIssuerForOwnerBinding(ctx context.Context, userSessionIssuerID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockUserSessionIssuerForOwnerBinding, userSessionIssuerID)
 	return err
+}
+
+const lockUserSessionIssuerRedirectHosts = `-- name: LockUserSessionIssuerRedirectHosts :one
+SELECT allowed_redirect_hosts
+FROM user_session_issuers
+WHERE id = $1
+  AND project_id IS NOT DISTINCT FROM $2::uuid
+  AND organization_id IS NOT DISTINCT FROM $3::text
+  AND deleted IS FALSE
+FOR SHARE
+`
+
+type LockUserSessionIssuerRedirectHostsParams struct {
+	ID             uuid.UUID
+	ProjectID      uuid.NullUUID
+	OrganizationID pgtype.Text
+}
+
+// Reads an issuer's redirect host policy inside a management write that
+// stores client redirect URIs. FOR SHARE conflicts with the row lock every
+// issuer UPDATE takes, so a policy change either commits before this read or
+// waits for the client write to commit, and the stored URIs always passed the
+// policy in force when they were written. The owner must still be the one the
+// caller was authorized against: an issuer moved to another owner meanwhile
+// yields no row, so the write is refused instead of landing under the new
+// owner.
+func (q *Queries) LockUserSessionIssuerRedirectHosts(ctx context.Context, arg LockUserSessionIssuerRedirectHostsParams) ([]string, error) {
+	row := q.db.QueryRow(ctx, lockUserSessionIssuerRedirectHosts, arg.ID, arg.ProjectID, arg.OrganizationID)
+	var allowed_redirect_hosts []string
+	err := row.Scan(&allowed_redirect_hosts)
+	return allowed_redirect_hosts, err
+}
+
+const lockUserSessionIssuerRedirectHostsForIssuance = `-- name: LockUserSessionIssuerRedirectHostsForIssuance :one
+SELECT allowed_redirect_hosts
+FROM user_session_issuers
+WHERE id = $1
+  AND (project_id = $2::uuid OR (project_id IS NULL AND organization_id = $3::text))
+  AND deleted IS FALSE
+FOR SHARE
+`
+
+type LockUserSessionIssuerRedirectHostsForIssuanceParams struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+// Reads an issuer's redirect host policy in a transaction that issues a
+// sign-in artifact for a callback: the consent approval that precedes an
+// authorization code, and the exchange that redeems one. FOR SHARE conflicts
+// with the row lock every issuer UPDATE takes, so a host removed before this
+// read is seen here, and a removal that starts later waits for the
+// transaction to commit. Taken before any other row lock in the transaction,
+// matching the issuer-first lock order of issuer migrations.
+func (q *Queries) LockUserSessionIssuerRedirectHostsForIssuance(ctx context.Context, arg LockUserSessionIssuerRedirectHostsForIssuanceParams) ([]string, error) {
+	row := q.db.QueryRow(ctx, lockUserSessionIssuerRedirectHostsForIssuance, arg.ID, arg.ProjectID, arg.OrganizationID)
+	var allowed_redirect_hosts []string
+	err := row.Scan(&allowed_redirect_hosts)
+	return allowed_redirect_hosts, err
 }
 
 const mergeDuplicateUserSessionIssuerCimdClients = `-- name: MergeDuplicateUserSessionIssuerCimdClients :execrows
@@ -7990,20 +8127,21 @@ SET
     authn_challenge_mode = COALESCE($2::text, authn_challenge_mode),
     session_duration = COALESCE($3::interval, session_duration),
     client_id_metadata_admission_mode = COALESCE($4::text, client_id_metadata_admission_mode),
+    allowed_redirect_hosts = COALESCE($5::text[], allowed_redirect_hosts),
     trusted_remote_session_issuer_id = CASE
-        WHEN $5::text IS NULL THEN trusted_remote_session_issuer_id
-        WHEN BTRIM($5::text) = '' THEN NULL
-        ELSE $5::text::uuid
-    END,
-    trusted_remote_session_client_id = CASE
-        WHEN $6::text IS NULL THEN trusted_remote_session_client_id
+        WHEN $6::text IS NULL THEN trusted_remote_session_issuer_id
         WHEN BTRIM($6::text) = '' THEN NULL
         ELSE $6::text::uuid
     END,
+    trusted_remote_session_client_id = CASE
+        WHEN $7::text IS NULL THEN trusted_remote_session_client_id
+        WHEN BTRIM($7::text) = '' THEN NULL
+        ELSE $7::text::uuid
+    END,
     updated_at = clock_timestamp()
-WHERE id = $7
+WHERE id = $8
   AND project_id IS NULL
-  AND organization_id = $8::text
+  AND organization_id = $9::text
   AND deleted IS FALSE
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, classification, client_id_metadata_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
@@ -8013,6 +8151,7 @@ type UpdateOrganizationUserSessionIssuerParams struct {
 	AuthnChallengeMode            pgtype.Text
 	SessionDuration               pgtype.Interval
 	ClientIDMetadataAdmissionMode pgtype.Text
+	AllowedRedirectHosts          []string
 	TrustedRemoteSessionIssuerID  pgtype.Text
 	TrustedRemoteSessionClientID  pgtype.Text
 	ID                            uuid.UUID
@@ -8025,6 +8164,7 @@ func (q *Queries) UpdateOrganizationUserSessionIssuer(ctx context.Context, arg U
 		arg.AuthnChallengeMode,
 		arg.SessionDuration,
 		arg.ClientIDMetadataAdmissionMode,
+		arg.AllowedRedirectHosts,
 		arg.TrustedRemoteSessionIssuerID,
 		arg.TrustedRemoteSessionClientID,
 		arg.ID,
@@ -8547,9 +8687,10 @@ SET
     -- backfill converges them, and nothing here needs to care: the API
     -- reports the resolved effective mode either way.
     client_id_metadata_admission_mode = COALESCE($4::text, client_id_metadata_admission_mode),
+    allowed_redirect_hosts = COALESCE($5::text[], allowed_redirect_hosts),
     updated_at = clock_timestamp()
-WHERE id = $5
-  AND project_id = $6::uuid
+WHERE id = $6
+  AND project_id = $7::uuid
   AND deleted IS FALSE
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, classification, client_id_metadata_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
@@ -8559,6 +8700,7 @@ type UpdateUserSessionIssuerParams struct {
 	AuthnChallengeMode            pgtype.Text
 	SessionDuration               pgtype.Interval
 	ClientIDMetadataAdmissionMode pgtype.Text
+	AllowedRedirectHosts          []string
 	ID                            uuid.UUID
 	ProjectID                     uuid.UUID
 }
@@ -8569,6 +8711,7 @@ func (q *Queries) UpdateUserSessionIssuer(ctx context.Context, arg UpdateUserSes
 		arg.AuthnChallengeMode,
 		arg.SessionDuration,
 		arg.ClientIDMetadataAdmissionMode,
+		arg.AllowedRedirectHosts,
 		arg.ID,
 		arg.ProjectID,
 	)

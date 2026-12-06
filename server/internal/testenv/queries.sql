@@ -2996,3 +2996,20 @@ SELECT *
 FROM ai_integration_syncs
 WHERE ai_integration_config_id = @ai_integration_config_id
 ORDER BY schedule;
+
+-- name: SetUserSessionClientProjectFixture :exec
+-- Test fixture: build legacy placements that normal registration cannot create.
+UPDATE user_session_clients
+SET project_id = @project_id::uuid
+WHERE id = @id::uuid;
+
+-- name: LockAgentsTableFixture :exec
+-- Blocks every read of agents until the caller's transaction ends, so a test
+-- can change other state while a request waits on an agent lookup.
+LOCK TABLE agents IN ACCESS EXCLUSIVE MODE;
+
+-- name: LockNetworkIngressesTableFixture :exec
+-- Blocks every read of network_ingresses until the caller's transaction ends,
+-- so a test can change other state while a request waits on a live private
+-- ingress authority lookup.
+LOCK TABLE network_ingresses IN ACCESS EXCLUSIVE MODE;

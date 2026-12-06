@@ -26,12 +26,14 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/signins"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/userblock"
+	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 // HandleIDPCallback is the GET endpoint the IDP redirects back to after the
@@ -150,6 +152,16 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	// prevent the initiating browser from completing its login (including retries).
 	if federation := challengeState.Federation; federation != nil && federation.StartPhase == "ready" {
 		if err := validateChallengeBrowser(r, challengeState, true); err != nil {
+			// An unbound request must neither consume state nor redirect to a
+			// destination the issuer no longer permits. The authority check
+			// above reads the database, so the policy is read live here.
+			allowed, err := currentChallengeRedirectAllowed(ctx, usersessions_repo.New(s.db), endpoint, challengeState)
+			if err != nil {
+				return oops.E(oops.CodeUnavailable, err, "read issuer redirect policy").LogError(ctx, logger)
+			}
+			if !allowed {
+				return redirectHostCallbackError(ctx, logger)
+			}
 			s.connections.Step(ctx, challengeState.connectionAttempt(s.aiCatalog.SnapshotFor(ctx), endpoint), mcpconnectionattempts.StepInboundSignIn, mcpconnectionattempts.CodeSessionChanged, mcpconnectionattempts.FromRequest(r))
 			return s.finishFederatedFailure(w, r, endpoint, challengeState, mcpmetrics.OAuthFlowStageIDPCallback, oops.CodeUnauthorized, remotesessions.ErrFederatedIdentity, "Login browser binding is invalid. Restart login", false)
 		}
@@ -206,6 +218,12 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	// at the resolved endpoint's canonical slug for the flow-metric dimension.
 	mcpSlug = endpoint.Slug
 
+	if challengeRedirectHostDenied(endpoint, challengeState) {
+		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+		t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
+		return redirectHostCallbackError(ctx, logger)
+	}
+
 	// This handler is registered at a global URL and so has no
 	// customdomains.Context of its own; every URL it emits hangs off the
 	// mint-time origin instead. Both responses it can produce — the forwarded
@@ -213,7 +231,24 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 	// sees the same origin whichever way the flow goes.
 	baseURL := challengeState.mintOriginOr(s.serverURL.String())
 
+	checkErrorRedirect := func() error {
+		allowed, err := currentChallengeRedirectAllowed(ctx, usersessions_repo.New(s.db), endpoint, challengeState)
+		if err != nil {
+			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			return oops.E(oops.CodeUnavailable, err, "read issuer redirect policy").LogError(ctx, logger)
+		}
+		if !allowed {
+			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
+			t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
+			return redirectHostCallbackError(ctx, logger)
+		}
+		return nil
+	}
 	finishFederation := func(what mcpconnectionattempts.Code, code oops.Code, cause error, message string, declined bool) error {
+		if err := checkErrorRedirect(); err != nil {
+			return err
+		}
 		t.Refuse(ctx, what)
 		return s.finishFederatedFailure(w, r, endpoint, challengeState, mcpmetrics.OAuthFlowStageIDPCallback, code, cause, message, declined)
 	}
@@ -320,6 +355,9 @@ func (s *Service) HandleIDPCallback(w http.ResponseWriter, r *http.Request) (ret
 			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageIDPCallback)
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "build authorization response issuer").LogError(ctx, logger)
+		}
+		if err := checkErrorRedirect(); err != nil {
+			return err
 		}
 		clientRedirect, err := buildClientRedirect(clientRedirectParams{
 			RedirectURI:      challengeState.RedirectURI,
@@ -807,4 +845,8 @@ func firstPartyIDPFailureOf(label string) firstPartyIDPFailure {
 	default:
 		return firstPartyIDPFailure{what: mcpconnectionattempts.CodeSignInProviderError, code: oops.CodeBadRequest, page: oauthui.ReasonDefault}
 	}
+}
+
+func redirectHostCallbackError(ctx context.Context, logger *slog.Logger) error {
+	return fmt.Errorf("validate sign-in callback: %w", oops.WithBrowserReason(oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription).LogWarn(ctx, logger), oauthui.ReasonInvalidClient))
 }

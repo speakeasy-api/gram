@@ -1134,6 +1134,9 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	logger := endpoint.LogWith(s.logger)
 
 	stateID := r.PostForm.Get("state")
+	// evictInventory is the cleanup a redirect host refusal runs when the
+	// request has not evicted the consent tool inventory yet.
+	evictInventory := func() { s.evictConsentToolInventory(ctx, stateID) }
 	if stateID == "" {
 		return fmt.Errorf("validate consent request: %w", oops.WithBrowserReason(oops.E(oops.CodeBadRequest, nil, "state is required").LogError(ctx, logger), oauthui.ReasonInvalidLink))
 	}
@@ -1188,6 +1191,45 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	t := s.connections.Track(connectionScope(endpoint, mcpconnectionattempts.AppOf(clientCatalog, challengeState.ClientID, mcpconnectionattempts.ClientIDAdmitted)), mcpconnectionattempts.StepInboundConsent, mcpconnectionattempts.Subject(challengeState.Subject), mcpconnectionattempts.FromRequest(r))
 	t.Attach(attempt)
 	defer t.Finish(ctx)
+
+	// A challenge can outlive the issuer policy that allowed its callback.
+	// Unlike an invalid form, this is a terminal refusal. Only the POST that
+	// consumes the challenge can count the failed flow.
+	if challengeRedirectHostDenied(endpoint, challengeState) {
+		if err := endpoint.ValidateLiveChallenge(ctx, s.db, challengeState.Endpoint); err != nil {
+			t.Continue()
+			if errors.Is(err, networkingress.ErrAuthorityUnavailable) {
+				s.metrics.RecordOAuthAuthorityUnavailable(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			}
+			return oauthAuthorityError(err).LogError(ctx, logger)
+		}
+		consumed, err := s.consumeChallenge(ctx, stateID, attempt)
+		if err != nil {
+			if errors.Is(err, redisCache.ErrCacheMiss) {
+				t.Continue()
+				if switched := s.switchedConsentError(ctx, logger, endpoint, stateID); switched != nil {
+					return switched
+				}
+				return consentChallengeCacheError(ctx, logger, redisCache.ErrCacheMiss)
+			}
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			// Cache errors can include the challenge key.
+			return oops.E(oops.CodeUnavailable, nil, "authn challenge state is temporarily unavailable").LogError(ctx, logger)
+		}
+		t.Consumed()
+		if err := s.validateConsentChallenge(ctx, endpoint, &consumed, r.PostForm.Get("csrf_token")); err != nil {
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			return err.LogError(ctx, logger)
+		}
+		if err := validateChallengeBrowser(r, consumed, false); err != nil {
+			t.Refuse(ctx, mcpconnectionattempts.CodeSessionChanged)
+			return s.consentBrowserError(r, endpoint, consumed, err)
+		}
+		if action == "deny" && !consumed.CodeReconnect.reviewReady() {
+			s.retireDeniedConsentCredentials(ctx, logger, endpoint, consumed)
+		}
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t, evictInventory)
+	}
 
 	catalogReview := challengeState.CodeReconnect.reviewReady()
 	if catalogReview {
@@ -1259,25 +1301,37 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		// preserving the original state. The user reached the consent screen
 		// and chose "no" — a decline, not an errant config. A lost consume
 		// race (double submit) reads as expired state.
-		if consumed, err := s.consumeChallenge(ctx, stateID, attempt); err != nil {
+		consumed, err := s.consumeChallenge(ctx, stateID, attempt)
+		if err != nil {
 			if errors.Is(err, redisCache.ErrCacheMiss) {
 				t.Continue()
 			} else {
 				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			}
 			return consentChallengeCacheError(ctx, logger, err)
-		} else if err := validateChallengeBrowser(r, consumed, false); err != nil {
+		}
+		t.Consumed()
+		if err := s.validateConsentChallenge(ctx, endpoint, &consumed, r.PostForm.Get("csrf_token")); err != nil {
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			return err.LogError(ctx, logger)
+		}
+		if err := validateChallengeBrowser(r, consumed, false); err != nil {
 			t.Refuse(ctx, mcpconnectionattempts.CodeSessionChanged)
 			return s.consentBrowserError(r, endpoint, consumed, err)
 		}
-		t.Consumed()
+		s.retireDeniedConsentCredentials(ctx, logger, endpoint, consumed)
+		// Best-effort cleanup runs before the final policy read so it adds no
+		// time between that read and the response.
 		s.evictConsentToolInventory(ctx, stateID)
-		s.retireDeniedConsentCredentials(ctx, logger, endpoint, challengeState)
+		// Cleanup already ran, so a refusal here has nothing further to undo.
+		if err := s.checkConsentRedirectPolicy(ctx, logger, endpoint, consumed, t, usersessions_repo.New(s.db), nil); err != nil {
+			return err
+		}
 		denyURL, err := buildClientRedirect(clientRedirectParams{
-			RedirectURI:      challengeState.RedirectURI,
+			RedirectURI:      consumed.RedirectURI,
 			Issuer:           issuer,
 			Code:             "",
-			State:            challengeState.State,
+			State:            consumed.State,
 			ErrorCode:        "access_denied",
 			ErrorDescription: "user denied consent",
 		})
@@ -1616,9 +1670,13 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		t.Refuse(ctx, mcpconnectionattempts.CodeSessionChanged)
 		return s.consentBrowserError(r, endpoint, challengeState, err)
 	}
+	if challengeRedirectHostDenied(endpoint, challengeState) {
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t, evictInventory)
+	}
 	subject := *challengeState.Subject
 
 	var agentAuthorization *AgentAuthorizationResult
+	policyEndpoint := endpoint
 	if selectedAgentID != "" {
 		finalEndpoint, ferr := s.loadResolvedMcpEndpointByRef(ctx, challengeState.Endpoint)
 		if ferr != nil {
@@ -1630,11 +1688,28 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
 			return oops.E(oops.CodeForbidden, ferr, "selected agent is not eligible").LogWarn(ctx, logger)
 		}
+		if challengeRedirectHostDenied(finalEndpoint, challengeState) {
+			return s.refuseConsentRedirectHost(ctx, logger, finalEndpoint, t, evictInventory)
+		}
 		agentAuthorization, ferr = s.authorizeConsentAgent(ctx, challengeState, finalEndpoint, selectedAgentID)
 		if ferr != nil {
 			t.Refuse(ctx, accessHappened(ferr))
 			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
 			return consumedConsentAgentAuthorizationError(ferr).LogWarn(ctx, logger)
+		}
+		policyEndpoint = finalEndpoint
+	}
+
+	if !challengeState.FirstParty {
+		// Approval and agent eligibility do substantial work after resolving
+		// the endpoint. Read the issuer again before recording consent; the
+		// read is repeated after the grant is stored.
+		queries := usersessions_repo.New(s.db)
+		if approval != nil {
+			queries = usersessions_repo.New(approval.tx)
+		}
+		if err := s.checkConsentRedirectPolicy(ctx, logger, policyEndpoint, challengeState, t, queries, evictInventory); err != nil {
+			return err
 		}
 	}
 
@@ -1706,15 +1781,33 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		return oops.E(oops.CodeUnexpected, err, "store user session grant").LogError(ctx, logger)
 	}
 
+	// Best-effort cleanup runs before the final policy read so it adds no
+	// time between that read and the response.
+	s.evictConsentToolInventory(ctx, stateID)
+	if !challengeState.FirstParty {
+		// Approval, agent eligibility and the grant store all take time after
+		// the endpoint resolved. Read the issuer again, after all of it, before
+		// committing approval or sending the code. A refusal removes the stored
+		// grant and leaves any pending approval to roll back.
+		queries := usersessions_repo.New(s.db)
+		if approval != nil {
+			queries = usersessions_repo.New(approval.tx)
+		}
+		// Inventory cleanup already ran above. A refusal deletes the stored
+		// grant first, before recording anything.
+		dropGrant := func() { s.discardStoredGrant(ctx, logger, grant.CacheKey()) }
+		if err := s.checkConsentRedirectPolicy(ctx, logger, policyEndpoint, challengeState, t, queries, dropGrant); err != nil {
+			return err
+		}
+	}
+
 	if approval != nil {
 		if err := approval.tx.Commit(ctx); err != nil {
-			_, _ = s.userSessionGrantCache.GetAndDelete(ctx, grant.CacheKey())
+			s.discardStoredGrant(ctx, logger, grant.CacheKey())
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "commit consent approval").LogError(ctx, logger)
 		}
 	}
-
-	s.evictConsentToolInventory(ctx, stateID)
 
 	clientRedirect, err := buildClientRedirect(clientRedirectParams{
 		RedirectURI:      challengeState.RedirectURI,
@@ -1764,6 +1857,56 @@ func (s *Service) validateConsentChallenge(ctx context.Context, endpoint *Resolv
 		return oops.E(oops.CodeBadRequest, nil, "redirect_uri is not permitted")
 	}
 	return nil
+}
+
+func challengeRedirectHostDenied(endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState) bool {
+	return !challengeState.FirstParty && !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, challengeState.RedirectURI)
+}
+
+// checkConsentRedirectPolicy reads the issuer's live redirect policy. On a
+// refusal, cleanup runs first, before anything else is recorded, so the work
+// a refusal must undo is not delayed behind diagnostics.
+func (s *Service) checkConsentRedirectPolicy(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, t *mcpconnectionattempts.Tracker, q *usersessions_repo.Queries, cleanup func()) error {
+	allowed, err := currentChallengeRedirectAllowed(ctx, q, endpoint, state)
+	if err != nil {
+		if cleanup != nil {
+			cleanup()
+		}
+		s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageConsent)
+		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		return oops.E(oops.CodeUnavailable, err, "read issuer redirect policy").LogError(ctx, logger)
+	}
+	if !allowed {
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t, cleanup)
+	}
+	return nil
+}
+
+// grantDiscardTimeout bounds deleting a stored grant that will not be sent.
+const grantDiscardTimeout = 5 * time.Second
+
+// discardStoredGrant deletes a stored grant whose code will not be sent. It
+// runs even when the request was canceled, since a canceled policy read is
+// one reason to refuse, and the grant would otherwise stay cached until it
+// expires. The diagnostic omits the key and the cache error, which embeds it.
+func (s *Service) discardStoredGrant(ctx context.Context, logger *slog.Logger, key string) {
+	deleteCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grantDiscardTimeout)
+	defer cancel()
+	if _, err := s.userSessionGrantCache.GetAndDelete(deleteCtx, key); err != nil && !errors.Is(err, redisCache.ErrCacheMiss) {
+		logger.WarnContext(deleteCtx, "discard refused user session grant failed")
+	}
+}
+
+// refuseConsentRedirectHost ends a consent whose callback host the issuer no
+// longer allows. cleanup undoes what the request has done so far; a caller
+// that already evicted the consent inventory does not pass that again.
+func (s *Service) refuseConsentRedirectHost(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, t *mcpconnectionattempts.Tracker, cleanup func()) error {
+	if cleanup != nil {
+		cleanup()
+	}
+	s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageConsent)
+	t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
+	return oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription).LogWarn(ctx, logger)
 }
 
 // resolveSubjectDisplay picks the friendliest label for the consent page's

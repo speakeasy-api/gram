@@ -53,6 +53,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
@@ -1537,6 +1538,7 @@ func (s *Service) RequireUserSessionIssuer(ctx context.Context, endpoint *Resolv
 	// Carried verbatim, NULL included; admission.ResolveMode is the one
 	// place that decides what an absent or unrecognized value means.
 	endpoint.CIMDAdmissionModeRaw = issuer.ClientIDMetadataAdmissionMode
+	endpoint.allowedRedirectHosts = issuer.AllowedRedirectHosts
 	endpoint.idJAGConfigured = issuerIDJAGConfigured(issuer)
 	endpoint.useAuthenticationHost = issuer.UseAuthenticationHost
 	// A shared-mode issuer whose shared authorization server cannot be built
@@ -1651,4 +1653,22 @@ func connectionScope(endpoint *ResolvedMcpEndpoint, app mcpconnectionattempts.Ap
 	default:
 		return mcpconnectionattempts.ToolsetScope(endpoint.OrganizationID, endpoint.ProjectID, endpoint.ToolsetID.UUID, app)
 	}
+}
+
+// currentChallengeRedirectAllowed reads fresh issuer policy at an OAuth response boundary.
+func currentChallengeRedirectAllowed(ctx context.Context, q *usersessions_repo.Queries, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState) (bool, error) {
+	if state.FirstParty {
+		return true, nil
+	}
+	return currentIssuerRedirectAllowed(ctx, q, endpoint, state.RedirectURI)
+}
+
+func currentIssuerRedirectAllowed(ctx context.Context, q *usersessions_repo.Queries, endpoint *ResolvedMcpEndpoint, redirectURI string) (bool, error) {
+	issuer, err := q.GetUserSessionIssuerByID(ctx, usersessions_repo.GetUserSessionIssuerByIDParams{
+		ID: endpoint.UserSessionIssuerID, ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("load issuer redirect policy: %w", err)
+	}
+	return oauthwire.RedirectHostAllowed(issuer.AllowedRedirectHosts, redirectURI), nil
 }

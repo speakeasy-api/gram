@@ -135,6 +135,7 @@ var frozenCodes = []string{
 	"address_not_found",
 	"unmanaged_account",
 	"gateway_machine_access_disabled",
+	"redirect_host_denied",
 }
 
 // frozenResults pins each result's stored name, append-only like the codes.

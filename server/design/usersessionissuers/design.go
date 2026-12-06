@@ -58,6 +58,7 @@ var _ = Service("userSessionIssuers", func() {
 			security.SessionHeader()
 			security.ByKeyHeader()
 			security.ProjectHeader()
+			Body(UpdateUserSessionIssuerForm)
 			Response(StatusOK)
 		})
 
@@ -247,9 +248,10 @@ var _ = Service("organizationUserSessionIssuers", func() {
 	})
 
 	Method("getIssuer", func() {
-		Description("Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read.")
+		Description("Get any user_session_issuer in the caller's organization, organization-owned or project-specific, by id. Requires org:read. Registered redirect clients are optional and require read access to all registration projects.")
 		Payload(func() {
 			Attribute("id", String, "The user_session_issuer id.", func() { Format(FormatUUID) })
+			Attribute("include_registered_redirect_clients", Boolean, "Include the complete active client redirect inventory when authorized. The inventory is omitted unless requested and fully readable.")
 			Required("id")
 			security.SessionPayload()
 		})
@@ -257,6 +259,7 @@ var _ = Service("organizationUserSessionIssuers", func() {
 		HTTP(func() {
 			GET("/rpc/organizationUserSessionIssuers.get")
 			Param("id")
+			Param("include_registered_redirect_clients")
 			security.SessionHeader()
 			Response(StatusOK)
 		})
@@ -275,6 +278,7 @@ var _ = Service("organizationUserSessionIssuers", func() {
 		HTTP(func() {
 			POST("/rpc/organizationUserSessionIssuers.update")
 			security.SessionHeader()
+			Body(UpdateOrganizationUserSessionIssuerForm)
 			Response(StatusOK)
 		})
 		Meta("openapi:operationId", "updateOrganizationUserSessionIssuer")
@@ -544,6 +548,8 @@ func userSessionIssuerCreationAttributes() {
 		Maximum(2562047)
 	})
 
+	Attribute("allowed_redirect_hosts", ArrayOf(String), "Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Do not include a scheme, port, path, or wildcard. An empty list adds no restriction.")
+
 	Required("slug", "authn_challenge_mode", "session_duration_hours")
 }
 
@@ -560,6 +566,10 @@ var UpdateUserSessionIssuerForm = Type("UpdateUserSessionIssuerForm", func() {
 	Attribute("session_duration_hours", Int, "Maximum issued user session lifetime, in hours.", func() {
 		Minimum(1)
 		Maximum(2562047)
+	})
+	Attribute("allowed_redirect_hosts", ArrayOf(String), "Restrict OAuth client redirects to at most 100 exact hostnames or IP addresses. Omit to leave unchanged; pass an empty array to remove the restriction.", func() {
+		// The generated Go client must omit nil but still send an explicit empty array.
+		Meta("struct:tag:json", "allowed_redirect_hosts,omitzero")
 	})
 	Attribute("client_id_metadata_admission_mode", String, "Which CIMD (OAuth Client ID Metadata Document) clients this issuer admits. 'presets' admits Speakeasy's curated catalog plus this issuer's custom URLs; 'open' admits any spec-valid document; 'disabled' admits none and stops advertising CIMD support. Omit to leave unchanged.", func() {
 		Enum("disabled", "presets", "open")
@@ -599,6 +609,11 @@ var UserSessionIssuer = Type("UserSessionIssuer", func() {
 	Attribute("slug", String, "Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.")
 	Attribute("authn_challenge_mode", String, "chain | interactive.")
 	Attribute("session_duration_hours", Int, "Maximum issued user session lifetime, in hours.")
+	Attribute("allowed_redirect_hosts", ArrayOf(String), "Exact hostnames or IP addresses allowed for OAuth client redirects. An empty list adds no restriction.")
+	Attribute("registered_redirect_clients", ArrayOf(UserSessionIssuerRegisteredRedirectClient), "Complete active client redirect inventory, included only when requested in organization issuer detail and the caller can read all registration projects. An empty array confirms there are no active registrations with redirect URIs.", func() {
+		// Distinguish a confirmed empty inventory from one the caller cannot read.
+		Meta("struct:tag:json", "registered_redirect_clients,omitzero")
+	})
 	Attribute("client_id_metadata_admission_mode", String, "The EFFECTIVE CIMD admission policy in force for this issuer: disabled | presets | reporting | open. Always populated, so clients never have to reason about an unset state. 'open' is the resting policy an issuer carries unless an operator chooses otherwise: it admits any spec-valid document, and 'presets' enforcement is opt-in because a denial under it is unrecoverable for the end user. Note 'reporting' can be READ but not written: it is a legacy value that admits exactly what 'open' admits, and no issuer is created with it.", func() {
 		Enum("disabled", "presets", "reporting", "open")
 	})
@@ -627,7 +642,25 @@ var UserSessionIssuer = Type("UserSessionIssuer", func() {
 		Format(FormatDateTime)
 	})
 
-	Required("id", "project_id", "organization_id", "slug", "authn_challenge_mode", "session_duration_hours", "client_id_metadata_admission_mode", "authorization_server_mode", "use_authentication_host", "issuer_url_pinned", "created_at", "updated_at")
+	Required("id", "project_id", "organization_id", "slug", "authn_challenge_mode", "session_duration_hours", "allowed_redirect_hosts", "client_id_metadata_admission_mode", "authorization_server_mode", "use_authentication_host", "issuer_url_pinned", "created_at", "updated_at")
+})
+
+var UserSessionIssuerRegisteredRedirectClient = Type("UserSessionIssuerRegisteredRedirectClient", func() {
+	Meta("struct:pkg:path", "types")
+	Description("A credential-free summary of redirect destinations for a registered OAuth client.")
+	Attribute("id", String, "The internal registration id.", func() { Format(FormatUUID) })
+	Attribute("name", String, "The registered client name.")
+	Attribute("source", UserSessionIssuerRegisteredRedirectClientSource)
+	Attribute("hosts", ArrayOf(String), "Distinct normalized HTTP and HTTPS hostnames or IP addresses.")
+	Attribute("has_unsupported_redirect", Boolean, "Whether at least one registered redirect cannot be represented by an allowed host.")
+	Required("id", "name", "source", "hosts", "has_unsupported_redirect")
+})
+
+var UserSessionIssuerRegisteredRedirectClientSource = Type("UserSessionIssuerRegisteredRedirectClientSource", String, func() {
+	Meta("struct:pkg:path", "types")
+	Description("Registration source: 'cimd' for a client discovered through a Client ID Metadata Document, or 'registered' when the registration method is not distinguished.")
+	Enum("cimd", "registered")
+	Meta("openapi:extension:x-speakeasy-unknown-values", "disallow")
 })
 
 var UserSessionIssuerAuthenticationHostImpact = Type("UserSessionIssuerAuthenticationHostImpact", func() {

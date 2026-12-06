@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
@@ -142,7 +143,10 @@ func (s *Service) HandleSharedRegister(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	// A shared authorization server names no server, so a refusal has no row to land on.
-	return s.serveRegister(w, r, issuer.logger, issuer.authorizationServer.issuerID, func(ctx context.Context, code string) {
+	return s.serveRegister(w, r, issuer.logger, issuer.authorizationServer.issuerID, issuer.allowedRedirectHosts, func(ctx context.Context, reason mcpconnectionattempts.Code, code string) {
+		if reason == mcpconnectionattempts.CodeRedirectHostDenied {
+			code = reason.String()
+		}
 		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_"+code)
 	})
 }
@@ -219,6 +223,22 @@ func (s *Service) rejectSharedAuthorizeResource(w http.ResponseWriter, r *http.R
 	// A registered callback on a capture host gets no redirect, even one that
 	// carries only an error.
 	if !redirectURIMatches(&client, req.RedirectURI) || oauthwire.IsCaptureRedirectURI(req.RedirectURI) {
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
+	}
+	// The issuer snapshot predates the resource and client lookups, so the
+	// redirect host policy is read again before the callback URL carries the
+	// request's state anywhere. A failed read refuses inline.
+	current, err := usersessions_repo.New(s.db).GetSharedUserSessionIssuerByID(ctx, issuer.authorizationServer.issuerID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
+	case err != nil:
+		logger.ErrorContext(ctx, "reload issuer redirect policy", attr.SlogError(err))
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
+	case !oauthwire.RedirectHostAllowed(current.UserSessionIssuer.AllowedRedirectHosts, req.RedirectURI):
+		// The resource rejection is already recorded; this records that the
+		// host policy is what kept the callback from being used.
+		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "authorize_"+mcpconnectionattempts.CodeRedirectHostDenied.String())
 		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
 	}
 	// The rejected resource names no server this issuer will identify, so the

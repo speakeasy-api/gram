@@ -30,6 +30,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -127,6 +128,17 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 	// trusted — and a document fetch failure aborts the request per
 	// draft-ietf-oauth-client-id-metadata-document-02 §5.1 (fail closed,
 	// no stale fallback).
+	// A callback host the loaded policy already denies is refused before a
+	// client metadata document is fetched, so the request is not answered
+	// with a retryable fetch failure. Requests that proceed still have to
+	// match a registered redirect_uri below.
+	if cimd.IsClientIDURL(req.ClientID) && !oauthwire.RedirectHostAllowed(endpoint.allowedRedirectHosts, req.RedirectURI) {
+		t.Scope(connectionScope(endpoint, mcpconnectionattempts.AppOf(clientCatalog, req.ClientID, mcpconnectionattempts.ClientIDNotAdmitted)))
+		t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
+		page.Reason = oauthui.ReasonInvalidClient
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidRequest, oauthwire.RedirectHostDeniedDescription)
+	}
+
 	var client *usersessions_repo.UserSessionClient
 	if req.ClientID == dashboardInspectClientID {
 		redirectURIs := s.dashboardInspectRedirectURIs()
@@ -214,19 +226,40 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 	// error page instead of telling the person what happened. It runs after
 	// resolution because only a resolved client_id is a credential the server
 	// verified.
-	if err := s.checkAIToolGatewayBlock(ctx, logger, clientCatalog, endpoint.OrganizationID, req.ClientID); err != nil {
-		if blockedErr, ok := errors.AsType[*AIToolBlockedError](err); ok {
-			t.Refuse(ctx, mcpconnectionattempts.CodeAIToolBlocked)
-			page.Reason = oauthui.ReasonOrganizationBlocked
-			page.ClientName = blockedErr.DisplayName
-			return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidClient, blockedErr.Description())
-		}
-		if errors.Is(err, ErrAIToolBlockCheckUnavailable) {
+	//
+	// A retryable gateway failure is held until the redirect host policy below
+	// is read, so a callback host the policy denies is reported as such
+	// instead of as a failure worth retrying.
+	gatewayErr := s.checkAIToolGatewayBlock(ctx, logger, clientCatalog, endpoint.OrganizationID, req.ClientID)
+	if blockedErr, ok := errors.AsType[*AIToolBlockedError](gatewayErr); ok {
+		t.Refuse(ctx, mcpconnectionattempts.CodeAIToolBlocked)
+		page.Reason = oauthui.ReasonOrganizationBlocked
+		page.ClientName = blockedErr.DisplayName
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidClient, blockedErr.Description())
+	}
+
+	// Resolving the client may have fetched its metadata document, and the
+	// gateway check reads organization settings, so the policy may have
+	// changed since the endpoint loaded. The issuer's redirect host policy is
+	// read again before a challenge starts or a callback URL is built.
+	allowed, err := currentIssuerRedirectAllowed(ctx, usersessions_repo.New(s.db), endpoint, req.RedirectURI)
+	if err != nil {
+		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		return oops.E(oops.CodeUnavailable, err, "read issuer redirect policy").LogError(ctx, logger)
+	}
+	if !allowed {
+		t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
+		page.Reason = oauthui.ReasonInvalidClient
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidRequest, oauthwire.RedirectHostDeniedDescription)
+	}
+
+	if gatewayErr != nil {
+		if errors.Is(gatewayErr, ErrAIToolBlockCheckUnavailable) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeAIToolCheckUnavailable)
 			return writeAuthorizeError(ctx, w, logger, http.StatusServiceUnavailable, page, "temporarily_unavailable", "cannot determine whether this client is permitted right now")
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return oops.E(oops.CodeUnexpected, err, "check ai tool gateway block").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, gatewayErr, "check ai tool gateway block").LogError(ctx, logger)
 	}
 
 	// The RFC 9207 `iss` on every authorization response, equal to the AS
@@ -248,17 +281,20 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 
 	// Registered callbacks can still be attacker-controlled. Before authentication,
 	// only loopback destinations receive automatic error redirects.
-	if err := req.ValidatePostRedirect(); err != nil {
-		t.Refuse(ctx, mcpconnectionattempts.CodeInvalidRequest)
-		return writePreAuthenticationAuthorizeError(ctx, w, r, logger, issuer, req.RedirectURI, req.State, "", authorizationErrorPage(client, req.ClientID, endpoint.Slug), err)
+	validationErr := req.ValidatePostRedirect()
+	refusal := mcpconnectionattempts.CodeInvalidRequest
+	failureReason := ""
+	if validationErr == nil {
+		// RFC 8707 §2: a resource naming some other server means the client
+		// believes it is getting a token for an endpoint this one will never mint
+		// for. Reject it now instead of at first use.
+		validationErr = oauthwire.ValidateResourceIndicators(req.Resources, resource)
+		refusal = mcpconnectionattempts.CodeResourceMismatch
+		failureReason = "resource_mismatch"
 	}
-	// RFC 8707 §2: a resource naming some other server means the client
-	// believes it is getting a token for an endpoint this one will never mint
-	// for. Rejecting makes that misconfiguration visible at the point it
-	// happens instead of at first use.
-	if err := oauthwire.ValidateResourceIndicators(req.Resources, resource); err != nil {
-		t.Refuse(ctx, mcpconnectionattempts.CodeResourceMismatch)
-		return writePreAuthenticationAuthorizeError(ctx, w, r, logger, issuer, req.RedirectURI, req.State, "resource_mismatch", authorizationErrorPage(client, req.ClientID, endpoint.Slug), err)
+	if validationErr != nil {
+		t.Refuse(ctx, refusal)
+		return writePreAuthenticationAuthorizeError(ctx, w, r, logger, issuer, req.RedirectURI, req.State, failureReason, page, validationErr)
 	}
 
 	challengeID := uuid.NewString()
@@ -361,6 +397,18 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 		federatedURL, err := s.prepareFederatedLogin(w, r, endpoint, &challengeState)
 		if err != nil {
 			_, _ = s.authnChallengeCache.GetAndDelete(ctx, "authnChallenge:"+challengeState.ID)
+			allowed, policyErr := currentChallengeRedirectAllowed(ctx, usersessions_repo.New(s.db), endpoint, challengeState)
+			if policyErr != nil {
+				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+				s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageAuthorize)
+				return oops.E(oops.CodeUnavailable, policyErr, "read issuer redirect policy").LogError(ctx, logger)
+			}
+			if !allowed {
+				t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
+				s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageAuthorize)
+				page.Reason = oauthui.ReasonInvalidClient
+				return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidRequest, oauthwire.RedirectHostDeniedDescription)
+			}
 			t.Refuse(ctx, federatedHappened(err))
 			failureCode, cause := federatedFailure(err)
 			return s.finishFederatedFailure(w, r, endpoint, challengeState, mcpmetrics.OAuthFlowStageAuthorize, failureCode, cause, "Federated login configuration is unavailable. Restart login or contact your administrator", false)

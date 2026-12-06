@@ -861,6 +861,7 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 			Microseconds: 14 * 24 * time.Hour.Microseconds(),
 			Valid:        true,
 		},
+		AllowedRedirectHosts: nil,
 	})
 	if err != nil {
 		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("create platform mcp session issuer: %w", err)

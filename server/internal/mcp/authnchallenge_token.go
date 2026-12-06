@@ -955,6 +955,33 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 		return rejectGrant(mcpconnectionattempts.CodePKCEMismatch, "code_verifier does not match code_challenge")
 	}
 
+	// lockRedirectPolicy reads the issuer's redirect host policy as the first
+	// statement of the issuance transaction and holds it through commit. It is
+	// the last word for every earlier policy check: a code that reached a host
+	// the issuer no longer allows cannot be redeemed. It reports whether it
+	// wrote a refusal.
+	lockRedirectPolicy := func(q *usersessions_repo.Queries) (bool, error) {
+		if grant.RedirectURI == "" {
+			return false, nil
+		}
+		hosts, err := q.LockUserSessionIssuerRedirectHostsForIssuance(ctx, usersessions_repo.LockUserSessionIssuerRedirectHostsForIssuanceParams{
+			ID: endpoint.UserSessionIssuerID, ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
+			return true, oops.NewOAuthError(http.StatusBadRequest, oautherr.CodeInvalidGrant, "authorization issuer is no longer available", err)
+		case err != nil:
+			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+			return true, oops.E(oops.CodeUnavailable, err, "read issuer redirect policy").LogError(ctx, logger)
+		case !oauthwire.RedirectHostAllowed(hosts, grant.RedirectURI):
+			logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "redirect_host_denied")
+			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
+			return true, rejectGrant(mcpconnectionattempts.CodeRedirectHostDenied, oauthwire.RedirectHostDeniedDescription)
+		}
+		return false, nil
+	}
+
 	if grant.AgentAuthorization == nil && grant.Subject.Kind == urn.SessionSubjectKindAgent {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth authorization_code token request rejected", clientRow.ClientID, presentedAuthMethod, "authorization_code", "agent_handoff_missing")
 		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageToken)
@@ -1002,6 +1029,9 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 			return oops.E(oops.CodeUnavailable, err, "begin session admission")
 		}
 		admissionQueries = usersessions_repo.New(admissionTx)
+		if refused, err := lockRedirectPolicy(admissionQueries); refused {
+			return err
+		}
 		// Issuer first, before any other row lock, so this transaction and an
 		// issuer migration acquire locks in the same order.
 		if _, err := admissionQueries.LockLiveUserSessionIssuerForChildWrite(ctx, usersessions_repo.LockLiveUserSessionIssuerForChildWriteParams{
@@ -1111,6 +1141,9 @@ func (s *Service) handleTokenAuthorizationCodeGrant(
 			return oops.E(oops.CodeUnavailable, err, "begin session issuance")
 		}
 		admissionQueries = usersessions_repo.New(admissionTx)
+		if refused, err := lockRedirectPolicy(admissionQueries); refused {
+			return err
+		}
 	}
 
 	// Consume only after retryable preflight work. Exactly one exchange wins,

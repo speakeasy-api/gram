@@ -239,6 +239,8 @@ type sharedIssuer struct {
 	// admission.ResolveMode.
 	cimdAdmissionModeRaw pgtype.Text
 
+	allowedRedirectHosts []string
+
 	// organizationID scopes capability queries to the issuer's organization.
 	organizationID string
 
@@ -294,6 +296,7 @@ func (s *Service) sharedIssuerForRequest(r *http.Request) (*sharedIssuer, error)
 	return &sharedIssuer{
 		authorizationServer:  authorizationServer,
 		cimdAdmissionModeRaw: row.UserSessionIssuer.ClientIDMetadataAdmissionMode,
+		allowedRedirectHosts: row.UserSessionIssuer.AllowedRedirectHosts,
 		organizationID:       row.ResolvedOrganizationID,
 		idJAGConfigured:      issuerIDJAGConfigured(row.UserSessionIssuer),
 		logger:               logger.With(attr.SlogOrganizationID(row.ResolvedOrganizationID)),

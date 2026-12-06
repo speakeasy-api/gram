@@ -143,7 +143,24 @@ func (s *Service) CreateUserSessionClient(ctx context.Context, payload *gen.Crea
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
-	row, err := repo.New(dbtx).CreateUserSessionClient(ctx, repo.CreateUserSessionClientParams{
+	txQueries := repo.New(dbtx)
+	allowedRedirectHosts, err := txQueries.LockUserSessionIssuerRedirectHosts(ctx, repo.LockUserSessionIssuerRedirectHostsParams{
+		ID:             issuer.ID,
+		ProjectID:      issuer.ProjectID,
+		OrganizationID: issuer.OrganizationID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Deleted, or moved to an owner this request was not authorized
+			// against. A retry is authorized against the current issuer.
+			return nil, oops.E(oops.CodeConflict, err, "user session issuer changed while saving; try again").LogWarn(ctx, logger)
+		}
+		return nil, oops.E(oops.CodeUnexpected, err, "lock user session issuer redirect hosts").LogError(ctx, logger)
+	}
+	if denial := oauthwire.ValidateRegistrationRedirectHosts(allowedRedirectHosts, req.RedirectURIs); denial != nil {
+		return nil, oops.E(oops.CodeBadRequest, denial, "%s", denial.Description).LogError(ctx, logger)
+	}
+	row, err := txQueries.CreateUserSessionClient(ctx, repo.CreateUserSessionClientParams{
 		UserSessionIssuerID: issuer.ID,
 		ClientID:            "client_" + uuid.NewString(),
 		ClientSecretHash:    pgtype.Text{String: secretHash, Valid: true},
@@ -272,7 +289,24 @@ func (s *Service) UpdateUserSessionClientRedirectURIs(ctx context.Context, paylo
 	}
 	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
 
-	after, err := repo.New(dbtx).UpdateUserSessionClientRedirectURIs(ctx, repo.UpdateUserSessionClientRedirectURIsParams{
+	txQueries := repo.New(dbtx)
+	allowedRedirectHosts, err := txQueries.LockUserSessionIssuerRedirectHosts(ctx, repo.LockUserSessionIssuerRedirectHostsParams{
+		ID:             issuer.ID,
+		ProjectID:      issuer.ProjectID,
+		OrganizationID: issuer.OrganizationID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Deleted, or moved to an owner this request was not authorized
+			// against. A retry is authorized against the current issuer.
+			return nil, oops.E(oops.CodeConflict, err, "user session issuer changed while saving; try again").LogWarn(ctx, logger)
+		}
+		return nil, oops.E(oops.CodeUnexpected, err, "lock user session issuer redirect hosts").LogError(ctx, logger)
+	}
+	if denial := oauthwire.ValidateRegistrationRedirectHosts(allowedRedirectHosts, payload.RedirectUris); denial != nil {
+		return nil, oops.E(oops.CodeBadRequest, denial, "%s", denial.Description).LogError(ctx, logger)
+	}
+	after, err := txQueries.UpdateUserSessionClientRedirectURIs(ctx, repo.UpdateUserSessionClientRedirectURIsParams{
 		RedirectUris:   payload.RedirectUris,
 		ID:             before.ID,
 		ProjectID:      *authCtx.ProjectID,

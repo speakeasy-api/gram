@@ -132,6 +132,22 @@ actions:
   - target: $.components.schemas.KillswitchConflict.properties
     update:
       name: { $ref: "#/components/schemas/KillswitchConflictName" }
+  # Goa inlines primitive aliases. Reference the enum by name to keep the SDK
+  # property named source without colliding with telemetry's Source enum.
+  - target: $.components.schemas
+    update:
+      UserSessionIssuerRegisteredRedirectClientSource:
+        type: string
+        enum: [cimd, registered]
+        x-speakeasy-unknown-values: disallow
+  - target: $.components.schemas.UserSessionIssuerRegisteredRedirectClient.properties.source
+    remove: true
+  - target: $.components.schemas.UserSessionIssuerRegisteredRedirectClient.properties
+    update:
+      source:
+        {
+          $ref: "#/components/schemas/UserSessionIssuerRegisteredRedirectClientSource",
+        }
   # Goa unions use a {type,value} envelope, so they cannot describe these
   # established flat tagged objects. Refine the SDK source contract here.
   - target: $.components.schemas.KillswitchScope

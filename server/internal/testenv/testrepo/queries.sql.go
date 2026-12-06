@@ -5391,6 +5391,17 @@ func (q *Queries) ListUserSessionCredentialsForSubjectFixture(ctx context.Contex
 	return items, nil
 }
 
+const lockAgentsTableFixture = `-- name: LockAgentsTableFixture :exec
+LOCK TABLE agents IN ACCESS EXCLUSIVE MODE
+`
+
+// Blocks every read of agents until the caller's transaction ends, so a test
+// can change other state while a request waits on an agent lookup.
+func (q *Queries) LockAgentsTableFixture(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockAgentsTableFixture)
+	return err
+}
+
 const lockExternalOAuthMetadataNowaitFixture = `-- name: LockExternalOAuthMetadataNowaitFixture :one
 SELECT id FROM external_oauth_server_metadata WHERE id = $1 AND project_id = $2 FOR UPDATE NOWAIT
 `
@@ -5459,6 +5470,18 @@ func (q *Queries) LockMCPServerRowNowaitFixture(ctx context.Context, arg LockMCP
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockNetworkIngressesTableFixture = `-- name: LockNetworkIngressesTableFixture :exec
+LOCK TABLE network_ingresses IN ACCESS EXCLUSIVE MODE
+`
+
+// Blocks every read of network_ingresses until the caller's transaction ends,
+// so a test can change other state while a request waits on a live private
+// ingress authority lookup.
+func (q *Queries) LockNetworkIngressesTableFixture(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockNetworkIngressesTableFixture)
+	return err
 }
 
 const lockOpenRouterAPIKeyForUpdateFixture = `-- name: LockOpenRouterAPIKeyForUpdateFixture :one
@@ -8697,6 +8720,23 @@ type SetUserSessionClientCIMDFetchedAtFixtureParams struct {
 
 func (q *Queries) SetUserSessionClientCIMDFetchedAtFixture(ctx context.Context, arg SetUserSessionClientCIMDFetchedAtFixtureParams) error {
 	_, err := q.db.Exec(ctx, setUserSessionClientCIMDFetchedAtFixture, arg.FetchedAt, arg.ID)
+	return err
+}
+
+const setUserSessionClientProjectFixture = `-- name: SetUserSessionClientProjectFixture :exec
+UPDATE user_session_clients
+SET project_id = $1::uuid
+WHERE id = $2::uuid
+`
+
+type SetUserSessionClientProjectFixtureParams struct {
+	ProjectID uuid.UUID
+	ID        uuid.UUID
+}
+
+// Test fixture: build legacy placements that normal registration cannot create.
+func (q *Queries) SetUserSessionClientProjectFixture(ctx context.Context, arg SetUserSessionClientProjectFixtureParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionClientProjectFixture, arg.ProjectID, arg.ID)
 	return err
 }
 

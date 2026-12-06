@@ -167,3 +167,36 @@ func TestCreateUserSessionClient_OrganizationIssuerRequiresOrgAdmin(t *testing.T
 	require.NoError(t, err)
 	require.False(t, entry.ProjectID.Valid)
 }
+
+func TestOperatorClientRedirectHostPolicy(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	id := seedIssuer(t, ctx, ti, "operator-policy")
+	_, err := ti.service.UpdateUserSessionIssuer(ctx, &issuersgen.UpdateUserSessionIssuerPayload{ID: id.String(), AllowedRedirectHosts: []string{"client.example"}})
+	require.NoError(t, err)
+	const allowed = "https://client.example/return"
+	const denied = "https://other.example/return"
+	_, err = ti.service.CreateUserSessionClient(ctx, createClientPayload(id.String(), allowed, denied))
+	requireOopsCode(t, err, oops.CodeBadRequest)
+	auth, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	storedCount, err := repo.New(ti.conn).CountUserSessionIssuerClientsForMigration(ctx, repo.CountUserSessionIssuerClientsForMigrationParams{UserSessionIssuerID: id, OrganizationID: auth.ActiveOrganizationID})
+	require.NoError(t, err)
+	require.Zero(t, storedCount, "rejected creates must not persist any client row")
+
+	created, err := ti.service.CreateUserSessionClient(ctx, createClientPayload(id.String(), allowed))
+	require.NoError(t, err)
+	_, err = ti.service.UpdateUserSessionClientRedirectURIs(ctx, updateRedirectURIsPayload(created.Client.ID, denied))
+	requireOopsCode(t, err, oops.CodeBadRequest)
+	stored, err := repo.New(ti.conn).GetUserSessionClientByID(ctx, repo.GetUserSessionClientByIDParams{
+		ID: uuid.MustParse(created.Client.ID), ProjectID: *auth.ProjectID, OrganizationID: auth.ActiveOrganizationID,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{allowed}, stored.RedirectUris)
+
+	_, err = ti.service.UpdateUserSessionIssuer(ctx, &issuersgen.UpdateUserSessionIssuerPayload{ID: id.String(), AllowedRedirectHosts: []string{}})
+	require.NoError(t, err)
+	created, err = ti.service.CreateUserSessionClient(ctx, createClientPayload(id.String(), denied))
+	require.NoError(t, err)
+	require.Equal(t, []string{denied}, created.Client.RedirectUris)
+}

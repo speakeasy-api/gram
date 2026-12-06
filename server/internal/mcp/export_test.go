@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/aivendors/cimdcandidates"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,6 +27,7 @@ import (
 	agentrepo "github.com/speakeasy-api/gram/server/internal/agent/repo"
 	"github.com/speakeasy-api/gram/server/internal/authenforcement"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpriskscan"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
@@ -173,6 +176,15 @@ func (s *Service) FailAIToolBlockedIDsRead(err error) {
 func (s *Service) StubAIToolBlockedIDsRead(ids []string) {
 	s.aiToolBlockReads.blockedTargetIDs = func(context.Context, *agentrepo.Queries, string) ([]string, error) {
 		return ids, nil
+	}
+}
+
+// HookAIToolBlockedIDsRead runs hook during the blocked-ids read behind the
+// gateway block check, which then reports that nothing is blocked.
+func (s *Service) HookAIToolBlockedIDsRead(hook func()) {
+	s.aiToolBlockReads.blockedTargetIDs = func(context.Context, *agentrepo.Queries, string) ([]string, error) {
+		hook()
+		return nil, nil
 	}
 }
 
@@ -462,4 +474,68 @@ func (s *Service) DrainCIMDCandidates(t *testing.T) {
 	t.Helper()
 	s.cimdCandidates.Close()
 	s.cimdCandidates = cimdcandidates.NewRecorder(s.db, testenv.NewMeterProvider(t), s.logger)
+}
+
+// evictionHookCache runs a hook before each prefix eviction, so a test can
+// act while consent cleans up its tool inventory.
+type evictionHookCache struct {
+	cache.Cache
+	hook func()
+}
+
+func (c evictionHookCache) DeleteByPrefix(ctx context.Context, prefix string) error {
+	c.hook()
+	if err := c.Cache.DeleteByPrefix(ctx, prefix); err != nil {
+		return fmt.Errorf("delete by prefix: %w", err)
+	}
+	return nil
+}
+
+// HookConsentInventoryEviction runs hook each time consent evicts its tool
+// inventory, before the eviction itself.
+func (s *Service) HookConsentInventoryEviction(hook func()) {
+	s.consentToolInventoryCache = cache.NewTypedObjectCache[consentToolInventory](s.logger, evictionHookCache{Cache: s.connectionCatalogCache, hook: hook}, cache.SuffixNone)
+}
+
+// setRecordingCache records the keys written through it.
+type setRecordingCache struct {
+	cache.Cache
+	mu   *sync.Mutex
+	keys *[]string
+}
+
+func (c setRecordingCache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
+	c.mu.Lock()
+	*c.keys = append(*c.keys, key)
+	c.mu.Unlock()
+	if err := c.Cache.Set(ctx, key, value, ttl); err != nil {
+		return fmt.Errorf("set: %w", err)
+	}
+	return nil
+}
+
+// RecordUserSessionGrantKeys records the cache key of every authorization
+// code grant stored from now on, and returns a reader for them.
+func (s *Service) RecordUserSessionGrantKeys() func() []string {
+	var mu sync.Mutex
+	keys := []string{}
+	s.userSessionGrantCache = cache.NewTypedObjectCache[UserSessionGrant](s.logger, setRecordingCache{Cache: s.connectionCatalogCache, mu: &mu, keys: &keys}, cache.SuffixNone)
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(keys)
+	}
+}
+
+// UserSessionGrantStored reports whether a grant is still cached at key.
+func (s *Service) UserSessionGrantStored(ctx context.Context, key string) (bool, error) {
+	var grant UserSessionGrant
+	err := s.connectionCatalogCache.Get(ctx, key, &grant)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, redisCache.ErrCacheMiss) {
+		return false, nil
+	}
+	return false, fmt.Errorf("read grant: %w", err)
 }

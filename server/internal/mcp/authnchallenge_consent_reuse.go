@@ -175,6 +175,14 @@ func (s *Service) beginConsentApproval(ctx context.Context, endpoint *ResolvedMc
 		}
 	}()
 	repo := usersessions_repo.New(tx)
+	// Issuer first, before the client lock. Holding the issuer's redirect
+	// policy through commit means the policy consent checks before sending
+	// the code cannot change until the approval is committed.
+	if _, err := repo.LockUserSessionIssuerRedirectHostsForIssuance(ctx, usersessions_repo.LockUserSessionIssuerRedirectHostsForIssuanceParams{
+		ID: endpoint.UserSessionIssuerID, ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,
+	}); err != nil {
+		return nil, fmt.Errorf("lock issuer redirect policy: %w", err)
+	}
 	if _, err := repo.LockUserSessionConsentClient(ctx, usersessions_repo.LockUserSessionConsentClientParams{
 		UserSessionClientID: clientID, ProjectID: endpoint.ProjectID, OrganizationID: endpoint.OrganizationID,
 	}); err != nil {
