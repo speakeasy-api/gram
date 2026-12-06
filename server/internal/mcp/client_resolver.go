@@ -299,19 +299,9 @@ func (s *Service) allowCIMDFirstFetch(ctx context.Context, logger *slog.Logger, 
 			return nil
 		}
 	}
-	if origin, ok := requestorigin.FromContext(ctx); ok && origin.Surface == requestorigin.SurfacePrivateNetwork {
-		return nil
-	}
-	resolved, ok := requestip.FromContext(ctx)
+	key, ok := callerAddressLimitKey(ctx)
 	if !ok {
 		return nil
-	}
-	key := "unresolved"
-	switch addr := resolved.Addr.Unmap(); {
-	case addr.Is6():
-		key = netip.PrefixFrom(addr, 64).Masked().String()
-	case addr.IsValid():
-		key = addr.String()
 	}
 	res, err := s.cimdFirstFetchLimiter.Allow(ctx, key)
 	switch {
@@ -322,6 +312,28 @@ func (s *Service) allowCIMDFirstFetch(ctx context.Context, logger *slog.Logger, 
 		return errCIMDFirstFetchLimited
 	}
 	return nil
+}
+
+// callerAddressLimitKey is the rate-limit bucket for the caller's public
+// address. ok is false for requests that carry no public address: traffic from
+// the private network, and requests that skipped the public listener's address
+// resolution. IPv6 callers share their /64, and public traffic whose address
+// did not resolve shares one bucket.
+func callerAddressLimitKey(ctx context.Context) (key string, ok bool) {
+	if origin, ok := requestorigin.FromContext(ctx); ok && origin.Surface == requestorigin.SurfacePrivateNetwork {
+		return "", false
+	}
+	resolved, ok := requestip.FromContext(ctx)
+	if !ok {
+		return "", false
+	}
+	switch addr := resolved.Addr.Unmap(); {
+	case addr.Is6():
+		return netip.PrefixFrom(addr, 64).Masked().String(), true
+	case addr.IsValid():
+		return addr.String(), true
+	}
+	return "unresolved", true
 }
 
 // recordCIMDCandidate queues a CIMD client for staff review when the issuer

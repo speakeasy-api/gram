@@ -18,6 +18,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/conv"
@@ -25,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -54,6 +57,24 @@ type dcrRegistrationResponse struct {
 	TokenEndpointAuthMethod string          `json:"token_endpoint_auth_method"`
 	JWKS                    json.RawMessage `json:"jwks,omitempty"`
 	JWKSURI                 string          `json:"jwks_uri,omitempty"`
+}
+
+// registrationRate bounds how many clients one caller address can register,
+// across every issuer. Each registration stores a row that never expires, and
+// the endpoint takes no credentials, so without a bound one caller can fill an
+// issuer with clients. A client registers once per install: an hour of
+// registrations for a whole issuer is under 20 at the 99th percentile, so 60
+// an hour leaves room for an office behind one address. The burst of 30 covers
+// a team that connects at the same moment.
+var registrationRate = ratelimit.Rate{Tokens: 60, Interval: time.Hour, Burst: 30}
+
+// newRegistrationLimiter returns nil without Redis, which leaves registration
+// unbounded, as the other optional limiters in this package do.
+func newRegistrationLimiter(redisClient *redis.Client, meterProvider metric.MeterProvider) *ratelimit.Limiter {
+	if redisClient == nil {
+		return nil
+	}
+	return ratelimit.New(ratelimit.NewRedisStore(redisClient), "dcr_registration", registrationRate, ratelimit.WithMetrics(meterProvider))
 }
 
 // HandleRegister is the chi handler at `POST /mcp/{mcpSlug}/register`.
@@ -102,6 +123,19 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 		refused(ctx, what, err.Code)
 		refusalRecorded = true
 		return writeDCRError(ctx, w, logger, err.Code, err.Description)
+	}
+
+	// The limit is charged before the body is read, so a refused caller costs
+	// no parsing and no secret hashing. A limiter outage allows the request:
+	// registration is a step of every new client's sign-in.
+	if key, ok := callerAddressLimitKey(ctx); ok && s.registrationLimiter != nil {
+		switch res, err := s.registrationLimiter.Allow(ctx, key); {
+		case err != nil:
+			logger.WarnContext(ctx, "registration rate limiter unavailable, allowing", attr.SlogError(err))
+		case !res.Allowed:
+			w.Header().Set("Retry-After", retryAfterSeconds(res.RetryAfter))
+			return oops.E(oops.CodeRateLimitExceeded, nil, "too many client registrations from this address").LogWarn(ctx, logger)
+		}
 	}
 
 	if ct := r.Header.Get("Content-Type"); ct != "" {
