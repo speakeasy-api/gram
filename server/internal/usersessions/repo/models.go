@@ -181,6 +181,8 @@ type UserSessionIssuer struct {
 	// @access: confidential
 	ClientIDMetadataAdmissionMode pgtype.Text
 	// @access: confidential
+	DynamicClientRegistrationAdmissionMode pgtype.Text
+	// @access: confidential
 	TrustedRemoteSessionIssuerID uuid.NullUUID
 	// @access: confidential
 	TrustedRemoteSessionClientID uuid.NullUUID

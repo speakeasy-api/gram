@@ -4990,6 +4990,10 @@ CREATE TABLE IF NOT EXISTS user_session_issuers (
 
   -- Chooses which CIMD clients this issuer permits.
   client_id_metadata_admission_mode TEXT,
+  -- Chooses whether this issuer accepts Dynamic Client Registration.
+  -- One of ('enabled', 'disabled'); the database does not constrain it.
+  -- NULL means no operator choice yet; application code resolves it.
+  dynamic_client_registration_admission_mode TEXT,
   -- External authorization server whose assertions this issuer trusts.
   -- NULL preserves the standard interactive or chained authentication flow.
   trusted_remote_session_issuer_id uuid,
@@ -5034,6 +5038,7 @@ COMMENT ON COLUMN user_session_issuers.authn_challenge_mode IS '@access: confide
 COMMENT ON COLUMN user_session_issuers.session_duration IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.classification IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.client_id_metadata_admission_mode IS '@access: confidential';
+COMMENT ON COLUMN user_session_issuers.dynamic_client_registration_admission_mode IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.trusted_remote_session_issuer_id IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.trusted_remote_session_client_id IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.use_authentication_host IS '@access: confidential';
