@@ -35,21 +35,21 @@ import (
 // compile-time constant: Platform MCP has one, first-party authorization
 // server with no per-tenant configuration surface to hang a mode off.
 //
-// Open is the deliberate choice. Client identity is not the security
-// boundary here — every flow still passes IDP login, organization
-// selection, the live org:admin recheck in gateAndAuthorize, and explicit
-// user consent — and dynamic client registration on this same server is
-// already open to anyone, so admitting spec-valid documents adds no trust
-// that DCR does not already grant. CIMD is in fact the stronger of the two:
-// the client_id is a fetchable URL bound to an origin we can show the user,
-// rather than an opaque identifier chosen anonymously.
+// Presets: only client_ids in the curated AI catalog are admitted, and the
+// check runs before any outbound fetch. Under ModeOpen the unauthenticated
+// authorize endpoint fetched any https URL it was handed, which made it a
+// blind server-side request probe: the outbound guard refused internal
+// targets, but the server still issued a request for every attacker-chosen
+// URL. Client identity is still not the security boundary (IDP login,
+// organization selection, the org:admin recheck and consent all still
+// apply); this closes the fetch, not the flow.
 //
-// Decisions are counted under the same cimd.admission.decisions instrument
-// the hosted AS uses, so tightening this to ModePresets later is a constant
-// change informed by real data rather than a guess. ModePresets on this
-// server denies anything outside the curated catalog: there is no
-// per-issuer custom URL table to consult.
-const platformCIMDAdmissionMode = admission.ModeOpen
+// The switch was gated on data: the open-mode shadow recorded what presets
+// would have decided, and no client outside the catalog had ever completed
+// a Platform MCP connection. There is no per-issuer custom URL table on this
+// server, so a catalog miss is final; a new legitimate client is admitted by
+// adding it to the catalog.
+const platformCIMDAdmissionMode = admission.ModePresets
 
 // clientMetadataResolver is the subset of *cimd.Resolver this package uses,
 // declared as an interface so tests can host documents on an httptest
