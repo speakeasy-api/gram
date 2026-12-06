@@ -751,6 +751,8 @@ func tokenClientRefusalHappened(reason string) (mcpconnectionattempts.Code, bool
 		return mcpconnectionattempts.Code{}, false
 	case "cimd_metadata_invalid":
 		return mcpconnectionattempts.CodeCIMDMetadataInvalid, true
+	case cimdFirstFetchLimitedReason:
+		return mcpconnectionattempts.CodeTransientFailure, true
 	case "cimd_admission_denied", "cimd_admission_disabled":
 		return mcpconnectionattempts.CodeCIMDAdmissionDenied, true
 	case "ai_tool_blocked":

@@ -577,7 +577,7 @@ func TestIDJAGExchangeClientDisconnectDuringClientCheckWritesNoRow(t *testing.T)
 	w := <-done
 	f.ds.mu.Unlock()
 
-	requireTokenResponse(t, w, http.StatusServiceUnavailable, `{"error":"temporarily_unavailable","error_description":"failed to fetch client metadata document"}`)
+	requireTokenResponse(t, w, http.StatusBadRequest, `{"error":"invalid_client","error_description":"client authentication failed"}`)
 	f.rec.RequireNothing()
 }
 
@@ -606,7 +606,7 @@ func TestIDJAGExchangeRecordsClientRefusals(t *testing.T) {
 		},
 		"document fetch fails": {
 			mode: admission.ModeOpen, clientID: func(f idJAGClientFixture) string { return f.ds.clientID }, failFetch: true,
-			status: http.StatusServiceUnavailable, body: `{"error":"temporarily_unavailable","error_description":"failed to fetch client metadata document"}`,
+			status: http.StatusBadRequest, body: `{"error":"invalid_client","error_description":"client authentication failed"}`,
 			what: mcpconnectionattempts.CodeCIMDFetchFailed,
 			app: func(f idJAGClientFixture) string {
 				return mcpconnectionattempts.AppOf(aivendors.CompiledSnapshot(), f.ds.clientID, mcpconnectionattempts.ClientIDNotAdmitted).String()

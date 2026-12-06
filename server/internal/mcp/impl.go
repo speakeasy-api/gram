@@ -313,6 +313,8 @@ type Service struct {
 	validationMetrics *remotesessionmetrics.Validation
 	// validationLimiter paces verifies per consent challenge; nil without Redis.
 	validationLimiter *ratelimit.Limiter
+	// cimdFirstFetchLimiter paces CIMD fetches of unknown client_ids per caller address; nil without Redis.
+	cimdFirstFetchLimiter *ratelimit.Limiter
 
 	// localToolSources offer the tools Speakeasy answers itself on the
 	// servers it serves, such as the feedback tool; none offers no such tool.
@@ -783,6 +785,7 @@ func NewService(aiCatalog *aivendors.Store,
 		attemptEndings:         newAttemptEndings(),
 		validationMetrics:      remotesessionmetrics.NewValidation(logger, meterProvider),
 		validationLimiter:      newValidationLimiter(redisClient, meterProvider),
+		cimdFirstFetchLimiter:  newCIMDFirstFetchLimiter(redisClient, meterProvider),
 		localToolSources:       nil,
 		autoVerifications:      newAutoVerifications(),
 		remoteSessionRecheck:   newRemoteSessionRecheck(metaRuntimeConfig.withDefaults().RecheckInterval, redisClient, meterProvider),

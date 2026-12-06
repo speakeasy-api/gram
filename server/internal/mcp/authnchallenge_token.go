@@ -475,12 +475,24 @@ func (s *Service) authenticateTokenClient(
 			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, "cimd_metadata_invalid", mcpmetrics.IDJAGRejectionClientInvalid)
 			return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
 		}
+		// Fetch failures and invalid documents share one response, as at
+		// /authorize: the client is not authenticated yet, so a difference
+		// here would tell an anonymous caller whether a host it chose is
+		// reachable.
+		if errors.Is(err, errCIMDFirstFetchLimited) {
+			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, cimdFirstFetchLimitedReason, mcpmetrics.IDJAGRejectionClientRateLimited)
+			return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
+		}
+		if errors.Is(err, errCIMDDocumentInvalid) {
+			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, "cimd_metadata_invalid", mcpmetrics.IDJAGRejectionClientInvalid)
+			return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
+		}
 		if errors.Is(err, errCIMDFetchFailed) {
 			if grantType != oauthwire.GrantTypeJWTBearer {
 				logger.InfoContext(ctx, "cimd document fetch failed", attr.SlogError(err))
 			}
 			s.failTokenClient(ctx, logger, r, endpoint, grantType, clientID, mcpmetrics.IDJAGRejectionClientMetadataUnavailable, err)
-			return nil, writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, "temporarily_unavailable", "failed to fetch client metadata document")
+			return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, "unknown_client_id", mcpmetrics.IDJAGRejectionClientInvalid)

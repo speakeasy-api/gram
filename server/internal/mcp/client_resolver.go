@@ -12,11 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/aivendors/cimdcandidates"
@@ -25,6 +28,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
+	"github.com/speakeasy-api/gram/server/internal/requestip"
+	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
@@ -56,6 +62,45 @@ const (
 // rather than echoing it to the client.
 var errCIMDFetchFailed = errors.New("cimd document fetch failed")
 
+// errCIMDDocumentInvalid marks a document the resolver fetched or parsed and
+// then rejected. Handlers render it exactly like errCIMDFetchFailed: the
+// endpoints that resolve CIMD are unauthenticated, and a response that told
+// "reachable and JSON, but not a valid document" apart from "unreachable"
+// would let any caller use Speakeasy to probe hosts of their choosing. The
+// cause is flattened into the message, so the *oauthwire.Error inside it is
+// not reachable through errors.As and cannot be echoed by accident.
+var errCIMDDocumentInvalid = errors.New("cimd document invalid")
+
+// errCIMDFirstFetchLimited marks a first fetch the caller's address was not
+// allowed to start. No request left Speakeasy, so handlers record it as a local
+// refusal rather than a problem with the app, but render the same response as
+// errCIMDFetchFailed.
+var errCIMDFirstFetchLimited = errors.New("cimd first fetch rate limited")
+
+// cimdFirstFetchLimitedReason is the token-leg refusal reason for
+// errCIMDFirstFetchLimited.
+const cimdFirstFetchLimitedReason = "cimd_first_fetch_limited"
+
+// cimdClientUnusableDescription is the one description /authorize renders for
+// errCIMDFetchFailed and errCIMDDocumentInvalid alike.
+const cimdClientUnusableDescription = "the client metadata document could not be retrieved or is not valid"
+
+// cimdFirstFetchRate bounds how many client_ids with no stored row one caller
+// address can make this server fetch. Only a successful resolve stores a row,
+// so a probe pays a token for every URL it tries, while a real client pays
+// once and is then served from, or revalidated against, its row. A person
+// connecting a few clients in a row stays well under it.
+var cimdFirstFetchRate = ratelimit.PerMinute(10)
+
+// newCIMDFirstFetchLimiter returns nil without Redis, which leaves first
+// fetches unbounded, as the other optional limiters in this package do.
+func newCIMDFirstFetchLimiter(redisClient *redis.Client, meterProvider metric.MeterProvider) *ratelimit.Limiter {
+	if redisClient == nil {
+		return nil
+	}
+	return ratelimit.New(ratelimit.NewRedisStore(redisClient), "cimd_first_fetch", cimdFirstFetchRate, ratelimit.WithMetrics(meterProvider))
+}
+
 // An admission denial surfaces as *admission.DenialError, which carries its
 // own client-facing Description. An admission denial is customer-configured
 // policy rather than a rollout secret, so being explicit is safe and
@@ -69,10 +114,11 @@ var errCIMDFetchFailed = errors.New("cimd document fetch failed")
 //   - *admission.DenialError: the issuer's admission policy refused this
 //     client_id before any fetch ran; render invalid_client with the
 //     error's own Description (resolveClientCIMD only)
-//   - *oauthwire.Error: a CIMD spec/policy rejection with a
-//     client-safe code + description (resolveClientCIMD only)
-//   - errCIMDFetchFailed: document fetch failure; log, render generic
-//     (resolveClientCIMD only)
+//   - errCIMDFetchFailed, errCIMDDocumentInvalid, errCIMDFirstFetchLimited:
+//     the document could not be fetched, failed validation (including a
+//     refresh that would downgrade a stored token_endpoint_auth_method), or
+//     the caller hit the first-fetch rate limit; log, render one generic
+//     response for all of them (resolveClientCIMD only)
 //   - pgx.ErrNoRows: unknown client
 //   - anything else: infrastructure failure
 func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, clientCatalog *aivendors.Snapshot, clientID string, mode clientIDResolveMode) (*usersessions_repo.UserSessionClient, error) {
@@ -128,6 +174,12 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 			}
 		}
 
+		if cachedRow == nil {
+			if err := s.allowCIMDFirstFetch(ctx, logger, clientCatalog, clientID); err != nil {
+				return nil, err
+			}
+		}
+
 		result, err := s.cimdResolver.Resolve(ctx, clientID, cache)
 		if err != nil {
 			// Fail closed on every refresh failure, leaving the cached row
@@ -135,7 +187,7 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 			// authorization request, so an expired document is never served
 			// stale to keep a flow alive.
 			if _, ok := errors.AsType[*oauthwire.Error](err); ok {
-				return nil, fmt.Errorf("resolve cimd client: %w", err)
+				return nil, fmt.Errorf("%w: %v", errCIMDDocumentInvalid, err) //nolint:errorlint // Flattened on purpose; see errCIMDDocumentInvalid.
 			}
 			return nil, fmt.Errorf("%w: %w", errCIMDFetchFailed, err)
 		}
@@ -179,7 +231,9 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 					attr.SlogOAuthRegisteredAuthMethod(cachedRow.TokenEndpointAuthMethod.String),
 					attr.SlogOAuthDeclaredAuthMethod(result.Document.DeclaredAuthMethod()),
 				)
-				return nil, fmt.Errorf("resolve cimd client: %w", &oauthwire.Error{Code: "invalid_client_metadata", Description: "document may not downgrade token_endpoint_auth_method from private_key_jwt"})
+				// Generic like any other rejected document: a distinct answer
+				// here would tell an unauthenticated caller the stored method.
+				return nil, fmt.Errorf("%w: document may not downgrade token_endpoint_auth_method from private_key_jwt", errCIMDDocumentInvalid)
 			}
 			row, err := queries.UpsertUserSessionClientFromCIMD(ctx, usersessions_repo.UpsertUserSessionClientFromCIMDParams{
 				UserSessionIssuerID:     endpoint.UserSessionIssuerID,
@@ -217,6 +271,57 @@ func (s *Service) resolveUserSessionClient(ctx context.Context, logger *slog.Log
 		return nil, fmt.Errorf("lookup user session client: %w", err)
 	}
 	return &row, nil
+}
+
+// allowCIMDFirstFetch spends one cimdFirstFetchRate token for the caller's
+// address before a client_id with no stored row is fetched. A refusal
+// surfaces as errCIMDFirstFetchLimited. A limiter outage fails open: Redis
+// being down must not stop every new client from connecting.
+//
+// A client_id the catalog matches is not charged: its host is a fixed vendor
+// host, so fetching it reveals nothing, and vendor backends that exchange
+// ID-JAGs from shared egress addresses would otherwise pay for every new
+// issuer.
+//
+// IPv6 callers are keyed by their /64, since one caller usually controls the
+// whole prefix and could otherwise take a fresh bucket per address.
+//
+// Only requests that passed the public listener's address resolution are
+// limited; traffic from the private network carries no public address.
+// Public traffic whose address did not resolve shares one bucket, which fails
+// safe: a caller cannot escape the limit by hiding their address.
+func (s *Service) allowCIMDFirstFetch(ctx context.Context, logger *slog.Logger, clientCatalog *aivendors.Snapshot, clientID string) error {
+	if s.cimdFirstFetchLimiter == nil {
+		return nil
+	}
+	if clientCatalog != nil {
+		if _, ok := clientCatalog.CatalogDocument(clientID); ok {
+			return nil
+		}
+	}
+	if origin, ok := requestorigin.FromContext(ctx); ok && origin.Surface == requestorigin.SurfacePrivateNetwork {
+		return nil
+	}
+	resolved, ok := requestip.FromContext(ctx)
+	if !ok {
+		return nil
+	}
+	key := "unresolved"
+	switch addr := resolved.Addr.Unmap(); {
+	case addr.Is6():
+		key = netip.PrefixFrom(addr, 64).Masked().String()
+	case addr.IsValid():
+		key = addr.String()
+	}
+	res, err := s.cimdFirstFetchLimiter.Allow(ctx, key)
+	switch {
+	case err != nil:
+		logger.WarnContext(ctx, "cimd first fetch rate limiter unavailable, allowing", attr.SlogError(err))
+		return nil
+	case !res.Allowed:
+		return errCIMDFirstFetchLimited
+	}
+	return nil
 }
 
 // recordCIMDCandidate queues a CIMD client for staff review when the issuer

@@ -161,18 +161,26 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 			}
 			return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, code, oauthErr.Description)
 		}
-		if errors.Is(err, errCIMDFetchFailed) {
-			// The cause may name internal network conditions (SSRF denials,
-			// DNS failures); log it and keep the wire response generic. A
-			// fetch failure is transient from the client's perspective — the
-			// document host may just be briefly unreachable — so signal
-			// retry-later (temporarily_unavailable, RFC 6749 §4.1.2.1)
-			// rather than a permanent invalid_client that would make SDKs
-			// stop retrying.
-			logger.InfoContext(ctx, "cimd document fetch failed", attr.SlogError(err))
+		if fetchFailed, invalid, limited := errors.Is(err, errCIMDFetchFailed), errors.Is(err, errCIMDDocumentInvalid), errors.Is(err, errCIMDFirstFetchLimited); fetchFailed || invalid || limited {
+			// One response for both. This endpoint is unauthenticated, and a
+			// response that told an unreachable host apart from a reachable
+			// one serving a bad document would let any caller probe hosts
+			// through Speakeasy. The cause may also name internal network
+			// conditions (SSRF denials, DNS failures), so it stays in the log.
+			// The causes stay apart in the connection-attempt record only. A
+			// limited caller never reached the app, so that is recorded as a
+			// local refusal rather than a problem with the app.
+			logger.InfoContext(ctx, "cimd client resolution failed", attr.SlogError(err))
 			t.Scope(connectionScope(endpoint, mcpconnectionattempts.AppOf(clientCatalog, req.ClientID, mcpconnectionattempts.ClientIDNotAdmitted)))
-			t.Refuse(ctx, mcpconnectionattempts.CodeCIMDFetchFailed)
-			return writeAuthorizeError(ctx, w, logger, http.StatusServiceUnavailable, page, "temporarily_unavailable", "failed to fetch client metadata document")
+			code := mcpconnectionattempts.CodeCIMDFetchFailed
+			switch {
+			case invalid:
+				code = mcpconnectionattempts.CodeCIMDMetadataInvalid
+			case limited:
+				code = mcpconnectionattempts.CodeTransientFailure
+			}
+			t.Refuse(ctx, code)
+			return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidClient, cimdClientUnusableDescription)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			s.refusedWithoutRow(ctx, t, "authorize_unknown_client_id")

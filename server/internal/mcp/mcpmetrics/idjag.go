@@ -41,6 +41,9 @@ const (
 	IDJAGRejectionClientInvalid IDJAGRejectionReason = "client_invalid"
 	// IDJAGRejectionClientMetadataUnavailable: the client's metadata document could not be fetched; recorded with the error outcome.
 	IDJAGRejectionClientMetadataUnavailable IDJAGRejectionReason = "client_metadata_unavailable"
+	// IDJAGRejectionClientRateLimited: the caller's address may not start
+	// another fetch of an unknown client's metadata document yet; no fetch ran.
+	IDJAGRejectionClientRateLimited IDJAGRejectionReason = "client_rate_limited"
 	// IDJAGRejectionClientCheckUnavailable: whether the client is blocked could not be determined; recorded with the error outcome.
 	IDJAGRejectionClientCheckUnavailable IDJAGRejectionReason = "client_check_unavailable"
 	// IDJAGRejectionResourceMismatch: a resource indicator named another server.

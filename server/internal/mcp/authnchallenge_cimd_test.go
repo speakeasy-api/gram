@@ -744,7 +744,7 @@ func TestOAuthCIMD_RefreshFailureDoesNotPoisonCache(t *testing.T) {
 	ds.set(t, func(ds *cimdDocServer) { ds.status = http.StatusInternalServerError })
 
 	w = doCIMDAuthorize(t, ti, mcpSlug, ds.clientID, redirectURI, pkceChallenge(pkceVerifier(t)))
-	require.Equal(t, http.StatusServiceUnavailable, w.Code, "a failed refresh aborts rather than serving stale")
+	require.Equal(t, http.StatusBadRequest, w.Code, "a failed refresh aborts rather than serving stale")
 
 	second := getCIMDClientRow(t, ctx, ti, toolset, ds.clientID)
 	require.Equal(t, "CIMD Integration Client", second.ClientName)
@@ -849,20 +849,35 @@ func TestOAuthDCR_LoopbackPortVarianceRejected(t *testing.T) {
 	requireAuthorizeOAuthError(t, w, http.StatusBadRequest, "invalid_request")
 }
 
-// TestOAuthCIMD_FetchFailureReturns503 pins the fetch-failure wire contract:
-// retryable status + code (a document host blip must not read as a permanent
-// invalid_client) and a generic description with no internal error detail.
-func TestOAuthCIMD_FetchFailureReturns503(t *testing.T) {
+// TestOAuthCIMD_FetchFailureAndInvalidDocumentLookAlike pins that /authorize
+// answers an unreachable document, a document that is not JSON, and a JSON
+// document that fails validation with the same status, error code and
+// description. The page body is not compared: each render carries its own CSP
+// nonce, timestamp and presented client_id. Any difference in what is compared
+// would tell an anonymous caller whether a host it chose is reachable through
+// Speakeasy.
+func TestOAuthCIMD_FetchFailureAndInvalidDocumentLookAlike(t *testing.T) {
 	t.Parallel()
 
 	_, ti, ds, toolset := newTestCIMDService(t)
+	authorize := func(clientID string) *httptest.ResponseRecorder {
+		return doCIMDAuthorize(t, ti, toolset.McpSlug.String, clientID, "http://127.0.0.1:33418/callback", pkceChallenge(pkceVerifier(t)))
+	}
 
-	missingDocURL := ds.srv.URL + "/missing.json"
-	w := doCIMDAuthorize(t, ti, toolset.McpSlug.String, missingDocURL, "http://127.0.0.1:33418/callback", pkceChallenge(pkceVerifier(t)))
-	require.Equal(t, http.StatusServiceUnavailable, w.Code)
-	body := oauthtest.RequireAuthorizationErrorPage(t, w, http.StatusServiceUnavailable)
-	require.Equal(t, "temporarily_unavailable", body.Code)
-	require.Equal(t, "failed to fetch client metadata document", body.Description)
+	// One client_id throughout, so only the document host's answer differs.
+	ds.set(t, func(ds *cimdDocServer) { ds.status = http.StatusNotFound })
+	missing := authorize(ds.clientID)
+	ds.set(t, func(ds *cimdDocServer) {
+		ds.status = 0
+		ds.doc["client_id"] = ds.srv.URL + "/oauth/other.json"
+	})
+	invalid := authorize(ds.clientID)
+
+	for name, w := range map[string]*httptest.ResponseRecorder{"missing": missing, "invalid": invalid} {
+		body := oauthtest.RequireAuthorizationErrorPage(t, w, http.StatusBadRequest)
+		require.Equal(t, "invalid_client", body.Code, name)
+		require.Equal(t, "the client metadata document could not be retrieved or is not valid", body.Description, name)
+	}
 }
 
 // TestOAuthCIMD_ConsentEscapesHostileClientName: client_name is
