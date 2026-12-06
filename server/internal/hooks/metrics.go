@@ -40,12 +40,6 @@ const (
 	hookMetricOutcomeFailure         = "failure"
 	hookMetricOutcomeUnauthorized    = "unauthorized"
 	hookMetricOutcomeUnauthenticated = "unauthenticated"
-	// hookMetricOutcomeBudgetExceeded marks a response answered from the hooks
-	// fail-open setting after the handler missed its decision budget.
-	hookMetricOutcomeBudgetExceeded = "budget_exceeded"
-	// hookMetricOutcomeHandlerPanic marks a legacy Claude response answered
-	// from the hooks fail-open setting because the handler panicked.
-	hookMetricOutcomeHandlerPanic = "handler_panic"
 
 	hookMetricDecisionAllow = "allow"
 	hookMetricDecisionDeny  = "deny"
@@ -248,25 +242,6 @@ func (m *metrics) RecordHookEventDuration(ctx context.Context, source string, ev
 	}
 
 	m.eventDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(hookEventMetricAttributes(source, eventName, outcome, decision, orgSlug, riskScanned)...))
-}
-
-// claudeHookDecision maps a Claude hook response to the verdict dimension on
-// hook metrics: a top-level block or a nested permissionDecision of deny/ask
-// wins; anything else — including responses with no decision field, which
-// Claude Code treats as pass-through — counts as allow.
-func claudeHookDecision(res *gen.ClaudeHookResult) string {
-	if res == nil {
-		return hookMetricDecisionNone
-	}
-	if conv.PtrValOr(res.Decision, "") == "block" {
-		return hookMetricDecisionDeny
-	}
-	if output, ok := res.HookSpecificOutput.(*HookSpecificOutput); ok && output != nil {
-		if decision := conv.PtrValOr(output.PermissionDecision, ""); decision != "" {
-			return decision
-		}
-	}
-	return hookMetricDecisionAllow
 }
 
 // cursorHookDecision passes the response verdict through (allow / deny / ask),

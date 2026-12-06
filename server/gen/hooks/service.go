@@ -16,14 +16,9 @@ import (
 
 // Receives hook events from coding assistants for tool usage observability.
 type Service interface {
-	// Unified endpoint for all Claude Code hook events. Handles SessionStart,
-	// PreToolUse, PostToolUse, and PostToolUseFailure. Speakeasy records the event
-	// and runs policy checks only when the request sends `Gram-Project` with
-	// either `Gram-Key` or `Authorization: Bearer <device-agent token>`. A request
-	// with no credentials, or with an API key that fails to authorize, gets a
-	// neutral result and is neither recorded nor checked. A device-agent token
-	// that is refused or sent without `Gram-Project`, and an agent key denied its
-	// grant, get an error.
+	// Deprecated. Always answers HTTP 200 with an empty result. The request is not
+	// read, authenticated, recorded, or checked against policies. Send hook events
+	// to `hooks.ingest` instead.
 	Claude(context.Context, *ClaudePayload) (res *ClaudeHookResult, err error)
 	// Endpoint for Cursor hook events. Handles beforeSubmitPrompt, stop,
 	// afterAgentResponse, afterAgentThought, preToolUse, postToolUse,
@@ -95,23 +90,15 @@ type ClaudeHookResult struct {
 
 // ClaudePayload is the payload type of the hooks service claude method.
 type ClaudePayload struct {
-	// API key with the hooks scope. With `Gram-Project` and no device-agent token,
-	// it lets Speakeasy record the event and run policy checks; if it fails to
-	// authorize, the request gets a neutral result and is not recorded.
+	// Ignored. Accepted for compatibility with installed hook scripts.
 	ApikeyToken *string
-	// Project slug the event belongs to. Speakeasy records the event only when it
-	// is sent with `Gram-Key` or a device-agent token; a device-agent token sent
-	// without it gets an error.
+	// Ignored. Accepted for compatibility with installed hook scripts.
 	ProjectSlugInput *string
-	// `Authorization: Bearer <device-agent token>` a headless device sends in
-	// place of `Gram-Key`. With `Gram-Project` it lets Speakeasy record the event
-	// and run policy checks; a refused token, or one sent without `Gram-Project`,
-	// gets an error.
+	// Ignored. Accepted for compatibility with installed hook scripts.
 	DeviceAgentToken *string
-	// Optional endpoint hostname supplied by the Speakeasy hook plugin.
+	// Ignored. Accepted for compatibility with installed hook scripts.
 	HookHostname *string
-	// Optional per-invocation token reused across retries so the server stores a
-	// redelivered event exactly once.
+	// Ignored. Accepted for compatibility with installed hook scripts.
 	IdempotencyKey *string
 	// The type of hook event
 	HookEventName string

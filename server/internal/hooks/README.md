@@ -3,7 +3,7 @@
 The hooks service supports four hook entry points:
 
 - Agent Hooks Protocol: `/ahp` accepts native events from arbitrary harnesses for session capture and policy enforcement.
-- Legacy provider endpoints: `/rpc/hooks.claude`, `/rpc/hooks.cursor`, and Claude OTEL ingestion. These keep existing installed hooks working.
+- Legacy provider endpoints: `/rpc/hooks.cursor` and Claude OTEL ingestion. These keep existing installed hooks working. `/rpc/hooks.claude` is deprecated and answers every request with an empty 200.
 - Unified ingest: `/rpc/hooks.ingest`. Latest generated hooks use this endpoint and translate provider-native events into Speakeasy feature events before sending.
 - Transcript upload: `/transcript` stores session transcripts that the hooks binary ships on each Stop when the standard Claude plugin runs inside Claude's Cowork VM. See [Transcript Upload](#transcript-upload).
 
@@ -174,8 +174,4 @@ offset, a batch at a time within one Stop's 15-second budget.
 
 ## Legacy Compatibility
 
-The legacy Claude endpoint (`/rpc/hooks.claude`) records an event only when the request authenticates with `Gram-Key` and `Gram-Project`, or with a device-agent token:
-
-1. An authenticated event whose session OTEL has not cached yet, and that carries no user email, is buffered under its own project (`hook:pending:v2:{project_id}:{session_id}`).
-2. That project's authenticated OTEL logs populate `session:metadata:{session_id}` and flush the project's buffer.
-3. An event without valid credentials is acknowledged with an allow result and dropped. It is not buffered, attributed, or scanned.
+The legacy Claude endpoint (`/rpc/hooks.claude`) is deprecated and will be removed. It answers every request with HTTP 200 and an empty result. It does not read the body, check credentials, record events, or enforce policies.

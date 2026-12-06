@@ -591,40 +591,6 @@ func TestClaudeStopBackfillsLatestUserPromptID(t *testing.T) {
 	require.False(t, msgs[1].MessageID.Valid)
 }
 
-func TestClaudeSessionEndDoesNotWakeBeforeTranscriptPersistence(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	projectID := uuid.New()
-
-	unattributed, err := ti.service.handleSessionEnd(ctx, hookevents.NewSessionEnd(
-		hookevents.Event{
-			Provider: "claude", Type: "", RawEventType: "SessionEnd", Timestamp: time.Now(),
-			AuthContext: nil, ConversationID: "unattributed", Raw: nil,
-			Context: hookevents.EventContext{
-				OrganizationID: "", ProjectID: uuid.Nil, User: hookevents.User{ID: "", Email: ""},
-			},
-		},
-		hookevents.SessionEndParams{Reason: "clear"},
-	))
-	require.NoError(t, err)
-	require.NotNil(t, unattributed)
-	require.Empty(t, ti.efficacySignals.signaled(), "a session with no project wakes nothing")
-
-	resolved, err := ti.service.handleSessionEnd(ctx, hookevents.NewSessionEnd(
-		hookevents.Event{
-			Provider: "claude", Type: "", RawEventType: "SessionEnd", Timestamp: time.Now(),
-			AuthContext: nil, ConversationID: "resolved", Raw: nil,
-			Context: hookevents.EventContext{
-				OrganizationID: "org", ProjectID: projectID, User: hookevents.User{ID: "", Email: ""},
-			},
-		},
-		hookevents.SessionEndParams{Reason: "exit"},
-	))
-	require.NoError(t, err)
-	require.NotNil(t, resolved)
-	require.Empty(t, ti.efficacySignals.signaled(), "durable observations, messages, and the sweep provide later wakes")
-}
-
 func TestUpsertClaudeCodeSession_RejectsForeignProject(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)

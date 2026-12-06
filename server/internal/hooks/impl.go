@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -32,7 +33,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/constants"
-	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/hooks/repo"
 	"github.com/speakeasy-api/gram/server/internal/hookversions"
 	"github.com/speakeasy-api/gram/server/internal/metering"
@@ -271,8 +271,10 @@ func (s *Service) signalSkillEfficacy(ctx context.Context, projectID uuid.UUID) 
 	}
 }
 
-var _ gen.Service = (*Service)(nil)
-var _ gen.Auther = (*Service)(nil)
+var (
+	_ gen.Service = (*Service)(nil)
+	_ gen.Auther  = (*Service)(nil)
+)
 
 func NewService(
 	logger *slog.Logger,
@@ -461,7 +463,7 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.Cursor = deviceagenttoken.BearerChallenge(server.Cursor)
 	server.Logs = deviceagenttoken.BearerChallenge(server.Logs)
 	server.Metrics = deviceagenttoken.BearerChallenge(server.Metrics)
-	server.Claude = deviceagenttoken.BearerChallenge(server.Claude)
+	server.Claude = http.HandlerFunc(claudeDeprecatedHandler)
 	server.Ingest = deviceagenttoken.BearerChallenge(server.Ingest)
 	srv.Mount(mux, server)
 	AttachServerNames(mux, service)
@@ -509,23 +511,6 @@ func generateSpanID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
-}
-
-// withAuthContext returns a child logger with gram.org.id and gram.project.id
-// attached when an AuthContext is present on ctx. Falls through to logger
-// unchanged when there's no auth context — callers can use the result
-// regardless and the unauthenticated path still emits a (less attributed)
-// log line.
-func (s *Service) withAuthContext(ctx context.Context, logger *slog.Logger) *slog.Logger {
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
-		return logger
-	}
-	logger = logger.With(attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
-	if authCtx.ProjectID != nil {
-		logger = logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
-	}
-	return logger
 }
 
 // lookupShadowMCPBlockingPolicy returns the shadow_mcp policy that governs a

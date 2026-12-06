@@ -10,7 +10,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/risk"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp"
-	"github.com/speakeasy-api/gram/server/internal/toolref"
 )
 
 func (s *Service) enforceShadowMCPToolAccess(
@@ -173,20 +172,4 @@ func cursorShadowMCPEvidence(payload *gen.CursorPayload) shadowmcp.AccessEvidenc
 		URLHost:        "",
 		ServerIdentity: cursorMCPToolSource(payload),
 	}
-}
-
-func claudeShadowMCPEvidence(rawToolName string) shadowmcp.AccessEvidence {
-	return shadowmcp.AccessEvidence{
-		FullURL:        "",
-		URLHost:        "",
-		ServerIdentity: mcpServerIdentityFromToolName(rawToolName),
-	}
-}
-
-// mcpServerIdentityFromToolName extracts the MCP server identity from a
-// Claude-style mcp__ tool name. Some Codex MCP calls arrive as built-in
-// meta-tools with the server name in tool_input.server; those are handled by
-// codexMetaToolServer.
-func mcpServerIdentityFromToolName(rawName string) string {
-	return toolref.MCPServerOf(rawName)
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -171,39 +170,6 @@ func TestResolveCanonicalActor_AgentIgnoresSelfReportedEmail(t *testing.T) {
 	require.Equal(t, canonicalActor{UserID: "", Email: ""}, ti.service.resolveCanonicalActor(agentCtx, payload, agentAuth))
 }
 
-func TestResolveClaudeSessionMetadata_AgentIgnoresCachedHuman(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	sessionID := "agent-claude-" + uuid.NewString()
-	humanEmail := "cached-human@example.com"
-	require.NoError(t, ti.service.cache.Set(ctx, sessionCacheKey(sessionID), SessionMetadata{
-		SessionID:           sessionID,
-		ServiceName:         "claude-code",
-		UserEmail:           humanEmail,
-		UserID:              authCtx.UserID,
-		Provider:            providerAnthropic,
-		ExternalOrgID:       "",
-		ExternalAccountUUID: "",
-		ExternalAccountID:   "",
-		DeviceID:            "",
-		Hostname:            "",
-		Cwd:                 "",
-		AccountType:         "",
-		BillingMode:         "",
-		UserAccountID:       "",
-		ObservedUserEmail:   humanEmail,
-		GramOrgID:           authCtx.ActiveOrganizationID,
-		ProjectID:           authCtx.ProjectID.String(),
-	}, time.Hour))
-
-	metadata := ti.service.resolveClaudeSessionMetadata(agentKeyContext(t, ctx, ti), sessionID, humanEmail)
-	require.Empty(t, metadata.UserEmail)
-	require.Empty(t, metadata.UserID)
-}
-
 func TestIngest_AgentKeyPersistsChatWithoutHumanIdentity(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
@@ -327,13 +293,6 @@ func (a stubAuthorizer) AuthorizeWithHandlerProjectAccess(context.Context, strin
 	return a()
 }
 
-func claudePluginPrompt(sessionID string) *gen.ClaudePayload {
-	key := "gram_local_test"
-	slug := "project"
-	prompt := "agent prompt"
-	return &gen.ClaudePayload{HookEventName: "UserPromptSubmit", SessionID: &sessionID, ApikeyToken: &key, ProjectSlugInput: &slug, Prompt: &prompt}
-}
-
 func requireNothingRecorded(t *testing.T, ctx context.Context, ti *testInstance, sessionID string, projectID uuid.UUID) {
 	t.Helper()
 	var buffered []gen.ClaudePayload
@@ -341,43 +300,6 @@ func requireNothingRecorded(t *testing.T, ctx context.Context, ti *testInstance,
 	require.Empty(t, buffered, "a denied agent event is never buffered under its project either")
 	_, err := chatRepo.New(ti.conn).GetChat(ctx, chatRepo.GetChatParams{ID: sessionIDToUUID(sessionID), ProjectID: projectID})
 	require.Error(t, err, "a denied agent event is never persisted")
-}
-
-func TestClaude_UngrantedAgentKeyRejected(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.productFeatures = alwaysEnabledFeatures{}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	deniedCtx, err := admittedAgentContext(t, ctx, ti, false, authCtx.ActiveOrganizationID)
-	require.NoError(t, err)
-	ti.service.auth = stubAuthorizer(func() (context.Context, error) { return deniedCtx, nil })
-
-	sessionID := "agent-denied-" + uuid.NewString()
-	_, err = ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
-	requireNothingRecorded(t, ctx, ti, sessionID, *authCtx.ProjectID)
-}
-
-func TestClaude_AgentKeyFailingAdmissionRejected(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-	agentCtx := agentKeyContext(t, ctx, ti)
-	ti.service.auth = stubAuthorizer(func() (context.Context, error) {
-		return agentCtx, errors.New("principal credential admission failed")
-	})
-
-	sessionID := "agent-unadmitted-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr)
-	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
-	requireNothingRecorded(t, ctx, ti, sessionID, *authCtx.ProjectID)
 }
 
 func TestClearAgentAccountIdentity(t *testing.T) {
@@ -553,18 +475,6 @@ func TestMCPInventoryReadStatus_OtherProjectCannotSetIt(t *testing.T) {
 	require.False(t, ti.service.canonicalClientReportsMCPInventory(ctx, payload))
 }
 
-func TestSessionAgentVariant_OtherProjectCannotSetIt(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	otherCtx := otherProjectContext(t, ctx)
-
-	sessionID := uuid.NewString()
-	require.True(t, ti.service.cacheMCPListSnapshot(otherCtx, testProjectID(t, otherCtx), sessionID, nil, agentVariantCowork))
-
-	require.Empty(t, ti.service.sessionAgentVariant(ctx, sessionID))
-	require.Equal(t, agentVariantCowork, ti.service.sessionAgentVariant(otherCtx, sessionID))
-}
-
 // A writer with no project scope writes nothing any guard reads.
 func TestMCPListSnapshot_UnscopedWriterWritesNothing(t *testing.T) {
 	t.Parallel()
@@ -604,9 +514,6 @@ func TestGetCachedMCPList_OwnerReadErrorFailsClosed(t *testing.T) {
 	_, err := ti.service.getCachedMCPList(agentCtx, sessionID)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, redisCache.ErrCacheMiss, "an owner decode failure is not a miss")
-
-	_, err = ti.service.resolveMCPListForEnforcement(agentCtx, &gen.ClaudePayload{HookEventName: "PreToolUse", SessionID: &sessionID}, sessionID)
-	require.Error(t, err, "enforcement fails closed on an owner read failure")
 }
 
 // ownerWriteFailingCache fails every MCP-list owner write.
@@ -648,65 +555,6 @@ func TestLocalSessionCache_AgentFallbackHasNoHumanIdentity(t *testing.T) {
 	require.Empty(t, metadata.UserID, "the local-dev fallback never lends an agent a human identity")
 	require.Empty(t, metadata.UserEmail)
 	require.NotEmpty(t, metadata.ProjectID, "routing scope is still resolved")
-}
-
-// keyRecordingCache records every key read through it.
-type keyRecordingCache struct {
-	cache.Cache
-	mu   *sync.Mutex
-	keys *[]string
-}
-
-func (c keyRecordingCache) Get(ctx context.Context, key string, value any) error {
-	c.mu.Lock()
-	*c.keys = append(*c.keys, key)
-	c.mu.Unlock()
-	if err := c.Cache.Get(ctx, key, value); err != nil {
-		return fmt.Errorf("get: %w", err)
-	}
-	return nil
-}
-
-func TestClaude_AgentReusingHumanSessionNeverReadsHumanCache(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	sessionID := "human-claude-" + uuid.NewString()
-	require.NoError(t, ti.service.cache.Set(ctx, sessionCacheKey(sessionID), SessionMetadata{
-		SessionID:           sessionID,
-		ServiceName:         "cowork",
-		UserEmail:           "human@example.com",
-		UserID:              authCtx.UserID,
-		Provider:            providerAnthropic,
-		ExternalOrgID:       "",
-		ExternalAccountUUID: "",
-		ExternalAccountID:   "",
-		DeviceID:            "",
-		Hostname:            "",
-		Cwd:                 "",
-		AccountType:         "",
-		BillingMode:         "",
-		UserAccountID:       "",
-		ObservedUserEmail:   "",
-		GramOrgID:           authCtx.ActiveOrganizationID,
-		ProjectID:           authCtx.ProjectID.String(),
-	}, time.Hour))
-
-	agentCtx := grantedAgentContext(t, ctx, ti)
-	var mu sync.Mutex
-	var keys []string
-	ti.service.cache = keyRecordingCache{Cache: ti.service.cache, mu: &mu, keys: &keys}
-	ti.service.auth = stubAuthorizer(func() (context.Context, error) { return agentCtx, nil })
-
-	_, err := ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	require.NoError(t, err)
-
-	mu.Lock()
-	defer mu.Unlock()
-	require.NotContains(t, keys, sessionCacheKey(sessionID), "an agent never reads the human's session cache entry")
-	require.Contains(t, keys, sessionCacheKey(agentSessionID(agentCtx, sessionID)), "the ServiceName lookup uses the namespaced id")
 }
 
 func TestAgentSessionID_ReservesAgentPrefix(t *testing.T) {
@@ -1026,21 +874,6 @@ func hooksAPIKeyAuth(t *testing.T, ti *testInstance, agentCtx context.Context, m
 		return authed, fmt.Errorf("hooks api key auth: %w", err)
 	}
 	return authed, nil
-}
-
-func TestClaude_GrantedAgentKeyAccepted(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.productFeatures = alwaysEnabledFeatures{}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-	agentCtx := grantedAgentContext(t, ctx, ti)
-	ti.service.auth = stubAuthorizer(func() (context.Context, error) { return agentCtx, nil })
-
-	sessionID := "granted-claude-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), claudePluginPrompt(sessionID))
-	require.NoError(t, err)
-	requireAgentChat(t, ti, agentSessionID(agentCtx, sessionID), *authCtx.ProjectID)
 }
 
 func TestCursor_GrantedAgentKeyAccepted(t *testing.T) {

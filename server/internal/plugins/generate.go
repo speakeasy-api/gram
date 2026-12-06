@@ -548,10 +548,9 @@ func claudeHookAsyncFlag(event string) *bool {
 
 // ClaudeObservabilityHookEvents are the Claude Code hook events the
 // observability plugin registers against. Names match Claude's hooks.json
-// schema. Claude only invokes the hooks runtime for events listed here, so any event
-// the Claude() handler in server/internal/hooks/claude_hooks.go expects to
-// record must appear in this list — otherwise it is silently dropped on
-// the client side.
+// schema. Claude only invokes the hooks runtime for events listed here, so any
+// event the server expects to record must appear in this list — otherwise it
+// is silently dropped on the client side.
 var ClaudeObservabilityHookEvents = []string{
 	"PreToolUse",
 	"PostToolUse",

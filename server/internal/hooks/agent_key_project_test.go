@@ -145,13 +145,6 @@ func authenticateAgentKey(t *testing.T, ti *testInstance, method, key, projectSl
 	})
 }
 
-func agentClaudePrompt(key, projectSlug, sessionID string) *gen.ClaudePayload {
-	payload := claudePluginPrompt(sessionID)
-	payload.ApikeyToken = &key
-	payload.ProjectSlugInput = &projectSlug
-	return payload
-}
-
 func agentIngestPrompt(key, projectSlug, sessionID string) *gen.IngestPayload {
 	prompt := "relay prompt"
 	payload := canonicalIngestPayload("claude", "prompt.submitted", sessionID)
@@ -182,9 +175,9 @@ func TestAPIKeyAuth_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testing.T)
 	}
 }
 
-// The same key sends claude and canonical ingest hooks to its project, and
-// they are stored as the agent's.
-func TestClaudeAndIngest_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testing.T) {
+// The same key sends canonical ingest hooks to its project, and they are
+// stored as the agent's.
+func TestIngest_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	ti.service.productFeatures = alwaysEnabledFeatures{}
@@ -192,13 +185,8 @@ func TestClaudeAndIngest_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testi
 	require.True(t, ok)
 	agentKey := newHooksAgentKey(t, ctx, ti, projectHooksGrant(authCtx.ActiveOrganizationID, *authCtx.ProjectID))
 
-	claudeSession := "relay-claude-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), agentClaudePrompt(agentKey.key, *authCtx.ProjectSlug, claudeSession))
-	require.NoError(t, err)
-	requireAgentChat(t, ti, agentKey.sessionID(claudeSession), *authCtx.ProjectID)
-
 	ingestSession := "relay-ingest-" + uuid.NewString()
-	_, err = ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, *authCtx.ProjectSlug, ingestSession))
+	_, err := ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, *authCtx.ProjectSlug, ingestSession))
 	require.NoError(t, err)
 	requireAgentChat(t, ti, agentKey.sessionID(ingestSession), *authCtx.ProjectID)
 }
@@ -219,9 +207,7 @@ func TestHooks_AgentKeyRefusedForAProjectItsHooksGrantDoesNotName(t *testing.T) 
 	}
 
 	sessionID := "relay-other-project-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), agentClaudePrompt(agentKey.key, other.Slug, sessionID))
-	requireShareableCode(t, err, oops.CodeForbidden)
-	_, err = ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, other.Slug, sessionID))
+	_, err := ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, other.Slug, sessionID))
 	requireShareableCode(t, err, oops.CodeForbidden)
 	requireNothingRecorded(t, ctx, ti, sessionID, other.ID)
 }
@@ -241,9 +227,7 @@ func TestHooks_AgentKeyWithoutTheHooksGrantIsRefused(t *testing.T) {
 	}
 
 	sessionID := "relay-no-grant-" + uuid.NewString()
-	_, err := ti.service.Claude(t.Context(), agentClaudePrompt(agentKey.key, *authCtx.ProjectSlug, sessionID))
-	requireShareableCode(t, err, oops.CodeForbidden)
-	_, err = ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, *authCtx.ProjectSlug, sessionID))
+	_, err := ti.service.Ingest(t.Context(), agentIngestPrompt(agentKey.key, *authCtx.ProjectSlug, sessionID))
 	requireShareableCode(t, err, oops.CodeForbidden)
 	requireNothingRecorded(t, ctx, ti, sessionID, *authCtx.ProjectID)
 }

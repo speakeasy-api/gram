@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -84,57 +83,6 @@ func (s *Service) claimHookIdempotency(ctx context.Context, token string, replay
 		)
 	}
 	return claimed
-}
-
-func (s *Service) claimBlockedPromptTelemetry(ctx context.Context, payload *gen.ClaudePayload) bool {
-	// A superseded verdict writes no block telemetry, so it must not use up the
-	// dedupe key that a later block of the same prompt needs.
-	if isVerdictSuperseded(ctx) {
-		return false
-	}
-	if payload == nil || payload.SessionID == nil || payload.Prompt == nil {
-		return true
-	}
-	sessionID := strings.TrimSpace(*payload.SessionID)
-	prompt := strings.TrimSpace(*payload.Prompt)
-	if sessionID == "" || prompt == "" {
-		return true
-	}
-
-	claimed, err := s.cache.Add(context.WithoutCancel(ctx), blockedPromptTelemetryCacheKey("claude", sessionID, prompt), hookIdempotencyTTL)
-	if err != nil {
-		s.logger.WarnContext(ctx, "blocked prompt telemetry guard failed; persisting anyway",
-			attr.SlogEvent("blocked_prompt_telemetry_guard_failed"),
-			attr.SlogError(err),
-		)
-		return true
-	}
-	if !claimed {
-		s.logger.InfoContext(ctx, "skipping duplicate blocked prompt telemetry",
-			attr.SlogEvent("blocked_prompt_telemetry_duplicate"),
-		)
-	}
-	return claimed
-}
-
-// pendingHookTTL bounds how long a buffered hook waits for OTEL, which normally arrives within seconds.
-const pendingHookTTL = 5 * time.Minute
-
-// bufferHook queues a hook under its project until OTEL attributes the session.
-func (s *Service) bufferHook(ctx context.Context, sessionID string, payload *gen.ClaudePayload) error {
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil || authCtx.ProjectID == nil {
-		return errors.New("buffer hook: no authenticated project")
-	}
-	if err := s.cache.ListAppend(ctx, hookPendingCacheKey(authCtx.ProjectID.String(), sessionID), payload, pendingHookTTL); err != nil {
-		return fmt.Errorf("append hook to list: %w", err)
-	}
-
-	s.logger.DebugContext(ctx, "Buffered hook in Redis",
-		attr.SlogEvent("hook_buffered"),
-	)
-
-	return nil
 }
 
 // resolveUserByEmail looks up a connected user by email within an org.

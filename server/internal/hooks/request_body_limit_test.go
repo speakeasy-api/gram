@@ -18,7 +18,6 @@ import (
 )
 
 var bodyBearingHooksRoutes = []string{
-	"/rpc/hooks.claude",
 	"/rpc/hooks.cursor",
 	"/rpc/hooks.ingest",
 	"/rpc/hooks.uploadSkillContent",
@@ -84,7 +83,7 @@ func TestHooksRoutes_RejectOversizedPlainBody(t *testing.T) {
 	t.Parallel()
 	server := newHooksHTTPServer(t)
 
-	status, body := postHooks(t, server, "/rpc/hooks.claude", bytes.Repeat([]byte(" "), maxHooksRequestBodyBytes+1), "")
+	status, body := postHooks(t, server, "/rpc/hooks.ingest", bytes.Repeat([]byte(" "), maxHooksRequestBodyBytes+1), "")
 	require.Equal(t, http.StatusRequestEntityTooLarge, status)
 	require.Equal(t, string(oops.CodeRequestTooLarge), body.Name)
 }
@@ -95,9 +94,9 @@ func TestHooksRoutes_RejectOversizedCompressedBodyOnTheWire(t *testing.T) {
 
 	// The gzip stream itself is tiny; the padding pushes the encoded request
 	// over the wire limit, which must be enforced before decompression.
-	body := append(gzipBytes(t, []byte(`{"hook_event_name":"UserPromptSubmit"}`)), make([]byte, maxHooksRequestBodyBytes)...)
+	body := append(gzipBytes(t, []byte(`{"schema_version":"hook.v1"}`)), make([]byte, maxHooksRequestBodyBytes)...)
 
-	status, errBody := postHooks(t, server, "/rpc/hooks.claude", body, "gzip")
+	status, errBody := postHooks(t, server, "/rpc/hooks.ingest", body, "gzip")
 	require.Equal(t, http.StatusRequestEntityTooLarge, status)
 	require.Equal(t, string(oops.CodeRequestTooLarge), errBody.Name)
 }
@@ -109,12 +108,18 @@ func TestHooksRoutes_AcceptLargeCompressedEventWithinLimit(t *testing.T) {
 	// Larger than the skill-upload limit but well under the default, so this
 	// also shows the stricter limit stays specific to skill uploads.
 	prompt := strings.Repeat("x", 2*maxSkillUploadRequestBodyBytes)
-	payload, err := json.Marshal(map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": prompt})
+	payload, err := json.Marshal(map[string]any{
+		"schema_version": hookIngestSchemaV1,
+		"source":         map[string]string{"adapter": "claude"},
+		"session":        map[string]string{"id": "large-event"},
+		"event":          map[string]string{"type": "prompt.submitted"},
+		"data":           map[string]any{"prompt": map[string]string{"text": prompt}},
+	})
 	require.NoError(t, err)
 
-	// Unauthenticated Claude hooks are answered rather than refused, so a 200
+	// Unauthenticated ingest events are answered rather than refused, so a 200
 	// shows the body was decoded and the event handled.
-	status, _ := postHooks(t, server, "/rpc/hooks.claude", gzipBytes(t, payload), "gzip")
+	status, _ := postHooks(t, server, "/rpc/hooks.ingest", gzipBytes(t, payload), "gzip")
 	require.Equal(t, http.StatusOK, status)
 }
 
@@ -133,6 +138,49 @@ func TestHooksRoutes_SkillUploadKeepsStricterDecompressedLimit(t *testing.T) {
 	status, body = postHooks(t, server, "/rpc/hooks.uploadSkillContent", gzipBytes(t, small), "gzip")
 	require.Equal(t, http.StatusUnauthorized, status, "decoding should succeed and reach authentication")
 	require.Equal(t, string(oops.CodeUnauthorized), body.Name)
+}
+
+// The deprecated Claude endpoint answers every request with 200 and an empty
+// result, whatever the body or credentials, and never reads the body.
+func TestHooksRoutes_DeprecatedClaudeAlwaysAnswersOK(t *testing.T) {
+	t.Parallel()
+	server := newHooksHTTPServer(t)
+
+	cases := map[string]struct {
+		body     []byte
+		encoding string
+		headers  map[string]string
+	}{
+		"no credentials":       {body: []byte(`{"hook_event_name":"PreToolUse","tool_name":"Bash"}`)},
+		"empty body":           {body: nil},
+		"malformed body":       {body: []byte(`{not json`)},
+		"missing event name":   {body: []byte(`{}`)},
+		"oversized body":       {body: bytes.Repeat([]byte(" "), maxHooksRequestBodyBytes+1)},
+		"gzip bomb":            {body: gzipBytes(t, bytes.Repeat([]byte(" "), maxHooksRequestBodyBytes+1)), encoding: "gzip"},
+		"invalid api key":      {body: []byte(`{"hook_event_name":"PreToolUse"}`), headers: map[string]string{"Gram-Key": "not-a-key", "Gram-Project": "default"}},
+		"invalid bearer token": {body: []byte(`{"hook_event_name":"PreToolUse"}`), headers: map[string]string{"Authorization": "Bearer not-a-token", "Gram-Project": "default"}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/rpc/hooks.claude", bytes.NewReader(tc.body))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			if tc.encoding != "" {
+				req.Header.Set("Content-Encoding", tc.encoding)
+			}
+			for k, v := range tc.headers {
+				req.Header.Set(k, v)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, resp.Body.Close()) }()
+			raw, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			require.JSONEq(t, `{}`, string(raw))
+		})
+	}
 }
 
 // endlessReader yields an unbounded stream and counts how much was taken.

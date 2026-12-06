@@ -136,24 +136,6 @@ func TestClaudeOTELLogs_DoesNotAdoptOtherProjectSession(t *testing.T) {
 	require.Equal(t, "owner@example.com", owned.UserEmail)
 }
 
-// An authenticated hook is only flushed by its own project's OTEL export.
-func TestFlushPendingHooks_AuthenticatedHookStaysInItsProject(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	siblingCtx := siblingProjectContext(t, ctx, ti)
-
-	sessionID := uuid.NewString()
-	prompt := "buffered before otel"
-	_, err := ti.service.Claude(ctx, &gen.ClaudePayload{HookEventName: "UserPromptSubmit", SessionID: &sessionID, Prompt: &prompt})
-	require.NoError(t, err)
-
-	require.NoError(t, ti.service.Logs(siblingCtx, claudeSessionLogsPayload(sessionID, "sibling@example.com")))
-
-	var buffered []gen.ClaudePayload
-	require.NoError(t, ti.service.cache.ListRange(ctx, hookPendingCacheKey(testProjectID(t, ctx), sessionID), 0, -1, &buffered))
-	require.Len(t, buffered, 1, "another project's OTEL export never flushes this project's hooks")
-}
-
 func claudeSessionLogsPayload(sessionID, userEmail string) *gen.LogsPayload {
 	return claudeLogsPayload(
 		[]*gen.OTELResourceAttribute{resourceStrAttr("service.name", "claude-code")},

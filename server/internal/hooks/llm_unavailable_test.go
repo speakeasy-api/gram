@@ -48,62 +48,6 @@ func TestRenderUserBlockReason_AnalysisUnavailableIgnoresUserMessage(t *testing.
 	require.Equal(t, "You tried to leak a secret.", renderUserBlockReason(matched, "audit reason"))
 }
 
-func TestClaude_PreToolUse_WarnUnavailable_DeniesWithoutChallenge(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	scanner := &stubResultScanner{result: analysisUnavailableResult("warn")}
-	ti.service.riskScanner = scanner
-
-	sessionID := uuid.NewString()
-	toolName := "Bash"
-	toolUseID := "toolu_llm_unavailable"
-	userEmail := "llm-unavailable@example.com"
-
-	result, err := ti.service.Claude(ctx, &gen.ClaudePayload{
-		HookEventName: "PreToolUse",
-		SessionID:     &sessionID,
-		UserEmail:     &userEmail,
-		ToolName:      &toolName,
-		ToolUseID:     &toolUseID,
-		ToolInput:     map[string]any{"command": "cat ~/.aws/credentials"},
-	})
-	require.NoError(t, err)
-	require.NotNil(t, result)
-
-	output, ok := result.HookSpecificOutput.(*HookSpecificOutput)
-	require.True(t, ok)
-	require.NotNil(t, output.PermissionDecision)
-	require.Equal(t, "deny", *output.PermissionDecision)
-	require.NotNil(t, output.PermissionDecisionReason)
-	requirePlainUnavailableDeny(t, *output.PermissionDecisionReason)
-	require.NotNil(t, result.SystemMessage)
-	requirePlainUnavailableDeny(t, *result.SystemMessage)
-	require.False(t, scanner.recordedChallenge, "no challenge row is minted for an outage")
-}
-
-func TestClaude_UserPromptSubmit_WarnUnavailable_Blocks(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.riskScanner = &stubResultScanner{result: analysisUnavailableResult("warn")}
-
-	sessionID := uuid.NewString()
-	prompt := "here is my access key"
-
-	// A warn challenge passes prompts through to the follow-on tool call; a
-	// fail-closed sentinel has no tool call to defer to and must deny here.
-	result, err := ti.service.Claude(ctx, &gen.ClaudePayload{
-		HookEventName: "UserPromptSubmit",
-		SessionID:     &sessionID,
-		Prompt:        &prompt,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.NotNil(t, result.Decision)
-	require.Equal(t, "block", *result.Decision)
-	require.NotNil(t, result.Reason)
-	requirePlainUnavailableDeny(t, *result.Reason)
-}
-
 func TestCursor_PreToolUse_BlockUnavailable_DeniesWithReason(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)

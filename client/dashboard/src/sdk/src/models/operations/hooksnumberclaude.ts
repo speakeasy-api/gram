@@ -12,19 +12,19 @@ import {
 
 export type HooksNumberClaudeRequest = {
   /**
-   * API key with the hooks scope. With `Gram-Project` and no device-agent token, it lets Speakeasy record the event and run policy checks; if it fails to authorize, the request gets a neutral result and is not recorded.
+   * Ignored. Accepted for compatibility with installed hook scripts.
    */
   gramKey?: string | undefined;
   /**
-   * Project slug the event belongs to. Speakeasy records the event only when it is sent with `Gram-Key` or a device-agent token; a device-agent token sent without it gets an error.
+   * Ignored. Accepted for compatibility with installed hook scripts.
    */
   gramProject?: string | undefined;
   /**
-   * Optional endpoint hostname supplied by the Speakeasy hook plugin.
+   * Ignored. Accepted for compatibility with installed hook scripts.
    */
   xGramHookHostname?: string | undefined;
   /**
-   * Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.
+   * Ignored. Accepted for compatibility with installed hook scripts.
    */
   idempotencyKey?: string | undefined;
   claudeHookPayload: ClaudeHookPayload;
