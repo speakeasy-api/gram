@@ -81,6 +81,27 @@ func TestValidateClientIDURL_UserinfoRejected(t *testing.T) {
 	requireValidationError(t, err, "invalid_request", reasonClientIDUserinfo)
 }
 
+// A document on a public request-capture service identifies nobody, so the
+// URL is refused before any fetch. A host that only contains a listed name is
+// a different host and stays valid.
+func TestValidateClientIDURL_CaptureHostRejected(t *testing.T) {
+	t.Parallel()
+
+	for _, clientID := range []string{
+		"https://webhook.site/3149b065-e0b6-4327-befb-000000000000",
+		"https://abc.oast.fun/client.json",
+		"https://WEBHOOK.SITE/client.json",
+		"https://webhook.site./client.json",
+		"https://webhook.site:8443/client.json",
+	} {
+		_, err := ValidateClientIDURL(clientID)
+		requireValidationError(t, err, "invalid_request", reasonClientIDCaptureHost)
+	}
+
+	_, err := ValidateClientIDURL("https://notwebhook.site/client.json")
+	require.NoError(t, err)
+}
+
 func TestValidateClientIDURL_FragmentRejected(t *testing.T) {
 	t.Parallel()
 

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 )
 
 // maxJWKSURILength caps a remote key source URL in application code. The
@@ -132,7 +134,8 @@ var ErrURINotHTTPS = errors.New("jwks_uri must use the https scheme")
 //
 // The rules are NewRemoteSource's, and stay the same on purpose: no
 // specification narrows jwks_uri beyond the https scheme, so registration
-// applies no extra policy of its own.
+// applies no extra policy of its own. The one rule beyond the specifications,
+// refusing a public request-capture host, is applied by both.
 func ValidateURI(jwksURI string) error {
 	_, err := parseJWKSURI(jwksURI)
 	return err
@@ -151,8 +154,9 @@ func (s Source) CacheKey() string {
 
 // parseJWKSURI enforces the syntax every remote key source must satisfy
 // before its URL is allowed anywhere near an outbound fetch: absolute https,
-// a host, and none of the components (userinfo, fragment) that have no
-// business in a published key set URL. The guardian dialer separately blocks
+// a host that is not a public request-capture service, and none of the
+// components (userinfo, fragment) that have no business in a published key
+// set URL. The guardian dialer separately blocks
 // internal targets at fetch time; this check is about rejecting junk early
 // with an actionable error.
 func parseJWKSURI(raw string) (*url.URL, error) {
@@ -181,6 +185,11 @@ func parseJWKSURI(raw string) (*url.URL, error) {
 	// leaves Host non-empty while naming no host at all.
 	if parsed.Hostname() == "" {
 		return nil, errors.New("jwks_uri must include a host")
+	}
+	// A public request-capture service hosts whatever its visitor types, so a
+	// key set there vouches for nobody.
+	if oauthwire.IsCaptureHost(parsed.Hostname()) {
+		return nil, errors.New("jwks_uri host is not permitted")
 	}
 	return parsed, nil
 }

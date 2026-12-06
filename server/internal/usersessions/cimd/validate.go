@@ -51,6 +51,7 @@ func validationReasonOf(err error) validationReason {
 //   - https scheme (IsClientIDURL gates entry, so a violation here means a
 //     mixed-case or otherwise mangled prefix)
 //   - no userinfo component
+//   - the host is not a public request-capture service (oauthwire.IsCaptureHost)
 //   - a path component is required (bare https://example.com is invalid)
 //   - no "." or ".." path segments
 //   - no fragment
@@ -81,6 +82,12 @@ func ValidateClientIDURL(clientID string) (*url.URL, error) {
 	}
 	if parsed.Host == "" {
 		return nil, oauthValidationError(reasonClientIDMissingHost, "invalid_request", "client_id URL must include a host")
+	}
+	// A public request-capture service hosts whatever its visitor types, so a
+	// document there identifies nobody. Refused before the cache is consulted,
+	// so a client stored before this rule stops resolving too.
+	if oauthwire.IsCaptureHost(parsed.Hostname()) {
+		return nil, oauthValidationError(reasonClientIDCaptureHost, "invalid_request", "client_id URL host is not permitted")
 	}
 	if parsed.Path == "" {
 		return nil, oauthValidationError(reasonClientIDMissingPath, "invalid_request", "client_id URL must include a path component")

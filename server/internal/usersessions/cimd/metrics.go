@@ -68,6 +68,7 @@ const (
 	reasonClientIDUnparseable validationReason = "client_id_unparseable"
 	reasonClientIDUserinfo    validationReason = "client_id_userinfo"
 	reasonClientIDMissingHost validationReason = "client_id_missing_host"
+	reasonClientIDCaptureHost validationReason = "client_id_capture_host"
 	reasonClientIDMissingPath validationReason = "client_id_missing_path"
 	reasonClientIDDotSegments validationReason = "client_id_dot_segments"
 	reasonClientIDMismatch    validationReason = "client_id_mismatch"
