@@ -48,6 +48,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
 
 const (
@@ -89,6 +90,10 @@ var (
 	// RegisterHandler's "mint a secret unless the method is none" rule
 	// correct. An asymmetric method would need a key source instead, and
 	// this endpoint has nowhere to record one.
+	//
+	// The client secret methods stay listed while registration is disabled:
+	// confidential clients registered earlier still authenticate at the
+	// token endpoint with them.
 	supportedAuthMethods = []string{oauthwire.AuthMethodClientSecretBasic, oauthwire.AuthMethodClientSecretPost, oauthwire.AuthMethodNone}
 )
 
@@ -306,6 +311,13 @@ type OAuthHTTP struct {
 	// unknown, and the AS metadata stops advertising support.
 	cimd          clientMetadataResolver
 	cimdAdmission *admission.Metrics
+
+	// dcrAdmissionMode decides whether the registration endpoint accepts new
+	// clients and whether the metadata advertises it. It is always
+	// platformDCRAdmissionMode in production; tests set it to exercise the
+	// registration path that constant turns off.
+	dcrAdmissionMode dcr.Mode
+
 	// idpCallbackBaseURL hosts the identity provider callback. The identity
 	// provider stores the callback URL, so it stays pinned when the server
 	// URL moves.
@@ -384,6 +396,8 @@ func NewOAuthHTTP(config OAuthHTTPConfig) (*OAuthHTTP, error) {
 		cimd:          resolver,
 		cimdAdmission: admission.NewMetrics(meterProvider, logger),
 
+		dcrAdmissionMode: platformDCRAdmissionMode,
+
 		idpCallbackBaseURL: &idpCallbackBaseURL,
 	}, nil
 }
@@ -439,7 +453,6 @@ func (s *OAuthHTTP) AuthorizationServerHandler() http.Handler {
 			"issuer":                                platformResource(base),
 			"authorization_endpoint":                endpointURL(base, "authorize"),
 			"token_endpoint":                        endpointURL(base, "token"),
-			"registration_endpoint":                 endpointURL(base, "register"),
 			"revocation_endpoint":                   endpointURL(base, "revoke"),
 			"response_types_supported":              usersessions.SupportedResponseTypes,
 			"grant_types_supported":                 supportedGrantTypes,
@@ -451,56 +464,16 @@ func (s *OAuthHTTP) AuthorizationServerHandler() http.Handler {
 		// false otherwise: an absent member is how RFC 8414 metadata says
 		// "unsupported", and it is what the hosted authorization server
 		// emits. Advertising support while admitting nothing would route
-		// spec-compliant clients into a guaranteed-failure flow instead of
-		// letting them fall back to dynamic client registration.
+		// spec-compliant clients into a guaranteed-failure flow.
 		if s.cimd != nil && platformCIMDAdmissionMode != admission.ModeDisabled {
 			metadata["client_id_metadata_document_supported"] = true
 		}
+		// Omitted the same way while registration is refused, so clients do
+		// not discover an endpoint they cannot use.
+		if s.dcrAdmissionMode == dcr.ModeEnabled {
+			metadata["registration_endpoint"] = endpointURL(base, "register")
+		}
 		writeJSON(w, http.StatusOK, metadata)
-	})
-}
-
-func (s *OAuthHTTP) RegisterHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !requireJSON(w, r, 64<<10) {
-			return
-		}
-		var request usersessions.RegistrationRequest
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			writeOAuthError(w, http.StatusBadRequest, "invalid_client_metadata", "request body is not valid JSON")
-			return
-		}
-		request.SetDefaults()
-		if err := request.Validate(supportedGrantTypes, supportedAuthMethods); err != nil {
-			writeRequestOAuthError(w, http.StatusBadRequest, err)
-			return
-		}
-		clientID := "client_" + uuid.NewString()
-		var secret, secretHash string
-		if request.TokenEndpointAuthMethod != oauthwire.AuthMethodNone {
-			var err error
-			secret, err = opaqueToken()
-			if err != nil {
-				writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not register client")
-				return
-			}
-			hash, err := bcrypt.GenerateFromPassword([]byte(secret), bcrypt.DefaultCost)
-			if err != nil {
-				writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not register client")
-				return
-			}
-			secretHash = string(hash)
-		}
-		if err := s.store.RegisterClient(r.Context(), platformoauth.Client{ID: clientID, SecretHash: secretHash, Name: request.ClientName, RedirectURIs: request.RedirectURIs, SecretExpiresAt: nil, RevokedAt: nil}); err != nil {
-			writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not register client")
-			return
-		}
-		response := map[string]any{"client_id": clientID, "client_id_issued_at": time.Now().Unix(), "client_name": request.ClientName, "redirect_uris": request.RedirectURIs, "grant_types": request.GrantTypes, "response_types": request.ResponseTypes, "token_endpoint_auth_method": request.TokenEndpointAuthMethod}
-		if secret != "" {
-			response["client_secret"] = secret
-			response["client_secret_expires_at"] = 0
-		}
-		writeJSON(w, http.StatusCreated, response)
 	})
 }
 
@@ -1744,16 +1717,26 @@ func requireJSON(w http.ResponseWriter, r *http.Request, maxBytes int64) bool {
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
+	_ = writeJSONResult(w, status, body)
+}
+
+// writeJSONResult writes body as an uncacheable JSON response and returns
+// any error from encoding it or writing it to the connection. A body that
+// cannot be encoded is answered with a bare 500 instead.
+func writeJSONResult(w http.ResponseWriter, status int, body any) error {
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
-		return
+		return fmt.Errorf("encode json response: %w", err)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	w.WriteHeader(status)
-	_, _ = w.Write(encoded)
+	if _, err := w.Write(encoded); err != nil {
+		return fmt.Errorf("write json response: %w", err)
+	}
+	return nil
 }
 
 func (s *OAuthHTTP) renderOAuthPage(ctx context.Context, w http.ResponseWriter, data oauthPageData) {

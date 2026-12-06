@@ -13,6 +13,7 @@ import (
 
 	platformoauth "github.com/speakeasy-api/gram/server/internal/platformmcp/oauth"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
 
 func TestOAuthTelemetryUsesOnlyBoundedAttributes(t *testing.T) {
@@ -130,6 +131,45 @@ func TestOAuthTelemetryAcceptsOnlyBoundedDimensions(t *testing.T) {
 	require.True(t, validOAuthEvent(OAuthEvent{Operation: "interactive_authorization", Outcome: "temporarily_unavailable", Reason: "authorization_unavailable"}))
 	require.False(t, validOAuthEvent(OAuthEvent{Operation: "https://untrusted.example", Outcome: "succeeded"}))
 	require.False(t, validOAuthEvent(OAuthEvent{Operation: "refresh", Outcome: "succeeded", Reason: "access-token"}))
+}
+
+func TestOAuthTelemetryRecordsRegistrationDimensions(t *testing.T) {
+	t.Parallel()
+
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(t.Context())) })
+	telemetry := NewOAuthTelemetry(testenv.NewLogger(t), provider)
+
+	telemetry.RecordRegistration(t.Context(), ClientRegistration{Outcome: dcr.OutcomeRegistered, Reason: dcr.ReasonNone, AuthMethod: "none"})
+	// A refused request's auth method is whatever the caller sent, so it is
+	// left off the point.
+	telemetry.RecordRegistration(t.Context(), ClientRegistration{Outcome: dcr.OutcomeDeniedDisabled, Reason: dcr.ReasonDisabled, AuthMethod: "client_secret_basic"})
+
+	var metrics metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &metrics))
+
+	// The literal name, not the constant: dashboards and monitors query it.
+	points := oauthCounterPoints(t, metrics, "platform_mcp.oauth.registrations")
+	require.Len(t, points, 2)
+	byOutcome := map[string]metricdata.DataPoint[int64]{}
+	for _, point := range points {
+		outcome, ok := point.Attributes.Value("gram.dcr.registration_outcome")
+		require.True(t, ok)
+		byOutcome[outcome.AsString()] = point
+	}
+
+	registered := byOutcome["registered"]
+	require.Equal(t, int64(1), registered.Value)
+	requireMetricAttribute(t, registered.Attributes, "gram.oauth.registered_auth_method", "none")
+	_, hasReason := registered.Attributes.Value("gram.dcr.registration_reason")
+	require.False(t, hasReason)
+
+	refused := byOutcome["denied_disabled"]
+	require.Equal(t, int64(1), refused.Value)
+	requireMetricAttribute(t, refused.Attributes, "gram.dcr.registration_reason", "disabled")
+	_, hasAuthMethod := refused.Attributes.Value("gram.oauth.registered_auth_method")
+	require.False(t, hasAuthMethod)
 }
 
 func oauthCounterPoints(t *testing.T, resourceMetrics metricdata.ResourceMetrics, name string) []metricdata.DataPoint[int64] {

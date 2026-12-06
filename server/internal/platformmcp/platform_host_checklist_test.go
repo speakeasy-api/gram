@@ -18,12 +18,16 @@ import (
 	"github.com/stretchr/testify/require"
 	goahttp "goa.design/goa/v3/http"
 
+	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
+	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	platformoauth "github.com/speakeasy-api/gram/server/internal/platformmcp/oauth"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
 
 const (
@@ -42,6 +46,20 @@ const (
 	checklistRedirectURI = "http://127.0.0.1:3000/callback"
 )
 
+// checklistClient is how the checklist's MCP client is known to the
+// authorization server.
+type checklistClient string
+
+const (
+	// checklistClientCIMD presents a Client ID Metadata Document listed in the
+	// AI catalog, the way a new client connects.
+	checklistClientCIMD checklistClient = "catalog_cimd"
+
+	// checklistClientExistingDCR uses a client registered through dynamic
+	// client registration before it was disabled.
+	checklistClientExistingDCR checklistClient = "existing_dcr"
+)
+
 // checklistHost is one first-party host an MCP client can be pointed at.
 type checklistHost struct {
 	// host is the Host header the client sends.
@@ -55,15 +73,27 @@ type checklistHost struct {
 // app.getgram.ai" verification checklist for the Platform MCP from an MCP
 // client's point of view, once per platform host, through the real host
 // classification middleware: discovery metadata and the WWW-Authenticate
-// challenge name the requested host, and a full registration, authorization,
-// consent for the user's only organization, and token flow issues tokens for
-// that host that the runtime accepts there and refuses on the other host,
-// before and after refresh.
+// challenge name the requested host, dynamic client registration is neither
+// advertised nor accepted there, and a full authorization, consent for the
+// user's only organization, and token flow issues tokens for that host that
+// the runtime accepts there and refuses on the other host, before and after
+// refresh. The flow runs once with a catalog CIMD client, the way a new
+// client connects, and once with a client registered before registration
+// was disabled, which must keep working.
 func TestPlatformHostVerificationChecklistPlatformMCP(t *testing.T) {
 	t.Parallel()
 
-	for _, requested := range []string{"canonical", "extra"} {
-		t.Run(requested, func(t *testing.T) {
+	for _, tc := range []struct {
+		requested string
+		client    checklistClient
+	}{
+		{requested: "canonical", client: checklistClientCIMD},
+		{requested: "canonical", client: checklistClientExistingDCR},
+		{requested: "extra", client: checklistClientCIMD},
+		{requested: "extra", client: checklistClientExistingDCR},
+	} {
+		requested := tc.requested
+		t.Run(requested+"/"+string(tc.client), func(t *testing.T) {
 			t.Parallel()
 
 			ctx := t.Context()
@@ -89,21 +119,39 @@ func TestPlatformHostVerificationChecklistPlatformMCP(t *testing.T) {
 				on, other = extra, canonical
 			}
 
+			documents := startCIMDDocServer(t)
+			documents.set(t, func(ds *cimdDocServer) { ds.doc["redirect_uris"] = []any{checklistRedirectURI} })
+			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{}, guardian.WithTLSRootCAs(documents.certPool()))
+			require.NoError(t, err)
+
 			encryptionClient := testEncryption(t)
 			signer := sessiontokens.NewSigner("platform-host-checklist-key")
+			store := NewPostgresOAuthStore(conn)
 			oauth, err := NewOAuthHTTP(OAuthHTTPConfig{
-				AICatalog:     aivendorstest.NewStore(),
-				BaseURL:       serverURL,
-				Cache:         &memoryCache{values: map[string]any{}},
-				Store:         NewPostgresOAuthStore(conn),
-				Identity:      testIdentity{},
-				Gate:          allowGate{},
-				Authorizer:    allowAuthorizer{},
-				Organizations: testOrganizationSelector{organizations: []OrganizationOption{{ID: organizationID, Name: "Platform host checklist organization"}}},
-				Signer:        signer,
-				Encryption:    encryptionClient,
+				AICatalog: aivendors.NewStore(aivendors.NewSnapshot([]aivendors.Product{
+					{ID: "platform-host-checklist", VendorKey: "platform-host-checklist", Documents: []aivendors.Document{{URL: documents.clientID, Enabled: true}}},
+				})),
+				BaseURL:        serverURL,
+				Cache:          &memoryCache{values: map[string]any{}},
+				Store:          store,
+				Identity:       testIdentity{},
+				Gate:           allowGate{},
+				Authorizer:     allowAuthorizer{},
+				Organizations:  testOrganizationSelector{organizations: []OrganizationOption{{ID: organizationID, Name: "Platform host checklist organization"}}},
+				Signer:         signer,
+				Encryption:     encryptionClient,
+				GuardianPolicy: policy,
 			})
 			require.NoError(t, err)
+			// Pinned because the checklist expects registration to be refused
+			// on every host, so turning it back on changes only the constant.
+			oauth.dcrAdmissionMode = dcr.ModeDisabled
+
+			clientID := documents.clientID
+			if tc.client == checklistClientExistingDCR {
+				clientID = "client_" + uuid.NewString()
+				require.NoError(t, store.RegisterClient(ctx, platformoauth.Client{ID: clientID, Name: "platform host checklist", RedirectURIs: []string{checklistRedirectURI}}))
+			}
 			authenticator, err := NewJWTAuthenticator(signer, conn, encryptionClient, serverURL)
 			require.NoError(t, err)
 			runtime := NewRuntime(testenv.NewLogger(t), authenticator, allowGate{}, allowAuthorizer{}, oauth.ProtectedResourceURL(), "platform-host-checklist-cursor", nil, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore())
@@ -156,27 +204,26 @@ func TestPlatformHostVerificationChecklistPlatformMCP(t *testing.T) {
 			require.Equal(t, resource, serverMeta["issuer"])
 			require.Equal(t, resource+"/authorize", serverMeta["authorization_endpoint"])
 			require.Equal(t, resource+"/token", serverMeta["token_endpoint"])
-			require.Equal(t, resource+"/register", serverMeta["registration_endpoint"])
+			require.NotContains(t, serverMeta, "registration_endpoint")
+			require.Equal(t, true, serverMeta["client_id_metadata_document_supported"])
 
 			challenge := serve(http.MethodPost, on.host, Path, initialize, runtimeHeader(""))
 			require.Equal(t, http.StatusUnauthorized, challenge.Code, challenge.Body.String())
 			require.Equal(t, `Bearer resource_metadata="`+on.baseURL+`/.well-known/oauth-protected-resource/platform-mcp"`, challenge.Header().Get("WWW-Authenticate"))
 
-			// 2. Registration, authorization, consent for the user's only
-			// organization, and token exchange.
+			// 2. Dynamic client registration is refused on this host.
 			register := serve(http.MethodPost, on.host, "/platform-mcp/register", []byte(`{"client_name":"platform host checklist","redirect_uris":["`+checklistRedirectURI+`"],"token_endpoint_auth_method":"none"}`), http.Header{"Content-Type": {"application/json"}})
-			require.Equal(t, http.StatusCreated, register.Code, register.Body.String())
-			var registered struct {
-				ClientID string `json:"client_id"`
-			}
-			require.NoError(t, json.Unmarshal(register.Body.Bytes(), &registered))
-			require.NotEmpty(t, registered.ClientID)
+			require.Equal(t, http.StatusForbidden, register.Code, register.Body.String())
+			require.Contains(t, register.Body.String(), `"access_denied"`)
+
+			// 3. Authorization, consent for the user's only organization, and
+			// token exchange.
 
 			verifier := strings.Repeat("v", 43)
 			digest := sha256.Sum256([]byte(verifier))
 			authorizeQuery := url.Values{
 				"response_type":         {"code"},
-				"client_id":             {registered.ClientID},
+				"client_id":             {clientID},
 				"redirect_uri":          {checklistRedirectURI},
 				"code_challenge":        {base64.RawURLEncoding.EncodeToString(digest[:])},
 				"code_challenge_method": {"S256"},
@@ -208,7 +255,7 @@ func TestPlatformHostVerificationChecklistPlatformMCP(t *testing.T) {
 			code := clientRedirect.Query().Get("code")
 			require.NotEmpty(t, code)
 
-			codeForm := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {checklistRedirectURI}, "code_verifier": {verifier}, "client_id": {registered.ClientID}}
+			codeForm := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {checklistRedirectURI}, "code_verifier": {verifier}, "client_id": {clientID}}
 			wrongHostCode := serve(http.MethodPost, other.host, "/platform-mcp/token", []byte(codeForm.Encode()), formHeader)
 			require.Equal(t, http.StatusBadRequest, wrongHostCode.Code, wrongHostCode.Body.String())
 			require.Contains(t, wrongHostCode.Body.String(), `"invalid_grant"`)
@@ -230,7 +277,7 @@ func TestPlatformHostVerificationChecklistPlatformMCP(t *testing.T) {
 			require.Equal(t, http.StatusUnauthorized, refused.Code, "a token minted on %s must be refused on %s: %s", on.host, other.host, refused.Body.String())
 			require.Equal(t, `Bearer resource_metadata="`+other.baseURL+`/.well-known/oauth-protected-resource/platform-mcp"`, refused.Header().Get("WWW-Authenticate"))
 
-			refreshForm := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens.RefreshToken}, "client_id": {registered.ClientID}}
+			refreshForm := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens.RefreshToken}, "client_id": {clientID}}
 			wrongHostRefresh := serve(http.MethodPost, other.host, "/platform-mcp/token", []byte(refreshForm.Encode()), formHeader)
 			require.Equal(t, http.StatusBadRequest, wrongHostRefresh.Code, wrongHostRefresh.Body.String())
 			require.Contains(t, wrongHostRefresh.Body.String(), `"invalid_grant"`)

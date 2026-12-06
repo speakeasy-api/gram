@@ -11,6 +11,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	platformoauth "github.com/speakeasy-api/gram/server/internal/platformmcp/oauth"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
 
 const (
@@ -18,7 +19,30 @@ const (
 	platformMCPOAuthRefreshDurationMetric         = "platform_mcp.oauth.refresh_duration"
 	platformMCPOAuthConnectionAgeMetric           = "platform_mcp.oauth.connection_age"
 	platformMCPOAuthReauthorizationRequiredMetric = "platform_mcp.oauth.reauthorization_required"
+
+	// platformMCPOAuthRegistrationsMetric counts dynamic client registration
+	// requests. Dashboards and monitors are written against this name and its
+	// dimensions, which match the other dynamic client registration metrics,
+	// so both are a wire contract.
+	platformMCPOAuthRegistrationsMetric = "platform_mcp.oauth.registrations"
 )
+
+// ClientRegistration is one dynamic client registration request as
+// platform_mcp.oauth.registrations records it. Every field is
+// low-cardinality. The client, user agent, and host are deliberately absent:
+// they belong on the registration log line.
+type ClientRegistration struct {
+	// Outcome is how the request ended.
+	Outcome dcr.Outcome
+
+	// Reason is the detail behind any outcome but dcr.OutcomeRegistered.
+	Reason dcr.Reason
+
+	// AuthMethod is the token_endpoint_auth_method the client registered
+	// with. Recorded only with dcr.OutcomeRegistered: before validation passes
+	// it is whatever the caller sent.
+	AuthMethod string
+}
 
 type OAuthEvent struct {
 	Operation string
@@ -35,6 +59,7 @@ type OAuthTelemetry interface {
 	Record(context.Context, OAuthEvent)
 	RecordRefreshSuccess(context.Context, time.Duration, time.Duration)
 	RecordTerminalTransition(context.Context, platformoauth.ReauthorizationReason)
+	RecordRegistration(context.Context, ClientRegistration)
 }
 
 type noopOAuthTelemetry struct{}
@@ -43,6 +68,7 @@ func (noopOAuthTelemetry) Record(context.Context, OAuthEvent)                   
 func (noopOAuthTelemetry) RecordRefreshSuccess(context.Context, time.Duration, time.Duration) {}
 func (noopOAuthTelemetry) RecordTerminalTransition(context.Context, platformoauth.ReauthorizationReason) {
 }
+func (noopOAuthTelemetry) RecordRegistration(context.Context, ClientRegistration) {}
 
 type oauthTelemetry struct {
 	logger                  *slog.Logger
@@ -50,6 +76,7 @@ type oauthTelemetry struct {
 	refreshDuration         metric.Float64Histogram
 	connectionAge           metric.Float64Histogram
 	reauthorizationRequired metric.Int64Counter
+	registrations           metric.Int64Counter
 }
 
 func NewOAuthTelemetry(logger *slog.Logger, meterProvider metric.MeterProvider) OAuthTelemetry {
@@ -75,7 +102,12 @@ func NewOAuthTelemetry(logger *slog.Logger, meterProvider metric.MeterProvider) 
 		logger.ErrorContext(context.Background(), "create Platform MCP OAuth metric", attr.SlogMetricName(platformMCPOAuthReauthorizationRequiredMetric), attr.SlogError(err))
 	}
 
-	return &oauthTelemetry{logger: logger, events: events, refreshDuration: refreshDuration, connectionAge: connectionAge, reauthorizationRequired: reauthorizationRequired}
+	registrations, err := meter.Int64Counter(platformMCPOAuthRegistrationsMetric, metric.WithDescription("Platform MCP dynamic client registration requests, by outcome, reason, and registered auth method"), metric.WithUnit("{registration}"))
+	if err != nil {
+		logger.ErrorContext(context.Background(), "create Platform MCP OAuth metric", attr.SlogMetricName(platformMCPOAuthRegistrationsMetric), attr.SlogError(err))
+	}
+
+	return &oauthTelemetry{logger: logger, events: events, refreshDuration: refreshDuration, connectionAge: connectionAge, reauthorizationRequired: reauthorizationRequired, registrations: registrations}
 }
 
 func (t *oauthTelemetry) Record(ctx context.Context, event OAuthEvent) {
@@ -116,6 +148,21 @@ func (t *oauthTelemetry) RecordTerminalTransition(ctx context.Context, reason pl
 	}
 	t.reauthorizationRequired.Add(ctx, 1, metric.WithAttributes(attribute.String("platform_mcp.reason", string(reason))))
 	t.logger.WarnContext(ctx, "platform mcp authorization requires reauthorization", attr.SlogEvent("platform_mcp.oauth.terminal_transition"), attr.SlogReason(string(reason)))
+}
+
+// RecordRegistration counts one dynamic client registration request.
+func (t *oauthTelemetry) RecordRegistration(ctx context.Context, registration ClientRegistration) {
+	if t == nil || t.registrations == nil {
+		return
+	}
+	attributes := []attribute.KeyValue{attr.DCRRegistrationOutcome(registration.Outcome)}
+	if registration.Reason != dcr.ReasonNone {
+		attributes = append(attributes, attr.DCRRegistrationReason(registration.Reason))
+	}
+	if registration.Outcome == dcr.OutcomeRegistered && registration.AuthMethod != "" {
+		attributes = append(attributes, attr.OAuthRegisteredAuthMethod(registration.AuthMethod))
+	}
+	t.registrations.Add(ctx, 1, metric.WithAttributes(attributes...))
 }
 
 func validOAuthEvent(event OAuthEvent) bool {

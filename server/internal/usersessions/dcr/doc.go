@@ -1,0 +1,13 @@
+// Package dcr holds the shared vocabulary of RFC 7591 Dynamic Client
+// Registration on Speakeasy's authorization servers: the admission policy
+// that decides whether a registration endpoint accepts new clients, and the
+// outcome and reason dimensions that registration metrics record.
+//
+// It is deliberately a leaf: it imports nothing from usersessions, mcp, or
+// platformmcp, so every authorization server can import it.
+//
+// Layout is one concern per file:
+//
+//   - outcome.go: Outcome and Reason, the dimensions of registration metrics
+//   - mode.go: Mode, the admission policy for registration
+package dcr

@@ -323,8 +323,9 @@ func configureLocalFixturePlatformMCP(ctx context.Context, config platformMCPCon
 		Encryption:    config.Encryption,
 		Telemetry:     oauthTelemetry,
 		Logger:        config.Logger,
-		// Backs the inbound CIMD document fetcher's SSRF protection; without
-		// it the authorization server serves DCR only.
+		// Backs the inbound CIMD document fetcher's SSRF protection. Dynamic
+		// client registration is refused, so without it the authorization
+		// server admits no new clients.
 		GuardianPolicy:     config.GuardianPolicy,
 		MeterProvider:      config.MeterProvider,
 		IDPCallbackBaseURL: config.OutboundCallbackOrigin,
@@ -1184,8 +1185,9 @@ func configureBrowserPlatformMCP(ctx context.Context, config platformMCPConfig) 
 		Encryption:    config.Encryption,
 		Telemetry:     oauthTelemetry,
 		Logger:        config.Logger,
-		// Backs the inbound CIMD document fetcher's SSRF protection; without
-		// it the authorization server serves DCR only.
+		// Backs the inbound CIMD document fetcher's SSRF protection. Dynamic
+		// client registration is refused, so without it the authorization
+		// server admits no new clients.
 		GuardianPolicy:     config.GuardianPolicy,
 		MeterProvider:      config.MeterProvider,
 		IDPCallbackBaseURL: config.OutboundCallbackOrigin,

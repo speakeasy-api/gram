@@ -1,7 +1,6 @@
 package platformmcp
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	goahttp "goa.design/goa/v3/http"
 
@@ -44,18 +44,9 @@ func TestOAuthHTTPPreAuthenticationErrors(t *testing.T) {
 				if client.cimd {
 					ds.set(t, func(ds *cimdDocServer) { ds.doc["redirect_uris"] = []any{client.redirectURI} })
 				} else {
-					body, err := json.Marshal(map[string]any{"client_name": "Test client", "redirect_uris": []string{client.redirectURI}, "token_endpoint_auth_method": "none"})
-					require.NoError(t, err)
-					request := httptest.NewRequest(http.MethodPost, "/platform-mcp/register", strings.NewReader(string(body)))
-					request.Header.Set("Content-Type", "application/json")
-					registered := httptest.NewRecorder()
-					service.RegisterHandler().ServeHTTP(registered, request)
-					require.Equal(t, http.StatusCreated, registered.Code, registered.Body.String())
-					var result struct {
-						ClientID string `json:"client_id"`
-					}
-					require.NoError(t, json.Unmarshal(registered.Body.Bytes(), &result))
-					clientID = result.ClientID
+					// A client registered before registration was disabled.
+					clientID = "client_" + uuid.NewString()
+					require.NoError(t, service.store.RegisterClient(t.Context(), platformoauth.Client{ID: clientID, Name: "Test client", RedirectURIs: []string{client.redirectURI}}))
 				}
 				query := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {client.redirectURI}, "state": {"state&<value>"}, "code_challenge": {"challenge"}, "code_challenge_method": {"S256"}}
 				query.Set(failure.field, failure.value)
@@ -79,17 +70,9 @@ func TestOAuthHTTPPreAuthenticationErrors(t *testing.T) {
 func TestOAuthHTTPUnregisteredLoopbackPortHasNoCallback(t *testing.T) {
 	t.Parallel()
 	service := newTestOAuthHTTP(t)
-	body := `{"client_name":"Test client","redirect_uris":["https://localhost:33418/callback"],"token_endpoint_auth_method":"none"}`
-	registration := httptest.NewRequest(http.MethodPost, "/platform-mcp/register", strings.NewReader(body))
-	registration.Header.Set("Content-Type", "application/json")
-	registered := httptest.NewRecorder()
-	service.RegisterHandler().ServeHTTP(registered, registration)
-	require.Equal(t, http.StatusCreated, registered.Code)
-	var client struct {
-		ClientID string `json:"client_id"`
-	}
-	require.NoError(t, json.Unmarshal(registered.Body.Bytes(), &client))
-	query := url.Values{"client_id": {client.ClientID}, "redirect_uri": {"https://localhost:33419/callback"}, "response_type": {"token"}}
+	clientID := "client_" + uuid.NewString()
+	require.NoError(t, service.store.RegisterClient(t.Context(), platformoauth.Client{ID: clientID, Name: "Test client", RedirectURIs: []string{"https://localhost:33418/callback"}}))
+	query := url.Values{"client_id": {clientID}, "redirect_uri": {"https://localhost:33419/callback"}, "response_type": {"token"}}
 	response := httptest.NewRecorder()
 	service.AuthorizeHandler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/platform-mcp/authorize?"+query.Encode(), nil))
 	require.Equal(t, http.StatusBadRequest, response.Code)

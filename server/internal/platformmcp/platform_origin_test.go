@@ -17,6 +17,7 @@ import (
 	platformoauth "github.com/speakeasy-api/gram/server/internal/platformmcp/oauth"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
 
 const (
@@ -54,6 +55,9 @@ func TestOAuthHTTPMetadataFollowsPlatformHost(t *testing.T) {
 			t.Parallel()
 
 			service := newTestOAuthHTTP(t)
+			// Pinned because the assertions below expect registration to be
+			// refused, so turning it back on changes only the constant.
+			service.dcrAdmissionMode = dcr.ModeDisabled
 			stamp := func(r *http.Request) *http.Request {
 				if tc.surface == "" {
 					return r
@@ -81,7 +85,7 @@ func TestOAuthHTTPMetadataFollowsPlatformHost(t *testing.T) {
 			require.Equal(t, resource, serverBody["issuer"])
 			require.Equal(t, resource+"/authorize", serverBody["authorization_endpoint"])
 			require.Equal(t, resource+"/token", serverBody["token_endpoint"])
-			require.Equal(t, resource+"/register", serverBody["registration_endpoint"])
+			require.NotContains(t, serverBody, "registration_endpoint", "registration is disabled on every platform host")
 			require.Equal(t, resource+"/revoke", serverBody["revocation_endpoint"])
 		})
 	}

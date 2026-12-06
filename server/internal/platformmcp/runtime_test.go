@@ -289,6 +289,7 @@ func (r *testReadinessRecorder) RecordReady(_ context.Context, principal Princip
 type testOAuthTelemetry struct {
 	events                    []OAuthEvent
 	terminalTransitionReasons []platformoauth.ReauthorizationReason
+	registrations             []ClientRegistration
 }
 
 func (t *testOAuthTelemetry) Record(_ context.Context, event OAuthEvent) {
@@ -299,6 +300,10 @@ func (*testOAuthTelemetry) RecordRefreshSuccess(context.Context, time.Duration, 
 
 func (t *testOAuthTelemetry) RecordTerminalTransition(_ context.Context, reason platformoauth.ReauthorizationReason) {
 	t.terminalTransitionReasons = append(t.terminalTransitionReasons, reason)
+}
+
+func (t *testOAuthTelemetry) RecordRegistration(_ context.Context, registration ClientRegistration) {
+	t.registrations = append(t.registrations, registration)
 }
 
 type testAuthenticator struct {

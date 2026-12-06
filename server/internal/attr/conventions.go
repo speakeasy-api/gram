@@ -427,6 +427,20 @@ const (
 	// flight), or "failed".
 	CIMDCandidateOutcomeKey = attribute.Key("gram.cimd.candidate_outcome")
 
+	// DCRRegistrationOutcomeKey is the outcome of one RFC 7591 Dynamic Client
+	// Registration request, the per-outcome dimension on dynamic client
+	// registration metrics: "registered", "invalid", "malformed", "error", and
+	// "denied_disabled".
+	DCRRegistrationOutcomeKey = attribute.Key("gram.dcr.registration_outcome")
+
+	// DCRRegistrationReasonKey is the bounded reason behind a dynamic client
+	// registration outcome other than "registered": the malformation
+	// ("content_type", "body_too_large", "invalid_json"), the RFC 7591 error
+	// code of an invalid request ("invalid_client_metadata",
+	// "invalid_redirect_uri", or "other" for any other code), "disabled" for a
+	// refusal by admission policy, or "internal" and "canceled" for an error.
+	DCRRegistrationReasonKey = attribute.Key("gram.dcr.registration_reason")
+
 	// JWKSOriginKey is the host of a remote JWK Set URL — the per-key-host
 	// dimension on jwks.fetch.* metrics. Omitted for inline key sets, which
 	// have no fetch and no origin.
@@ -2402,6 +2416,22 @@ func CIMDCandidateOutcome[V ~string](v V) attribute.KeyValue {
 
 func SlogCIMDCandidateOutcome[V ~string](v V) slog.Attr {
 	return slog.String(string(CIMDCandidateOutcomeKey), string(v))
+}
+
+func DCRRegistrationOutcome[V ~string](v V) attribute.KeyValue {
+	return DCRRegistrationOutcomeKey.String(string(v))
+}
+
+func SlogDCRRegistrationOutcome[V ~string](v V) slog.Attr {
+	return slog.String(string(DCRRegistrationOutcomeKey), string(v))
+}
+
+func DCRRegistrationReason[V ~string](v V) attribute.KeyValue {
+	return DCRRegistrationReasonKey.String(string(v))
+}
+
+func SlogDCRRegistrationReason[V ~string](v V) slog.Attr {
+	return slog.String(string(DCRRegistrationReasonKey), string(v))
 }
 
 func JWKSOrigin(v string) attribute.KeyValue { return JWKSOriginKey.String(v) }
