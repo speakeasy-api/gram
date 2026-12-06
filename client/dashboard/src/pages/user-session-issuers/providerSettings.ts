@@ -1,10 +1,18 @@
 import type { Scope } from "@gram/client/models/components/rolegrant.js";
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
+import { queryKeyOrganizationUserSessionIssuer } from "@gram/client/react-query/organizationUserSessionIssuer.js";
+import { queryKeyUserSessionIssuer } from "@gram/client/react-query/userSessionIssuer.js";
 import { useUpdateOrganizationUserSessionIssuerMutation } from "@gram/client/react-query/updateOrganizationUserSessionIssuer.js";
 import { useUpdateUserSessionIssuerMutation } from "@gram/client/react-query/updateUserSessionIssuer.js";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  type QueryKey,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useRef } from "react";
 import { toast } from "sonner";
 import { invalidateIssuers } from "./invalidateIssuers";
+import { sortedHosts } from "./redirectHosts";
 
 /**
  * How a provider's settings can be changed from the page showing them: an
@@ -45,9 +53,46 @@ export function settingsFooterHint(path: EditPath): string {
 }
 
 export type ProviderSettingsChanges = {
+  allowedRedirectHosts?: string[];
   sessionDurationHours?: number;
   clientIdMetadataAdmissionMode?: "presets" | "open";
 };
+
+export const redirectPolicyVerificationKey = (id: string) =>
+  ["redirect-policy-verification", id] as const;
+
+export type RedirectPolicyVerification = {
+  saved: UserSessionIssuer;
+  readRevisions: WeakMap<object, number>;
+};
+
+export function redirectPolicyVerified(
+  client: QueryClient,
+  verification: RedirectPolicyVerification,
+  displayed: UserSessionIssuer,
+): boolean {
+  if (
+    displayed.updatedAt > verification.saved.updatedAt ||
+    sortedHosts(displayed.allowedRedirectHosts).join("\n") ===
+      sortedHosts(verification.saved.allowedRedirectHosts).join("\n")
+  ) {
+    return true;
+  }
+  // Even within the same wire timestamp, a successful read started after
+  // the save can establish the current policy without trusting a stale cache.
+  return client
+    .getQueryCache()
+    .findAll({
+      queryKey: queryKeyOrganizationUserSessionIssuer({ id: displayed.id }),
+    })
+    .some(
+      (query) =>
+        query.state.data === displayed &&
+        query.state.status === "success" &&
+        query.state.dataUpdateCount >
+          (verification.readRevisions.get(query) ?? 0),
+    );
+}
 
 /**
  * Saves a provider's settings through whichever path can change them, so each
@@ -56,25 +101,87 @@ export type ProviderSettingsChanges = {
 export function useSaveProviderSettings(
   issuer: UserSessionIssuer,
   path: EditPath,
+  onSaved?: () => void,
 ): {
   save: (changes: ProviderSettingsChanges) => void;
   isPending: boolean;
   error: Error | null;
 } {
   const queryClient = useQueryClient();
-  const onSuccess = async (): Promise<void> => {
+  const submittedRevisions =
+    useRef<Map<QueryKey, number | undefined>>(undefined);
+  const issuerDetailEntries = () => [
+    ...queryClient.getQueriesData<UserSessionIssuer>({
+      queryKey: queryKeyOrganizationUserSessionIssuer({ id: issuer.id }),
+    }),
+    ...queryClient.getQueriesData<UserSessionIssuer>({
+      queryKey: queryKeyUserSessionIssuer({}).slice(0, 3),
+    }),
+  ];
+  const onSuccess = async (result: UserSessionIssuer): Promise<void> => {
+    // Keep a successful save visible after a failed refetch. A tied wire
+    // timestamp is safe to patch only if that cache entry has not changed.
+    const revisions = submittedRevisions.current;
+    if (revisions) {
+      for (const [key, current] of issuerDetailEntries()) {
+        if (
+          current?.id === result.id &&
+          (current.updatedAt < result.updatedAt ||
+            (current.updatedAt.valueOf() === result.updatedAt.valueOf() &&
+              revisions.has(key) &&
+              revisions.get(key) ===
+                queryClient.getQueryState(key)?.dataUpdateCount))
+        ) {
+          queryClient.setQueryData(key, {
+            ...current,
+            allowedRedirectHosts: result.allowedRedirectHosts,
+            updatedAt: result.updatedAt,
+          });
+        }
+      }
+      const reads = queryClient.getQueryCache().findAll({
+        queryKey: queryKeyOrganizationUserSessionIssuer({ id: result.id }),
+      });
+      queryClient.setQueryData<RedirectPolicyVerification>(
+        redirectPolicyVerificationKey(result.id),
+        {
+          saved: result,
+          // An evicted query gets a new identity and a fresh counter.
+          readRevisions: new WeakMap(
+            reads.map((query) => [query, query.state.dataUpdateCount]),
+          ),
+        },
+      );
+    }
     await invalidateIssuers(queryClient);
+    onSaved?.();
     toast.success("Saved");
   };
-  const organizationUpdate = useUpdateOrganizationUserSessionIssuerMutation({
+  // Never resume an old settings write from the offline mutation queue.
+  const mutationOptions = {
     onSuccess,
-  });
-  const projectUpdate = useUpdateUserSessionIssuerMutation({ onSuccess });
+    networkMode: "always",
+    retry: false,
+  } as const;
+  const organizationUpdate =
+    useUpdateOrganizationUserSessionIssuerMutation(mutationOptions);
+  const projectUpdate = useUpdateUserSessionIssuerMutation(mutationOptions);
   const update =
     path.kind === "organization" ? organizationUpdate : projectUpdate;
 
   return {
     save: (changes) => {
+      submittedRevisions.current =
+        changes.allowedRedirectHosts === undefined
+          ? undefined
+          : new Map(
+              issuerDetailEntries()
+                .filter(([, current]) => current?.id === issuer.id)
+                .map(([key]) => [
+                  key,
+                  queryClient.getQueryState(key)?.dataUpdateCount,
+                ]),
+            );
       const form = { id: issuer.id, ...changes };
       if (path.kind === "organization") {
         organizationUpdate.mutate({

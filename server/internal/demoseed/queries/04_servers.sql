@@ -1032,7 +1032,7 @@ INSERT INTO user_session_clients
    client_name, redirect_uris, client_id_metadata_uri, client_id_issued_at,
    token_endpoint_auth_method)
 VALUES (@id::uuid, @project_id::uuid, @org_id::text, @issuer_id::uuid, @client_id::text,
-        @client_name::text, ARRAY['http://127.0.0.1:33418/callback'],
+        @client_name::text, ARRAY[@redirect_uri::text],
         sqlc.narg(metadata_uri)::text, now() - interval '45 days', 'none');
 
 -- One MCP sign-in of a person, ended or live, at explicit times.

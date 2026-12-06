@@ -34,6 +34,7 @@ import { useOrganizationUserSessionIssuer } from "@gram/client/react-query/organ
 import { useOrganizationUserSessionIssuerMcpServersInfinite } from "@gram/client/react-query/organizationUserSessionIssuerMcpServers.js";
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
+import { ProviderRedirectHostsSection } from "./AllowedRedirectHostsSection";
 import { AuthenticationHostDialog } from "./AuthenticationHostDialog";
 import { ConsolidateIssuerDialog } from "./ConsolidateIssuerDialog";
 import { EnterpriseManagedAuthSection } from "./EnterpriseManagedAuthSection";
@@ -138,6 +139,19 @@ function IssuerDetailContent({
                 content: (
                   <ClientAccessSection
                     issuer={issuer}
+                    editableProjectId={editableProjectId}
+                  />
+                ),
+              },
+              {
+                id: "allowed-redirect-hosts",
+                label: "Allowed redirect hosts",
+                content: (
+                  <ProviderRedirectHostsSection
+                    key={issuer.id}
+                    issuer={issuer}
+                    issuerRefreshing={query.fetchStatus !== "idle"}
+                    issuerReadFailed={query.isError}
                     editableProjectId={editableProjectId}
                   />
                 ),

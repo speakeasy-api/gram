@@ -1094,8 +1094,8 @@ INSERT INTO user_session_clients
    client_name, redirect_uris, client_id_metadata_uri, client_id_issued_at,
    token_endpoint_auth_method)
 VALUES ($1::uuid, $2::uuid, $3::text, $4::uuid, $5::text,
-        $6::text, ARRAY['http://127.0.0.1:33418/callback'],
-        $7::text, now() - interval '45 days', 'none')
+        $6::text, ARRAY[$7::text],
+        $8::text, now() - interval '45 days', 'none')
 `
 
 type ServersInsertHealthClientParams struct {
@@ -1105,6 +1105,7 @@ type ServersInsertHealthClientParams struct {
 	IssuerID    uuid.UUID
 	ClientID    string
 	ClientName  string
+	RedirectUri string
 	MetadataUri pgtype.Text
 }
 
@@ -1116,6 +1117,7 @@ func (q *Queries) ServersInsertHealthClient(ctx context.Context, arg ServersInse
 		arg.IssuerID,
 		arg.ClientID,
 		arg.ClientName,
+		arg.RedirectUri,
 		arg.MetadataUri,
 	)
 	return err
