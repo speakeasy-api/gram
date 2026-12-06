@@ -1,5 +1,19 @@
 # admin
 
+## 0.16.0
+
+### Minor Changes
+
+- 76e0e27: Staff can now browse the AI client catalog in the admin dashboard. The new AI clients page lists every product stored in the database, with search and an option to show deleted products. Each product page shows its device signatures, the names it reports, its documents (whether each is on, is a pattern, and has been checked), and how many organizations block it. Products can also be found by name or ID from the command palette. The pages are read-only.
+- 624109b: Staff can now review AI clients that are not in the catalog and completed a token exchange with an issuer that accepts any client. On a public server that exchange can happen without a user signing in. A new Review queue tab on the AI clients page in the admin dashboard lists them, with the clients seen by the most organizations first. Each client page shows which issuers and organizations saw it. Staff can dismiss a client, with a reason, or mark it customer-specific. A decision is final, and the client does not return to the queue.
+- 8720309: Plugin publishing and marketplace downloads now use a verified GitHub repository ID. Staff can preview and apply bindings for existing repositories in batches, provision a replacement when the original repository cannot be verified, and replace an existing binding after a repository is deleted, renamed, transferred, or made public, or after the GitHub App is reinstalled. Staff activity labels the new binding events.
+
+### Patch Changes
+
+- 8c078f4: Automatic refresh of OAuth connections is now always on for every organization. The automatic session refresh policy setting is gone from the dashboard, the API (`productFeatures.setRemoteSessionAutoRefreshPolicy`), the staff admin dashboard, and the Admin MCP. Consent screens show auto refresh as on, and the background keepalive refreshes every eligible connection whatever its stored preference, except in disabled organizations.
+- 35320ea: Remove the legacy packages feature. The `packages` and `integrations` services are gone, and `deployments.create` and `deployments.evolve` no longer accept `packages`, `upsert_packages`, or `exclude_packages`. Older clients that still send them alongside OpenAPI or function changes get a normal response and the values are ignored, but a request that only changes packages is now rejected for having no OpenAPI or function asset. Evolve and redeploy no longer copy package installs, so deployments become package-free over time. Deployments still return `packages`, always empty, so older clients keep working. Tools from a package that an existing deployment installed no longer resolve, though an MCP server can keep listing them for up to an hour from its toolset cache after rollout. The dashboard drops the Integrations page and the assistant onboarding `list_integrations` tool, and redeploy previews no longer count packages.
+- 65296eb: Customer-supplied model provider keys are retired. The `modelKeys` management endpoints, the "Model provider keys" section in project settings, and the `custom_model_keys` product feature are removed. All inference now uses the organization's platform-managed keys.
+
 ## 0.15.0
 
 ### Minor Changes
