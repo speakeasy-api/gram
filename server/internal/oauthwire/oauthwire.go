@@ -6,10 +6,14 @@ package oauthwire
 
 import (
 	"fmt"
-	"golang.org/x/net/idna"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
+
+	"golang.org/x/net/idna"
+	"golang.org/x/net/publicsuffix"
 )
 
 // OAuth identifiers as they appear in requests and authorization-server
@@ -299,17 +303,97 @@ var captureHostSuffixes = []string{
 	"requestcatcher.com",
 }
 
+// extraCaptureHosts holds the host suffixes SetExtraCaptureHosts adds to
+// captureHostSuffixes. It is set once at startup and read on every check.
+var extraCaptureHosts atomic.Pointer[[]string]
+
+// SetExtraCaptureHosts replaces the hosts added to the built-in capture host
+// list and returns them normalized. An invalid entry changes nothing.
+func SetExtraCaptureHosts(hosts []string) ([]string, error) {
+	normalized := make([]string, 0, len(hosts))
+	for _, raw := range hosts {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		host, err := normalizeCaptureHost(raw)
+		if err != nil {
+			return nil, err
+		}
+		normalized = append(normalized, host)
+	}
+
+	if len(normalized) == 0 {
+		extraCaptureHosts.Store(nil)
+		return nil, nil
+	}
+	stored := slices.Clone(normalized)
+	extraCaptureHosts.Store(&stored)
+	return normalized, nil
+}
+
+// normalizeCaptureHost accepts a hostname already in the form IsCaptureHost
+// compares against: lowercase, no wildcard or trailing dot. The registration
+// profile refuses any input that lookup mapping would rewrite, enforces DNS
+// label and name lengths, and refuses empty labels and non-LDH characters, so
+// a configured entry cannot canonicalize differently from the host it names.
+func normalizeCaptureHost(raw string) (string, error) {
+	ascii, err := idna.Registration.ToASCII(strings.TrimSpace(raw))
+	if err != nil {
+		return "", fmt.Errorf("capture host %q must be a lowercase hostname, without a scheme, path, port or wildcard: %w", raw, err)
+	}
+	labels := strings.Split(ascii, ".")
+	if len(labels) < 2 {
+		return "", fmt.Errorf("capture host %q must contain a dot", raw)
+	}
+	// A URL parser reads a host whose last label is a number as an IPv4
+	// literal (WHATWG "ends in a number": decimal, or hex with a 0x prefix).
+	// Suffix matching would mangle it.
+	if last := labels[len(labels)-1]; strings.Trim(last, "0123456789") == "" ||
+		(strings.HasPrefix(last, "0x") && strings.Trim(last[2:], "0123456789abcdef") == "") {
+		return "", fmt.Errorf("capture host %q is an IP address, not a hostname", raw)
+	}
+	if suffix, icann := publicsuffix.PublicSuffix(ascii); icann && suffix == ascii {
+		return "", fmt.Errorf("capture host %q is a public suffix", raw)
+	}
+	return ascii, nil
+}
+
+// browserHostProfile maps a host the way a WHATWG URL parser does before it
+// resolves it: UTS #46 non-transitional mapping without the STD3 character
+// rules or hyphen checks. idna.Lookup enforces STD3, so it fails on hosts a
+// browser still resolves, such as one with an underscore label, and the raw
+// spelling would then miss a configured IDN or a lookalike of a listed host.
+var browserHostProfile = idna.New(
+	idna.MapForLookup(),
+	idna.BidiRule(),
+	idna.CheckJoiners(true),
+	idna.CheckHyphens(false),
+	idna.StrictDomainName(false),
+	idna.Transitional(false),
+)
+
 // IsCaptureHost reports whether host is, or is a subdomain of, a public
-// request-capture service. The host is first mapped to the ASCII form a
+// request-capture service: one on the built-in list or one added by
+// SetExtraCaptureHosts. The host is first mapped to the ASCII form a
 // browser resolves (UTS #46 lookup mapping: width folding, case folding,
 // ideographic full stops), so a lookalike spelling of a listed host is
 // classified the same as the host it reaches.
 func IsCaptureHost(host string) bool {
-	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+	if ascii, err := browserHostProfile.ToASCII(host); err == nil {
 		host = ascii
 	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	for _, suffix := range captureHostSuffixes {
+	if hasCaptureHostSuffix(host, captureHostSuffixes) {
+		return true
+	}
+	if extra := extraCaptureHosts.Load(); extra != nil {
+		return hasCaptureHostSuffix(host, *extra)
+	}
+	return false
+}
+
+func hasCaptureHostSuffix(host string, suffixes []string) bool {
+	for _, suffix := range suffixes {
 		if host == suffix || strings.HasSuffix(host, "."+suffix) {
 			return true
 		}

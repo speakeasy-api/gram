@@ -1212,6 +1212,7 @@ const (
 	// signals the trace should render as "blocked" in dashboards.
 	HookBlockReasonKey                   = attribute.Key("gram.hook.block_reason")
 	IdentityMapEntryCountKey             = attribute.Key("gram.identity_map.entry_count")
+	OAuthCaptureHostsKey                 = attribute.Key("gram.oauth.capture_hosts")
 	TenantDimensionOrganizationCountKey  = attribute.Key("gram.tenant_dimensions.organization_count")
 	TenantDimensionProjectCountKey       = attribute.Key("gram.tenant_dimensions.project_count")
 	TenantDimensionOrphanProjectCountKey = attribute.Key("gram.tenant_dimensions.orphan_project_count")
@@ -1846,6 +1847,8 @@ func SlogHookBlockReason(v string) slog.Attr      { return slog.String(string(Ho
 
 func IdentityMapEntryCount(v int) attribute.KeyValue { return IdentityMapEntryCountKey.Int(v) }
 func SlogIdentityMapEntryCount(v int) slog.Attr      { return slog.Int(string(IdentityMapEntryCountKey), v) }
+
+func SlogOAuthCaptureHosts(v []string) slog.Attr { return slog.Any(string(OAuthCaptureHostsKey), v) }
 
 func TenantDimensionOrganizationCount(v int) attribute.KeyValue {
 	return TenantDimensionOrganizationCountKey.Int(v)

@@ -102,6 +102,23 @@ func TestValidateClientIDURL_CaptureHostRejected(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestValidateClientIDURL_ExtraCaptureHostRejected(t *testing.T) { //nolint:paralleltest // sets the process-wide extra capture host list
+	_, err := oauthwire.SetExtraCaptureHosts([]string{"httpbingo.org"})
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = oauthwire.SetExtraCaptureHosts(nil) })
+
+	for _, clientID := range []string{
+		"https://httpbingo.org/anything/client.json",
+		"https://x.HTTPBINGO.org/client.json",
+	} {
+		_, err := ValidateClientIDURL(clientID)
+		requireValidationError(t, err, "invalid_request", reasonClientIDCaptureHost)
+	}
+
+	_, err = ValidateClientIDURL("https://nothttpbingo.org/client.json")
+	require.NoError(t, err)
+}
+
 func TestValidateClientIDURL_FragmentRejected(t *testing.T) {
 	t.Parallel()
 

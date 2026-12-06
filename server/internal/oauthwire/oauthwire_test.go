@@ -2,6 +2,7 @@ package oauthwire_test
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -205,4 +206,136 @@ func TestIsCaptureRedirectURI_OnlyChecksCaptureHosts(t *testing.T) {
 	require.True(t, oauthwire.IsCaptureRedirectURI("http://webhook.site/cb"))
 	// A hierarchical native-app callback is handed to the app, not fetched.
 	require.False(t, oauthwire.IsCaptureRedirectURI("com.example.app://webhook.site/cb"))
+}
+
+func setExtraCaptureHosts(t *testing.T, hosts ...string) {
+	t.Helper()
+	_, err := oauthwire.SetExtraCaptureHosts(hosts)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = oauthwire.SetExtraCaptureHosts(nil) })
+}
+
+func TestIsCaptureHost_NoExtraHosts(t *testing.T) { //nolint:paralleltest // reads the process-wide extra capture host list other tests set
+	normalized, err := oauthwire.SetExtraCaptureHosts(nil)
+	require.NoError(t, err)
+	require.Empty(t, normalized)
+
+	require.True(t, oauthwire.IsCaptureHost("webhook.site"))
+	require.False(t, oauthwire.IsCaptureHost("httpbingo.org"))
+	require.False(t, oauthwire.IsCaptureHost("app.example.com"))
+}
+
+func TestIsCaptureHost_ExtraHosts(t *testing.T) { //nolint:paralleltest // sets the process-wide extra capture host list
+	setExtraCaptureHosts(t, "httpbingo.org", "httpbin.org")
+
+	for _, host := range []string{
+		"httpbingo.org",
+		"HTTPBINGO.ORG",
+		"httpbingo.org.",
+		"abc.httpbingo.org",
+		"a.b.HttpBin.org",
+		"ｈttpbingo.org",     // fullwidth h
+		"a_b.ｈttpbingo.org", // underscore label, which STD3 lookup rejects
+	} {
+		require.True(t, oauthwire.IsCaptureHost(host), host)
+	}
+	for _, host := range []string{
+		"nothttpbingo.org",
+		"httpbingo.org.evil.test",
+		"httpbingo.com",
+		"app.example.com",
+	} {
+		require.False(t, oauthwire.IsCaptureHost(host), host)
+	}
+
+	require.True(t, oauthwire.IsCaptureHost("webhook.site"), "built-in hosts still apply")
+	require.True(t, oauthwire.IsCaptureHost("abc.oast.fun"), "built-in hosts still apply")
+}
+
+func TestValidateRedirectURI_RejectsExtraCaptureHosts(t *testing.T) { //nolint:paralleltest // sets the process-wide extra capture host list
+	setExtraCaptureHosts(t, "httpbingo.org")
+
+	for _, raw := range []string{
+		"https://httpbingo.org/anything",
+		"https://x.HTTPBINGO.org/cb",
+	} {
+		err := oauthwire.ValidateRedirectURI(raw)
+		var oauthErr *oauthwire.Error
+		require.ErrorAs(t, err, &oauthErr, raw)
+		require.Equal(t, "invalid_redirect_uri", oauthErr.Code, raw)
+	}
+	require.True(t, oauthwire.IsCaptureRedirectURI("https://httpbingo.org/cb"))
+	require.NoError(t, oauthwire.ValidateRedirectURI("https://nothttpbingo.org/cb"))
+}
+
+func TestSetExtraCaptureHosts_Normalizes(t *testing.T) { //nolint:paralleltest // sets the process-wide extra capture host list
+	t.Cleanup(func() { _, _ = oauthwire.SetExtraCaptureHosts(nil) })
+
+	normalized, err := oauthwire.SetExtraCaptureHosts([]string{" httpbingo.org ", "bücher.example", "xn--caf-dma.example", "echo.example.com", "", "  "})
+	require.NoError(t, err)
+	require.Equal(t, []string{"httpbingo.org", "xn--bcher-kva.example", "xn--caf-dma.example", "echo.example.com"}, normalized)
+	require.True(t, oauthwire.IsCaptureHost("a.echo.example.com"))
+	require.True(t, oauthwire.IsCaptureHost("a.bücher.example"))
+	require.True(t, oauthwire.IsCaptureHost("café.example"))
+	require.True(t, oauthwire.IsCaptureHost("a_b.bücher.example"), "a browser-valid subdomain of a configured IDN")
+	require.True(t, oauthwire.IsCaptureHost("a_b.ｗebhook.site"), "a browser-valid lookalike of a built-in host")
+
+	normalized, err = oauthwire.SetExtraCaptureHosts([]string{"", " "})
+	require.NoError(t, err)
+	require.Empty(t, normalized)
+	require.False(t, oauthwire.IsCaptureHost("httpbingo.org"), "an empty list clears earlier extra hosts")
+}
+
+func TestSetExtraCaptureHosts_AcceptsDNSLengthLimits(t *testing.T) { //nolint:paralleltest // sets the process-wide extra capture host list
+	t.Cleanup(func() { _, _ = oauthwire.SetExtraCaptureHosts(nil) })
+
+	longLabel := strings.Repeat("a", 63) + ".example.com"
+	longName := strings.Repeat("a.", 125) + "com"
+	require.Len(t, longName, 253)
+	_, err := oauthwire.SetExtraCaptureHosts([]string{longLabel, longName})
+	require.NoError(t, err)
+}
+
+func TestSetExtraCaptureHosts_AcceptsPrivatePublicSuffix(t *testing.T) { //nolint:paralleltest // sets the process-wide extra capture host list
+	setExtraCaptureHosts(t, "github.io")
+
+	require.True(t, oauthwire.IsCaptureHost("someone.github.io"))
+}
+
+func TestSetExtraCaptureHosts_RejectsInvalidEntries(t *testing.T) { //nolint:paralleltest // sets the process-wide extra capture host list
+	setExtraCaptureHosts(t, "httpbingo.org")
+
+	for _, raw := range []string{
+		"https://httpbingo.org",
+		"httpbingo.org/anything",
+		"httpbingo.org:443",
+		"httpbin go.org",
+		"localhost",
+		"org",
+		"co.uk",
+		"a..example.com",
+		"user@httpbingo.org",
+		"bad_label.example.com",
+		"1.2.3.4",
+		"10.0.0.1.",
+		"2.3.4",
+		"::1",
+		"127.0x1",
+		"1.2.3.0x7f",
+		"example.0x",
+		"HttpBingo.org",
+		"*.httpbingo.org",
+		".httpbingo.org",
+		"httpbingo.org.",
+		"*.",
+		".",
+		"\u0130.example.com",
+		strings.Repeat("a", 64) + ".example.com",
+		strings.Repeat("a.", 125) + "comm",
+	} {
+		_, err := oauthwire.SetExtraCaptureHosts([]string{"httpbin.org", raw})
+		require.Error(t, err, raw)
+		require.True(t, oauthwire.IsCaptureHost("httpbingo.org"), "a rejected list leaves the earlier one in place: %q", raw)
+		require.False(t, oauthwire.IsCaptureHost("httpbin.org"), "a rejected list adds nothing: %q", raw)
+	}
 }

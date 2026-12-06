@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 )
 
 func TestNewRemoteSource_Accepted(t *testing.T) {
@@ -81,6 +83,24 @@ func TestNewRemoteSource_CaptureHostRejected(t *testing.T) {
 
 	// A host that only contains a listed name is a different host.
 	_, err := NewRemoteSource("https://notwebhook.site/jwks.json")
+	require.NoError(t, err)
+}
+
+func TestNewRemoteSource_ExtraCaptureHostRejected(t *testing.T) { //nolint:paralleltest // sets the process-wide extra capture host list
+	_, err := oauthwire.SetExtraCaptureHosts([]string{"httpbingo.org"})
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = oauthwire.SetExtraCaptureHosts(nil) })
+
+	for _, uri := range []string{
+		"https://httpbingo.org/base64/eyJrZXlzIjpbXX0",
+		"https://x.HTTPBINGO.org/jwks.json",
+	} {
+		_, err := NewRemoteSource(uri)
+		require.ErrorContains(t, err, "host is not permitted", uri)
+		require.Error(t, ValidateURI(uri), "ValidateURI must agree that %q is rejected", uri)
+	}
+
+	_, err = NewRemoteSource("https://nothttpbingo.org/jwks.json")
 	require.NoError(t, err)
 }
 
