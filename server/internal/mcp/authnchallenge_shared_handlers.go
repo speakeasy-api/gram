@@ -89,7 +89,7 @@ func (s *Service) HandleSharedAuthorizationServerMetadata(w http.ResponseWriter,
 	if err != nil {
 		return err
 	}
-	if err := s.requireOrganizationServed(ctx, issuer.organizationID); err != nil {
+	if err := s.requireOrganizationServed(ctx, issuer.logger, issuer.organizationID); err != nil {
 		return err
 	}
 	urls, err := issuer.authorizationServer.urls()
@@ -137,17 +137,25 @@ func (s *Service) HandleSharedAuthorizationServerMetadata(w http.ResponseWriter,
 func (s *Service) HandleSharedRegister(w http.ResponseWriter, r *http.Request) error {
 	issuer, err := s.sharedIssuerForRequest(r)
 	if err != nil {
+		s.recordRegistrationResolutionFailure(r.Context(), err, "")
 		return err
 	}
-	if err := s.requireOrganizationServed(r.Context(), issuer.organizationID); err != nil {
+	if err := s.requireOrganizationServed(r.Context(), issuer.logger, issuer.organizationID); err != nil {
+		s.recordRegistrationResolutionFailure(r.Context(), err, issuer.attachmentScope)
 		return err
 	}
-	// A shared authorization server names no server, so a refusal has no row to land on.
-	return s.serveRegister(w, r, issuer.logger, issuer.authorizationServer.issuerID, issuer.allowedRedirectHosts, func(ctx context.Context, reason mcpconnectionattempts.Code, code string) {
-		if reason == mcpconnectionattempts.CodeRedirectHostDenied {
-			code = reason.String()
-		}
-		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_"+code)
+	return s.serveRegister(w, r, registrationTarget{
+		issuerID:             issuer.authorizationServer.issuerID,
+		attachmentScope:      issuer.attachmentScope,
+		allowedRedirectHosts: issuer.allowedRedirectHosts,
+		logger:               issuer.logger,
+		// A shared authorization server names no server, so a refusal has no row to land on.
+		refused: func(ctx context.Context, what mcpconnectionattempts.Code, code string) {
+			if what == mcpconnectionattempts.CodeRedirectHostDenied {
+				code = what.String()
+			}
+			s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_"+code)
+		},
 	})
 }
 
@@ -176,7 +184,7 @@ func (s *Service) HandleSharedAuthorize(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		return err
 	}
-	if err := s.requireOrganizationServed(ctx, issuer.organizationID); err != nil {
+	if err := s.requireOrganizationServed(ctx, issuer.logger, issuer.organizationID); err != nil {
 		return err
 	}
 	resources := r.URL.Query()[oauthwire.ParamResource]

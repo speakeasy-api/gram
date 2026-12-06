@@ -35,6 +35,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 )
 
 // ResolvedMcpEndpoint carries everything the issuer-gated OAuth handlers
@@ -81,6 +82,12 @@ type ResolvedMcpEndpoint struct {
 	// capability discovery only; the token exchange validates the live linked
 	// issuer and its JWKS configuration independently.
 	idJAGConfigured bool
+
+	// issuerAttachmentScope is the owner kind of the endpoint's inbound session
+	// issuer, which may differ from the endpoint's own scope: a project's
+	// server can sign in through its organization's issuer. Stamped by
+	// RequireUserSessionIssuer; empty on an unstamped endpoint.
+	issuerAttachmentScope dcr.IssuerAttachmentScope
 
 	// issuerStamped reports that RequireUserSessionIssuer has copied the
 	// issuer's configuration onto this endpoint. The runtime issuer gate builds
@@ -528,6 +535,7 @@ func NewResolvedMcpEndpointFromMcpServer(
 		CustomDomainID:            mcpEndpoint.CustomDomainID,
 		IsPublic:                  mcpServer.Visibility == mcpservers.VisibilityPublic,
 		idJAGConfigured:           false,
+		issuerAttachmentScope:     "",
 		issuerStamped:             false,
 		useAuthenticationHost:     false,
 		McpServerID:               uuid.NullUUID{UUID: mcpServer.ID, Valid: true},
@@ -592,6 +600,7 @@ func NewResolvedMcpEndpointFromMetaMcpServer(
 		CustomDomainID:            mcpEndpoint.CustomDomainID,
 		IsPublic:                  false,
 		idJAGConfigured:           false,
+		issuerAttachmentScope:     "",
 		issuerStamped:             false,
 		useAuthenticationHost:     false,
 		McpServerID:               uuid.NullUUID{UUID: uuid.Nil, Valid: false},
@@ -656,17 +665,18 @@ func (s *Service) loadResolvedMcpEndpointByRef(ctx context.Context, ref Endpoint
 
 // requireOrganizationServed verifies that organizationID exists and passes
 // orgserving.Check. Unserved organizations get CodeNotFound, matching
-// mcpendpoints.Resolve.
-func (s *Service) requireOrganizationServed(ctx context.Context, organizationID string) error {
+// mcpendpoints.Resolve. logger writes the failure and refusal lines, so a
+// caller passes the logger that already names what it resolved.
+func (s *Service) requireOrganizationServed(ctx context.Context, logger *slog.Logger, organizationID string) error {
 	organization, err := orgrepo.New(s.db).GetOrganizationMetadata(ctx, organizationID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return oops.E(oops.CodeNotFound, err, "organization not found")
 	case err != nil:
-		return oops.E(oops.CodeUnexpected, err, "load organization").LogError(ctx, s.logger)
+		return oops.E(oops.CodeUnexpected, err, "load organization").LogError(ctx, logger)
 	}
 	if refusal := orgserving.Check(organization); refusal != orgserving.RefusalNone {
-		s.logger.InfoContext(ctx, "mcp endpoint organization is not served", attr.SlogOrganizationID(organization.ID), attr.SlogReason(string(refusal)))
+		logger.InfoContext(ctx, "mcp endpoint organization is not served", attr.SlogOrganizationID(organization.ID), attr.SlogReason(string(refusal)))
 		return oops.E(oops.CodeNotFound, nil, "not found")
 	}
 	return nil
@@ -720,7 +730,7 @@ func (s *Service) buildResolvedMcpEndpointByRef(ctx context.Context, ref Endpoin
 		if ref.Authority.IsPrivate() && project.OrganizationID != ref.Authority.OrganizationID {
 			return nil, oops.E(oops.CodeNotFound, mcpendpoints.ErrPolicyDenied, "not found")
 		}
-		if err := s.requireOrganizationServed(ctx, project.OrganizationID); err != nil {
+		if err := s.requireOrganizationServed(ctx, s.logger, project.OrganizationID); err != nil {
 			return nil, err
 		}
 		mcpServer, err := mcpservers_repo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpservers_repo.GetMCPServerByIDAndProjectIDParams{
@@ -795,7 +805,7 @@ func (s *Service) buildResolvedMetaMcpEndpointByRef(ctx context.Context, ref End
 	case err != nil:
 		return nil, oops.E(oops.CodeUnexpected, err, "load project").LogError(ctx, s.logger)
 	}
-	if err := s.requireOrganizationServed(ctx, project.OrganizationID); err != nil {
+	if err := s.requireOrganizationServed(ctx, s.logger, project.OrganizationID); err != nil {
 		return nil, err
 	}
 	metaServer, err := metamcp_repo.New(s.db).GetMetaMCPServerByIDAndProjectID(ctx, metamcp_repo.GetMetaMCPServerByIDAndProjectIDParams{

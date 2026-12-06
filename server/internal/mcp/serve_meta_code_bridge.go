@@ -158,7 +158,7 @@ func (b *metaCodeBackend) currentState(ctx context.Context, execute, recovery bo
 		if server.OrganizationID != b.gate.organizationID || server.Visibility == metavisibility.Disabled || server.UserSessionIssuerID != b.issuer {
 			return ctx, nil, nil, b.revoke()
 		}
-		if orgErr := b.service.requireOrganizationServed(ctx, server.OrganizationID); orgErr != nil {
+		if orgErr := b.service.requireOrganizationServed(ctx, b.service.logger, server.OrganizationID); orgErr != nil {
 			if shareable, ok := errors.AsType[*oops.ShareableError](orgErr); ok && shareable.Code == oops.CodeNotFound {
 				return ctx, nil, nil, b.revoke()
 			}

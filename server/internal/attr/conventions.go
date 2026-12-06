@@ -429,16 +429,18 @@ const (
 
 	// DCRRegistrationOutcomeKey is the outcome of one RFC 7591 Dynamic Client
 	// Registration request, the per-outcome dimension on dynamic client
-	// registration metrics: "registered", "invalid", "malformed", "error", and
-	// "denied_disabled".
+	// registration metrics: "registered", "invalid", "malformed", "error",
+	// "rate_limited", "denied_disabled", and "denied_redirect_host".
 	DCRRegistrationOutcomeKey = attribute.Key("gram.dcr.registration_outcome")
 
 	// DCRRegistrationReasonKey is the bounded reason behind a dynamic client
-	// registration outcome other than "registered": the malformation
-	// ("content_type", "body_too_large", "invalid_json"), the RFC 7591 error
-	// code of an invalid request ("invalid_client_metadata",
-	// "invalid_redirect_uri", or "other" for any other code), "disabled" for a
-	// refusal by admission policy, or "internal" and "canceled" for an error.
+	// registration outcome other than "registered" and "rate_limited", which
+	// carry none: the malformation ("content_type", "body_too_large",
+	// "invalid_json"), the RFC 7591 error code of an invalid request
+	// ("invalid_client_metadata", "invalid_redirect_uri", or "other" for any
+	// other code), "disabled" for a refusal by admission policy,
+	// "redirect_host" for a refusal by the issuer's redirect host policy, or
+	// "internal" and "canceled" for an error.
 	DCRRegistrationReasonKey = attribute.Key("gram.dcr.registration_reason")
 
 	// JWKSOriginKey is the host of a remote JWK Set URL — the per-key-host
@@ -979,6 +981,16 @@ const (
 	UserSessionClientMigratedCountKey = attribute.Key("gram.user_session_client.migrated_count")
 	UserSessionIDKey                  = attribute.Key("gram.user_session.id")
 	UserSessionSubjectKindKey         = attribute.Key("gram.user_session.subject_kind")
+
+	// InboundSessionIssuerAttachmentScopeKey is the kind of owner an inbound
+	// session issuer is attached to: "project", "organization", or "global". Never the
+	// owner's id, so it is safe as a metric dimension.
+	InboundSessionIssuerAttachmentScopeKey = attribute.Key("gram.inbound_session_issuer.attachment_scope")
+
+	// InboundSessionClientRegistrationKindKey is how an inbound session client
+	// came to exist, as told by its client_id: "dcr", "cimd", "first_party", and
+	// the reserved "operator".
+	InboundSessionClientRegistrationKindKey = attribute.Key("gram.inbound_session_client.registration_kind")
 
 	// WorkloadIssuerIDKey is the workload_issuers row that vouches for a
 	// workload, never its issuer URL.
@@ -3794,6 +3806,22 @@ func SlogWorkloadSubject(v string) slog.Attr      { return slog.String(string(Wo
 func UserSessionIssuerID(v string) attribute.KeyValue { return UserSessionIssuerIDKey.String(v) }
 func SlogUserSessionIssuerID(v string) slog.Attr {
 	return slog.String(string(UserSessionIssuerIDKey), v)
+}
+
+func InboundSessionIssuerAttachmentScope[V ~string](v V) attribute.KeyValue {
+	return InboundSessionIssuerAttachmentScopeKey.String(string(v))
+}
+
+func SlogInboundSessionIssuerAttachmentScope[V ~string](v V) slog.Attr {
+	return slog.String(string(InboundSessionIssuerAttachmentScopeKey), string(v))
+}
+
+func InboundSessionClientRegistrationKind[V ~string](v V) attribute.KeyValue {
+	return InboundSessionClientRegistrationKindKey.String(string(v))
+}
+
+func SlogInboundSessionClientRegistrationKind[V ~string](v V) slog.Attr {
+	return slog.String(string(InboundSessionClientRegistrationKindKey), string(v))
 }
 
 func UserSessionSubjectKind(v string) attribute.KeyValue { return UserSessionSubjectKindKey.String(v) }

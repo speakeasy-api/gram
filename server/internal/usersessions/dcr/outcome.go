@@ -29,13 +29,24 @@ const (
 	// OutcomeDeniedDisabled: the authorization server's admission policy
 	// does not accept dynamic client registration.
 	OutcomeDeniedDisabled Outcome = "denied_disabled"
+
+	// OutcomeDeniedRedirectHost: a redirect URI names a host outside the
+	// issuer's allowed redirect hosts.
+	OutcomeDeniedRedirectHost Outcome = "denied_redirect_host"
+
+	// OutcomeRateLimited: the caller's address registered too many clients
+	// recently and was refused before its request was read. It carries no
+	// reason.
+	OutcomeRateLimited Outcome = "rate_limited"
 )
 
-// Reason is the bounded detail behind an outcome other than OutcomeRegistered.
+// Reason is the bounded detail behind an outcome other than OutcomeRegistered
+// and OutcomeRateLimited.
 type Reason string
 
 const (
-	// ReasonNone is the reason recorded with OutcomeRegistered.
+	// ReasonNone is the reason recorded with OutcomeRegistered and
+	// OutcomeRateLimited.
 	ReasonNone Reason = ""
 
 	// ReasonContentType: the Content-Type was not application/json.
@@ -61,6 +72,10 @@ const (
 
 	// ReasonDisabled: the admission policy refused the registration.
 	ReasonDisabled Reason = "disabled"
+
+	// ReasonRedirectHost: the issuer's redirect host policy refused the
+	// registration.
+	ReasonRedirectHost Reason = "redirect_host"
 
 	// ReasonInternal: Speakeasy failed to complete the registration.
 	ReasonInternal Reason = "internal"

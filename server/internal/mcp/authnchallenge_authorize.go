@@ -379,7 +379,8 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 
 	// Flow start: counted exactly once per minted challenge, the unit the
 	// companion completion-ratio monitor divides terminal outcomes against.
-	s.metrics.RecordOAuthFlowStarted(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug)
+	flow := oauthFlowFor(endpoint.UserSessionIssuerID.String(), endpoint.Slug, req.ClientID)
+	s.metrics.RecordOAuthFlowStarted(ctx, flow)
 	logger.InfoContext(ctx, "oauth flow started")
 	attempt := challengeState.connectionAttempt(clientCatalog, endpoint)
 	t.Attach(attempt)
@@ -400,12 +401,12 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 			allowed, policyErr := currentChallengeRedirectAllowed(ctx, usersessions_repo.New(s.db), endpoint, challengeState)
 			if policyErr != nil {
 				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-				s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageAuthorize)
+				s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageAuthorize)
 				return oops.E(oops.CodeUnavailable, policyErr, "read issuer redirect policy").LogError(ctx, logger)
 			}
 			if !allowed {
 				t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
-				s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageAuthorize)
+				s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageAuthorize)
 				page.Reason = oauthui.ReasonInvalidClient
 				return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, oautherr.CodeInvalidRequest, oauthwire.RedirectHostDeniedDescription)
 			}
@@ -421,7 +422,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 
 		callbackURL, err := endpoint.IDPCallbackURL(s.outboundOrigin().String())
 		if err != nil {
-			s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageAuthorize)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageAuthorize)
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "build IDP callback URL").LogError(ctx, logger)
 		}
@@ -438,7 +439,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 		if err != nil {
 			// A failure to build the IDP authorization URL typically means the
 			// issuer's IDP wiring is misconfigured — a config-class flow failure.
-			s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageAuthorize)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageAuthorize)
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "build IDP authorization URL").LogError(ctx, logger)
 		}
@@ -452,7 +453,7 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 	// issuer lives.
 	consentURL, err := s.challengeConsentURL(endpoint, challengeState)
 	if err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageAuthorize)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageAuthorize)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "build consent URL").LogError(ctx, logger)
 	}

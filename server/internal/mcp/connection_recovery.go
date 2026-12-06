@@ -592,7 +592,7 @@ func (s *Service) connectionRecoverySession(ctx context.Context, r *http.Request
 // member of its organization and allowed to use its client. authed carries
 // that person's auth context.
 func (s *Service) connectionRecoveryAccess(ctx context.Context, authed context.Context, recovery connectionRecovery) error {
-	if err := s.requireOrganizationServed(ctx, recovery.OrganizationID); err != nil {
+	if err := s.requireOrganizationServed(ctx, s.logger, recovery.OrganizationID); err != nil {
 		if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && shareable.Code == oops.CodeNotFound {
 			return errRecoveryUnavailable
 		}

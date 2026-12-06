@@ -9,9 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
+	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -29,6 +32,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
@@ -89,9 +93,60 @@ func (s *Service) HandleRegister(w http.ResponseWriter, r *http.Request) error {
 	logger := s.logger.With(attr.SlogToolsetMCPSlug(mcpSlug))
 	endpoint, err := s.LoadResolvedMcpEndpointBySlug(ctx, logger, mcpSlug, mcproute.MCP)
 	if err != nil {
+		s.recordRegistrationResolutionFailure(ctx, err, "")
 		return err
 	}
 	return s.ServeRegister(w, r, endpoint)
+}
+
+// recordRegistrationResolutionFailure counts a registration request that
+// failed before reaching serveRegister. Such a request never meets the
+// outcome recorder there, so without this an outage would read as a drop in
+// registrations. A caller that went away, by canceling the request or closing
+// it, is counted as canceled. Any other failure is Speakeasy's and counted as
+// internal, including a backend cancellation under a live request and a
+// request that ran out its deadline. A request naming no endpoint or issuer
+// Speakeasy serves is not a registration attempt and is not counted. scope is
+// the issuer's attachment scope when the issuer was resolved, and empty
+// otherwise.
+func (s *Service) recordRegistrationResolutionFailure(ctx context.Context, err error, scope dcr.IssuerAttachmentScope) {
+	reason := dcr.ReasonInternal
+	se, isShareable := errors.AsType[*oops.ShareableError](err)
+	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		reason = dcr.ReasonCanceled
+	case isShareable && se.HTTPStatus(ctx) == oops.StatusCodes[oops.CodeCanceled]:
+		reason = dcr.ReasonCanceled
+	case isShareable && se.HTTPStatus(ctx) < http.StatusInternalServerError:
+		return
+	}
+	s.dcrMetrics.Record(ctx, dcr.Registration{Outcome: dcr.OutcomeError, Reason: reason, AuthMethod: "", AttachmentScope: scope})
+}
+
+// registrationTarget is where a registration request landed, as serveRegister
+// needs it. Per-endpoint and shared authorization servers each build one from
+// the issuer they resolved.
+type registrationTarget struct {
+	// issuerID is the inbound session issuer the client is registered with.
+	issuerID uuid.UUID
+
+	// attachmentScope is the owner kind of that issuer.
+	attachmentScope dcr.IssuerAttachmentScope
+
+	// allowedRedirectHosts is the issuer's redirect host policy. Empty means
+	// any host the redirect URI rules otherwise allow.
+	allowedRedirectHosts []string
+
+	// logger attributes the request. It must carry the issuer id, and the
+	// organization id when the issuer has one, so every registration log line
+	// can be grouped by them.
+	logger *slog.Logger
+
+	// refused records registration metadata that parsed but was rejected, or
+	// a registration that failed on Speakeasy's side, wherever the
+	// authorization server can attribute it. what is the connection attempt
+	// code, and code is the RFC 7591 error code, or "internal_error".
+	refused func(ctx context.Context, what mcpconnectionattempts.Code, code string)
 }
 
 // ServeRegister implements RFC 7591 Dynamic Client Registration for
@@ -102,27 +157,75 @@ func (s *Service) HandleRegister(w http.ResponseWriter, r *http.Request) error {
 // Generated client_secret is returned plaintext exactly once; only its
 // bcrypt hash is persisted in user_session_clients.client_secret_hash.
 func (s *Service) ServeRegister(w http.ResponseWriter, r *http.Request, endpoint *ResolvedMcpEndpoint) error {
-	refused := func(ctx context.Context, what mcpconnectionattempts.Code, code string) {
-		s.connections.Once(ctx, connectionScope(endpoint, mcpconnectionattempts.AppDCR), mcpconnectionattempts.StepInboundAuthorize, what, mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Detail(code))
+	logger := endpoint.LogWith(s.logger).With(
+		attr.SlogToolsetMCPSlug(endpoint.Slug),
+		attr.SlogUserSessionIssuerID(endpoint.UserSessionIssuerID.String()),
+	)
+	if endpoint.OrganizationID != "" {
+		logger = logger.With(attr.SlogOrganizationID(endpoint.OrganizationID))
 	}
-	return s.serveRegister(w, r, endpoint.LogWith(s.logger).With(attr.SlogToolsetMCPSlug(endpoint.Slug)), endpoint.UserSessionIssuerID, endpoint.allowedRedirectHosts, refused)
+	return s.serveRegister(w, r, registrationTarget{
+		issuerID:             endpoint.UserSessionIssuerID,
+		attachmentScope:      endpoint.issuerAttachmentScope,
+		allowedRedirectHosts: endpoint.allowedRedirectHosts,
+		logger:               logger,
+		refused: func(ctx context.Context, what mcpconnectionattempts.Code, code string) {
+			s.connections.Once(ctx, connectionScope(endpoint, mcpconnectionattempts.AppDCR), mcpconnectionattempts.StepInboundAuthorize, what, mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Detail(code))
+		},
+	})
 }
 
 // serveRegister registers a client with the issuer. Clients belong to the
 // issuer, not to an MCP server, so per-endpoint and shared authorization
 // servers share it.
-// refused records registration metadata that parsed but was rejected, where a server is known.
-func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *slog.Logger, issuerID uuid.UUID, allowedRedirectHosts []string, refused func(context.Context, mcpconnectionattempts.Code, string)) (retErr error) {
+//
+// Every request records exactly one outcome on dcr.registrations, through
+// recordOutcome; a request that ends without one is counted as an error.
+func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, target registrationTarget) (retErr error) {
 	ctx := r.Context()
-	refusalRecorded := false
-	refuse := func(err *oauthwire.Error) error {
-		what := mcpconnectionattempts.CodeRegistrationInvalid
-		if err.IsRedirectHostDenied() {
-			what = mcpconnectionattempts.CodeRedirectHostDenied
+	logger := target.logger.With(attr.SlogInboundSessionIssuerAttachmentScope(target.attachmentScope))
+
+	outcomeRecorded := false
+	// recordOutcome counts the request's outcome and returns the logger its
+	// log line is written with. A refusal's line also names the user agent,
+	// which the success line already carries.
+	recordOutcome := func(outcome dcr.Outcome, reason dcr.Reason, authMethod string) *slog.Logger {
+		outcomeRecorded = true
+		s.dcrMetrics.Record(ctx, dcr.Registration{Outcome: outcome, Reason: reason, AuthMethod: authMethod, AttachmentScope: target.attachmentScope})
+		if outcome == dcr.OutcomeRegistered {
+			return logger.With(attr.SlogDCRRegistrationOutcome(outcome))
 		}
-		refused(ctx, what, err.Code)
-		refusalRecorded = true
-		return writeDCRError(ctx, w, logger, err.Code, err.Description)
+		refusalLogger := logger.With(
+			attr.SlogDCRRegistrationOutcome(outcome),
+			attr.SlogHTTPRequestHeaderUserAgent(r.UserAgent()),
+		)
+		if reason != dcr.ReasonNone {
+			refusalLogger = refusalLogger.With(attr.SlogDCRRegistrationReason(reason))
+		}
+		return refusalLogger
+	}
+	// recordFailure counts a request that failed after its target resolved:
+	// canceled when the caller went away, and internal otherwise.
+	recordFailure := func() *slog.Logger {
+		reason := dcr.ReasonInternal
+		if errors.Is(ctx.Err(), context.Canceled) {
+			reason = dcr.ReasonCanceled
+		}
+		return recordOutcome(dcr.OutcomeError, reason, "")
+	}
+	// Runs last, after any panic has been recorded as a refusal below.
+	defer func() {
+		if outcomeRecorded {
+			return
+		}
+		recordFailure()
+	}()
+
+	// A request that does not parse proves no client behind it, so it is
+	// counted without writing a connection attempt row.
+	malformed := func(reason dcr.Reason, description string) error {
+		s.metrics.RecordConnectionRefusalWithoutRow(ctx, "register_malformed")
+		return writeDCRError(ctx, w, recordOutcome(dcr.OutcomeMalformed, reason, ""), "invalid_client_metadata", description)
 	}
 
 	// The limit is charged before the body is read, so a refused caller costs
@@ -134,31 +237,93 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 			logger.WarnContext(ctx, "registration rate limiter unavailable, allowing", attr.SlogError(err))
 		case !res.Allowed:
 			w.Header().Set("Retry-After", retryAfterSeconds(res.RetryAfter))
-			return oops.E(oops.CodeRateLimitExceeded, nil, "too many client registrations from this address").LogWarn(ctx, logger)
+			return oops.E(oops.CodeRateLimitExceeded, nil, "too many client registrations from this address").LogWarn(ctx, recordOutcome(dcr.OutcomeRateLimited, dcr.ReasonNone, ""))
 		}
 	}
 
 	if ct := r.Header.Get("Content-Type"); ct != "" {
 		mediaType, _, err := mime.ParseMediaType(ct)
 		if err != nil || mediaType != "application/json" {
-			return writeDCRError(ctx, w, logger, "invalid_client_metadata", "Content-Type must be application/json")
+			return malformed(dcr.ReasonContentType, "Content-Type must be application/json")
 		}
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, dcrMaxBodyBytes)
+	requestBody := &registrationBody{body: r.Body, failed: nil}
 
-	var req usersessions.RegistrationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			return writeDCRError(ctx, w, logger, "invalid_client_metadata", fmt.Sprintf("request body exceeds %d bytes", dcrMaxBodyBytes))
+	// Decoded through a pointer so a top-level null, which would otherwise
+	// leave a zero request, is told apart from an empty object.
+	var decoded *usersessions.RegistrationRequest
+	decoder := json.NewDecoder(requestBody)
+	decodeErr := decoder.Decode(&decoded)
+	if decodeErr == nil {
+		// The body must be one client metadata document and nothing more, so
+		// it is read to its end before anything is registered. That read also
+		// surfaces a size limit or transport failure past the first document.
+		switch _, err := decoder.Token(); {
+		case err == nil:
+			decodeErr = errTrailingRegistrationData
+		case !errors.Is(err, io.EOF):
+			decodeErr = err
 		}
-		return writeDCRError(ctx, w, logger, "invalid_client_metadata", "request body is not valid JSON")
 	}
+	if _, ok := errors.AsType[*http.MaxBytesError](decodeErr); ok {
+		return malformed(dcr.ReasonBodyTooLarge, fmt.Sprintf("request body exceeds %d bytes", dcrMaxBodyBytes))
+	}
+	if _, ok := errors.AsType[*http.MaxBytesError](requestBody.failed); ok {
+		return malformed(dcr.ReasonBodyTooLarge, fmt.Sprintf("request body exceeds %d bytes", dcrMaxBodyBytes))
+	}
+	// A body whose read failed was not delivered in full, so it is not the
+	// client's metadata even when the bytes that did arrive decode. The read
+	// error decides, whatever the decoder made of them.
+	if readErr := requestBody.failed; readErr != nil || (decodeErr != nil && ctx.Err() != nil) {
+		if readErr == nil {
+			readErr = decodeErr
+		}
+		if clientEndedBodyRead(ctx, readErr) {
+			return oops.E(oops.CodeBadRequest, readErr, "read registration request body").LogWarn(ctx, recordOutcome(dcr.OutcomeError, dcr.ReasonCanceled, ""))
+		}
+		return oops.E(oops.CodeUnexpected, readErr, "read registration request body").LogError(ctx, recordOutcome(dcr.OutcomeError, dcr.ReasonInternal, ""))
+	}
+	if decodeErr != nil {
+		// The body was delivered in full. The decoder reports one that ends
+		// mid-value as io.ErrUnexpectedEOF, the same error a transport gives
+		// for a body cut short, which is why the body's own read result is
+		// checked first.
+		if _, ok := errors.AsType[*json.SyntaxError](decodeErr); ok || errors.Is(decodeErr, io.EOF) || errors.Is(decodeErr, io.ErrUnexpectedEOF) || errors.Is(decodeErr, errTrailingRegistrationData) {
+			return malformed(dcr.ReasonInvalidJSON, "request body is not valid JSON")
+		}
+		if _, ok := errors.AsType[*json.UnmarshalTypeError](decodeErr); ok {
+			return malformed(dcr.ReasonInvalidJSON, "request body is not a valid client registration request")
+		}
+		recordOutcome(dcr.OutcomeError, dcr.ReasonInternal, "")
+		return oops.E(oops.CodeUnexpected, decodeErr, "decode registration request body").LogError(ctx, logger)
+	}
+	if decoded == nil {
+		return malformed(dcr.ReasonInvalidJSON, "request body is not a valid client registration request")
+	}
+	req := *decoded
 
+	refusalRecorded := false
+	refuse := func(err *oauthwire.Error) error {
+		what := mcpconnectionattempts.CodeRegistrationInvalid
+		outcome, reason := dcr.OutcomeInvalid, dcr.InvalidReason(err.Code)
+		if err.IsRedirectHostDenied() {
+			what = mcpconnectionattempts.CodeRedirectHostDenied
+			outcome, reason = dcr.OutcomeDeniedRedirectHost, dcr.ReasonRedirectHost
+		}
+		target.refused(ctx, what, err.Code)
+		refusalRecorded = true
+		refusalLogger := recordOutcome(outcome, reason, "")
+		if req.ClientName != "" {
+			refusalLogger = refusalLogger.With(attr.SlogOAuthClientName(req.ClientName))
+		}
+		return writeDCRError(ctx, w, refusalLogger, err.Code, err.Description)
+	}
 	defer func() {
 		panicked := recover()
 		if (retErr != nil || panicked != nil) && !refusalRecorded && !errors.Is(ctx.Err(), context.Canceled) {
-			refused(ctx, mcpconnectionattempts.CodeInternalError, "internal_error")
+			target.refused(ctx, mcpconnectionattempts.CodeInternalError, "internal_error")
 		}
 		if panicked != nil {
 			panic(panicked)
@@ -172,7 +337,7 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 		return oops.E(oops.CodeUnexpected, err, "validate DCR request").LogError(ctx, logger)
 	}
 
-	if err := oauthwire.ValidateRegistrationRedirectHosts(allowedRedirectHosts, req.RedirectURIs); err != nil {
+	if err := oauthwire.ValidateRegistrationRedirectHosts(target.allowedRedirectHosts, req.RedirectURIs); err != nil {
 		return refuse(err)
 	}
 
@@ -203,7 +368,7 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 	}
 
 	row, err := usersessions_repo.New(s.db).CreateUserSessionClient(ctx, usersessions_repo.CreateUserSessionClientParams{
-		UserSessionIssuerID: issuerID,
+		UserSessionIssuerID: target.issuerID,
 		ClientID:            clientID,
 		ClientSecretHash:    clientSecretHash,
 		ClientName:          req.ClientName,
@@ -218,13 +383,17 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 		// The insert re-reads the issuer under lock, so a registration that
 		// resolved the endpoint before a migration or delete retired its
 		// issuer lands here instead of on a tombstone.
+		failureLogger := recordFailure()
 		if errors.Is(err, pgx.ErrNoRows) {
-			return oops.E(oops.CodeNotFound, err, "user_session_issuer not found").LogError(ctx, logger)
+			return oops.E(oops.CodeNotFound, err, "user_session_issuer not found").LogError(ctx, failureLogger)
 		}
-		return oops.E(oops.CodeUnexpected, err, "failed to create user session client").LogError(ctx, logger)
+		return oops.E(oops.CodeUnexpected, err, "failed to create user session client").LogError(ctx, failureLogger)
 	}
 
-	logger.InfoContext(ctx, "user session client registered",
+	// A usable client exists from here on, so the request counts as
+	// registered even if writing the response below fails. A log monitor
+	// matches this message, so it keeps its wording.
+	recordOutcome(dcr.OutcomeRegistered, dcr.ReasonNone, req.TokenEndpointAuthMethod).InfoContext(ctx, "user session client registered",
 		attr.SlogOAuthClientID(clientID),
 		attr.SlogOAuthClientName(req.ClientName),
 		attr.SlogOAuthRegisteredAuthMethod(req.TokenEndpointAuthMethod),
@@ -272,6 +441,41 @@ func (s *Service) serveRegister(w http.ResponseWriter, r *http.Request, logger *
 		return oops.E(oops.CodeUnexpected, err, "failed to write response body").LogError(ctx, logger)
 	}
 	return nil
+}
+
+// registrationBody is a registration request body that remembers whether
+// reading it failed, as opposed to ending with io.EOF.
+// errTrailingRegistrationData is a registration body that holds more after
+// its client metadata document.
+var errTrailingRegistrationData = errors.New("registration request body holds more than one JSON value")
+
+type registrationBody struct {
+	// body is the request body being read.
+	body io.Reader
+
+	// failed is the first error a read returned other than io.EOF.
+	failed error
+}
+
+func (b *registrationBody) Read(p []byte) (int, error) {
+	n, err := b.body.Read(p)
+	if err != nil && err != io.EOF && b.failed == nil {
+		b.failed = err
+	}
+	return n, err //nolint:wrapcheck // io.Reader callers compare the io.EOF sentinel by identity.
+}
+
+// clientEndedBodyRead reports whether a request body read failed because the
+// client stopped sending it: the request was canceled, the body ended short of
+// what was announced, or the client reset or closed the connection. A request
+// that ran out its deadline is not one: that says nothing of the caller.
+func clientEndedBodyRead(ctx context.Context, err error) bool {
+	return errors.Is(ctx.Err(), context.Canceled) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, http.ErrBodyReadAfterClose)
 }
 
 // writeDCRError emits an RFC 7591 §3.2.2 client registration error response.

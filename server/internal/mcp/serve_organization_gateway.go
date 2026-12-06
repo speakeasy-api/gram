@@ -118,10 +118,17 @@ func (s *Service) shadowedEndpointHandler(name string, endpointRoute, gatewayRou
 			rctx = chi.NewRouteContext()
 			r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 		}
-		if _, err := s.LoadResolvedMcpEndpointBySlug(r.Context(), s.logger, shadowedEndpointSlug, mcproute.MCP); err == nil {
+		_, err := s.LoadResolvedMcpEndpointBySlug(r.Context(), s.logger, shadowedEndpointSlug, mcproute.MCP)
+		if err == nil {
 			rctx.URLParams.Add("mcpSlug", shadowedEndpointSlug)
 			endpointRoute.ServeHTTP(w, r)
 			return
+		}
+		// The organization gateway route this falls back to records no
+		// registration, so a lookup that failed rather than missed is counted
+		// here. A miss is not counted.
+		if isRegistrationRoute(r.Method, "/"+name) {
+			s.recordRegistrationResolutionFailure(r.Context(), err, "")
 		}
 		rctx.URLParams.Add("mcpSlug", name)
 		gatewayRoute.ServeHTTP(w, r)
@@ -229,7 +236,7 @@ func attachOrganizationGateway(mux goahttp.Muxer, service *Service, metadataServ
 		o11y.AttachHandler(mux, http.MethodGet, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route.name, route.handler, gatewayGet))
 	}
 	for _, route := range service.organizationGatewayOAuthRoutes() {
-		o11y.AttachHandler(mux, route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path))).ServeHTTP)
+		o11y.AttachHandler(mux, route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path), isRegistrationRoute(route.method, route.path))).ServeHTTP)
 	}
 }
 
@@ -244,17 +251,22 @@ func attachOrganizationGatewayAuthenticationHost(host *AuthenticationHost, servi
 	}
 	for _, route := range service.organizationGatewayOAuthRoutes() {
 		if route.onAuthenticationHost {
-			host.Handle(route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path))).ServeHTTP)
+			host.Handle(route.method, route.path, oauthRouteHandler(service.logger, route.method, route.path, service.withOrganizationGateway(route.serve, isOAuthTokenRoute(route.method, route.path), isRegistrationRoute(route.method, route.path))).ServeHTTP)
 		}
 	}
 }
 
 // withOrganizationGateway adapts an endpoint handler to a route addressed by
-// organization slug.
-func (s *Service) withOrganizationGateway(serve func(http.ResponseWriter, *http.Request, *ResolvedMcpEndpoint) error, tokenEndpoint bool) func(http.ResponseWriter, *http.Request) error {
+// organization slug. On the registration route, a gateway lookup that fails is
+// counted on dcr.registrations, since the request never reaches the handler
+// that counts it.
+func (s *Service) withOrganizationGateway(serve func(http.ResponseWriter, *http.Request, *ResolvedMcpEndpoint) error, tokenEndpoint, registrationEndpoint bool) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		gateway, err := s.loadOrganizationGateway(r.Context(), organizationGatewayRequestSlug(r))
 		if err != nil {
+			if registrationEndpoint {
+				s.recordRegistrationResolutionFailure(r.Context(), err, "")
+			}
 			if tokenEndpoint {
 				return tokenEndpointResolutionError(err)
 			}

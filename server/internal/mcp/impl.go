@@ -104,6 +104,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	"github.com/speakeasy-api/gram/server/internal/wide"
 	"github.com/speakeasy-api/gram/tunnel/route"
 )
@@ -210,6 +211,9 @@ type Service struct {
 	cimdAdmissionMetrics *admission.Metrics
 	// cimdCandidates records open-mode clients no catalog document covers.
 	cimdCandidates *cimdcandidates.Recorder
+	// dcrMetrics counts dynamic client registration requests by outcome on
+	// the dcr.registrations instrument.
+	dcrMetrics *dcr.Metrics
 	// clientAssertionVerifier verifies private_key_jwt client assertions at
 	// the token and revocation endpoints. Nil without Redis, in which case
 	// assertion clients are refused rather than admitted unverified.
@@ -699,6 +703,7 @@ func NewService(aiCatalog *aivendors.Store,
 		cimdResolver:              cimd.NewResolver(guardianPolicy, meterProvider, logger),
 		cimdAdmissionMetrics:      admission.NewMetrics(meterProvider, logger),
 		cimdCandidates:            cimdcandidates.NewRecorder(db, meterProvider, logger),
+		dcrMetrics:                dcr.NewMetrics(meterProvider, logger),
 		clientAssertionVerifier:   newClientAssertionVerifier(redisClient, guardianPolicy, meterProvider, logger),
 		workloadGrant:             newWorkloadGrant(db, redisClient, guardianPolicy, meterProvider, logger),
 		idJAGValidator:            idJAGValidator,

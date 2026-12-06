@@ -17,6 +17,13 @@ func isOAuthTokenRoute(method, pattern string) bool {
 	return method == http.MethodPost && (strings.HasSuffix(pattern, "/token") || strings.HasSuffix(pattern, "/revoke"))
 }
 
+// isRegistrationRoute reports whether a route pattern is RFC 7591 dynamic
+// client registration, whose failures before the handler runs are counted on
+// dcr.registrations.
+func isRegistrationRoute(method, pattern string) bool {
+	return method == http.MethodPost && strings.HasSuffix(pattern, "/register")
+}
+
 // oauthRouteHandler chooses the error format before endpoint resolution so
 // setup failures use the same protocol as the dispatched handler.
 func oauthRouteHandler(logger *slog.Logger, method, pattern string, handler func(http.ResponseWriter, *http.Request) error) http.Handler {

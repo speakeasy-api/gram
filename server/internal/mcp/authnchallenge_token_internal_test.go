@@ -21,8 +21,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
@@ -62,6 +65,53 @@ func TestAuthorizationCodeGrantRequiresMatchingRegistration(t *testing.T) {
 	require.JSONEq(t, `{"error":"invalid_grant","error_description":"code was issued to a different client"}`, w.Body.String())
 	_, err := service.userSessionGrantCache.Get(t.Context(), grant.CacheKey())
 	require.ErrorIs(t, err, redisCache.ErrCacheMiss)
+}
+
+// A code redeemed by a client other than the one it was issued to fails the
+// flow of the client it was issued to, so the failure lands under that
+// client's registration kind.
+func TestAuthorizationCodeGrantClientMismatchCountsTheGrantsClient(t *testing.T) {
+	t.Parallel()
+	service, endpoint, _ := newTokenDispatchTestService(t)
+	reader := sdkmetric.NewManualReader()
+	service.metrics = mcpmetrics.NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), service.logger)
+	service.userSessionGrantCache = cache.NewTypedObjectCache[UserSessionGrant](service.logger, testenv.NewMemoryCache(), cache.SuffixNone)
+	presenting := &usersessions_repo.UserSessionClient{ID: uuid.New(), ClientID: "client_" + uuid.NewString()}
+	grant := UserSessionGrant{
+		Code:                "test-code",
+		UserSessionIssuerID: endpoint.UserSessionIssuerID,
+		UserSessionClientID: uuid.New(),
+		ClientID:            "https://client.example/oauth/client.json",
+		RedirectURI:         "https://client.example/callback",
+		Subject:             urn.NewUserSubject("test-user"),
+	}
+	require.NoError(t, service.userSessionGrantCache.Store(t.Context(), grant))
+	r := newTokenDispatchRequest(t, url.Values{
+		"code":          {grant.Code},
+		"redirect_uri":  {grant.RedirectURI},
+		"code_verifier": {strings.Repeat("a", 43)},
+	})
+	w := httptest.NewRecorder()
+	require.NoError(t, service.handleTokenAuthorizationCodeGrant(t.Context(), w, r, endpoint, nil, presenting, service.serverURL.String(), "none", service.logger))
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &rm))
+	kinds := map[string]int64{}
+	for _, scope := range rm.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != "oauth.flow.failed" {
+				continue
+			}
+			sum, ok := m.Data.(metricdata.Sum[int64])
+			require.True(t, ok)
+			for _, dp := range sum.DataPoints {
+				kind, _ := dp.Attributes.Value(attr.InboundSessionClientRegistrationKindKey)
+				kinds[kind.AsString()] += dp.Value
+			}
+		}
+	}
+	require.Equal(t, map[string]int64{"cimd": 1}, kinds)
 }
 
 type unavailableSessionAuthorizationDB struct {

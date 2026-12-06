@@ -1164,6 +1164,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	logger = logger.With(attr.SlogOAuthFlowID(challengeState.FlowID))
 	issuerID := endpoint.UserSessionIssuerID.String()
 	mcpSlug := endpoint.Slug
+	flow := mcpmetrics.OAuthFlow{IssuerID: issuerID, MCPSlug: mcpSlug, RegistrationKind: challengeState.registrationKind()}
 
 	// The guards below (state-confusion ref check, CSRF, and the unknown-action
 	// default) are deliberately NOT counted as flow failures: they are
@@ -1228,7 +1229,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		if action == "deny" && !consumed.CodeReconnect.reviewReady() {
 			s.retireDeniedConsentCredentials(ctx, logger, endpoint, consumed)
 		}
-		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t, evictInventory)
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, challengeState.registrationKind(), t, evictInventory)
 	}
 
 	catalogReview := challengeState.CodeReconnect.reviewReady()
@@ -1290,7 +1291,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	// recorded under a different origin (or vice versa).
 	issuer, err := s.issuerURL(endpoint, challengeState.mintOriginOr(s.BaseURLForRequest(r)))
 	if err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "build authorization response issuer").LogError(ctx, logger)
 	}
@@ -1339,11 +1340,11 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			// Recorded as failed, not declined: the user's decline never
 			// reached the client, so this flow ended on a fault. Exactly one
 			// terminal outcome is counted per started flow either way.
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnexpected, err, "build client redirect").LogError(ctx, logger)
 		}
-		s.metrics.RecordOAuthFlowDeclined(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowDeclined(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		logger.InfoContext(ctx, "oauth flow declined at consent", attr.SlogOAuthError("access_denied"))
 		t.Refuse(ctx, mcpconnectionattempts.CodeCanceled)
 		http.Redirect(w, r, denyURL, http.StatusSeeOther)
@@ -1353,7 +1354,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	if challengeState.Subject == nil || challengeState.Subject.IsZero() {
 		// Reaching an approved consent POST with no resolved subject is a code
 		// invariant break, not a user action — a config/code-class failure.
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		return oops.E(oops.CodeBadRequest, nil, "authn challenge subject is not resolved").LogWarn(ctx, logger)
 	}
 	if endpoint.MetaMcpServerID.Valid && !challengeState.FirstParty {
@@ -1526,7 +1527,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 	if err != nil {
 		// Client revoked mid-flow (config change) or DB error — either way the
 		// approved flow can't complete.
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		if errors.Is(err, pgx.ErrNoRows) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeUnknownClientID)
 			return oops.E(oops.CodeBadRequest, err, "user session client revoked").LogWarn(ctx, logger)
@@ -1546,7 +1547,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			return oops.E(oops.CodeUnavailable, err, "capture authorization-code endpoint authority").LogError(ctx, logger)
 		}
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged)
 		return oops.E(oops.CodeBadRequest, err, "private OAuth authority is no longer valid").LogWarn(ctx, logger)
 	}
@@ -1671,7 +1672,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		return s.consentBrowserError(r, endpoint, challengeState, err)
 	}
 	if challengeRedirectHostDenied(endpoint, challengeState) {
-		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t, evictInventory)
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, challengeState.registrationKind(), t, evictInventory)
 	}
 	subject := *challengeState.Subject
 
@@ -1685,16 +1686,16 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			} else {
 				t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 			}
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 			return oops.E(oops.CodeForbidden, ferr, "selected agent is not eligible").LogWarn(ctx, logger)
 		}
 		if challengeRedirectHostDenied(finalEndpoint, challengeState) {
-			return s.refuseConsentRedirectHost(ctx, logger, finalEndpoint, t, evictInventory)
+			return s.refuseConsentRedirectHost(ctx, logger, finalEndpoint, challengeState.registrationKind(), t, evictInventory)
 		}
 		agentAuthorization, ferr = s.authorizeConsentAgent(ctx, challengeState, finalEndpoint, selectedAgentID)
 		if ferr != nil {
 			t.Refuse(ctx, accessHappened(ferr))
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 			return consumedConsentAgentAuthorizationError(ferr).LogWarn(ctx, logger)
 		}
 		policyEndpoint = finalEndpoint
@@ -1723,7 +1724,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 			UserSessionClientID: clientRow.ID,
 			RemoteSetHash:       remoteSetHashEmpty,
 		}); err != nil && !isUniqueViolation(err) {
-			s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+			s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 			if errors.Is(err, pgx.ErrNoRows) {
 				t.Refuse(ctx, mcpconnectionattempts.CodeUnknownClientID)
 				return oops.E(oops.CodeNotFound, err, "oauth client not found").LogWarn(ctx, logger)
@@ -1735,7 +1736,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 
 	code, err := generateOpaqueToken()
 	if err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "generate authorization code").LogError(ctx, logger)
 	}
@@ -1776,7 +1777,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		grant.SignInID = challengeState.SignInID
 	}
 	if err := s.userSessionGrantCache.Store(ctx, grant); err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "store user session grant").LogError(ctx, logger)
 	}
@@ -1818,7 +1819,7 @@ func (s *Service) serveConsentPost(w http.ResponseWriter, r *http.Request, endpo
 		ErrorDescription: "",
 	})
 	if err != nil {
-		s.metrics.RecordOAuthFlowFailed(ctx, issuerID, mcpSlug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, flow, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnexpected, err, "build client redirect").LogError(ctx, logger)
 	}
@@ -1872,12 +1873,12 @@ func (s *Service) checkConsentRedirectPolicy(ctx context.Context, logger *slog.L
 		if cleanup != nil {
 			cleanup()
 		}
-		s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageConsent)
+		s.metrics.RecordOAuthFlowFailed(ctx, mcpmetrics.OAuthFlow{IssuerID: endpoint.UserSessionIssuerID.String(), MCPSlug: endpoint.Slug, RegistrationKind: state.registrationKind()}, mcpmetrics.OAuthFlowStageConsent)
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return oops.E(oops.CodeUnavailable, err, "read issuer redirect policy").LogError(ctx, logger)
 	}
 	if !allowed {
-		return s.refuseConsentRedirectHost(ctx, logger, endpoint, t, cleanup)
+		return s.refuseConsentRedirectHost(ctx, logger, endpoint, state.registrationKind(), t, cleanup)
 	}
 	return nil
 }
@@ -1898,13 +1899,14 @@ func (s *Service) discardStoredGrant(ctx context.Context, logger *slog.Logger, k
 }
 
 // refuseConsentRedirectHost ends a consent whose callback host the issuer no
-// longer allows. cleanup undoes what the request has done so far; a caller
-// that already evicted the consent inventory does not pass that again.
-func (s *Service) refuseConsentRedirectHost(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, t *mcpconnectionattempts.Tracker, cleanup func()) error {
+// longer allows. kind is the registration kind of the flow's client. cleanup
+// undoes what the request has done so far; a caller that already evicted the
+// consent inventory does not pass that again.
+func (s *Service) refuseConsentRedirectHost(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, kind mcpmetrics.RegistrationKind, t *mcpconnectionattempts.Tracker, cleanup func()) error {
 	if cleanup != nil {
 		cleanup()
 	}
-	s.metrics.RecordOAuthFlowFailed(ctx, endpoint.UserSessionIssuerID.String(), endpoint.Slug, mcpmetrics.OAuthFlowStageConsent)
+	s.metrics.RecordOAuthFlowFailed(ctx, mcpmetrics.OAuthFlow{IssuerID: endpoint.UserSessionIssuerID.String(), MCPSlug: endpoint.Slug, RegistrationKind: kind}, mcpmetrics.OAuthFlowStageConsent)
 	t.Refuse(ctx, mcpconnectionattempts.CodeRedirectHostDenied)
 	return oops.E(oops.CodeBadRequest, nil, oauthwire.RedirectHostDeniedDescription).LogWarn(ctx, logger)
 }

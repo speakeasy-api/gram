@@ -3013,3 +3013,8 @@ LOCK TABLE agents IN ACCESS EXCLUSIVE MODE;
 -- so a test can change other state while a request waits on a live private
 -- ingress authority lookup.
 LOCK TABLE network_ingresses IN ACCESS EXCLUSIVE MODE;
+
+-- name: LockOrganizationMetadataTableFixture :exec
+-- Blocks every read of organization_metadata until the caller's transaction
+-- ends, so a test can fail a request while it waits on an organization lookup.
+LOCK TABLE organization_metadata IN ACCESS EXCLUSIVE MODE;

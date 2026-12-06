@@ -166,7 +166,7 @@ func TestConsentPostRedirectHostDenialEndsFlowOnce(t *testing.T) {
 						sum, ok := metric.Data.(metricdata.Sum[int64])
 						require.True(t, ok)
 						for _, point := range sum.DataPoints {
-							require.Equal(t, attribute.NewSet(attr.UserSessionIssuerID(endpoint.UserSessionIssuerID.String()), attr.ToolsetMCPSlug(endpoint.Slug), attr.OAuthFlowStage(string(mcpmetrics.OAuthFlowStageConsent))), point.Attributes)
+							require.Equal(t, attribute.NewSet(attr.UserSessionIssuerID(endpoint.UserSessionIssuerID.String()), attr.ToolsetMCPSlug(endpoint.Slug), attr.InboundSessionClientRegistrationKind(state.registrationKind()), attr.OAuthFlowStage(string(mcpmetrics.OAuthFlowStageConsent))), point.Attributes)
 							failed += point.Value
 						}
 					}

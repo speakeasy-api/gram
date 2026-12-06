@@ -36,6 +36,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
@@ -241,6 +242,9 @@ type sharedIssuer struct {
 
 	allowedRedirectHosts []string
 
+	// attachmentScope is the owner kind of the issuer.
+	attachmentScope dcr.IssuerAttachmentScope
+
 	// organizationID scopes capability queries to the issuer's organization.
 	organizationID string
 
@@ -297,6 +301,7 @@ func (s *Service) sharedIssuerForRequest(r *http.Request) (*sharedIssuer, error)
 		authorizationServer:  authorizationServer,
 		cimdAdmissionModeRaw: row.UserSessionIssuer.ClientIDMetadataAdmissionMode,
 		allowedRedirectHosts: row.UserSessionIssuer.AllowedRedirectHosts,
+		attachmentScope:      dcr.IssuerAttachmentScopeOf(row.UserSessionIssuer.ProjectID, row.UserSessionIssuer.OrganizationID),
 		organizationID:       row.ResolvedOrganizationID,
 		idJAGConfigured:      issuerIDJAGConfigured(row.UserSessionIssuer),
 		logger:               logger.With(attr.SlogOrganizationID(row.ResolvedOrganizationID)),

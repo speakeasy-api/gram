@@ -5520,6 +5520,17 @@ func (q *Queries) LockOrganizationMetadataForUpdateNowaitFixture(ctx context.Con
 	return id, err
 }
 
+const lockOrganizationMetadataTableFixture = `-- name: LockOrganizationMetadataTableFixture :exec
+LOCK TABLE organization_metadata IN ACCESS EXCLUSIVE MODE
+`
+
+// Blocks every read of organization_metadata until the caller's transaction
+// ends, so a test can fail a request while it waits on an organization lookup.
+func (q *Queries) LockOrganizationMetadataTableFixture(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockOrganizationMetadataTableFixture)
+	return err
+}
+
 const lockPreparationFixtureIssuer = `-- name: LockPreparationFixtureIssuer :one
 SELECT id FROM remote_session_issuers WHERE id = $1 AND project_id = $2 FOR UPDATE
 `
