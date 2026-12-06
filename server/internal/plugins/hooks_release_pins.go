@@ -12,7 +12,7 @@ package plugins
 
 // hooksBinaryVersion is the release every newly rendered bootstrap script
 // installs.
-const hooksBinaryVersion = "0.3.58"
+const hooksBinaryVersion = "0.3.59"
 
 // hooksReleaseProviders lists the hook providers the pinned release's relay
 // supports (the Provider* constants in hooks/relay at the release commit).
@@ -27,12 +27,12 @@ var hooksReleaseProviders = []string{
 // hooksBinarySHA256s pins the archive digests for hooksBinaryVersion. Bootstrap
 // scripts verify the same digests client-side after downloading.
 var hooksBinarySHA256s = map[string]string{
-	"darwin-amd64":  "18f6834145fe90c1638f53f6db1fb4d35784bb1909fe470f3b24f98cd4bbd032",
-	"darwin-arm64":  "c9ec2078302f8fb0b0d9327f8ff9d2a0a63f37634317ecb224ca18962d2a35e8",
-	"linux-amd64":   "7d5b2fdab32625b08e4c01b6eef4c83571eebc385749e2d92c167e46436ec426",
-	"linux-arm64":   "ddcc0033fa8198d7dab481bcba04b5724fef4c0ccb5b45726b8afd83cfd1e1c5",
-	"windows-amd64": "101bea40c409940960dc5696d9dd20390c7deeb881ab957f23936cb06cdb2620",
-	"windows-arm64": "76dbddd158a5b88229caaadda2ec7ef84bd4919a418545ccced3a1495441da73",
+	"darwin-amd64":  "b5eccc9fc9461bad9e16737a1ca3b3ff21cacbb8438948f5435462fa8f856958",
+	"darwin-arm64":  "5ab7437aa0d96fc7ce83d9a6d3783d8f1b1ffee7ca404bb6bd30165e10f9d226",
+	"linux-amd64":   "9fa1bfd5945c9920f43bc5069cf74483dc1cfac5851bf29ffc53ef356dd94c6a",
+	"linux-arm64":   "8aeefdfb37fba62e2178f7c572e06e9a5d58a853d4228cb7096cd15bc42f73cc",
+	"windows-amd64": "0796f3a208fbfc740e91c143f352b04931a9af83bf0741e6bad5e20f308c69f6",
+	"windows-arm64": "c71d63009628d23822ae9ed361cefe5066ca5cbb80206b349a0dfe33f10345f3",
 }
 
 // hooksRetiredSHA256s keeps previously pinned releases fetchable. Bootstrap
@@ -271,5 +271,13 @@ var hooksRetiredSHA256s = map[string]map[string]string{
 		"linux-arm64":   "b719d2717ad872dabc740f57deadce406658dc75ed7327d7e8bd7fdbe63c3ddc",
 		"windows-amd64": "0cef853eed60e198c79ba79b2e5bd6e9a9a6a4fcd30ccb574e32d09ff5ceec4e",
 		"windows-arm64": "38d98c329b4d66e083b04a0de60df212631640e26d4dacb509a530e46c2af758",
+	},
+	"0.3.58": {
+		"darwin-amd64":  "18f6834145fe90c1638f53f6db1fb4d35784bb1909fe470f3b24f98cd4bbd032",
+		"darwin-arm64":  "c9ec2078302f8fb0b0d9327f8ff9d2a0a63f37634317ecb224ca18962d2a35e8",
+		"linux-amd64":   "7d5b2fdab32625b08e4c01b6eef4c83571eebc385749e2d92c167e46436ec426",
+		"linux-arm64":   "ddcc0033fa8198d7dab481bcba04b5724fef4c0ccb5b45726b8afd83cfd1e1c5",
+		"windows-amd64": "101bea40c409940960dc5696d9dd20390c7deeb881ab957f23936cb06cdb2620",
+		"windows-arm64": "76dbddd158a5b88229caaadda2ec7ef84bd4919a418545ccced3a1495441da73",
 	},
 }
