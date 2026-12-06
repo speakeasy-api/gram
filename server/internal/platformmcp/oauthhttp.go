@@ -1652,8 +1652,11 @@ func endpointURL(base *url.URL, segment string) string {
 func (s *OAuthHTTP) writeClientResolutionError(w http.ResponseWriter, ctx context.Context, clientID string, err error) {
 	if admissionErr, ok := errors.AsType[*admission.DenialError](err); ok {
 		// Policy, not a spec violation, and it carries its own actionable
-		// description. Already logged inside admitCIMDClient.
-		writeBrowserOAuthError(ctx, w, http.StatusBadRequest, oautherr.CodeInvalidClient, admissionErr.Description(), oauthui.ReasonOrganizationBlocked)
+		// description. Already logged inside admitCIMDClient. Rendered as an
+		// invalid client rather than an organization block: the catalog is
+		// server-wide, so organization administrators cannot change it, and
+		// the client's own support is who can get it added.
+		writeBrowserOAuthError(ctx, w, http.StatusBadRequest, oautherr.CodeInvalidClient, admissionErr.Description(), oauthui.ReasonInvalidClient)
 		return
 	}
 	if oauthErr, ok := errors.AsType[*oauthwire.Error](err); ok {

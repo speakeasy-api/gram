@@ -67,6 +67,13 @@ func startCIMDDocServer(t *testing.T) *cimdDocServer {
 		requests:     atomic.Int64{},
 	}
 	mux := http.NewServeMux()
+	// Every other path is counted too, so a test can present a client_id on
+	// this TLS-valid host that is not the listed one and still observe any
+	// fetch attempt.
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		ds.requests.Add(1)
+		http.NotFound(w, r)
+	})
 	mux.HandleFunc("/oauth/client.json", func(w http.ResponseWriter, r *http.Request) {
 		ds.requests.Add(1)
 		conditional := r.Header.Get("If-None-Match")
@@ -275,14 +282,17 @@ func TestCIMDAuthorize_UnlistedClientIDDeniedBeforeAnyFetch(t *testing.T) {
 	t.Parallel()
 
 	service, ds := newTestCIMDOAuthHTTP(t)
-	// Same document host and path the counter watches, reached by a different
-	// spelling of the origin, so a fetch would show up in ds.requests.
-	unlisted := strings.Replace(ds.clientID, "127.0.0.1", "localhost", 1)
-	require.NotEqual(t, ds.clientID, unlisted)
+	// Same host as the listed document, so TLS would succeed and any fetch
+	// attempt would reach the counting catch-all route.
+	unlisted := ds.srv.URL + "/oauth/unlisted.json"
 
 	response := doCIMDAuthorize(t, service, unlisted, "http://127.0.0.1:33418/callback")
 	require.Equal(t, http.StatusBadRequest, response.Code)
 	require.Contains(t, response.Body.String(), `"invalid_client"`)
+	// The catalog is server-wide, so the page must not send the user to
+	// organization administrators who cannot change it.
+	require.Contains(t, response.Body.String(), "or its return address")
+	require.NotContains(t, response.Body.String(), "Ask your organization")
 	require.Zero(t, ds.requests.Load(), "a client_id outside the catalog must not reach the document host")
 }
 
