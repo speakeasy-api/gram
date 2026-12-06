@@ -1,18 +1,22 @@
 import { ResourceListPage } from "@/components/page-templates";
-import { Dialog } from "@/components/ui/Dialog";
+import { BulkActionBar } from "@/components/ui/bulk-action-bar";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Text } from "@/components/ui/Text";
 import { HumanizeDateTime } from "@/lib/dates";
 import type { Key } from "@gram/client/models/components/key.js";
 import { invalidateAllListAPIKeys } from "@gram/client/react-query/listAPIKeys";
-import { useRevokeAPIKeyMutation } from "@gram/client/react-query/revokeAPIKey";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Spinner } from "@/components/ui/Spinner";
-import type { Column } from "@/components/ui/Table";
+import type { Column, SortDescriptor } from "@/components/ui/Table";
 import { Table } from "@/components/ui/Table";
+import { sortTableData } from "@/components/ui/Table/sorting";
+import { useRowSelection } from "@/hooks/useRowSelection";
 import {
   keepPreviousData,
   useInfiniteQuery,
+  useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -29,6 +33,23 @@ import { keyPolicySummary } from "./key-policy";
 // so the page reads one page at a time and searches on the server.
 const API_KEYS_PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
+
+// The order the server returns, so the first paint is already sorted by the
+// column the header marks.
+const DEFAULT_SORT: SortDescriptor = { id: "createdAt", direction: "desc" };
+
+// The selection column holds one checkbox between the table's cell padding.
+const SELECT_COLUMN_WIDTH_PX = 48;
+// The bulk bar covers the header row's labels, which is this tall.
+const HEADER_ROW_HEIGHT_PX = 41;
+
+// There is no bulk revoke endpoint, so a bulk revoke is one request per key,
+// a few at a time.
+const REVOKE_CONCURRENCY = 5;
+
+function keyId(key: Key): string {
+  return key.id;
+}
 
 // Starts with the SDK's keys.list prefix, so every invalidateAllListAPIKeys
 // call (create, revoke, policy edits, plugin rotations) also refreshes this
@@ -62,7 +83,8 @@ function OrgApiKeysInner() {
   const projectLabel = (id?: string) =>
     projectBindingLabel(organization.projects, id);
   const [isCreateSheetOpen, setIsCreateSheetOpen] = useState(false);
-  const [keyToRevoke, setKeyToRevoke] = useState<Key | null>(null);
+  const [keysToRevoke, setKeysToRevoke] = useState<Key[] | null>(null);
+  const [sort, setSort] = useState<SortDescriptor | null>(DEFAULT_SORT);
   const [keyForPolicy, setKeyForPolicy] = useState<Key | null>(null);
   const queryClient = useQueryClient();
   const sdk = useSdkClient();
@@ -93,29 +115,65 @@ function OrgApiKeysInner() {
     [keysQuery.data],
   );
 
-  const revokeKeyMutation = useRevokeAPIKeyMutation({
-    onSuccess: async () => {
-      setKeyToRevoke(null);
+  const selection = useRowSelection(keys, keyId);
+
+  // Revokes every key it is given and reports the ones that failed, so a
+  // partial failure leaves exactly those keys in the dialog to retry.
+  const revokeKeysMutation = useMutation({
+    mutationFn: async (targets: Key[]) => {
+      const failed: Key[] = [];
+      for (let i = 0; i < targets.length; i += REVOKE_CONCURRENCY) {
+        const batch = targets.slice(i, i + REVOKE_CONCURRENCY);
+        const results = await Promise.allSettled(
+          batch.map((key) => sdk.keys.revokeById({ id: key.id })),
+        );
+        results.forEach((result, index) => {
+          const key = batch[index];
+          if (result.status === "rejected" && key) failed.push(key);
+        });
+      }
+      return { failed, total: targets.length };
+    },
+    onSuccess: async ({ failed }) => {
+      setKeysToRevoke(failed.length > 0 ? failed : null);
       await invalidateAllListAPIKeys(queryClient);
     },
   });
 
-  const handleRevokeKey = () => {
-    if (!keyToRevoke) return;
-
-    revokeKeyMutation.mutate({
-      security: { sessionHeaderGramSession: "" },
-      request: {
-        id: keyToRevoke.id,
-      },
-    });
+  const closeRevokeDialog = () => {
+    setKeysToRevoke(null);
+    revokeKeysMutation.reset();
   };
+
+  const revokeFailure = revokeKeysMutation.data?.failed.length
+    ? revokeKeysMutation.data
+    : null;
 
   const apiKeyColumns: Column<Key>[] = [
     {
+      key: "select",
+      header: (
+        <Checkbox
+          checked={selection.allState}
+          onCheckedChange={() => selection.toggleAll()}
+          aria-label="Select all loaded keys"
+        />
+      ),
+      width: `${SELECT_COLUMN_WIDTH_PX}px`,
+      render: (key: Key) => (
+        <Checkbox
+          checked={selection.isSelected(key.id)}
+          onCheckedChange={() => selection.toggle(key.id)}
+          aria-label={`Select ${key.name}`}
+        />
+      ),
+    },
+    {
       key: "name",
       header: "Name",
-      width: "1fr",
+      width: "2fr",
+      sortable: true,
+      sortValue: (key: Key) => key.name,
       render: (key: Key) => <Text variant="body">{key.name}</Text>,
     },
     {
@@ -134,6 +192,8 @@ function OrgApiKeysInner() {
       key: "projectId",
       header: "Project binding",
       width: "1fr",
+      sortable: true,
+      sortValue: (key: Key) => projectLabel(key.projectId),
       render: (key: Key) => (
         <Text variant="body">{projectLabel(key.projectId)}</Text>
       ),
@@ -162,19 +222,26 @@ function OrgApiKeysInner() {
     },
     {
       key: "createdAt",
-      header: "Created At",
+      header: "Created",
       width: "1fr",
+      sortable: true,
+      sortValue: (key: Key) => key.createdAt,
       render: (key: Key) => <HumanizeDateTime date={key.createdAt} />,
     },
     {
       key: "lastAccessedAt",
-      header: "Last Accessed At",
+      header: "Last used",
       width: "1fr",
+      sortable: true,
+      // Never-used keys have no value, which the table sorts last.
+      sortValue: (key: Key) => key.lastAccessedAt,
       render: (key: Key) =>
         key.lastAccessedAt ? (
           <HumanizeDateTime date={key.lastAccessedAt} />
         ) : (
-          "-"
+          <Text variant="body" className="text-muted-foreground">
+            Never
+          </Text>
         ),
     },
     {
@@ -185,17 +252,23 @@ function OrgApiKeysInner() {
         <Button
           variant="tertiary"
           size="sm"
-          onClick={() => setKeyToRevoke(key)}
+          onClick={() => setKeysToRevoke([key])}
           className="hover:text-destructive"
         >
           <Button.LeftIcon>
             <Icon name="trash-2" className="h-4 w-4" />
           </Button.LeftIcon>
-          <Button.Text className="sr-only">Revoke API key</Button.Text>
+          <Button.Text className="sr-only">
+            Revoke API key {key.name}
+          </Button.Text>
         </Button>
       ),
     },
   ];
+
+  const sortedKeys = sortTableData(keys, apiKeyColumns, sort) as Key[];
+  const isDefaultSort =
+    sort?.id === DEFAULT_SORT.id && sort.direction === DEFAULT_SORT.direction;
 
   const newApiKeyButton = (
     <RequireScope scope="org:admin" level="component">
@@ -251,19 +324,43 @@ function OrgApiKeysInner() {
         {keys.length > 0 ? (
           <div
             className={cn(
-              "transition-opacity",
+              "relative transition-opacity",
               keysQuery.isPlaceholderData && "opacity-60",
             )}
             aria-busy={keysQuery.isPlaceholderData}
           >
+            <BulkActionBar
+              selectedCount={selection.selectedCount}
+              actions={[
+                {
+                  label:
+                    selection.selectedCount === 1
+                      ? "Revoke key"
+                      : `Revoke ${selection.selectedCount} keys`,
+                  // In the order the table shows them, so the dialog's list
+                  // reads the same way as the rows just checked.
+                  onClick: () =>
+                    setKeysToRevoke(
+                      sortedKeys.filter((key) => selection.isSelected(key.id)),
+                    ),
+                },
+              ]}
+              leftOffsetPx={SELECT_COLUMN_WIDTH_PX - 16}
+              heightPx={HEADER_ROW_HEIGHT_PX}
+            />
             <Table
               columns={apiKeyColumns}
-              data={keys}
+              data={sortedKeys}
               rowKey={(row) => row.id}
-              className="max-h-[500px] overflow-y-auto"
+              sort={sort}
+              onSortChange={setSort}
+              // The header stays put while the rows scroll, so the sort
+              // controls and the bulk bar over them never leave the view.
+              className="max-h-[500px] overflow-y-auto [&>thead]:sticky [&>thead]:top-0 [&>thead]:z-10 [&>thead]:bg-card"
             />
             <ApiKeysFooter
               count={keys.length}
+              sortCoversLoadedKeysOnly={keysQuery.hasNextPage && !isDefaultSort}
               hasNextPage={keysQuery.hasNextPage}
               isFetchingNextPage={keysQuery.isFetchingNextPage}
               onLoadMore={() => {
@@ -312,48 +409,91 @@ function OrgApiKeysInner() {
         />
       ) : null}
 
-      <Dialog
-        open={!!keyToRevoke}
-        onOpenChange={(open) => {
-          void (!open && setKeyToRevoke(null));
+      <RevokeKeysDialog
+        keys={keysToRevoke}
+        isPending={revokeKeysMutation.isPending}
+        error={
+          revokeKeysMutation.isError
+            ? "Couldn't revoke. Try again."
+            : revokeFailure
+              ? `Revoked ${revokeFailure.total - revokeFailure.failed.length} of ${revokeFailure.total} keys. The keys listed here are still active.`
+              : undefined
+        }
+        onConfirm={() => {
+          if (keysToRevoke) revokeKeysMutation.mutate(keysToRevoke);
         }}
-      >
-        <Dialog.Content>
-          <Dialog.Header>
-            <Dialog.Title>Revoke API Key</Dialog.Title>
-          </Dialog.Header>
-          <div className="space-y-4 py-4">
-            <Text variant="body">
-              Are you sure you want to revoke the API key{" "}
-              <span className="font-bold italic">{keyToRevoke?.name}</span>?
-              This action cannot be undone.
-            </Text>
-            <div className="flex justify-end space-x-2">
-              <Button variant="secondary" onClick={() => setKeyToRevoke(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="destructive-primary"
-                onClick={handleRevokeKey}
-                disabled={revokeKeyMutation.isPending}
-              >
-                Revoke Key
-              </Button>
-            </div>
-          </div>
-        </Dialog.Content>
-      </Dialog>
+        onClose={closeRevokeDialog}
+      />
     </>
+  );
+}
+
+function RevokeKeysDialog({
+  keys,
+  isPending,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  keys: Key[] | null;
+  isPending: boolean;
+  error?: string;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const count = keys?.length ?? 0;
+  const single = count === 1 ? keys?.[0] : undefined;
+  return (
+    <ConfirmDialog
+      open={count > 0}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={single ? "Revoke API key" : `Revoke ${count} API keys`}
+      description={
+        single ? (
+          <>
+            <span className="text-foreground font-medium">{single.name}</span>{" "}
+            stops working immediately, and anything still using it will fail to
+            authenticate. This can&apos;t be undone.
+          </>
+        ) : (
+          "These keys stop working immediately, and anything still using them will fail to authenticate. This can't be undone."
+        )
+      }
+      confirmLabel={single ? "Revoke key" : `Revoke ${count} keys`}
+      pendingLabel="Revoking…"
+      onConfirm={onConfirm}
+      isPending={isPending}
+      error={error}
+    >
+      {single ? null : (
+        <ul
+          aria-label="Keys to revoke"
+          className="max-h-48 list-disc overflow-y-auto border py-2 pr-3 pl-8"
+        >
+          {keys?.map((key) => (
+            <li key={key.id}>
+              <Text small>{key.name}</Text>
+            </li>
+          ))}
+        </ul>
+      )}
+    </ConfirmDialog>
   );
 }
 
 function ApiKeysFooter({
   count,
+  sortCoversLoadedKeysOnly,
   hasNextPage,
   isFetchingNextPage,
   onLoadMore,
 }: {
   count: number;
+  // Sorting reorders the keys already loaded; it cannot see the ones the
+  // server has not sent yet.
+  sortCoversLoadedKeysOnly: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   onLoadMore: () => void;
@@ -362,6 +502,9 @@ function ApiKeysFooter({
     <div className="flex items-center justify-between border-x border-b px-4 py-3">
       <Text muted small>
         {count.toLocaleString()} {count === 1 ? "key" : "keys"} shown
+        {sortCoversLoadedKeysOnly
+          ? ". Sorting covers these keys only; load more to include the rest."
+          : null}
       </Text>
       {hasNextPage ? (
         <Button

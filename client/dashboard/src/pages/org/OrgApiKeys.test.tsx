@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -34,7 +35,7 @@ const mocks = vi.hoisted(() => ({
   // The fake keys.list: by default one page holding mocks.keys. Tests that
   // page or search replace it.
   listKeys: vi.fn<(request: ListRequest) => Promise<ListPage>>(),
-  revoke: vi.fn(),
+  revoke: vi.fn<(request: { id: string }) => Promise<void>>(),
   admin: true,
 }));
 vi.mock("@/contexts/Auth", () => ({
@@ -45,7 +46,9 @@ vi.mock("@/components/require-scope", () => ({
     mocks.admin ? children : null,
 }));
 vi.mock("@/contexts/Sdk", () => ({
-  useSdkClient: () => ({ keys: { list: mocks.listKeys } }),
+  useSdkClient: () => ({
+    keys: { list: mocks.listKeys, revokeById: mocks.revoke },
+  }),
 }));
 // Mirrors the template's loading, empty and toolbar branches. The search box
 // is the real toolbar search, so its debounce applies as it does in the app.
@@ -96,16 +99,6 @@ vi.mock("@gram/client/react-query/createAPIKey", () => ({
     return { mutate: mocks.mutate, isPending: mocks.pending };
   },
 }));
-vi.mock("@gram/client/react-query/revokeAPIKey", () => ({
-  useRevokeAPIKeyMutation: (options: { onSuccess: () => Promise<void> }) => ({
-    mutate: (variables: unknown) => {
-      mocks.revoke(variables);
-      void options.onSuccess();
-    },
-    isPending: false,
-  }),
-}));
-
 let queryClient: QueryClient;
 function Providers({ children }: { children: ReactNode }) {
   return (
@@ -116,14 +109,23 @@ function renderPage() {
   return render(<OrgApiKeys />, { wrapper: Providers });
 }
 
-function apiKey(id: string, name: string) {
+function apiKey(id: string, name: string, extra: object = {}) {
   return {
     id,
     name,
     keyPrefix: "test-prefix",
     scopes: ["consumer"],
     createdAt: new Date(),
+    ...extra,
   };
+}
+
+// Key names in the order the table shows them.
+function shownKeyNames() {
+  return screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => within(row).getAllByRole("cell")[1]?.textContent);
 }
 
 beforeEach(() => {
@@ -131,7 +133,8 @@ beforeEach(() => {
     defaultOptions: { queries: { retry: false } },
   });
   mocks.mutate.mockClear();
-  mocks.revoke.mockClear();
+  mocks.revoke.mockReset();
+  mocks.revoke.mockResolvedValue(undefined);
   mocks.listKeys.mockReset();
   mocks.listKeys.mockImplementation(async () => ({ keys: mocks.keys }));
   mocks.pending = false;
@@ -631,12 +634,16 @@ describe("API key list paging and search", () => {
     expect(mocks.listKeys).toHaveBeenCalledTimes(1);
 
     mocks.keys = [];
-    await user.click(screen.getByRole("button", { name: "Revoke API key" }));
-    await user.click(screen.getByRole("button", { name: "Revoke Key" }));
-    expect(mocks.revoke).toHaveBeenCalledWith({
-      security: { sessionHeaderGramSession: "" },
-      request: { id: "key_1" },
+    await user.click(
+      screen.getByRole("button", { name: "Revoke API key Doomed key" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Revoke API key",
     });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Revoke key" }),
+    );
+    expect(mocks.revoke).toHaveBeenCalledWith({ id: "key_1" });
     expect(await screen.findByText("No API keys yet")).toBeTruthy();
     expect(mocks.listKeys).toHaveBeenCalledTimes(2);
   });
@@ -653,5 +660,183 @@ describe("API key list paging and search", () => {
     );
     expect(await screen.findByRole("cell", { name: "New key" })).toBeTruthy();
     expect(mocks.listKeys).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("API key list sorting", () => {
+  beforeEach(() => {
+    mocks.keys = [
+      apiKey("key_1", "Bravo", {
+        createdAt: new Date("2026-03-03"),
+        lastAccessedAt: new Date("2026-04-01"),
+      }),
+      apiKey("key_2", "alpha", { createdAt: new Date("2026-03-02") }),
+      apiKey("key_3", "Charlie", {
+        createdAt: new Date("2026-03-01"),
+        lastAccessedAt: new Date("2026-05-01"),
+      }),
+    ];
+  });
+
+  it("starts in the server's order, marked as newest first", async () => {
+    renderPage();
+    expect(await screen.findByText("Bravo")).toBeTruthy();
+    expect(shownKeyNames()).toEqual(["Bravo", "alpha", "Charlie"]);
+    expect(
+      screen
+        .getByRole("columnheader", { name: /Created/ })
+        .getAttribute("aria-sort"),
+    ).toBe("descending");
+  });
+
+  it("sorts by name, ignoring case, and reverses on a second click", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText("Bravo")).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("button", { name: "Sort by Name ascending" }),
+    );
+    expect(shownKeyNames()).toEqual(["alpha", "Bravo", "Charlie"]);
+
+    await user.click(
+      screen.getByRole("button", { name: "Sort by Name descending" }),
+    );
+    expect(shownKeyNames()).toEqual(["Charlie", "Bravo", "alpha"]);
+    // Sorting reorders loaded rows; it never asks the server again.
+    expect(mocks.listKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps never-used keys last when sorting by last used", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText("Bravo")).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("button", { name: "Sort by Last used ascending" }),
+    );
+    expect(shownKeyNames()).toEqual(["Bravo", "Charlie", "alpha"]);
+    await user.click(
+      screen.getByRole("button", { name: "Sort by Last used descending" }),
+    );
+    expect(shownKeyNames()).toEqual(["Charlie", "Bravo", "alpha"]);
+  });
+
+  it("says a sort only covers loaded keys while more remain on the server", async () => {
+    mocks.listKeys.mockImplementation(async () => ({
+      keys: mocks.keys,
+      nextCursor: "cursor-2",
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText("Bravo")).toBeTruthy();
+    expect(screen.queryByText(/Sorting covers these keys only/)).toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: "Sort by Name ascending" }),
+    );
+    expect(screen.getByText(/Sorting covers these keys only/)).toBeTruthy();
+  });
+});
+
+describe("API key bulk revoke", () => {
+  beforeEach(() => {
+    mocks.keys = [
+      apiKey("key_1", "First key"),
+      apiKey("key_2", "Second key"),
+      apiKey("key_3", "Third key"),
+    ];
+  });
+
+  it("revokes only the selected keys after confirmation", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText("First key")).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Select First key" }),
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: "Select Third key" }),
+    );
+    expect(screen.getByText("2 selected")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Bulk actions" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Revoke 2 keys" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Revoke 2 API keys",
+    });
+    const listed = within(
+      within(dialog).getByRole("list", { name: "Keys to revoke" }),
+    );
+    expect(listed.getByText("First key")).toBeTruthy();
+    expect(listed.getByText("Third key")).toBeTruthy();
+    expect(listed.queryByText("Second key")).toBeNull();
+    expect(mocks.revoke).not.toHaveBeenCalled();
+
+    mocks.keys = [apiKey("key_2", "Second key")];
+    await user.click(
+      within(dialog).getByRole("button", { name: "Revoke 2 keys" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.revoke.mock.calls.map(([request]) => request)).toEqual([
+      { id: "key_1" },
+      { id: "key_3" },
+    ]);
+    await waitFor(() => expect(screen.queryByText("First key")).toBeNull());
+    expect(screen.getByText("Second key")).toBeTruthy();
+  });
+
+  it("selects and clears every loaded key from the header checkbox", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText("First key")).toBeTruthy();
+
+    const selectAll = screen.getByRole("checkbox", {
+      name: "Select all loaded keys",
+    });
+    await user.click(selectAll);
+    expect(screen.getByText("3 selected")).toBeTruthy();
+    await user.click(selectAll);
+    expect(
+      screen
+        .getAllByRole("checkbox")
+        .every((box) => box.getAttribute("aria-checked") === "false"),
+    ).toBe(true);
+  });
+
+  it("keeps the keys that failed in the dialog and says how many were revoked", async () => {
+    mocks.revoke.mockImplementation(async ({ id }) => {
+      if (id === "key_2") throw new Error("boom");
+    });
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText("First key")).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Select all loaded keys" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Bulk actions" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Revoke 3 keys" }),
+    );
+    mocks.keys = [apiKey("key_2", "Second key")];
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Revoke 3 keys",
+      }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Revoke API key",
+    });
+    expect(
+      within(dialog).getByText(
+        "Revoked 2 of 3 keys. The keys listed here are still active.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).getByText("Second key")).toBeTruthy();
   });
 });
