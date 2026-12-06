@@ -106,6 +106,14 @@ func (h *WebhookHandler) ReceiveWorkOSWebhook(ctx context.Context, payload *gen.
 		return oops.E(oops.CodeUnauthorized, errors.New("webhooks not configured"), "webhook processing not available")
 	}
 
+	// workos-go v6 slices the header parts without checking their length and
+	// panics on short input, so reject anything that is not shaped like a
+	// WorkOS signature before reading the body or handing it over. Malformed
+	// headers get the same response as a bad signature.
+	if !wellFormedWorkOSSignature(*payload.WorkosSignature) {
+		return oops.E(oops.CodeUnauthorized, errors.New("malformed WorkOS signature header"), "invalid WorkOS webhook signature")
+	}
+
 	bodyBytes, err := io.ReadAll(body)
 	if err != nil {
 		return oops.E(oops.CodeBadRequest, err, "failed to read request body").LogError(ctx, h.logger)
@@ -207,4 +215,26 @@ func parseOrganizationID(event webhookEvent) string {
 		return event.Data.OrganizationDomain.OrganizationID
 	}
 	return event.Data.User.OrganizationID
+}
+
+// wellFormedWorkOSSignature reports whether header has the shape WorkOS sends,
+// "t=<unix millis>, v1=<hex HMAC>". It only checks the format; the signature
+// itself is verified by the webhooks client.
+func wellFormedWorkOSSignature(header string) bool {
+	timestampPart, signaturePart, ok := strings.Cut(header, ",")
+	if !ok || strings.Contains(signaturePart, ",") {
+		return false
+	}
+
+	timestamp, ok := strings.CutPrefix(strings.TrimSpace(timestampPart), "t=")
+	if !ok || timestamp == "" || strings.TrimLeft(timestamp, "0123456789") != "" {
+		return false
+	}
+
+	signature, ok := strings.CutPrefix(strings.TrimSpace(signaturePart), "v1=")
+	if !ok || signature == "" || strings.TrimLeft(signature, "0123456789abcdefABCDEF") != "" {
+		return false
+	}
+
+	return true
 }
