@@ -10,6 +10,7 @@ import (
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"goa.design/goa/v3/security"
 	"net/http"
@@ -41,6 +42,8 @@ func TestCompletionKitWorkloadAdmission(t *testing.T) {
 	require.NoError(t, err)
 	_, err = orgrepo.New(ti.conn).UpsertOrganizationUserRelationship(ctx, orgrepo.UpsertOrganizationUserRelationshipParams{OrganizationID: ti.orgID, UserID: pgtype.Text{String: "test-owner", Valid: true}})
 	require.NoError(t, err)
+	// API keys only authenticate for a whitelisted organization.
+	require.NoError(t, testrepo.New(ti.conn).SetOrganizationServingStateFixture(ctx, testrepo.SetOrganizationServingStateFixtureParams{Whitelisted: true, Disabled: false, ID: ti.orgID}))
 	assistantID := seedAssistant(t, ctx, ti)
 	err = assistantsrepo.New(ti.conn).SetAssistantDesiredRuntimeVersionForTest(ctx, assistantsrepo.SetAssistantDesiredRuntimeVersionForTestParams{AssistantID: assistantID, ProjectID: ti.projectID, RuntimeVersion: 3})
 	require.NoError(t, err)

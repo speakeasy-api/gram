@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mv/orgaccount"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgserving"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/userblock"
 )
@@ -318,10 +319,6 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 		return ctx, oops.C(oops.CodeForbidden)
 	}
 	if !principalBacked {
-		// LiteLLM keys are touched only after project-header authorization succeeds.
-		// This keeps rejected project mismatches out of customer-visible last use.
-		k.touchAPIKey(ctx, apiKey.ID, apiKey.Name, apiKey.OrganizationID)
-
 		scopes = effectiveScopes(apiKey.Scopes)
 		for _, scope := range requiredScopes {
 			if !slices.Contains(scopes, scope) {
@@ -335,7 +332,13 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 		return ctx, oops.E(oops.CodeUnexpected, err, "error loading organization")
 	}
 
-	if org.DisabledAt.Valid {
+	// A disabled organization and one that is not whitelisted are both cut off
+	// from API access, the same as from their MCP servers.
+	switch orgserving.Check(org.OrganizationMetadatum) {
+	case orgserving.RefusalNone:
+	case orgserving.RefusalNotWhitelisted:
+		return ctx, oops.E(oops.CodeUnauthorized, nil, "this organization does not have access to Speakeasy, please reach out to support@speakeasy.com for more information")
+	default:
 		return ctx, oops.E(oops.CodeUnauthorized, nil, "this organization is disabled, please reach out to support@speakeasy.com for more information")
 	}
 
@@ -343,6 +346,14 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 	// user staff blocked from the platform.
 	if err := k.userBlock.Check(ctx, logger, "api_key", apiKey.CreatedByUserID, credential.AuthorizerUserID); err != nil {
 		return ctx, fmt.Errorf("api key user: %w", err)
+	}
+
+	if !principalBacked {
+		// Only an admitted request counts as use: the stale-key reaper reads
+		// last use, so a denied request must not keep a key alive. LiteLLM keys
+		// are touched only after project-header authorization succeeds, which
+		// keeps rejected project mismatches out of customer-visible last use.
+		k.touchAPIKey(ctx, apiKey.ID, apiKey.Name, apiKey.OrganizationID)
 	}
 
 	var projectID *uuid.UUID

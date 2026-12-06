@@ -41,7 +41,7 @@ func newTestPrincipalCredentialIssuer(t *testing.T, f fixture) *principalcredent
 		Slug:           "org-test",
 		Name:           "Test Org",
 		WorkosID:       pgtype.Text{},
-		Whitelisted:    pgtype.Bool{},
+		Whitelisted:    pgtype.Bool{Bool: true, Valid: true},
 		CreationSource: pgtype.Text{},
 	})
 	require.NoError(t, err)

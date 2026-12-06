@@ -80,9 +80,10 @@ func newFixture(t *testing.T, dbName string) fixture {
 	})
 	require.NoError(t, err)
 	_, err = orgrepo.New(conn).UpsertOrganizationMetadata(ctx, orgrepo.UpsertOrganizationMetadataParams{
-		ID:   "org-test",
-		Name: "Test Org",
-		Slug: "org-test",
+		ID:          "org-test",
+		Name:        "Test Org",
+		Slug:        "org-test",
+		Whitelisted: pgtype.Bool{Bool: true, Valid: true},
 	})
 	require.NoError(t, err)
 	_, err = orgrepo.New(conn).UpsertOrganizationUserRelationship(ctx, orgrepo.UpsertOrganizationUserRelationshipParams{

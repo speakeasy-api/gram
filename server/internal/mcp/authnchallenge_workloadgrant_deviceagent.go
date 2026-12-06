@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgserving"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	assertioncore "github.com/speakeasy-api/gram/server/internal/usersessions/assertion"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/workload"
@@ -134,10 +135,11 @@ func (s *Service) HandleDeviceAgentToken(w http.ResponseWriter, r *http.Request)
 		}
 		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, workloadGrantStageUnavailable("organization_unavailable", err))
 	}
-	// A disabled organization's tokens are refused on every request, so none
-	// is issued; the refusal looks like any other bad assertion.
-	if org.DisabledAt.Valid {
-		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refuseWorkloadGrant("organization_unknown", errors.New("the organization is disabled")))
+	// A disabled or unwhitelisted organization's tokens are refused on every
+	// request, so none is issued; the refusal looks like any other bad
+	// assertion.
+	if refusal := orgserving.Check(org); refusal != orgserving.RefusalNone {
+		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refuseWorkloadGrant("organization_unknown", fmt.Errorf("the organization is not served: %s", refusal)))
 	}
 
 	tenancy := workloadTenancy{

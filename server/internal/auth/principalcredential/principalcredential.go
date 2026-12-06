@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpauthz"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgserving"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -200,10 +201,10 @@ func FromContext(ctx context.Context) (Authenticated, bool) {
 
 // Authenticate verifies raw and returns a context authenticated as its
 // principal: the principal credential profile and actor an agent API key
-// produces, scoped to the credential's project. The organization must not be
-// disabled, and an authorizing user must still be an eligible member who can
-// read the project. Admission happens later through authz.PrepareContext like
-// any other principal credential. A context that already authenticated this
+// produces, scoped to the credential's project. The organization must be
+// served (not disabled and whitelisted), and an authorizing user must still be
+// an eligible member who can read the project. Admission happens later through
+// authz.PrepareContext like any other principal credential. A context that already authenticated this
 // same token is returned as is.
 func (i *Issuer) Authenticate(ctx context.Context, raw string) (context.Context, error) {
 	authenticated, err := i.Validate(raw)
@@ -228,8 +229,8 @@ func (i *Issuer) Authenticate(ctx context.Context, raw string) (context.Context,
 	if err != nil {
 		return ctx, fmt.Errorf("load principal credential organization: %w", err)
 	}
-	if org.DisabledAt.Valid {
-		return ctx, fmt.Errorf("%w: organization is disabled", ErrInvalid)
+	if refusal := orgserving.Check(org); refusal != orgserving.RefusalNone {
+		return ctx, fmt.Errorf("%w: %s", ErrInvalid, refusal)
 	}
 	if c.AuthorizerUserID != "" {
 		if err := i.checkAuthorizer(ctx, c); err != nil {
