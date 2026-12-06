@@ -77,9 +77,13 @@ describe("fuzzyScore", () => {
 
   it("strips stop words so 'open the slack mcp' keeps slack and mcp", () => {
     const stripped = fuzzyScore("open the slack mcp", slackMcp);
-    expect(stripped).toBeCloseTo(fuzzyScore("slack mcp", slackMcp), 10);
-    // Both tokens match exactly; nothing is left unmatched.
-    expect(stripped).toBeCloseTo(1 + titleBonus("Slack MCP"), 10);
+    // Both tokens match exactly; nothing is left unmatched. The title covers
+    // half the typed query, so it gets half the exact-name bonus.
+    expect(stripped).toBeCloseTo(1 + titleBonus("Slack MCP") + 0.015, 10);
+    expect(fuzzyScore("slack mcp", slackMcp)).toBeCloseTo(
+      1 + titleBonus("Slack MCP") + 0.03,
+      10,
+    );
   });
 
   it("falls back to every token when only stop words were typed", () => {
@@ -134,6 +138,29 @@ describe("fuzzyScore", () => {
     expect(
       fuzzyScore("slk", candidate("Slack MCP", { keywords: ["slk"] })),
     ).toBeCloseTo(1 + titleBonus("Slack MCP"), 10);
+  });
+
+  it("prefers the name the full query spells out, stop words included", () => {
+    const full = candidate("Long exact provider title", {
+      keywords: ["acme server"],
+    });
+    const collapsed = candidate("Acme", { keywords: ["acme"] });
+    // Only "acme" survives stop-word filtering, and the shorter title would
+    // otherwise win.
+    expect(fuzzyScore("acme server", full)).toBeGreaterThan(
+      fuzzyScore("acme server", collapsed),
+    );
+    // Without stop words in the query, the exact name beats one that matches
+    // only once its own stop words are dropped.
+    const exact = candidate("Page", { keywords: ["acme hosts"] });
+    const withStopWord = candidate("Page", { keywords: ["acme server hosts"] });
+    expect(fuzzyScore("acme hosts", exact)).toBeGreaterThan(
+      fuzzyScore("acme hosts", withStopWord),
+    );
+    // Leading filler does not hide the name it surrounds.
+    expect(fuzzyScore("open acme server hosts", withStopWord)).toBeGreaterThan(
+      fuzzyScore("open acme server hosts", exact),
+    );
   });
 
   it("prefers a keyword that is the whole multi-word query", () => {

@@ -98,25 +98,30 @@ type platformMCPConfig struct {
 	InboundEMARemoteIssuers platformmcp.InboundEMARemoteIssuerManagement
 	// Workspaces creates the first organization for a user who connects with
 	// none. Nil refuses such a user, as before self-serve signup existed.
-	Workspaces            platformmcp.WorkspaceProvisioner
-	SignalAuthoring       *sigint.Service
-	Logger                *slog.Logger
-	MeterProvider         metric.MeterProvider
-	TracerProvider        trace.TracerProvider
-	Mux                   goahttp.Muxer
-	DB                    *pgxpool.Pool
-	Redis                 *redis.Client
-	ServerURL             *url.URL
-	DashboardURL          *url.URL
-	Environment           string
-	JWTSigningKey         string
-	ProductFeatures       *productfeatures.Client
-	IssuerGate            *internalsessionissuers.Gate
-	IssuerSigner          *internalsessionissuers.Signer
-	FeatureFlags          feature.Provider
-	DistributionAdmission *admission.Guard
-	Authz                 *authz.Engine
-	Encryption            *encryption.Client
+	Workspaces      platformmcp.WorkspaceProvisioner
+	SignalAuthoring *sigint.Service
+	Logger          *slog.Logger
+	MeterProvider   metric.MeterProvider
+	TracerProvider  trace.TracerProvider
+	Mux             goahttp.Muxer
+	DB              *pgxpool.Pool
+	Redis           *redis.Client
+	ServerURL       *url.URL
+	DashboardURL    *url.URL
+	// DashboardInspectClientID and DashboardInspectRedirectURIs are the
+	// built-in Inspect client's current callbacks, reported in redirect host
+	// inventories in place of its persisted registration.
+	DashboardInspectClientID     string
+	DashboardInspectRedirectURIs []string
+	Environment                  string
+	JWTSigningKey                string
+	ProductFeatures              *productfeatures.Client
+	IssuerGate                   *internalsessionissuers.Gate
+	IssuerSigner                 *internalsessionissuers.Signer
+	FeatureFlags                 feature.Provider
+	DistributionAdmission        *admission.Guard
+	Authz                        *authz.Engine
+	Encryption                   *encryption.Client
 
 	// UpstreamTokens opens stored upstream OAuth tokens over the process's
 	// organization encryption.
@@ -497,7 +502,7 @@ func configureLocalFixturePlatformMCP(ctx context.Context, config platformMCPCon
 		WithReadiness(readiness).
 		WithDashboardURL(config.DashboardURL).
 		WithIdentityProviderAttachment(platformmcp.NewCatalogIdentityProviderAttachmentService(config.Logger, config.MeterProvider, config.DB, config.IdentityCommitter, config.GuardianPolicy, config.ServerURL)).
-		WithClientAdmission(platformmcp.NewClientAdmissionService(config.DB, config.AuditLogger)).
+		WithClientAdmission(platformmcp.NewClientAdmissionService(config.DB, config.AuditLogger).WithDashboardInspectClientRedirects(config.DashboardInspectClientID, config.DashboardInspectRedirectURIs)).
 		WithCardLogos(config.Logger, config.DB, config.AssetStorage).
 		WithCatalogLogos(config.Logger, config.GuardianPolicy.PooledClient()).
 		WithSignInConnectLinks(config.DB, config.ServerURL).
@@ -1339,7 +1344,7 @@ func configureBrowserPlatformMCP(ctx context.Context, config platformMCPConfig) 
 		WithReadiness(readiness).
 		WithDashboardURL(config.DashboardURL).
 		WithIdentityProviderAttachment(platformmcp.NewCatalogIdentityProviderAttachmentService(config.Logger, config.MeterProvider, config.DB, config.IdentityCommitter, config.GuardianPolicy, config.ServerURL)).
-		WithClientAdmission(platformmcp.NewClientAdmissionService(config.DB, config.AuditLogger)).
+		WithClientAdmission(platformmcp.NewClientAdmissionService(config.DB, config.AuditLogger).WithDashboardInspectClientRedirects(config.DashboardInspectClientID, config.DashboardInspectRedirectURIs)).
 		WithCardLogos(config.Logger, config.DB, config.AssetStorage).
 		WithCatalogLogos(config.Logger, config.GuardianPolicy.PooledClient()).
 		WithSignInConnectLinks(config.DB, config.ServerURL).

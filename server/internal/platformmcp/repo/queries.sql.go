@@ -352,6 +352,24 @@ func (q *Queries) ConsumePlatformMCPSetupHandoff(ctx context.Context, arg Consum
 	return i, err
 }
 
+const countLiveUserSessionIssuerRedirectClients = `-- name: CountLiveUserSessionIssuerRedirectClients :one
+SELECT count(*)::bigint
+FROM user_session_clients
+WHERE user_session_issuer_id = $1::uuid
+  AND deleted IS FALSE
+  AND cardinality(redirect_uris) > 0
+`
+
+// Every live registration with callbacks that OAuth resolves at this issuer.
+// Sign-in resolves clients by issuer and client ID alone, so a redirect host
+// review must cover all of them, not only the project-scoped inventory.
+func (q *Queries) CountLiveUserSessionIssuerRedirectClients(ctx context.Context, userSessionIssuerID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countLiveUserSessionIssuerRedirectClients, userSessionIssuerID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countRecentPlatformMCPFeedbackByConnection = `-- name: CountRecentPlatformMCPFeedbackByConnection :one
 SELECT COUNT(*)::bigint
 FROM platform_mcp_feedback
@@ -3697,6 +3715,28 @@ func (q *Queries) GetPlatformMCPServer(ctx context.Context, arg GetPlatformMCPSe
 	return i, err
 }
 
+const getPlatformMCPServerIssuerAttachment = `-- name: GetPlatformMCPServerIssuerAttachment :one
+SELECT user_session_issuer_id
+FROM mcp_servers
+WHERE id = $1
+  AND project_id = $2
+  AND deleted IS FALSE
+`
+
+type GetPlatformMCPServerIssuerAttachmentParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// The sign-in issuer an MCP server is attached to now, which can differ from
+// the one its registration recorded.
+func (q *Queries) GetPlatformMCPServerIssuerAttachment(ctx context.Context, arg GetPlatformMCPServerIssuerAttachmentParams) (uuid.NullUUID, error) {
+	row := q.db.QueryRow(ctx, getPlatformMCPServerIssuerAttachment, arg.ID, arg.ProjectID)
+	var user_session_issuer_id uuid.NullUUID
+	err := row.Scan(&user_session_issuer_id)
+	return user_session_issuer_id, err
+}
+
 const getPlatformMCPServerProject = `-- name: GetPlatformMCPServerProject :one
 SELECT m.project_id
 FROM mcp_servers AS m
@@ -6035,6 +6075,79 @@ func (q *Queries) ListPlatformMCPInventoryPluginMemberships(ctx context.Context,
 	return items, nil
 }
 
+const listPlatformMCPIssuerRedirectClients = `-- name: ListPlatformMCPIssuerRedirectClients :many
+SELECT client.id, client.client_id, client.project_id, client.client_name, client.redirect_uris,
+       (client.client_id_metadata_uri IS NOT NULL)::boolean AS is_cimd
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+LEFT JOIN projects AS client_project ON client_project.id = client.project_id
+WHERE issuer.id = $1::uuid
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = $2::text)
+    OR (issuer_project.organization_id = $2::text AND issuer_project.deleted IS FALSE)
+  )
+  AND client.deleted IS FALSE
+  AND cardinality(client.redirect_uris) > 0
+  AND (client.organization_id IS NULL OR client.organization_id = $2::text)
+  AND (
+    client.project_id IS NULL
+    OR (
+      client_project.organization_id = $2::text
+      AND client_project.deleted IS FALSE
+      AND (issuer.project_id IS NULL OR issuer.project_id = client.project_id)
+    )
+  )
+ORDER BY client.id
+LIMIT $3::int
+`
+
+type ListPlatformMCPIssuerRedirectClientsParams struct {
+	UserSessionIssuerID uuid.UUID
+	OrganizationID      string
+	LimitValue          int32
+}
+
+type ListPlatformMCPIssuerRedirectClientsRow struct {
+	ID           uuid.UUID
+	ClientID     string
+	ProjectID    uuid.NullUUID
+	ClientName   string
+	RedirectUris []string
+	IsCimd       bool
+}
+
+// The dashboard's callback inventory for one issuer, bounded so a tool result
+// stays readable. Callers ask for one row more than they can return to detect
+// an inventory too large to show in full.
+func (q *Queries) ListPlatformMCPIssuerRedirectClients(ctx context.Context, arg ListPlatformMCPIssuerRedirectClientsParams) ([]ListPlatformMCPIssuerRedirectClientsRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformMCPIssuerRedirectClients, arg.UserSessionIssuerID, arg.OrganizationID, arg.LimitValue)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlatformMCPIssuerRedirectClientsRow
+	for rows.Next() {
+		var i ListPlatformMCPIssuerRedirectClientsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClientID,
+			&i.ProjectID,
+			&i.ClientName,
+			&i.RedirectUris,
+			&i.IsCimd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPlatformMCPPluginAssignmentOptions = `-- name: ListPlatformMCPPluginAssignmentOptions :many
 WITH active_roles AS (
   SELECT id, workos_slug, workos_name, 'global'::text AS role_kind
@@ -7755,6 +7868,81 @@ func (q *Queries) LockPlatformMCPFeedbackSubmission(ctx context.Context, arg Loc
 	return err
 }
 
+const lockPlatformMCPIssuerRedirectClients = `-- name: LockPlatformMCPIssuerRedirectClients :many
+SELECT client.id, client.client_id, client.project_id, client.client_name, client.redirect_uris,
+       (client.client_id_metadata_uri IS NOT NULL)::boolean AS is_cimd
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+LEFT JOIN projects AS client_project ON client_project.id = client.project_id
+WHERE issuer.id = $1::uuid
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = $2::text)
+    OR (issuer_project.organization_id = $2::text AND issuer_project.deleted IS FALSE)
+  )
+  AND client.deleted IS FALSE
+  AND cardinality(client.redirect_uris) > 0
+  AND (client.organization_id IS NULL OR client.organization_id = $2::text)
+  AND (
+    client.project_id IS NULL
+    OR (
+      client_project.organization_id = $2::text
+      AND client_project.deleted IS FALSE
+      AND (issuer.project_id IS NULL OR issuer.project_id = client.project_id)
+    )
+  )
+ORDER BY client.id
+LIMIT $3::int
+FOR SHARE OF client
+`
+
+type LockPlatformMCPIssuerRedirectClientsParams struct {
+	UserSessionIssuerID uuid.UUID
+	OrganizationID      string
+	LimitValue          int32
+}
+
+type LockPlatformMCPIssuerRedirectClientsRow struct {
+	ID           uuid.UUID
+	ClientID     string
+	ProjectID    uuid.NullUUID
+	ClientName   string
+	RedirectUris []string
+	IsCimd       bool
+}
+
+// ListPlatformMCPIssuerRedirectClients for a confirmed redirect host write.
+// The share lock holds every listed client's callbacks until commit, so a
+// metadata refresh or callback edit either commits before the review token is
+// checked, changing it, or waits until the new policy has committed.
+func (q *Queries) LockPlatformMCPIssuerRedirectClients(ctx context.Context, arg LockPlatformMCPIssuerRedirectClientsParams) ([]LockPlatformMCPIssuerRedirectClientsRow, error) {
+	rows, err := q.db.Query(ctx, lockPlatformMCPIssuerRedirectClients, arg.UserSessionIssuerID, arg.OrganizationID, arg.LimitValue)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockPlatformMCPIssuerRedirectClientsRow
+	for rows.Next() {
+		var i LockPlatformMCPIssuerRedirectClientsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClientID,
+			&i.ProjectID,
+			&i.ClientName,
+			&i.RedirectUris,
+			&i.IsCimd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockPlatformMCPOnboardingWorkflow = `-- name: LockPlatformMCPOnboardingWorkflow :exec
 SELECT pg_advisory_xact_lock(
     hashtextextended(
@@ -7860,6 +8048,30 @@ type LockPlatformMCPRemoteIssuerAttachmentParams struct {
 func (q *Queries) LockPlatformMCPRemoteIssuerAttachment(ctx context.Context, arg LockPlatformMCPRemoteIssuerAttachmentParams) error {
 	_, err := q.db.Exec(ctx, lockPlatformMCPRemoteIssuerAttachment, arg.OrganizationID, arg.ProjectID, arg.Issuer)
 	return err
+}
+
+const lockPlatformMCPServerIssuerAttachment = `-- name: LockPlatformMCPServerIssuerAttachment :one
+SELECT user_session_issuer_id
+FROM mcp_servers
+WHERE id = $1
+  AND project_id = $2
+  AND deleted IS FALSE
+FOR SHARE
+`
+
+type LockPlatformMCPServerIssuerAttachmentParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// As GetPlatformMCPServerIssuerAttachment, holding the server row so its
+// issuer cannot be replaced until the caller commits. Take it before any
+// issuer lock, the order a management update of the server uses.
+func (q *Queries) LockPlatformMCPServerIssuerAttachment(ctx context.Context, arg LockPlatformMCPServerIssuerAttachmentParams) (uuid.NullUUID, error) {
+	row := q.db.QueryRow(ctx, lockPlatformMCPServerIssuerAttachment, arg.ID, arg.ProjectID)
+	var user_session_issuer_id uuid.NullUUID
+	err := row.Scan(&user_session_issuer_id)
+	return user_session_issuer_id, err
 }
 
 const lockPlatformMCPServerToolsetBinding = `-- name: LockPlatformMCPServerToolsetBinding :one

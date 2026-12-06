@@ -4339,3 +4339,95 @@ JOIN projects AS project
 WHERE m.deleted IS FALSE
   AND (m.id = ANY(@resource_ids::uuid[]) OR m.toolset_id = ANY(@resource_ids::uuid[]))
 ORDER BY (m.id = m.toolset_id) DESC NULLS LAST, m.created_at, m.id;
+
+-- name: CountLiveUserSessionIssuerRedirectClients :one
+-- Every live registration with callbacks that OAuth resolves at this issuer.
+-- Sign-in resolves clients by issuer and client ID alone, so a redirect host
+-- review must cover all of them, not only the project-scoped inventory.
+SELECT count(*)::bigint
+FROM user_session_clients
+WHERE user_session_issuer_id = @user_session_issuer_id::uuid
+  AND deleted IS FALSE
+  AND cardinality(redirect_uris) > 0;
+
+-- name: GetPlatformMCPServerIssuerAttachment :one
+-- The sign-in issuer an MCP server is attached to now, which can differ from
+-- the one its registration recorded.
+SELECT user_session_issuer_id
+FROM mcp_servers
+WHERE id = @id
+  AND project_id = @project_id
+  AND deleted IS FALSE;
+
+-- name: LockPlatformMCPServerIssuerAttachment :one
+-- As GetPlatformMCPServerIssuerAttachment, holding the server row so its
+-- issuer cannot be replaced until the caller commits. Take it before any
+-- issuer lock, the order a management update of the server uses.
+SELECT user_session_issuer_id
+FROM mcp_servers
+WHERE id = @id
+  AND project_id = @project_id
+  AND deleted IS FALSE
+FOR SHARE;
+
+-- name: ListPlatformMCPIssuerRedirectClients :many
+-- The dashboard's callback inventory for one issuer, bounded so a tool result
+-- stays readable. Callers ask for one row more than they can return to detect
+-- an inventory too large to show in full.
+SELECT client.id, client.client_id, client.project_id, client.client_name, client.redirect_uris,
+       (client.client_id_metadata_uri IS NOT NULL)::boolean AS is_cimd
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+LEFT JOIN projects AS client_project ON client_project.id = client.project_id
+WHERE issuer.id = @user_session_issuer_id::uuid
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+    OR (issuer_project.organization_id = @organization_id::text AND issuer_project.deleted IS FALSE)
+  )
+  AND client.deleted IS FALSE
+  AND cardinality(client.redirect_uris) > 0
+  AND (client.organization_id IS NULL OR client.organization_id = @organization_id::text)
+  AND (
+    client.project_id IS NULL
+    OR (
+      client_project.organization_id = @organization_id::text
+      AND client_project.deleted IS FALSE
+      AND (issuer.project_id IS NULL OR issuer.project_id = client.project_id)
+    )
+  )
+ORDER BY client.id
+LIMIT @limit_value::int;
+
+-- name: LockPlatformMCPIssuerRedirectClients :many
+-- ListPlatformMCPIssuerRedirectClients for a confirmed redirect host write.
+-- The share lock holds every listed client's callbacks until commit, so a
+-- metadata refresh or callback edit either commits before the review token is
+-- checked, changing it, or waits until the new policy has committed.
+SELECT client.id, client.client_id, client.project_id, client.client_name, client.redirect_uris,
+       (client.client_id_metadata_uri IS NOT NULL)::boolean AS is_cimd
+FROM user_session_clients AS client
+JOIN user_session_issuers AS issuer ON issuer.id = client.user_session_issuer_id
+LEFT JOIN projects AS issuer_project ON issuer_project.id = issuer.project_id
+LEFT JOIN projects AS client_project ON client_project.id = client.project_id
+WHERE issuer.id = @user_session_issuer_id::uuid
+  AND issuer.deleted IS FALSE
+  AND (
+    (issuer.project_id IS NULL AND issuer.organization_id = @organization_id::text)
+    OR (issuer_project.organization_id = @organization_id::text AND issuer_project.deleted IS FALSE)
+  )
+  AND client.deleted IS FALSE
+  AND cardinality(client.redirect_uris) > 0
+  AND (client.organization_id IS NULL OR client.organization_id = @organization_id::text)
+  AND (
+    client.project_id IS NULL
+    OR (
+      client_project.organization_id = @organization_id::text
+      AND client_project.deleted IS FALSE
+      AND (issuer.project_id IS NULL OR issuer.project_id = client.project_id)
+    )
+  )
+ORDER BY client.id
+LIMIT @limit_value::int
+FOR SHARE OF client;

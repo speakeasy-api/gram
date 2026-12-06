@@ -2,9 +2,9 @@ package platformmcp
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,25 +13,48 @@ import (
 func TestSetClientAdmissionRequiresConfirmationAndAValidMode(t *testing.T) {
 	t.Parallel()
 
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
-	descriptors := registrar.For(AudienceAssistant)
-	var found bool
-	for _, descriptor := range descriptors {
-		if descriptor.Name == "set_mcp_client_admission" {
-			found = true
-		}
+	registrar := newRegistrar(newTestMCPServer())
+	// Register the live contract even without a database: each refusal below
+	// must happen before trying to resolve the target.
+	registerClientAdmissionTools(registrar, nil, nil)
+	tool := descriptorByName(t, registrar, "set_mcp_client_admission")
+	// A host change is approved from its preview, so its refusal points there.
+	hostReview := []string{"get_mcp_client_admission", "proposed_redirect_hosts", "preview's note", "proposed_hosts as allowed_redirect_hosts", "redirect_host_review_token", "confirmed: true"}
+	for _, tc := range []struct {
+		args  string
+		code  string
+		says  []string
+		omits []string
+	}{
+		{args: `{"project_slug":"default","mcp_id":"target","mode":"presets","confirmed":false}`, code: "confirmation_required", says: []string{"presets admits", "confirmed: true"}, omits: []string{"get_mcp_client_admission"}},
+		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":[],"confirmed":false}`, code: "confirmation_required", says: hostReview},
+		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":["example.test"],"confirmed":false}`, code: "confirmation_required", says: hostReview, omits: []string{"admits"}},
+		{args: `{"project_slug":"default","mcp_id":"target","mode":"open","allowed_redirect_hosts":["example.test"],"confirmed":false}`, code: "confirmation_required", says: append(slices.Clone(hostReview), "open admits")},
+		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":[],"confirmed":true}`, code: "redirect_host_review_required", says: hostReview},
+		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":["example.test"],"confirmed":true}`, code: "redirect_host_review_required", says: hostReview, omits: []string{"admits"}},
+		// A refreshed review of a combined write reconfirms the mode too.
+		{args: `{"project_slug":"default","mcp_id":"target","mode":"open","allowed_redirect_hosts":["example.test"],"confirmed":true}`, code: "redirect_host_review_required", says: append(slices.Clone(hostReview), "open admits", "whole change", "mode only if the user confirmed it")},
+		{args: `{"project_slug":"default","mcp_id":"target","allowed_redirect_hosts":["*.example.test"],"confirmed":true}`, code: "invalid_request"},
+		{args: `{"project_slug":"default","mcp_id":"target","mode":"reporting","confirmed":true}`, code: "invalid_request"},
+		{args: `{"project_slug":"default","mcp_id":"target","confirmed":true}`, code: "invalid_request"},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			t.Parallel()
+			ctx := ContextWithPrincipal(t.Context(), registrationServicePrincipal())
+			_, err := tool.Invoke(ctx, json.RawMessage(tc.args))
+			var refusal *ToolRefusalError
+			require.ErrorAs(t, err, &refusal)
+			var decoded clientAdmissionErrorResult
+			require.NoError(t, json.Unmarshal([]byte(refusal.Payload), &decoded))
+			require.Equal(t, tc.code, decoded.Code)
+			for _, want := range tc.says {
+				require.Contains(t, decoded.Message, want)
+			}
+			for _, unwanted := range tc.omits {
+				require.NotContains(t, decoded.Message, unwanted)
+			}
+		})
 	}
-	require.True(t, found, "the assistant reaches client admission without a connection")
-
-	result := clientAdmissionErrorTool("confirmation_required", "Tell the user which clients presets admits and which it refuses, ask them to explicitly confirm that mode for this MCP, then call this tool again with confirmed: true.")
-	require.True(t, result.IsError)
-	require.Len(t, result.Content, 1)
-	text, ok := result.Content[0].(*mcp.TextContent)
-	require.True(t, ok)
-	var decoded clientAdmissionErrorResult
-	require.NoError(t, json.Unmarshal([]byte(text.Text), &decoded))
-	require.Equal(t, "confirmation_required", decoded.Code)
-	require.Contains(t, decoded.Message, "confirmed: true")
 }
 
 // Each mode carries a different consequence for end users; the result explains
