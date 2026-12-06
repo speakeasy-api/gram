@@ -34,6 +34,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
+	"github.com/speakeasy-api/gram/server/internal/workloadadmission"
 )
 
 // Platform MCP: intentionally omitted for now, one outcome at a time.
@@ -259,8 +260,8 @@ func (s *Service) Rename(ctx context.Context, payload *gen.RenamePayload) (*gen.
 	if err != nil {
 		return nil, err
 	}
-	return s.mutate(ctx, payload.ID, audit.ActionAgentRename, func(ctx context.Context, q *repo.Queries, human HumanContext, before repo.Agent) (repo.Agent, error) {
-		return q.RenameAgent(ctx, repo.RenameAgentParams{Name: name, OrganizationID: human.Auth.ActiveOrganizationID, ID: before.ID})
+	return s.mutate(ctx, payload.ID, audit.ActionAgentRename, func(ctx context.Context, tx pgx.Tx, human HumanContext, before repo.Agent) (repo.Agent, error) {
+		return repo.New(tx).RenameAgent(ctx, repo.RenameAgentParams{Name: name, OrganizationID: human.Auth.ActiveOrganizationID, ID: before.ID})
 	})
 }
 
@@ -325,38 +326,53 @@ func (s *Service) changeOwner(ctx context.Context, rawID, ownerUserID string, ex
 }
 
 func (s *Service) Suspend(ctx context.Context, payload *gen.SuspendPayload) (*gen.ManagedAgent, error) {
-	return s.mutate(ctx, payload.AgentID, audit.ActionAgentSuspend, func(ctx context.Context, q *repo.Queries, human HumanContext, before repo.Agent) (repo.Agent, error) {
-		return q.SuspendAgent(ctx, repo.SuspendAgentParams{OrganizationID: human.Auth.ActiveOrganizationID, ID: before.ID})
+	return s.mutate(ctx, payload.AgentID, audit.ActionAgentSuspend, func(ctx context.Context, tx pgx.Tx, human HumanContext, before repo.Agent) (repo.Agent, error) {
+		return repo.New(tx).SuspendAgent(ctx, repo.SuspendAgentParams{OrganizationID: human.Auth.ActiveOrganizationID, ID: before.ID})
 	})
 }
 
 func (s *Service) Resume(ctx context.Context, payload *gen.ResumePayload) (*gen.ManagedAgent, error) {
-	return s.mutate(ctx, payload.AgentID, audit.ActionAgentResume, func(ctx context.Context, q *repo.Queries, human HumanContext, before repo.Agent) (repo.Agent, error) {
-		return q.ResumeAgent(ctx, repo.ResumeAgentParams{OrganizationID: human.Auth.ActiveOrganizationID, ID: before.ID})
+	return s.mutate(ctx, payload.AgentID, audit.ActionAgentResume, func(ctx context.Context, tx pgx.Tx, human HumanContext, before repo.Agent) (repo.Agent, error) {
+		return repo.New(tx).ResumeAgent(ctx, repo.ResumeAgentParams{OrganizationID: human.Auth.ActiveOrganizationID, ID: before.ID})
 	})
 }
 
 func (s *Service) Revoke(ctx context.Context, payload *gen.RevokePayload) (*gen.ManagedAgent, error) {
-	return s.mutate(ctx, payload.AgentID, audit.ActionAgentRevoke, func(ctx context.Context, q *repo.Queries, human HumanContext, before repo.Agent) (repo.Agent, error) {
-		return q.RevokeAgent(ctx, repo.RevokeAgentParams{OrganizationID: human.Auth.ActiveOrganizationID, ID: before.ID})
+	return s.mutate(ctx, payload.AgentID, audit.ActionAgentRevoke, func(ctx context.Context, tx pgx.Tx, human HumanContext, before repo.Agent) (repo.Agent, error) {
+		return repo.New(tx).RevokeAgent(ctx, repo.RevokeAgentParams{OrganizationID: human.Auth.ActiveOrganizationID, ID: before.ID})
 	})
 }
 
 func (s *Service) Delete(ctx context.Context, payload *gen.DeletePayload) error {
-	_, err := s.mutate(ctx, payload.AgentID, audit.ActionAgentDelete, func(ctx context.Context, q *repo.Queries, human HumanContext, before repo.Agent) (repo.Agent, error) {
+	_, err := s.mutate(ctx, payload.AgentID, audit.ActionAgentDelete, func(ctx context.Context, tx pgx.Tx, human HumanContext, before repo.Agent) (repo.Agent, error) {
+		// A deleted agent's workload rules are withdrawn with it. Left live they
+		// would keep their subjects from being admitted to another agent, with
+		// no agent page left to withdraw them from. Revoking an agent keeps its
+		// rules, because a revoked agent still has that page.
+		if err := workloadadmission.WithdrawForAgent(ctx, tx, s.audit, workloadadmission.Actor{
+			Principal:   urn.NewPrincipal(urn.PrincipalTypeUser, human.Auth.UserID),
+			DisplayName: human.Auth.Email,
+		}, human.Auth.ActiveOrganizationID, before.ID); err != nil {
+			return before, fmt.Errorf("withdraw agent workload rules: %w", err)
+		}
+
+		q := repo.New(tx)
+
 		after, err := q.DeleteAgent(ctx, repo.DeleteAgentParams{OrganizationID: human.Auth.ActiveOrganizationID, ID: before.ID})
 		if err != nil {
 			return after, fmt.Errorf("delete agent: %w", err)
 		}
+
 		if err := q.DeleteAgentPrincipalGrants(ctx, repo.DeleteAgentPrincipalGrantsParams{OrganizationID: human.Auth.ActiveOrganizationID, AgentID: before.ID}); err != nil {
 			return after, fmt.Errorf("delete agent grants: %w", err)
 		}
+
 		return after, nil
 	})
 	return err
 }
 
-type agentMutation func(context.Context, *repo.Queries, HumanContext, repo.Agent) (repo.Agent, error)
+type agentMutation func(context.Context, pgx.Tx, HumanContext, repo.Agent) (repo.Agent, error)
 
 func (s *Service) mutate(ctx context.Context, rawID string, action audit.Action, mutation agentMutation) (*gen.ManagedAgent, error) {
 	agentID, err := parseAgentID(rawID)
@@ -370,7 +386,7 @@ func (s *Service) mutate(ctx context.Context, rawID string, action audit.Action,
 		if err != nil {
 			return err
 		}
-		after, err := mutation(ctx, repo.New(tx), human, before)
+		after, err := mutation(ctx, tx, human, before)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return oops.E(oops.CodeConflict, nil, "agent lifecycle transition is not allowed")
 		}

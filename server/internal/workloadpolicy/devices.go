@@ -36,6 +36,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
+	"github.com/speakeasy-api/gram/server/internal/workloadadmission"
 	"github.com/speakeasy-api/gram/server/internal/workloadidentity"
 	"github.com/speakeasy-api/gram/server/internal/workloadpolicy/repo"
 )
@@ -231,6 +232,16 @@ func (s *Service) RegisterDevice(ctx context.Context, payload *gen.RegisterDevic
 		return nil, err
 	}
 
+	// Held before the agent is read and the device issuer is locked: the
+	// enrollment below assigns the device to this agent, and a concurrent
+	// delete of the agent withdraws the assignments it finds.
+	if _, err := q.LockAgentForAssignment(ctx, repo.LockAgentForAssignmentParams{OrganizationID: org, ID: joinToken.AgentID}); err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, oops.E(oops.CodeUnexpected, err, "error locking agent").LogError(ctx, s.logger)
+		}
+		return nil, oops.C(oops.CodeUnauthorized)
+	}
+
 	// Re-checked at redemption: suspending an agent must stop new devices
 	// enrolling under it, not only the ones already running.
 	agent, err := q.GetDeviceJoinAgent(ctx, repo.GetDeviceJoinAgentParams{OrganizationID: org, ID: joinToken.AgentID})
@@ -300,7 +311,7 @@ func (s *Service) RegisterDevice(ctx context.Context, payload *gen.RegisterDevic
 		ActorSlug:              nil,
 		AdmissionURN:           urn.NewWorkloadAdmission(admission.ID),
 		AdmissionDisplayName:   admission.Subject,
-		AdmissionSnapshotAfter: AdmissionSnapshot(admission, issuer, agent.ID.String()),
+		AdmissionSnapshotAfter: workloadadmission.Snapshot(admission, issuer, agent.ID.String()),
 	}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error recording device admission").LogError(ctx, s.logger)
 	}
@@ -560,10 +571,4 @@ func parseDevicePublicKey(raw map[string]any) (devicePublicKey, error) {
 	}
 
 	return devicePublicKey{document: document, thumbprint: thumbprint}, nil
-}
-
-// isDeviceIssuer reports whether an issuer row is the Speakeasy device issuer,
-// whose admissions each carry a registered key.
-func isDeviceIssuer(issuer repo.WorkloadIssuer) bool {
-	return issuer.KeySource.Valid && issuer.KeySource.String == workloadidentity.KeySourceDeviceKeys
 }

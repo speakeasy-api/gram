@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
+	"github.com/speakeasy-api/gram/server/internal/agentmanagement"
 	agentsRepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
@@ -66,7 +67,12 @@ func TestMain(m *testing.M) {
 }
 
 type testInstance struct {
-	service   *workloadpolicy.Service
+	service *workloadpolicy.Service
+
+	// agents is the agent management service over the same database, for
+	// lifecycle changes that reach into the workload policy.
+	agents *agentmanagement.Service
+
 	conn      *pgxpool.Pool
 	orgID     string
 	projectID uuid.UUID
@@ -98,8 +104,11 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 	service := workloadpolicy.NewService(logger, tracerProvider, conn, sessionManager, authzEngine, audit.NewLogger(), authserver.Hosts{ServerURL: testServerURL, AuthenticationHostBaseURL: testAuthenticationHostURL, PlatformHosts: nil}, ratelimit.NewRedisStore(redisClient))
 
+	agents := agentmanagement.NewService(logger, tracerProvider, conn, sessionManager, authzEngine, audit.NewLogger(), nil, nil)
+
 	return ctx, &testInstance{
 		service:   service,
+		agents:    agents,
 		conn:      conn,
 		orgID:     authCtx.ActiveOrganizationID,
 		projectID: *authCtx.ProjectID,
