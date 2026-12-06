@@ -197,6 +197,16 @@ func (s *Service) ServeAuthorize(w http.ResponseWriter, r *http.Request, endpoin
 		page.Reason = oauthui.ReasonInvalidClient
 		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, "invalid_request", "redirect_uri is not registered for this client")
 	}
+	// A client registered before the capture-host rule existed still holds the
+	// URI it registered. Only that rule is rechecked here, inline, so no code
+	// is sent to it; the full validator would also refuse older clients whose
+	// URIs predate rules that carry no capture risk.
+	if oauthwire.IsCaptureRedirectURI(req.RedirectURI) {
+		logger.WarnContext(ctx, "oauth authorize rejected registered redirect_uri", attr.SlogOAuthFailureReason("redirect_uri_not_permitted"))
+		t.Refuse(ctx, mcpconnectionattempts.CodeRedirectURIBlocked)
+		page.Reason = oauthui.ReasonInvalidClient
+		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, page, "invalid_request", "redirect_uri is not permitted")
+	}
 
 	// Shadow AI blocking, refused inline for the same reason an admission
 	// denial is: it is policy about the client itself, so forwarding it to

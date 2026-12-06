@@ -1151,6 +1151,13 @@ func (s *OAuthHTTP) connectPost(w http.ResponseWriter, r *http.Request) {
 		writeBrowserOAuthError(r.Context(), w, http.StatusBadRequest, oautherr.CodeInvalidRequest, "authorization confirmation is invalid", oauthui.ReasonSessionChanged)
 		return
 	}
+	// A challenge cached before the capture-host rule shipped still holds its
+	// callback; refuse it inline before any grant or callback response.
+	if oauthwire.IsCaptureRedirectURI(challenge.RedirectURI) {
+		setOAuthTelemetryReason(w, "redirect_uri_not_permitted")
+		writeBrowserOAuthError(r.Context(), w, http.StatusBadRequest, oautherr.CodeInvalidRequest, "redirect_uri is not permitted", oauthui.ReasonInvalidClient)
+		return
+	}
 	selection = challenge.OrganizationSelection
 	if r.PostForm.Get("action") != "approve" {
 		setOAuthTelemetryReason(w, "authorization_denied")

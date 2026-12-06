@@ -6,6 +6,7 @@ package oauthwire
 
 import (
 	"fmt"
+	"golang.org/x/net/idna"
 	"net/url"
 	"strconv"
 	"strings"
@@ -245,6 +246,9 @@ func ValidateRedirectURI(raw string) error {
 		if parsed.Host == "" {
 			return &Error{Code: "invalid_redirect_uri", Description: "redirect_uri must include a host"}
 		}
+		if IsCaptureHost(parsed.Hostname()) {
+			return &Error{Code: "invalid_redirect_uri", Description: "redirect_uri host is not permitted"}
+		}
 		return nil
 	case "http":
 		// RFC 8252 §7.3 loopback hosts only. parsed.Hostname() strips any
@@ -267,6 +271,63 @@ func ValidateRedirectURI(raw string) error {
 			return &Error{Code: "invalid_redirect_uri", Description: fmt.Sprintf("redirect_uri scheme %q is not permitted", scheme)}
 		}
 		return nil
+	}
+}
+
+// captureHostSuffixes are public request-capture services. Their only use as
+// an OAuth redirect_uri is to collect another person's authorization code, so
+// a client may not register one or be sent to one.
+var captureHostSuffixes = []string{
+	"webhook.site",
+	"oastify.com",
+	"burpcollaborator.net",
+	"interact.sh",
+	"oast.fun",
+	"oast.live",
+	"oast.me",
+	"oast.online",
+	"oast.pro",
+	"oast.site",
+	"pipedream.net",
+	"requestbin.com",
+	"requestbin.net",
+	"requestcatcher.com",
+}
+
+// IsCaptureHost reports whether host is, or is a subdomain of, a public
+// request-capture service. The host is first mapped to the ASCII form a
+// browser resolves (UTS #46 lookup mapping: width folding, case folding,
+// ideographic full stops), so a lookalike spelling of a listed host is
+// classified the same as the host it reaches.
+func IsCaptureHost(host string) bool {
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		host = ascii
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	for _, suffix := range captureHostSuffixes {
+		if host == suffix || strings.HasSuffix(host, "."+suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsCaptureRedirectURI reports whether raw is an http or https redirect URI
+// whose host is a public request-capture service. It applies only the capture-host rule, so it
+// can recheck a stored redirect URI without refusing one that predates other
+// ValidateRedirectURI rules.
+func IsCaptureRedirectURI(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	// A native-app custom scheme goes to the app's handler, not to the host in
+	// its authority, so only http and https callbacks can reach a capture host.
+	switch strings.ToLower(parsed.Scheme) {
+	case "http", "https":
+		return IsCaptureHost(parsed.Hostname())
+	default:
+		return false
 	}
 }
 

@@ -91,7 +91,7 @@ func TestParts_OnlyABrokenConnectionCountsAsFailing(t *testing.T) {
 // caller alone, so only that caller's own success ends them.
 var callerOwnOnRequest = []Code{
 	CodeCustomDomainNotReady, CodeIDPUnavailable, CodeAIToolCheckUnavailable, CodeCIMDFetchFailed, CodeCIMDMetadataInvalid,
-	CodeRegistrationInvalid, CodeUnknownClientID, CodeRedirectURIMismatch, CodeResourceMismatch, CodePKCEMismatch,
+	CodeRegistrationInvalid, CodeUnknownClientID, CodeRedirectURIMismatch, CodeRedirectURIBlocked, CodeResourceMismatch, CodePKCEMismatch,
 	CodeCodeNotFoundOrExpired, CodeServerNotFound, CodeSessionChanged, CodeClientAuthFailed, CodeSignInProviderError,
 	CodeConnectionCatalogExpired, CodeInvalidRequest, CodeResourceNotAvailable, CodeAssertionInvalid, CodeAssertionOther,
 	CodeUpstreamCredentialChoice, CodeUpstreamSignInNotSetUp, CodeIssuerNotTrusted, CodeAssertionVerifierMisconfigured,

@@ -216,7 +216,9 @@ func (s *Service) rejectSharedAuthorizeResource(w http.ResponseWriter, r *http.R
 	if req.ClientID == dashboardInspectClientID {
 		client.RedirectUris = s.dashboardInspectRedirectURIs()
 	}
-	if !redirectURIMatches(&client, req.RedirectURI) {
+	// A registered callback on a capture host gets no redirect, even one that
+	// carries only an error.
+	if !redirectURIMatches(&client, req.RedirectURI) || oauthwire.IsCaptureRedirectURI(req.RedirectURI) {
 		return writeAuthorizeError(ctx, w, logger, http.StatusBadRequest, authorizationErrorPage(nil, req.ClientID, ""), oautherr.CodeInvalidTarget, description)
 	}
 	// The rejected resource names no server this issuer will identify, so the

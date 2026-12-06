@@ -30,6 +30,7 @@ var frozenCodes = []string{
 	"registration_invalid",
 	"unknown_client_id",
 	"redirect_uri_mismatch",
+	"redirect_uri_blocked",
 	"resource_mismatch",
 	"pkce_mismatch",
 	"code_not_found_or_expired",

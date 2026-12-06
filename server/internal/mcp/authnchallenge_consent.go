@@ -50,6 +50,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
+	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/urls"
@@ -1755,6 +1756,12 @@ func (s *Service) validateConsentChallenge(ctx context.Context, endpoint *Resolv
 	}
 	if challengeState.Subject == nil || challengeState.Subject.IsZero() {
 		return oops.E(oops.CodeBadRequest, nil, "authn challenge subject is not resolved")
+	}
+	// A challenge minted before the capture-host rule shipped still carries its
+	// callback. Refused here so neither approval nor a grant is recorded for it.
+	// Callback-free first-party challenges have no redirect URI and pass.
+	if oauthwire.IsCaptureRedirectURI(challengeState.RedirectURI) {
+		return oops.E(oops.CodeBadRequest, nil, "redirect_uri is not permitted")
 	}
 	return nil
 }

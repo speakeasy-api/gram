@@ -161,3 +161,48 @@ func TestMayAutoRedirectBeforeAuthentication(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateRedirectURI_RejectsCaptureHosts(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{
+		"https://webhook.site/0b0c1a2e-0000-4000-8000-000000000000",
+		"https://abc123.oastify.com/cb",
+		"https://x.burpcollaborator.net/",
+		"https://abc.oast.fun/cb",
+		"https://eo1.m.pipedream.net/",
+		"https://WEBHOOK.SITE./cb",
+		"https://\uff57ebhook.site/cb",         // fullwidth w, browser maps to webhook.site
+		"https://abc\u3002oastify\u3002com/cb", // ideographic full stops
+	} {
+		err := oauthwire.ValidateRedirectURI(raw)
+		var oauthErr *oauthwire.Error
+		require.ErrorAs(t, err, &oauthErr, raw)
+		require.Equal(t, "invalid_redirect_uri", oauthErr.Code, raw)
+	}
+}
+
+func TestValidateRedirectURI_AcceptsLookalikeHosts(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{
+		"https://notwebhook.site/cb",
+		"https://webhook.site.evil.test/cb",
+		"https://pipedream.com/connect/oauth/callback",
+		"https://app.example.com/cb",
+		"http://127.0.0.1:8080/cb",
+		"com.example.app:/cb",
+	} {
+		require.NoError(t, oauthwire.ValidateRedirectURI(raw), raw)
+	}
+}
+
+func TestIsCaptureRedirectURI_OnlyChecksCaptureHosts(t *testing.T) {
+	t.Parallel()
+	require.True(t, oauthwire.IsCaptureRedirectURI("https://webhook.site/cb"))
+	// Fails other ValidateRedirectURI rules, but is not a capture host: a
+	// stored URI like this must keep working.
+	require.False(t, oauthwire.IsCaptureRedirectURI("http://example.com/cb"))
+	require.False(t, oauthwire.IsCaptureRedirectURI(""))
+	require.True(t, oauthwire.IsCaptureRedirectURI("http://webhook.site/cb"))
+	// A hierarchical native-app callback is handed to the app, not fetched.
+	require.False(t, oauthwire.IsCaptureRedirectURI("com.example.app://webhook.site/cb"))
+}
