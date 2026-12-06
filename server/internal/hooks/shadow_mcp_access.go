@@ -129,54 +129,9 @@ func (s *Service) canBypassPolicy(
 	return target, true
 }
 
-// codexShadowMCPEvidence builds the access evidence for a Codex shadow-MCP
-// tool call and returns the inventory entry it resolved to, if any. The
-// tool-name prefix gives the server identity; when the SessionStart
-// inventory snapshot resolves that prefix to a configured server, its URL is
-// attached so bypass grants and access requests can be scoped to the server
-// URL rather than just the name.
-func (s *Service) codexShadowMCPEvidence(ctx context.Context, payload *gen.CodexPayload) (shadowmcp.AccessEvidence, *MCPServerEntry) {
-	rawToolName := conv.PtrValOr(payload.ToolName, "")
-	serverIdentity := mcpServerIdentityFromToolName(rawToolName)
-	if serverIdentity == "" {
-		if metaToolServer, ok := codexMCPMetaToolServer(payload); ok {
-			serverIdentity = metaToolServer
-		}
-	}
-	evidence := shadowmcp.AccessEvidence{
-		FullURL:        "",
-		URLHost:        "",
-		ServerIdentity: serverIdentity,
-	}
-	sessionID := conv.PtrValOr(payload.SessionID, "")
-	if evidence.ServerIdentity == "" || sessionID == "" {
-		return evidence, nil
-	}
-	entries, err := s.getCachedMCPList(ctx, sessionID)
-	if err != nil {
-		return evidence, nil
-	}
-	var matched *MCPServerEntry
-	if strings.HasPrefix(rawToolName, "mcp__") {
-		matched = matchCodexCachedMCPEntry(entries, rawToolName)
-	} else {
-		matched = matchCodexCachedMCPServerEntry(entries, evidence.ServerIdentity)
-	}
-	if matched != nil {
-		if matched.ToolPrefix != "" && strings.HasPrefix(rawToolName, "mcp__") {
-			// The naive 3-way split truncates prefixes containing "__"; the
-			// matched entry carries the full sanitized prefix.
-			evidence.ServerIdentity = matched.ToolPrefix
-		}
-		applyMCPEntryToEvidence(&evidence, matched)
-	}
-	return evidence, matched
-}
-
 // applyMCPEntryToEvidence upgrades evidence to the target a matched inventory
-// entry actually routes to. Shared by the legacy Codex endpoint and the
-// canonical ingest guard so the two cannot drift on what a resolved entry
-// means — the guard's allow/deny turns on exactly this mapping.
+// entry actually routes to. The canonical ingest guard's allow/deny turns on
+// exactly this mapping.
 func applyMCPEntryToEvidence(evidence *shadowmcp.AccessEvidence, matched *MCPServerEntry) {
 	if matched == nil {
 		return
@@ -189,13 +144,6 @@ func applyMCPEntryToEvidence(evidence *shadowmcp.AccessEvidence, matched *MCPSer
 		// guard — a bypass grant must not follow a renamed config alias.
 		evidence.ServerIdentity = matched.Command
 	}
-}
-
-func codexMCPMetaToolServer(payload *gen.CodexPayload) (string, bool) {
-	if payload == nil {
-		return "", false
-	}
-	return codexMetaToolServer(conv.PtrValOr(payload.ToolName, ""), payload.ToolInput)
 }
 
 // codexMetaToolServer reports whether a tool call is one of Codex's built-in
@@ -219,26 +167,6 @@ func codexMetaToolServer(toolName string, toolInput any) (string, bool) {
 	return strings.TrimSpace(server), true
 }
 
-// codexInventoryProvenanceDetail reports why a Codex MCP call should be
-// denied based on where the SessionStart inventory says the matched server
-// actually routes: an external (non-Speakeasy) URL or a local stdio server. An
-// empty string means the inventory raises no objection — either the entry is
-// Speakeasy-hosted or there is nothing to cross-check (nil entry). Mirrors the
-// target checks of the Claude PreToolUse guard.
-func (s *Service) codexInventoryProvenanceDetail(ctx context.Context, matched *MCPServerEntry, orgID string) string {
-	if matched == nil {
-		return ""
-	}
-	switch {
-	case matched.URL != "" && !s.shadowMCPClient.IsGramHostedMCPURLForOrg(ctx, matched.URL, orgID):
-		return fmt.Sprintf("MCP server %q is not Speakeasy-hosted (URL: %s)", matched.Name, matched.URL)
-	case matched.URL == "" && matched.Command != "":
-		return fmt.Sprintf("MCP server %q is a local stdio server (command: %s)", matched.Name, matched.Command)
-	default:
-		return ""
-	}
-}
-
 func cursorShadowMCPEvidence(payload *gen.CursorPayload) shadowmcp.AccessEvidence {
 	return shadowmcp.AccessEvidence{
 		FullURL:        conv.PtrValOr(payload.URL, ""),
@@ -258,7 +186,7 @@ func claudeShadowMCPEvidence(rawToolName string) shadowmcp.AccessEvidence {
 // mcpServerIdentityFromToolName extracts the MCP server identity from a
 // Claude-style mcp__ tool name. Some Codex MCP calls arrive as built-in
 // meta-tools with the server name in tool_input.server; those are handled by
-// codexMCPMetaToolServer.
+// codexMetaToolServer.
 func mcpServerIdentityFromToolName(rawName string) string {
 	return toolref.MCPServerOf(rawName)
 }

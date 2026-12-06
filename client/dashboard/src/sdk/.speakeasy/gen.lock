@@ -350,7 +350,6 @@ trackedFiles:
   src/funcs/hiddenMcpServersUnhide.ts: {}
   src/funcs/hooksGetStatus.ts: {}
   src/funcs/hooksHooksNumberClaude.ts: {}
-  src/funcs/hooksHooksNumberCodex.ts: {}
   src/funcs/hooksHooksNumberCursor.ts: {}
   src/funcs/hooksHooksNumberLogs.ts: {}
   src/funcs/hooksHooksNumberMetrics.ts: {}
@@ -1128,8 +1127,6 @@ trackedFiles:
   src/models/components/claudetoolusage.ts: {}
   src/models/components/claudeturnusage.ts: {}
   src/models/components/cloneenvironmentrequestbody.ts: {}
-  src/models/components/codexhookpayload.ts: {}
-  src/models/components/codexhookresult.ts: {}
   src/models/components/commandresourceindex.ts: {}
   src/models/components/commandresourceindexitem.ts: {}
   src/models/components/commitserveridentityconfigurationform.ts: {}
@@ -2801,7 +2798,6 @@ trackedFiles:
   src/models/operations/hideagentmcpserver.ts: {}
   src/models/operations/hidemcpserver.ts: {}
   src/models/operations/hooksnumberclaude.ts: {}
-  src/models/operations/hooksnumbercodex.ts: {}
   src/models/operations/hooksnumbercursor.ts: {}
   src/models/operations/hooksnumberlogs.ts: {}
   src/models/operations/hooksnumbermetrics.ts: {}
@@ -3794,7 +3790,6 @@ trackedFiles:
   src/react-query/hideAgentMcpServer.ts: {}
   src/react-query/hideMcpServer.ts: {}
   src/react-query/hooksHooksNumberClaude.ts: {}
-  src/react-query/hooksHooksNumberCodex.ts: {}
   src/react-query/hooksHooksNumberCursor.ts: {}
   src/react-query/hooksHooksNumberLogs.ts: {}
   src/react-query/hooksHooksNumberMetrics.ts: {}

@@ -210,7 +210,7 @@ func revokeAgentHooks(t *testing.T, ctx context.Context, ti *testInstance, workl
 
 // A workload sends hooks as its agent, so like an agent key it needs the
 // agent's hooks grant on the project it names and not project:read there.
-func TestCodexAndIngest_WorkloadNeedsNoProjectRead(t *testing.T) {
+func TestCursorAndIngest_WorkloadNeedsNoProjectRead(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	workload := newHooksWorkload(t, ctx, ti)
@@ -226,7 +226,7 @@ func TestCodexAndIngest_WorkloadNeedsNoProjectRead(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, err = authenticateWorkload(t, ti, "codex", workload.token, workload.projectSlug)
+	_, err = authenticateWorkload(t, ti, "cursor", workload.token, workload.projectSlug)
 	require.NoError(t, err)
 	_, err = ti.service.Ingest(context.Background(), workloadIngestPayload(workload, workload.projectSlug))
 	require.NoError(t, err)
@@ -276,13 +276,13 @@ func otherReadableProject(t *testing.T, ctx context.Context, ti *testInstance, w
 // A workload names its project on every hooks request. One that names none is
 // refused, even in an organization whose only project would otherwise be
 // chosen for it.
-func TestCodex_WorkloadWithoutGramProjectIsRefused(t *testing.T) {
+func TestCursor_WorkloadWithoutGramProjectIsRefused(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	workload := newHooksWorkload(t, ctx, ti)
 
 	for _, project := range []string{"", "  "} {
-		_, err := authenticateWorkload(t, ti, "codex", workload.token, project)
+		_, err := authenticateWorkload(t, ti, "cursor", workload.token, project)
 		requireShareableCode(t, err, oops.CodeForbidden)
 		require.ErrorContains(t, err, "hooks must name the project they are sent to")
 	}
@@ -291,7 +291,7 @@ func TestCodex_WorkloadWithoutGramProjectIsRefused(t *testing.T) {
 // The agent's org:hooks_ingest grant decides which projects the workload's
 // hooks may name: the granted project is accepted, any other refused, even
 // one its agent may read.
-func TestCodex_WorkloadHooksFollowTheAgentsProjectGrant(t *testing.T) {
+func TestCursor_WorkloadHooksFollowTheAgentsProjectGrant(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	workload := newHooksWorkload(t, ctx, ti)
@@ -300,23 +300,23 @@ func TestCodex_WorkloadHooksFollowTheAgentsProjectGrant(t *testing.T) {
 	require.True(t, ok)
 	grantAgentHooksFor(t, ctx, ti, workload, *authCtx.ProjectID)
 
-	_, err := authenticateWorkload(t, ti, "codex", workload.token, workload.projectSlug)
+	_, err := authenticateWorkload(t, ti, "cursor", workload.token, workload.projectSlug)
 	require.NoError(t, err)
 
-	_, err = authenticateWorkload(t, ti, "codex", workload.token, other.Slug)
+	_, err = authenticateWorkload(t, ti, "cursor", workload.token, other.Slug)
 	requireShareableCode(t, err, oops.CodeForbidden)
 }
 
 // An agent granted hooks across the organization lets its workload send to any
 // project there it names: the token itself bounds no project.
-func TestCodex_WorkloadReachesEveryProjectAnOrgWideGrantCovers(t *testing.T) {
+func TestCursor_WorkloadReachesEveryProjectAnOrgWideGrantCovers(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	workload := newHooksWorkload(t, ctx, ti)
 	other := otherReadableProject(t, ctx, ti, workload)
 
 	for _, project := range []string{workload.projectSlug, other.Slug} {
-		admitted, err := authenticateWorkload(t, ti, "codex", workload.token, project)
+		admitted, err := authenticateWorkload(t, ti, "cursor", workload.token, project)
 		require.NoError(t, err)
 		authCtx, ok := contextvalues.GetAuthContext(admitted)
 		require.True(t, ok)
@@ -338,7 +338,7 @@ func TestJWTAuth_WorkloadTokenRefusedOnOtherMethods(t *testing.T) {
 // A workload refused at its project keeps that refusal when the request also
 // carries an API key: the key requirement Goa tries next does not authorize
 // on top of the workload's admission.
-func TestCodex_WorkloadRefusedAtItsProjectIsNotRescuedByAKey(t *testing.T) {
+func TestCursor_WorkloadRefusedAtItsProjectIsNotRescuedByAKey(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	workload := newHooksWorkload(t, ctx, ti)
@@ -347,7 +347,7 @@ func TestCodex_WorkloadRefusedAtItsProjectIsNotRescuedByAKey(t *testing.T) {
 	require.True(t, ok)
 	grantAgentHooksFor(t, ctx, ti, workload, *authCtx.ProjectID)
 
-	refusedCtx, err := authenticateWorkload(t, ti, "codex", workload.token, other.Slug)
+	refusedCtx, err := authenticateWorkload(t, ti, "cursor", workload.token, other.Slug)
 	requireShareableCode(t, err, oops.CodeForbidden)
 
 	_, err = ti.service.APIKeyAuth(refusedCtx, "gram_key_not_a_real_key", &security.APIKeyScheme{
@@ -372,7 +372,7 @@ func TestCursor_WorkloadTokenRefusedWithoutTheHooksGrant(t *testing.T) {
 
 // Withdrawing the workload's agent assignment refuses its next ingest, though
 // its token has not expired: admission re-reads the assignment per request.
-func TestCodex_WithdrawnWorkloadIsRefused(t *testing.T) {
+func TestCursor_WithdrawnWorkloadIsRefused(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	workload := newHooksWorkload(t, ctx, ti)
@@ -386,7 +386,7 @@ func TestCodex_WithdrawnWorkloadIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, withdrawn, 1)
 
-	_, err = authenticateWorkload(t, ti, "codex", workload.token, workload.projectSlug)
+	_, err = authenticateWorkload(t, ti, "cursor", workload.token, workload.projectSlug)
 	requireShareableCode(t, err, oops.CodeUnauthorized)
 }
 
@@ -399,7 +399,7 @@ func TestJWTAuth_ExpiredWorkloadTokenIsRefused(t *testing.T) {
 
 	expired, _, err := ti.service.deviceAgentTokens.Mint(workload.organizationID, urn.NewWorkloadPrincipal(workload.issuerID, workload.subject), time.Now().Add(-2*deviceagenttoken.Lifetime))
 	require.NoError(t, err)
-	for _, method := range []string{"cursor", "codex", "logs", "metrics"} {
+	for _, method := range []string{"cursor", "logs", "metrics"} {
 		_, err := authenticateWorkload(t, ti, method, expired, workload.projectSlug)
 		requireShareableCode(t, err, oops.CodeUnauthorized)
 	}
@@ -414,7 +414,7 @@ func TestJWTAuth_TokenForMissingOrganizationIsRefused(t *testing.T) {
 
 	token, _, err := ti.service.deviceAgentTokens.Mint("org-"+uuid.NewString(), urn.NewWorkloadPrincipal(workload.issuerID, workload.subject), time.Now())
 	require.NoError(t, err)
-	_, err = authenticateWorkload(t, ti, "codex", token, workload.projectSlug)
+	_, err = authenticateWorkload(t, ti, "cursor", token, workload.projectSlug)
 	requireShareableCode(t, err, oops.CodeUnauthorized)
 }
 
@@ -426,7 +426,7 @@ func TestJWTAuth_ForgedWorkloadTokenIsRefused(t *testing.T) {
 
 	forged, _, err := deviceagenttoken.New(mcpauthztest.NewIssuer(t), nil).Mint(workload.organizationID, urn.NewWorkloadPrincipal(uuid.New(), workload.subject), time.Now())
 	require.NoError(t, err)
-	for _, method := range []string{"cursor", "codex", "logs", "metrics"} {
+	for _, method := range []string{"cursor", "logs", "metrics"} {
 		_, err := authenticateWorkload(t, ti, method, forged, workload.projectSlug)
 		requireShareableCode(t, err, oops.CodeUnauthorized)
 	}

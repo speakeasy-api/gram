@@ -269,21 +269,13 @@ func claudeHookDecision(res *gen.ClaudeHookResult) string {
 	return hookMetricDecisionAllow
 }
 
-// cursorHookDecision and codexHookDecision pass the response verdict through
-// (allow / deny / ask for Cursor), defaulting absent fields to allow to match
-// how the client interprets them.
+// cursorHookDecision passes the response verdict through (allow / deny / ask),
+// defaulting absent fields to allow to match how the client interprets them.
 func cursorHookDecision(res *gen.CursorHookResult) string {
 	if res == nil {
 		return hookMetricDecisionNone
 	}
 	return conv.Default(conv.PtrValOr(res.Permission, ""), hookMetricDecisionAllow)
-}
-
-func codexHookDecision(res *gen.CodexHookResult) string {
-	if res == nil {
-		return hookMetricDecisionNone
-	}
-	return conv.Default(conv.PtrValOr(res.Decision, ""), hookMetricDecisionAllow)
 }
 
 func hookEventMetricAttributes(source string, eventName string, outcome string, decision string, orgSlug string, riskScanned bool) []attribute.KeyValue {

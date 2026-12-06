@@ -107,38 +107,6 @@ var CursorHookResult = Type("CursorHookResult", func() {
 	Attribute("agent_message", String, "Message sent back to the agent (beforeMCPExecution only)")
 })
 
-// Codex hook payload
-var CodexHookPayload = Type("CodexHookPayload", func() {
-	Description("Payload for Codex hook events")
-	Required("hook_event_name")
-	Attribute("hook_event_name", String, "The type of hook event", func() {
-		Enum("SessionStart", "PreToolUse", "PermissionRequest", "PostToolUse", "UserPromptSubmit", "Stop")
-	})
-	Attribute("session_id", String, "The Codex session ID")
-	Attribute("user_email", String, "Email of the authenticated Codex user, if available")
-	Attribute("additional_data", MapOf(String, Any), "Additional hook-specific data")
-	Attribute("transcript_path", String, "Path to the conversation transcript file")
-	Attribute("cwd", String, "The working directory when the event fired")
-	Attribute("model", String, "The model identifier")
-	// PreToolUse / PostToolUse fields
-	Attribute("tool_name", String, "The name of the tool")
-	Attribute("tool_input", Any, "The input to the tool (PreToolUse only)")
-	Attribute("tool_output", Any, "The output from the tool (PostToolUse only)")
-	// PermissionRequest fields
-	Attribute("permission_type", String, "The type of permission being requested (PermissionRequest only)")
-	// UserPromptSubmit fields
-	Attribute("prompt", String, "The user's prompt text (UserPromptSubmit only)")
-	// Stop fields
-	Attribute("last_assistant_message", String, "The final assistant message text for the turn (Stop only)")
-})
-
-// Codex hook result
-var CodexHookResult = Type("CodexHookResult", func() {
-	Description("Result for Codex hook events")
-	Attribute("decision", String, "Permission decision for blocking events: allow or deny")
-	Attribute("reason", String, "Reason for the decision, shown to the user")
-})
-
 var HookIngestSource = Type("HookIngestSource", func() {
 	Description("Metadata about the local hook adapter that translated a provider event into the Speakeasy hook contract.")
 	Required("adapter")
@@ -445,38 +413,6 @@ var _ = Service("hooks", func() {
 
 		HTTP(func() {
 			POST("/rpc/hooks.cursor")
-			security.DeviceAgentTokenHeader()
-			security.ByKeyHeader()
-			security.ProjectHeader()
-			Header("hook_hostname:X-Gram-Hook-Hostname")
-			Header("idempotency_key:Idempotency-Key")
-		})
-	})
-
-	Method("codex", func() {
-		Description("Endpoint for Codex hook events. Handles SessionStart, PreToolUse, PermissionRequest, PostToolUse, UserPromptSubmit, and Stop.")
-
-		// A headless device that authenticates as a workload presents a
-		// device-agent token; tried first so a request without one keeps the
-		// API key's errors.
-		Security(security.DeviceAgentToken, security.ProjectSlug)
-		Security(security.ByKey, security.ProjectSlug, func() {
-			Scope("hooks")
-		})
-
-		Payload(func() {
-			Extend(CodexHookPayload)
-			security.DeviceAgentTokenPayload()
-			security.ByKeyPayload()
-			security.ProjectPayload()
-			Attribute("hook_hostname", String, "Optional endpoint hostname supplied by the Speakeasy hook plugin.")
-			Attribute("idempotency_key", String, "Optional per-invocation token reused across retries so the server stores a redelivered event exactly once.")
-		})
-
-		Result(CodexHookResult)
-
-		HTTP(func() {
-			POST("/rpc/hooks.codex")
 			security.DeviceAgentTokenHeader()
 			security.ByKeyHeader()
 			security.ProjectHeader()

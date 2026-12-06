@@ -395,7 +395,7 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 // claude and ingest methods authenticate inside their handlers instead.
 func isAgentIngestMethod(ctx context.Context) bool {
 	switch method, _ := ctx.Value(goa.MethodKey).(string); method {
-	case "cursor", "codex", "logs", "metrics":
+	case "cursor", "logs", "metrics":
 		return true
 	default:
 		return false
@@ -459,7 +459,6 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server := srv.New(endpoints, mux, newHooksRequestDecoder(service.logger), goahttp.ResponseEncoder, nil, hooksErrorFormatter)
 	// Only these methods accept device-agent tokens.
 	server.Cursor = deviceagenttoken.BearerChallenge(server.Cursor)
-	server.Codex = deviceagenttoken.BearerChallenge(server.Codex)
 	server.Logs = deviceagenttoken.BearerChallenge(server.Logs)
 	server.Metrics = deviceagenttoken.BearerChallenge(server.Metrics)
 	server.Claude = deviceagenttoken.BearerChallenge(server.Claude)

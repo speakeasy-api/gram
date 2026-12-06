@@ -132,8 +132,7 @@ type TranscriptInput struct {
 }
 
 // storedToolCall is the persisted chat_messages.tool_calls shape: the OpenAI
-// tool-call envelope every writer emits (server/internal/chat/message_capture_strategy.go:292,
-// server/internal/hooks/codex_hooks.go:520-529).
+// tool-call envelope every writer emits (server/internal/chat/message_capture_strategy.go:292).
 type storedToolCall struct {
 	ID       string `json:"id"`
 	Function struct {

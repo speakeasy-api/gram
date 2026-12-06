@@ -18,7 +18,6 @@ import (
 type Endpoints struct {
 	Claude             goa.Endpoint
 	Cursor             goa.Endpoint
-	Codex              goa.Endpoint
 	Ingest             goa.Endpoint
 	UploadSkillContent goa.Endpoint
 	SkillFeedback      goa.Endpoint
@@ -34,7 +33,6 @@ func NewEndpoints(s Service) *Endpoints {
 	return &Endpoints{
 		Claude:             NewClaudeEndpoint(s),
 		Cursor:             NewCursorEndpoint(s, a.JWTAuth, a.APIKeyAuth),
-		Codex:              NewCodexEndpoint(s, a.JWTAuth, a.APIKeyAuth),
 		Ingest:             NewIngestEndpoint(s),
 		UploadSkillContent: NewUploadSkillContentEndpoint(s, a.APIKeyAuth),
 		SkillFeedback:      NewSkillFeedbackEndpoint(s, a.APIKeyAuth),
@@ -48,7 +46,6 @@ func NewEndpoints(s Service) *Endpoints {
 func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.Claude = m(e.Claude)
 	e.Cursor = m(e.Cursor)
-	e.Codex = m(e.Codex)
 	e.Ingest = m(e.Ingest)
 	e.UploadSkillContent = m(e.UploadSkillContent)
 	e.SkillFeedback = m(e.SkillFeedback)
@@ -122,65 +119,6 @@ func NewCursorEndpoint(s Service, authJWTFn security.AuthJWTFunc, authAPIKeyFn s
 			return nil, err
 		}
 		return s.Cursor(ctx, p)
-	}
-}
-
-// NewCodexEndpoint returns an endpoint function that calls the method "codex"
-// of service "hooks".
-func NewCodexEndpoint(s Service, authJWTFn security.AuthJWTFunc, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
-	return func(ctx context.Context, req any) (any, error) {
-		p := req.(*CodexPayload)
-		var err error
-		sc := security.JWTScheme{
-			Name:           "device_agent_token",
-			Scopes:         []string{},
-			RequiredScopes: []string{},
-		}
-		var token string
-		if p.DeviceAgentToken != nil {
-			token = *p.DeviceAgentToken
-		}
-		ctx, err = authJWTFn(ctx, token, &sc)
-		if err == nil {
-			sc := security.APIKeyScheme{
-				Name:           "project_slug",
-				Scopes:         []string{},
-				RequiredScopes: []string{},
-			}
-			var key string
-			if p.ProjectSlugInput != nil {
-				key = *p.ProjectSlugInput
-			}
-			ctx, err = authAPIKeyFn(ctx, key, &sc)
-		}
-		if err != nil {
-			sc := security.APIKeyScheme{
-				Name:           "apikey",
-				Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
-				RequiredScopes: []string{"hooks"},
-			}
-			var key string
-			if p.ApikeyToken != nil {
-				key = *p.ApikeyToken
-			}
-			ctx, err = authAPIKeyFn(ctx, key, &sc)
-			if err == nil {
-				sc := security.APIKeyScheme{
-					Name:           "project_slug",
-					Scopes:         []string{},
-					RequiredScopes: []string{"hooks"},
-				}
-				var key string
-				if p.ProjectSlugInput != nil {
-					key = *p.ProjectSlugInput
-				}
-				ctx, err = authAPIKeyFn(ctx, key, &sc)
-			}
-		}
-		if err != nil {
-			return nil, err
-		}
-		return s.Codex(ctx, p)
 	}
 }
 

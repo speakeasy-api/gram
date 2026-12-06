@@ -734,8 +734,7 @@ func (s *Service) evaluateCanonicalHook(ctx context.Context, payload *gen.Ingest
 				kind := "tool call"
 				if canonicalPermissionType(payload) != "" {
 					// Permission-shaped tool.requested events keep the
-					// permission framing, matching this path's risk wording
-					// and the legacy codex endpoint's spend deny.
+					// permission framing, matching this path's risk wording.
 					kind = "permission request"
 				}
 				auditReason := spendBlockReason(kind, block)
@@ -1044,9 +1043,8 @@ func (s *Service) evaluateCanonicalShadowMCP(ctx context.Context, authCtx *conte
 
 // resolveEvidenceFromSessionInventory upgrades evidence carrying only a server
 // name to the target that name resolves to in the session's inventory: the URL
-// for HTTP servers, the launch command for stdio ones. Mirrors the legacy
-// codexShadowMCPEvidence resolution — stdio identity is pinned to the command
-// so a bypass grant cannot follow a renamed config alias.
+// for HTTP servers, the launch command for stdio ones. Stdio identity is
+// pinned to the command so a bypass grant cannot follow a renamed config alias.
 func (s *Service) resolveEvidenceFromSessionInventory(ctx context.Context, evidence *shadowmcp.AccessEvidence, sessionID string) {
 	if evidence.ServerIdentity == "" || sessionID == "" {
 		return
@@ -1383,11 +1381,11 @@ func (s *Service) canonicalSessionMetadata(ctx context.Context, payload *gen.Ing
 		}
 	}
 
-	// Codex sessions delivered only through the relay never pass the legacy
-	// hook or OTEL paths that normally attribute the account, so classify here
-	// when no cached attribution exists or when this event's actor email is
-	// not the one the cached classification was computed from (the same
-	// identity rule the legacy-hook and OTEL paths apply). A fresh result is
+	// Codex sessions delivered only through the relay never pass the OTEL
+	// path that normally attributes the account, so classify here when no
+	// cached attribution exists or when this event's actor email is not the
+	// one the cached classification was computed from (the same identity rule
+	// the OTEL path applies). A fresh result is
 	// written back so later events on any path adopt it instead of
 	// re-classifying. Claude adapters are untouched: their attribution belongs
 	// to the OTEL path, which carries the account identity this payload lacks.
@@ -2681,9 +2679,8 @@ func canonicalMCPInventoryEntries(payload *gen.IngestPayload) []MCPServerEntry {
 		// Codex addresses a server by its sanitized tool prefix as well as its
 		// configured name, and the prefix is the only thing the cached-entry
 		// fallback matches on. Leaving it empty makes a hyphenated server
-		// ("platform-logs", addressed as "platform_logs") unresolvable here
-		// while the legacy endpoint resolves it — a Speakeasy-hosted target would
-		// be denied. Mirrors ParseCodexMCPList.
+		// ("platform-logs", addressed as "platform_logs") unresolvable here, so
+		// a Speakeasy-hosted target would be denied.
 		toolPrefix := ""
 		if isCodex {
 			toolPrefix = codexSanitizeToolName(name)

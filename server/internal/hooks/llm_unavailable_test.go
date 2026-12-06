@@ -160,56 +160,6 @@ func TestCursor_PreToolUse_WarnUnavailable_DeniesWithoutChallenge(t *testing.T) 
 	require.False(t, scanner.recordedChallenge)
 }
 
-func TestCodex_PreToolUse_WarnUnavailable_DeniesWithoutChallenge(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	scanner := &stubResultScanner{result: analysisUnavailableResult("warn")}
-	ti.service.riskScanner = scanner
-
-	sessionID := "codex-session-llm-unavailable"
-	toolName := "shell"
-	userEmail := "llm-unavailable@example.com"
-
-	result, err := ti.service.Codex(ctx, &gen.CodexPayload{
-		HookEventName: "PreToolUse",
-		SessionID:     &sessionID,
-		UserEmail:     &userEmail,
-		ToolName:      &toolName,
-		ToolInput:     map[string]any{"command": "cat ~/.aws/credentials"},
-	})
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.NotNil(t, result.Decision)
-	require.Equal(t, "deny", *result.Decision)
-	require.NotNil(t, result.Reason)
-	requirePlainUnavailableDeny(t, *result.Reason)
-	require.False(t, scanner.recordedChallenge)
-}
-
-func TestCodex_PreToolUse_BlockUnavailable_DeniesWithReason(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.riskScanner = &stubResultScanner{result: analysisUnavailableResult("block")}
-
-	sessionID := "codex-session-llm-unavailable-block"
-	toolName := "shell"
-	userEmail := "llm-unavailable@example.com"
-
-	result, err := ti.service.Codex(ctx, &gen.CodexPayload{
-		HookEventName: "PreToolUse",
-		SessionID:     &sessionID,
-		UserEmail:     &userEmail,
-		ToolName:      &toolName,
-		ToolInput:     map[string]any{"command": "cat ~/.aws/credentials"},
-	})
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.NotNil(t, result.Decision)
-	require.Equal(t, "deny", *result.Decision)
-	require.NotNil(t, result.Reason)
-	requirePlainUnavailableDeny(t, *result.Reason)
-}
-
 func TestIngest_CanonicalToolWarnUnavailable_DeniesWithoutAckLink(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)

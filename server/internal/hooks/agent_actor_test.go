@@ -252,28 +252,6 @@ func TestCursor_AgentKeyAcceptedWithoutEmail(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestCodex_AgentKeyAcceptedWithoutEmail(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	sessionID := "agent-codex-" + uuid.NewString()
-
-	_, err := ti.service.Codex(ctx, &gen.CodexPayload{HookEventName: "Stop", SessionID: &sessionID})
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, err, &oopsErr, "human requests still require user_email")
-	require.Equal(t, oops.CodeInvalid, oopsErr.Code)
-
-	agentCtx := agentKeyContext(t, ctx, ti)
-	_, err = ti.service.Codex(agentCtx, &gen.CodexPayload{HookEventName: "Stop", SessionID: &sessionID})
-	require.NoError(t, err)
-
-	authCtx, ok := contextvalues.GetAuthContext(agentCtx)
-	require.True(t, ok)
-	humanEmail := "codex-human@example.com"
-	metadata := ti.service.codexSessionMetadata(agentCtx, &gen.CodexPayload{HookEventName: "Stop", SessionID: &sessionID, UserEmail: &humanEmail}, authCtx.ActiveOrganizationID, authCtx.ProjectID.String())
-	require.Empty(t, metadata.UserEmail)
-	require.Empty(t, metadata.UserID)
-}
-
 func TestWithAgentActor_StripsSpoofedActorOnHumanRequests(t *testing.T) {
 	t.Parallel()
 	attrs := map[attr.Key]any{
@@ -1016,35 +994,6 @@ func TestIngest_AgentReusingHumanSessionLandsInSeparateChat(t *testing.T) {
 	require.Equal(t, "human", humanEntries[0].Name, "the human's MCP snapshot is untouched")
 }
 
-func TestCodex_AgentReusingHumanSessionLandsInSeparateChat(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.productFeatures = alwaysEnabledFeatures{}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	sessionID := "shared-codex-" + uuid.NewString()
-	humanEmail := "codex-human@example.com"
-	humanPrompt := "human codex prompt"
-	_, err := ti.service.Codex(ctx, &gen.CodexPayload{HookEventName: "UserPromptSubmit", SessionID: new(sessionID), UserEmail: &humanEmail, Prompt: &humanPrompt})
-	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		msgs, err := chatRepo.New(ti.conn).ListChatMessages(t.Context(), chatRepo.ListChatMessagesParams{ChatID: sessionIDToUUID(sessionID), ProjectID: *authCtx.ProjectID})
-		return err == nil && len(msgs) == 1
-	}, 2*time.Second, 25*time.Millisecond)
-
-	agentCtx, err := hooksAPIKeyAuth(t, ti, grantedAgentContext(t, ctx, ti), "codex")
-	require.NoError(t, err)
-	agentPrompt := "agent codex prompt"
-	_, err = ti.service.Codex(agentCtx, &gen.CodexPayload{HookEventName: "UserPromptSubmit", SessionID: new(sessionID), Prompt: &agentPrompt})
-	require.NoError(t, err)
-
-	requireAgentChat(t, ti, agentSessionID(agentCtx, sessionID), *authCtx.ProjectID)
-	humanMessages, err := chatRepo.New(ti.conn).ListChatMessages(t.Context(), chatRepo.ListChatMessagesParams{ChatID: sessionIDToUUID(sessionID), ProjectID: *authCtx.ProjectID})
-	require.NoError(t, err)
-	require.Len(t, humanMessages, 1, "the agent's event never lands in the human's chat")
-}
-
 // grantedAgentContext admits a real agent credential holding org:hooks_ingest.
 func grantedAgentContext(t *testing.T, ctx context.Context, ti *testInstance) context.Context {
 	t.Helper()
@@ -1112,22 +1061,6 @@ func TestCursor_GrantedAgentKeyAccepted(t *testing.T) {
 	sessionID := "granted-cursor-" + uuid.NewString()
 	prompt := "granted cursor prompt"
 	_, err = ti.service.Cursor(authed, &gen.CursorPayload{HookEventName: "beforeSubmitPrompt", ConversationID: &sessionID, Prompt: &prompt})
-	require.NoError(t, err)
-	requireAgentChat(t, ti, agentSessionID(authed, sessionID), *authCtx.ProjectID)
-}
-
-func TestCodex_GrantedAgentKeyAccepted(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	ti.service.productFeatures = alwaysEnabledFeatures{}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	authed, err := hooksAPIKeyAuth(t, ti, grantedAgentContext(t, ctx, ti), "codex")
-	require.NoError(t, err)
-	sessionID := "granted-codex-" + uuid.NewString()
-	prompt := "granted codex prompt"
-	_, err = ti.service.Codex(authed, &gen.CodexPayload{HookEventName: "UserPromptSubmit", SessionID: &sessionID, Prompt: &prompt})
 	require.NoError(t, err)
 	requireAgentChat(t, ti, agentSessionID(authed, sessionID), *authCtx.ProjectID)
 }

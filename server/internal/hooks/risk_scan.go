@@ -141,8 +141,6 @@ func hookRiskOperationID(ev hookevents.Event, messageType message.Type, toolName
 		token = conv.PtrValOr(payload.IdempotencyKey, "")
 	case *gen.CursorPayload:
 		token = conv.PtrValOr(payload.IdempotencyKey, "")
-	case *gen.CodexPayload:
-		token = conv.PtrValOr(payload.IdempotencyKey, "")
 	case *gen.IngestPayload:
 		token = conv.PtrValOr(payload.IdempotencyKey, "")
 	}
@@ -172,8 +170,6 @@ func hookEventToolCallID(ev hookevents.Event, toolName string) string {
 		return conv.PtrValOr(payload.ToolUseID, "")
 	case *gen.CursorPayload:
 		return cursorToolCorrelationID(payload)
-	case *gen.CodexPayload:
-		return syntheticToolCallID(ev.ConversationID, toolName)
 	case *gen.IngestPayload:
 		return canonicalChatToolCallID(payload)
 	default:

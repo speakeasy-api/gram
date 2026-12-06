@@ -20,7 +20,6 @@ import (
 var bodyBearingHooksRoutes = []string{
 	"/rpc/hooks.claude",
 	"/rpc/hooks.cursor",
-	"/rpc/hooks.codex",
 	"/rpc/hooks.ingest",
 	"/rpc/hooks.uploadSkillContent",
 	"/rpc/hooks.skillFeedback",
@@ -71,6 +70,14 @@ func TestHooksRoutes_RejectGzipBombBeforeDecodingWithoutCredentials(t *testing.T
 			require.Equal(t, string(oops.CodeRequestTooLarge), body.Name)
 		})
 	}
+}
+
+func TestHooksRoutes_LegacyCodexRouteRemoved(t *testing.T) {
+	t.Parallel()
+	server := newHooksHTTPServer(t)
+
+	status, _ := postHooks(t, server, "/rpc/hooks.codex", []byte(`{"hook_event_name":"Stop"}`), "")
+	require.Equal(t, http.StatusNotFound, status)
 }
 
 func TestHooksRoutes_RejectOversizedPlainBody(t *testing.T) {

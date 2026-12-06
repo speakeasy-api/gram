@@ -44,7 +44,7 @@ func unboundAgentKey(t *testing.T, ctx context.Context, ti *testInstance) (keyCt
 // hooks check must wait for the project scheme rather than refuse.
 func TestAPIKeyAuth_UnboundAgentKeyResolvesItsProjectFirst(t *testing.T) {
 	t.Parallel()
-	for _, method := range []string{"cursor", "codex", "logs", "metrics"} {
+	for _, method := range []string{"cursor", "logs", "metrics"} {
 		t.Run(method, func(t *testing.T) {
 			t.Parallel()
 			ctx, ti := newTestHooksService(t)

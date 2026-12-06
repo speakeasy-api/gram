@@ -4,7 +4,6 @@
 
 import { hooksGetStatus } from "../funcs/hooksGetStatus.js";
 import { hooksHooksNumberClaude } from "../funcs/hooksHooksNumberClaude.js";
-import { hooksHooksNumberCodex } from "../funcs/hooksHooksNumberCodex.js";
 import { hooksHooksNumberCursor } from "../funcs/hooksHooksNumberCursor.js";
 import { hooksHooksNumberLogs } from "../funcs/hooksHooksNumberLogs.js";
 import { hooksHooksNumberMetrics } from "../funcs/hooksHooksNumberMetrics.js";
@@ -13,7 +12,6 @@ import { hooksSkillFeedback } from "../funcs/hooksSkillFeedback.js";
 import { hooksUploadSkillContent } from "../funcs/hooksUploadSkillContent.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
 import { ClaudeHookResult } from "../models/components/claudehookresult.js";
-import { CodexHookResult } from "../models/components/codexhookresult.js";
 import { CursorHookResult } from "../models/components/cursorhookresult.js";
 import { HooksStatus } from "../models/components/hooksstatus.js";
 import { IngestHookResult } from "../models/components/ingesthookresult.js";
@@ -22,10 +20,6 @@ import {
   GetHooksStatusSecurity,
 } from "../models/operations/gethooksstatus.js";
 import { HooksNumberClaudeRequest } from "../models/operations/hooksnumberclaude.js";
-import {
-  HooksNumberCodexRequest,
-  HooksNumberCodexSecurity,
-} from "../models/operations/hooksnumbercodex.js";
 import {
   HooksNumberCursorRequest,
   HooksNumberCursorSecurity,
@@ -63,25 +57,6 @@ export class Hooks extends ClientSDK {
     return unwrapAsync(hooksHooksNumberClaude(
       this,
       request,
-      options,
-    ));
-  }
-
-  /**
-   * codex hooks
-   *
-   * @remarks
-   * Endpoint for Codex hook events. Handles SessionStart, PreToolUse, PermissionRequest, PostToolUse, UserPromptSubmit, and Stop.
-   */
-  async hooksNumberCodex(
-    request: HooksNumberCodexRequest,
-    security?: HooksNumberCodexSecurity | undefined,
-    options?: RequestOptions,
-  ): Promise<CodexHookResult> {
-    return unwrapAsync(hooksHooksNumberCodex(
-      this,
-      request,
-      security,
       options,
     ));
   }

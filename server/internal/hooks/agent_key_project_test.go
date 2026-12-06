@@ -162,7 +162,7 @@ func agentIngestPrompt(key, projectSlug, sessionID string) *gen.IngestPayload {
 }
 
 // An agent key whose only grant is org:hooks_ingest on a project passes the
-// cursor, codex and OTEL routes for that project without project:read.
+// cursor and OTEL routes for that project without project:read.
 func TestAPIKeyAuth_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
@@ -170,7 +170,7 @@ func TestAPIKeyAuth_AgentKeyWithOnlyTheHooksGrantReachesItsProject(t *testing.T)
 	require.True(t, ok)
 	agentKey := newHooksAgentKey(t, ctx, ti, projectHooksGrant(authCtx.ActiveOrganizationID, *authCtx.ProjectID))
 
-	for _, method := range []string{"cursor", "codex", "logs", "metrics"} {
+	for _, method := range []string{"cursor", "logs", "metrics"} {
 		t.Run(method, func(t *testing.T) {
 			t.Parallel()
 			admitted, err := authenticateAgentKey(t, ti, method, agentKey.key, *authCtx.ProjectSlug)
@@ -213,7 +213,7 @@ func TestHooks_AgentKeyRefusedForAProjectItsHooksGrantDoesNotName(t *testing.T) 
 	other := otherProject(t, ctx, ti)
 	agentKey := newHooksAgentKey(t, ctx, ti, projectHooksGrant(authCtx.ActiveOrganizationID, *authCtx.ProjectID))
 
-	for _, method := range []string{"cursor", "codex", "logs", "metrics"} {
+	for _, method := range []string{"cursor", "logs", "metrics"} {
 		_, err := authenticateAgentKey(t, ti, method, agentKey.key, other.Slug)
 		requireShareableCode(t, err, oops.CodeForbidden)
 	}
@@ -235,7 +235,7 @@ func TestHooks_AgentKeyWithoutTheHooksGrantIsRefused(t *testing.T) {
 	require.True(t, ok)
 	agentKey := newHooksAgentKey(t, ctx, ti, authz.NewGrant(authz.ScopeProjectRead, authCtx.ProjectID.String()))
 
-	for _, method := range []string{"cursor", "codex", "logs", "metrics"} {
+	for _, method := range []string{"cursor", "logs", "metrics"} {
 		_, err := authenticateAgentKey(t, ti, method, agentKey.key, *authCtx.ProjectSlug)
 		requireShareableCode(t, err, oops.CodeForbidden)
 	}
@@ -279,7 +279,7 @@ func TestAPIKeyAuth_OnlyAgentIngestSkipsTheProjectReadGate(t *testing.T) {
 		return paths, err
 	}
 
-	paths, err := resolve(agentCtx, "codex")
+	paths, err := resolve(agentCtx, "cursor")
 	require.NoError(t, err)
 	require.Equal(t, []string{"handler"}, paths)
 
@@ -287,7 +287,7 @@ func TestAPIKeyAuth_OnlyAgentIngestSkipsTheProjectReadGate(t *testing.T) {
 	requireShareableCode(t, err, oops.CodeForbidden)
 	require.Empty(t, paths)
 
-	for _, method := range []string{"codex", "getStatus", "list"} {
+	for _, method := range []string{"cursor", "getStatus", "list"} {
 		paths, err = resolve(ctx, method)
 		require.NoError(t, err, method)
 		require.Equal(t, []string{"gate"}, paths, method)

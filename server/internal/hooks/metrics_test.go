@@ -144,20 +144,6 @@ func TestCursorHookDecision(t *testing.T) {
 	}))
 }
 
-func TestCodexHookDecision(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t, hookMetricDecisionNone, codexHookDecision(nil))
-	require.Equal(t, hookMetricDecisionAllow, codexHookDecision(&gen.CodexHookResult{
-		Decision: nil,
-		Reason:   nil,
-	}))
-	require.Equal(t, hookMetricDecisionDeny, codexHookDecision(&gen.CodexHookResult{
-		Decision: new("deny"),
-		Reason:   nil,
-	}))
-}
-
 func findHookEventDurationPoint(t *testing.T, rm metricdata.ResourceMetrics) metricdata.HistogramDataPoint[float64] {
 	t.Helper()
 

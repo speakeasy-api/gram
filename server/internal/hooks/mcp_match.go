@@ -70,43 +70,6 @@ func mcpEntryMatchesPrefix(entry MCPServerEntry, serverPrefix string) bool {
 	return toolref.ClaudeMCPServerPrefix(entry.Source, entry.PluginName, entry.Name) == serverPrefix
 }
 
-// matchCodexCachedMCPEntry resolves a raw Codex tool name
-// (mcp__<prefix>__<tool>) against the cached inventory. Codex's sanitizer
-// preserves consecutive underscores, so the server prefix itself can contain
-// "__" (e.g. "foo--bar" sanitizes to "foo__bar") and a naive 3-way split
-// truncates it — match by the longest ToolPrefix that prefixes the
-// post-mcp__ remainder, falling back to the generic single-prefix match for
-// entries without a pre-computed prefix.
-func matchCodexCachedMCPEntry(entries []MCPServerEntry, rawToolName string) *MCPServerEntry {
-	rest, ok := strings.CutPrefix(rawToolName, "mcp__")
-	if !ok {
-		return nil
-	}
-	var best *MCPServerEntry
-	ambiguous := false
-	for i := range entries {
-		p := entries[i].ToolPrefix
-		if p == "" || !strings.HasPrefix(rest, p+"__") {
-			continue
-		}
-		if best == nil || len(p) > len(best.ToolPrefix) {
-			best = &entries[i]
-			ambiguous = false
-			continue
-		}
-		if len(p) == len(best.ToolPrefix) {
-			ambiguous = true
-		}
-	}
-	if best != nil {
-		if ambiguous {
-			return nil
-		}
-		return best
-	}
-	return matchCachedMCPEntry(entries, mcpServerIdentityFromToolName(rawToolName))
-}
-
 // matchCodexCachedMCPServerEntry resolves the explicit server name Codex
 // sends in built-in MCP meta-tool inputs, such as list_mcp_resources. Unlike
 // mcp__ tool names, this value is the configured server name rather than a

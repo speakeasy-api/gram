@@ -500,19 +500,15 @@ func TestClaude_DecisionBudget_LateHandlerPanicIsLogged(t *testing.T) {
 	require.Contains(t, logs.String(), `"msg":"recovered from panic"`)
 }
 
-// The decision budget applies only to the legacy Claude endpoint: Codex,
-// Cursor and ingest wait out a scan held past it and return its block, where a
-// budget answer would be the fail-open pass-through.
+// The decision budget applies only to the legacy Claude endpoint: Cursor and
+// ingest wait out a scan held past it and return its block, where a budget
+// answer would be the fail-open pass-through.
 func TestDecisionBudget_OtherEndpointsWaitForVerdict(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
 		call func(context.Context, *Service) error
 	}{
-		{name: "codex", call: func(ctx context.Context, s *Service) error {
-			_, err := s.Codex(ctx, &gen.CodexPayload{HookEventName: "UserPromptSubmit", SessionID: new(uuid.NewString()), UserEmail: new("budget@example.com"), Prompt: new("a slow prompt")})
-			return err
-		}},
 		{name: "cursor", call: func(ctx context.Context, s *Service) error {
 			_, err := s.Cursor(ctx, &gen.CursorPayload{HookEventName: "beforeSubmitPrompt", ConversationID: new(uuid.NewString()), UserEmail: new("budget@example.com"), Prompt: new("a slow prompt")})
 			return err
