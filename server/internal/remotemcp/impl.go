@@ -35,6 +35,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/mv"
@@ -215,13 +216,16 @@ func (s *Service) ListServers(ctx context.Context, payload *gen.ListServersPaylo
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
-	servers, err := repo.New(s.db).ListServersByProjectID(ctx, *authCtx.ProjectID)
+	all, err := repo.New(s.db).ListServersByProjectID(ctx, *authCtx.ProjectID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list remote mcp servers").LogError(ctx, s.logger)
+	}
+	servers, err := serveraccess.FilterReadableBackends(ctx, s.logger, s.db, s.authz, *authCtx.ProjectID, all,
+		func(server repo.RemoteMcpServer) uuid.UUID { return server.ID },
+		func(server mcpserversrepo.McpServer) uuid.NullUUID { return server.RemoteMcpServerID },
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	result := make([]*types.RemoteMcpServer, 0, len(servers))

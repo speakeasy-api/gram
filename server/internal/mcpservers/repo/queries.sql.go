@@ -1341,6 +1341,60 @@ func (q *Queries) ListMCPServerUsageSubjects(ctx context.Context, arg ListMCPSer
 	return items, nil
 }
 
+const listMCPServersByIDsAndProjectID = `-- name: ListMCPServersByIDsAndProjectID :many
+SELECT id, project_id, name, slug, environment_id, user_session_issuer_id, remote_session_issuer_id, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, builtin_backend, tool_variations_group_id, visibility, network_access_mode, requires_upstream_auth, setup_guide_completed_at, created_at, updated_at, deleted_at, deleted
+FROM mcp_servers
+WHERE id = ANY($1::uuid[]) AND project_id = $2 AND deleted IS FALSE
+`
+
+type ListMCPServersByIDsAndProjectIDParams struct {
+	Ids       []uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// GetMCPServerByIDAndProjectID for several ids at once.
+func (q *Queries) ListMCPServersByIDsAndProjectID(ctx context.Context, arg ListMCPServersByIDsAndProjectIDParams) ([]McpServer, error) {
+	rows, err := q.db.Query(ctx, listMCPServersByIDsAndProjectID, arg.Ids, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []McpServer
+	for rows.Next() {
+		var i McpServer
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Name,
+			&i.Slug,
+			&i.EnvironmentID,
+			&i.UserSessionIssuerID,
+			&i.RemoteSessionIssuerID,
+			&i.RemoteMcpServerID,
+			&i.TunneledMcpServerID,
+			&i.ToolsetID,
+			&i.UnproxiedMcpServerID,
+			&i.BuiltinBackend,
+			&i.ToolVariationsGroupID,
+			&i.Visibility,
+			&i.NetworkAccessMode,
+			&i.RequiresUpstreamAuth,
+			&i.SetupGuideCompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMCPServersByLiveProjectForOrganizationLimited = `-- name: ListMCPServersByLiveProjectForOrganizationLimited :many
 SELECT m.id, m.project_id, m.name, m.slug, m.environment_id, m.user_session_issuer_id, m.remote_session_issuer_id, m.remote_mcp_server_id, m.tunneled_mcp_server_id, m.toolset_id, m.unproxied_mcp_server_id, m.builtin_backend, m.tool_variations_group_id, m.visibility, m.network_access_mode, m.requires_upstream_auth, m.setup_guide_completed_at, m.created_at, m.updated_at, m.deleted_at, m.deleted
 FROM mcp_servers AS m

@@ -40,6 +40,7 @@ import (
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	mcpmetadatarepo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/tombstone"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
@@ -428,17 +429,6 @@ func isCanonicalHostedWrapper(server repo.McpServer) bool {
 	return server.ToolsetID.Valid && server.ToolsetID.UUID == server.ID
 }
 
-// grantResourceID is the RBAC resource id for an mcp_servers row: the backing
-// toolset id when toolset-backed, else the row id. These are the ids the
-// serving path checks and the ids role-grant selectors name, so keying
-// management checks on them makes server-scoped grants effective here too.
-func grantResourceID(id uuid.UUID, toolsetID uuid.NullUUID) string {
-	if toolsetID.Valid {
-		return toolsetID.UUID.String()
-	}
-	return id.String()
-}
-
 // requireServerWriteUnlocked rejects a caller lacking mcp:write on the server
 // before the mutation transaction takes any FOR UPDATE locks, so an
 // unauthorized member cannot contend server-lifecycle locks. It keys on a
@@ -456,7 +446,7 @@ func (s *Service) requireServerWriteUnlocked(ctx context.Context, serverID uuid.
 		return repo.McpServer{}, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDFrom(grantResourceID(server.ID, server.ToolsetID)), authz.ProjectIDOf(projectID)).Write()); err != nil {
+	if err := s.authz.Require(ctx, authz.MCPServer(serveraccess.ResourceID(server.ID, server.ToolsetID), authz.ProjectIDOf(projectID)).Write()); err != nil {
 		return repo.McpServer{}, err
 	}
 	return server, nil
@@ -516,7 +506,7 @@ func (s *Service) GetMcpServer(ctx context.Context, payload *gen.GetMcpServerPay
 		return nil, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, s.logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDFrom(grantResourceID(server.ID, server.ToolsetID)), authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
+	if err := s.authz.Require(ctx, authz.MCPServer(serveraccess.ResourceID(server.ID, server.ToolsetID), authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
 		return nil, err
 	}
 
@@ -569,7 +559,7 @@ func (s *Service) ListToolFilters(ctx context.Context, payload *gen.ListToolFilt
 		return nil, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, s.logger)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDFrom(grantResourceID(server.ID, server.ToolsetID)), authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
+	if err := s.authz.Require(ctx, authz.MCPServer(serveraccess.ResourceID(server.ID, server.ToolsetID), authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
 		return nil, err
 	}
 
@@ -662,7 +652,7 @@ func (s *Service) ListMcpServers(ctx context.Context, payload *gen.ListMcpServer
 
 	checks := make([]authz.Check, len(servers))
 	for i, server := range servers {
-		checks[i] = authz.MCPServer(authz.MCPServerIDFrom(grantResourceID(server.ID, server.ToolsetID)), authz.ProjectIDOf(*authCtx.ProjectID)).Read()
+		checks[i] = authz.MCPServer(serveraccess.ResourceID(server.ID, server.ToolsetID), authz.ProjectIDOf(*authCtx.ProjectID)).Read()
 	}
 	decisions, err := s.authz.Decide(ctx, checks...)
 	if err != nil {
@@ -703,7 +693,7 @@ func (s *Service) ListMcpServersForOrg(ctx context.Context, payload *gen.ListMcp
 	// org:read lists every server; only mcp:read readers get the server details.
 	checks := make([]authz.Check, len(servers))
 	for i, server := range servers {
-		checks[i] = authz.MCPServer(authz.MCPServerIDFrom(grantResourceID(server.ID, server.ToolsetID)), authz.ProjectIDOf(server.ProjectID)).Read()
+		checks[i] = authz.MCPServer(serveraccess.ResourceID(server.ID, server.ToolsetID), authz.ProjectIDOf(server.ProjectID)).Read()
 	}
 	decisions, err := s.authz.Decide(ctx, checks...)
 	if err != nil {
@@ -837,7 +827,7 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 	}
 	// Authorization keys on the row as it exists, not the backing the payload
 	// may switch it to.
-	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDFrom(grantResourceID(existing.ID, existing.ToolsetID)), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	if err := s.authz.Require(ctx, authz.MCPServer(serveraccess.ResourceID(existing.ID, existing.ToolsetID), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return nil, err
 	}
 
@@ -1236,7 +1226,7 @@ func (s *Service) DeleteMcpServer(ctx context.Context, payload *gen.DeleteMcpSer
 	if isCanonicalHostedWrapper(lockedServer.Server) {
 		return oops.E(oops.CodeConflict, nil, "mcp server changed concurrently; retry the deletion").LogWarn(ctx, logger)
 	}
-	if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDFrom(grantResourceID(lockedServer.Server.ID, lockedServer.Server.ToolsetID)), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+	if err := s.authz.Require(ctx, authz.MCPServer(serveraccess.ResourceID(lockedServer.Server.ID, lockedServer.Server.ToolsetID), authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
 		return err
 	}
 

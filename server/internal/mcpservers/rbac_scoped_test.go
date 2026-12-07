@@ -306,7 +306,7 @@ func TestDeleteMcpServer_RBAC_OtherServerGrantDenied(t *testing.T) {
 	require.Equal(t, a.server.ID, fetched.ID)
 }
 
-// The following tests exercise the toolset-id grant branch of grantResourceID
+// The following tests exercise the toolset-id branch of serveraccess.ResourceID
 // across every management endpoint (only Get is covered above), and pin the
 // UpdateMcpServer invariant that authorization keys on the server's existing
 // backing rather than the backing the payload switches it to.

@@ -33,6 +33,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	metamcprepo "github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -394,10 +395,7 @@ func (s *Service) ListMcpEndpoints(ctx context.Context, payload *gen.ListMcpEndp
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
-
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
+	project := authz.ProjectIDOf(*authCtx.ProjectID)
 
 	r := repo.New(s.db)
 
@@ -411,6 +409,27 @@ func (s *Service) ListMcpEndpoints(ctx context.Context, payload *gen.ListMcpEndp
 		serverID, err := uuid.Parse(*payload.McpServerID)
 		if err != nil {
 			return nil, oops.E(oops.CodeBadRequest, err, "invalid mcp_server_id").LogError(ctx, s.logger)
+		}
+
+		// A role limited to some servers reads their addresses too, so the
+		// check names the server rather than every server of the project. An
+		// unknown id asks for read on every server, so the answer does not
+		// reveal whether the server exists in another project.
+		server, err := mcpserversrepo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
+			ID:        serverID,
+			ProjectID: *authCtx.ProjectID,
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			if err := s.authz.Require(ctx, authz.MCPServers(project).Read()); err != nil {
+				return nil, err
+			}
+			return &gen.ListMcpEndpointsResult{McpEndpoints: []*types.McpEndpoint{}}, nil
+		case err != nil:
+			return nil, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, s.logger)
+		}
+		if err := s.authz.Require(ctx, serveraccess.ReadCheck(*authCtx.ProjectID, server.ID, server.ToolsetID)); err != nil {
+			return nil, err
 		}
 
 		rows, err := r.ListMCPEndpointsByMCPServerID(ctx, repo.ListMCPEndpointsByMCPServerIDParams{
@@ -430,6 +449,10 @@ func (s *Service) ListMcpEndpoints(ctx context.Context, payload *gen.ListMcpEndp
 			return nil, oops.E(oops.CodeBadRequest, err, "invalid meta_mcp_server_id").LogError(ctx, s.logger)
 		}
 
+		if err := s.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(metaID), project).Read()); err != nil {
+			return nil, err
+		}
+
 		rows, err := r.ListMCPEndpointsByMetaMCPServerID(ctx, repo.ListMCPEndpointsByMetaMCPServerIDParams{
 			ProjectID:       *authCtx.ProjectID,
 			MetaMcpServerID: metaID,
@@ -445,8 +468,66 @@ func (s *Service) ListMcpEndpoints(ctx context.Context, payload *gen.ListMcpEndp
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list mcp endpoints").LogError(ctx, s.logger)
 	}
+	allowed, err := s.readableEndpoints(ctx, *authCtx.ProjectID, rows)
+	if err != nil {
+		return nil, err
+	}
 
-	return &gen.ListMcpEndpointsResult{McpEndpoints: mv.BuildMcpEndpointListView(rows)}, nil
+	return &gen.ListMcpEndpointsResult{McpEndpoints: mv.BuildMcpEndpointListView(allowed)}, nil
+}
+
+// readableEndpoints keeps the endpoints whose owner the caller can read, with
+// one check per endpoint in a single authz batch. An endpoint whose owner the
+// project no longer holds, or that has no owner, needs read on every server.
+func (s *Service) readableEndpoints(ctx context.Context, projectID uuid.UUID, rows []repo.McpEndpoint) ([]repo.McpEndpoint, error) {
+	if len(rows) == 0 {
+		return rows, nil
+	}
+	project := authz.ProjectIDOf(projectID)
+
+	serverIDs := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		if row.McpServerID.Valid {
+			serverIDs = append(serverIDs, row.McpServerID.UUID)
+		}
+	}
+	serverByID := make(map[uuid.UUID]mcpserversrepo.McpServer, len(serverIDs))
+	if len(serverIDs) > 0 {
+		servers, err := mcpserversrepo.New(s.db).ListMCPServersByIDsAndProjectID(ctx, mcpserversrepo.ListMCPServersByIDsAndProjectIDParams{
+			Ids:       serverIDs,
+			ProjectID: projectID,
+		})
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "list mcp servers").LogError(ctx, s.logger)
+		}
+		for _, server := range servers {
+			serverByID[server.ID] = server
+		}
+	}
+
+	checks := make([]authz.Check, len(rows))
+	for i, row := range rows {
+		server, found := serverByID[row.McpServerID.UUID]
+		switch {
+		case row.McpServerID.Valid && found:
+			checks[i] = serveraccess.ReadCheck(projectID, server.ID, server.ToolsetID)
+		case !row.McpServerID.Valid && row.MetaMcpServerID.Valid:
+			checks[i] = authz.MCPServer(authz.MCPServerIDOf(row.MetaMcpServerID.UUID), project).Read()
+		default:
+			checks[i] = authz.MCPServers(project).Read()
+		}
+	}
+	decisions, err := s.authz.Decide(ctx, checks...)
+	if err != nil {
+		return nil, err
+	}
+	allowed := make([]repo.McpEndpoint, 0, len(rows))
+	for i, row := range rows {
+		if decisions.Each[i].Allowed {
+			allowed = append(allowed, row)
+		}
+	}
+	return allowed, nil
 }
 
 func (s *Service) UpdateMcpEndpoint(ctx context.Context, payload *gen.UpdateMcpEndpointPayload) (*types.McpEndpoint, error) {

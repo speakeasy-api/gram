@@ -32,6 +32,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelsessions"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -234,13 +236,16 @@ func (s *Service) ListServers(ctx context.Context, payload *gen.ListServersPaylo
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
-	servers, err := repo.New(s.db).ListServersByProjectID(ctx, *authCtx.ProjectID)
+	all, err := repo.New(s.db).ListServersByProjectID(ctx, *authCtx.ProjectID)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list tunneled mcp servers").LogError(ctx, s.logger)
+	}
+	servers, err := serveraccess.FilterReadableBackends(ctx, s.logger, s.db, s.authz, *authCtx.ProjectID, all,
+		func(server repo.TunneledMcpServer) uuid.UUID { return server.ID },
+		func(server mcpserversrepo.McpServer) uuid.NullUUID { return server.TunneledMcpServerID },
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	return &gen.ListTunneledMcpServersResult{TunneledMcpServers: s.tunnelManager.serverListView(ctx, s.logger, servers)}, nil
@@ -252,13 +257,13 @@ func (s *Service) GetServer(ctx context.Context, payload *gen.GetServerPayload) 
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogWarn(ctx, s.logger)
+	}
+
+	if err := s.requireTunnelRead(ctx, *authCtx.ProjectID, serverID); err != nil {
+		return nil, err
 	}
 
 	server, err := repo.New(s.db).GetServerByID(ctx, repo.GetServerByIDParams{
@@ -281,13 +286,13 @@ func (s *Service) ListServerConnections(ctx context.Context, payload *gen.ListSe
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid server id").LogWarn(ctx, s.logger)
+	}
+
+	if err := s.requireTunnelRead(ctx, *authCtx.ProjectID, serverID); err != nil {
+		return nil, err
 	}
 
 	server, err := repo.New(s.db).GetServerByID(ctx, repo.GetServerByIDParams{
@@ -612,4 +617,26 @@ func effectiveTunneledMcpServerLimit(accountType string, configured pgtype.Int4)
 	default:
 		return 0
 	}
+}
+
+// requireTunnelRead lets a caller read a tunnel when they can read an MCP
+// server served through it, so a role limited to that server shows its tunnel
+// status on the server's page. A block on any of those servers refuses it. A
+// tunnel no server uses needs read on every MCP server of the project.
+func (s *Service) requireTunnelRead(ctx context.Context, projectID uuid.UUID, tunnelID uuid.UUID) error {
+	fronting, err := mcpserversrepo.New(s.db).ListMCPServersByProjectID(ctx, mcpserversrepo.ListMCPServersByProjectIDParams{
+		ProjectID:            projectID,
+		RemoteMcpServerID:    uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		TunneledMcpServerID:  uuid.NullUUID{UUID: tunnelID, Valid: true},
+		ToolsetID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		UnproxiedMcpServerID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+	})
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "list mcp servers for tunnel").LogError(ctx, s.logger)
+	}
+	checks := make([]authz.Check, len(fronting))
+	for i, server := range fronting {
+		checks[i] = serveraccess.ReadCheck(projectID, server.ID, server.ToolsetID)
+	}
+	return s.authz.Require(ctx, serveraccess.BackendReadCheck(projectID, checks))
 }

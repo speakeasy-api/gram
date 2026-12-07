@@ -39,6 +39,12 @@ SELECT *
 FROM mcp_servers
 WHERE id = @id AND project_id = @project_id AND deleted IS FALSE;
 
+-- name: ListMCPServersByIDsAndProjectID :many
+-- GetMCPServerByIDAndProjectID for several ids at once.
+SELECT *
+FROM mcp_servers
+WHERE id = ANY(@ids::uuid[]) AND project_id = @project_id AND deleted IS FALSE;
+
 -- name: GetServableMCPServerByIDAndProjectID :one
 -- GetMCPServerByIDAndProjectID for an endpoint being served, plus whether the
 -- server offers the feedback tool, so the gateway reads the tool's settings
