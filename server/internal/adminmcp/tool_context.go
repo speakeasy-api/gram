@@ -17,7 +17,7 @@ type AdminContext struct {
 	WriteOperations []WriteOperation `json:"available_write_operations"`
 }
 
-func registerContextTool(server *mcp.Server, organizationReadsAvailable, projectReadsAvailable, configurationReadsAvailable, activityReadsAvailable, auditReadsAvailable, usageReadsAvailable, coverageReadsAvailable, issuerReadsAvailable, matrixReadsAvailable, onboardingReadsAvailable, projectMCPReadsAvailable, billingDiagnosticsAvailable, organizationStatsAvailable, organizationMembersAvailable, billingDetailsAvailable, registryAvailable, serverHealthAvailable, providerHealthAvailable, hookFleetAvailable, customDomainsAvailable, assistantsAvailable, memoryEvalsAvailable, hooksRolloutAvailable bool, runtime *Runtime) {
+func registerContextTool(server *mcp.Server, organizationReadsAvailable, projectReadsAvailable, configurationReadsAvailable, activityReadsAvailable, auditReadsAvailable, usageReadsAvailable, coverageReadsAvailable, issuerReadsAvailable, matrixReadsAvailable, onboardingReadsAvailable, projectMCPReadsAvailable, billingDiagnosticsAvailable, organizationStatsAvailable, organizationMembersAvailable, billingDetailsAvailable, registryAvailable, serverHealthAvailable, providerHealthAvailable, hookFleetAvailable, customDomainsAvailable, assistantsAvailable, memoryEvalsAvailable, hooksRolloutAvailable, aiCatalogAvailable bool, runtime *Runtime) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_admin_context",
 		Title:       "Get Staff Admin Context",
@@ -97,6 +97,9 @@ func registerContextTool(server *mcp.Server, organizationReadsAvailable, project
 		}
 		if hooksRolloutAvailable {
 			workflows = append(workflows, "inspect the hooks version rollout pins, how far the current hooks release has reached, and which hooks version an organization is cleared for")
+		}
+		if aiCatalogAvailable {
+			workflows = append(workflows, "inspect AI client catalog products with their documents, and the review queue of CIMD clients no catalog document covers")
 		}
 		operations := []WriteOperation{}
 		if slices.Contains(principal.Scopes, ScopeWrite) && runtime.writes != nil && runtime.writes.writes.Enabled {
