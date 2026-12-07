@@ -6637,6 +6637,8 @@ type RemoteSession struct {
 	// @access: secret-restricted
 	RefreshTokenOrgEncrypted pgtype.Text
 	// @access: confidential
+	AuthorizedAt pgtype.Timestamptz
+	// @access: confidential
 	AuthorizationExpiresAt pgtype.Timestamptz
 	// @access: confidential
 	RefreshExpiresAt pgtype.Timestamptz
@@ -6707,6 +6709,12 @@ type RemoteSessionClient struct {
 	Scope []string
 	// @access: opaque-confidential
 	GrantTypes []string
+	// Outbound session inactivity limit, in seconds. NULL means no limit.
+	// @access: confidential
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	// Outbound session maximum duration, in seconds. NULL means no limit.
+	// @access: confidential
+	SessionMaximumDurationSeconds pgtype.Int4
 	// @access: restricted
 	Audience pgtype.Text
 	// @access: confidential
@@ -9294,6 +9302,11 @@ type UserSession struct {
 	RefreshExpiresAt pgtype.Timestamptz
 	// @access: confidential
 	ExpiresAt pgtype.Timestamptz
+	// Inactivity limit copied from the issuer at issuance, in seconds. NULL marks a legacy fixed-duration session.
+	// @access: confidential
+	SessionInactivityTimeoutSeconds pgtype.Int4
+	// @access: confidential
+	SessionAbsoluteExpiresAt pgtype.Timestamptz
 	// @access: opaque-restricted
 	ToolSelection []byte
 	// @access: confidential
@@ -9408,6 +9421,9 @@ type UserSessionConsentResource struct {
 	ToolSelection []byte
 	// @access: confidential
 	SessionDurationHours int32
+	// Inactivity limit the person chose on the consent screen, in hours. NULL when no choice was made.
+	// @access: confidential
+	SessionInactivityHours pgtype.Int4
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
@@ -9433,6 +9449,9 @@ type UserSessionIssuer struct {
 	AuthnChallengeMode string
 	// @access: confidential
 	SessionDuration pgtype.Interval
+	// Sliding inactivity limit for issued sessions, in seconds. NULL keeps the legacy fixed-duration behavior.
+	// @access: confidential
+	SessionInactivityTimeoutSeconds pgtype.Int4
 	// @access: confidential
 	Classification string
 	// @access: confidential

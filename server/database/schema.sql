@@ -4534,6 +4534,10 @@ CREATE TABLE IF NOT EXISTS remote_session_clients (
   -- Recorded registration grant types, not authoritative provider policy.
   -- NULL means unknown; an empty array means explicitly recorded empty.
   grant_types TEXT[],
+  -- Outbound session policy. NULL inactivity or NULL maximum means the
+  -- authorization has no Speakeasy-imposed limit of that kind.
+  session_inactivity_timeout_seconds INTEGER,
+  session_maximum_duration_seconds INTEGER,
   -- Provider-specific OAuth audience request parameter on authorize/token
   -- requests, not the ID-JAG resource-AS issuer audience or RFC 8707 resource.
   -- The signed assertion uses token_endpoint_auth_audience_format instead.
@@ -4711,6 +4715,10 @@ COMMENT ON COLUMN remote_session_clients.token_endpoint_auth_method IS '@access:
 COMMENT ON COLUMN remote_session_clients.json_web_key_set_id IS '@access: confidential';
 COMMENT ON COLUMN remote_session_clients.scope IS '@access: opaque-restricted';
 COMMENT ON COLUMN remote_session_clients.grant_types IS '@access: opaque-confidential';
+COMMENT ON COLUMN remote_session_clients.session_inactivity_timeout_seconds IS 'Outbound session inactivity limit, in seconds. NULL means no limit.
+@access: confidential';
+COMMENT ON COLUMN remote_session_clients.session_maximum_duration_seconds IS 'Outbound session maximum duration, in seconds. NULL means no limit.
+@access: confidential';
 COMMENT ON COLUMN remote_session_clients.audience IS '@access: restricted';
 COMMENT ON COLUMN remote_session_clients.token_endpoint_auth_audience_format IS '@access: confidential';
 COMMENT ON COLUMN remote_session_clients.client_id_metadata_uri IS '@access: confidential';
@@ -4986,6 +4994,9 @@ CREATE TABLE IF NOT EXISTS user_session_issuers (
   slug TEXT NOT NULL CHECK (slug <> '' AND CHAR_LENGTH(slug) <= 100),
   authn_challenge_mode TEXT NOT NULL, -- One of ('chain', 'interactive'). chain exists for backwards compatibility and should be phased out. interactive will be the main mode going forward
   session_duration INTERVAL NOT NULL,
+  -- Sliding inactivity limit for sessions issued by this sign-in. NULL keeps
+  -- the legacy fixed-duration behavior.
+  session_inactivity_timeout_seconds INTEGER,
   classification TEXT NOT NULL DEFAULT 'custom' CHECK (classification IN ('custom', 'project_default_idp')), -- 'project_default_idp' is the auto-provisioned implicit Gram issuer for private servers; 'custom' is user-configured
 
   -- Chooses which CIMD clients this issuer permits.
@@ -5036,6 +5047,8 @@ COMMENT ON COLUMN user_session_issuers.attachment_scope IS '@access: confidentia
 COMMENT ON COLUMN user_session_issuers.slug IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.authn_challenge_mode IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.session_duration IS '@access: confidential';
+COMMENT ON COLUMN user_session_issuers.session_inactivity_timeout_seconds IS 'Sliding inactivity limit for issued sessions, in seconds. NULL keeps the legacy fixed-duration behavior.
+@access: confidential';
 COMMENT ON COLUMN user_session_issuers.classification IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.client_id_metadata_admission_mode IS '@access: confidential';
 COMMENT ON COLUMN user_session_issuers.dynamic_client_registration_admission_mode IS '@access: confidential';
@@ -6168,6 +6181,7 @@ CREATE TABLE IF NOT EXISTS user_session_consent_resources (
   remote_set_hash text NOT NULL,
   tool_selection jsonb,
   session_duration_hours integer NOT NULL,
+  session_inactivity_hours integer,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   deleted_at timestamptz,
@@ -6188,6 +6202,8 @@ COMMENT ON COLUMN user_session_consent_resources.remote_set_hash IS 'Fingerprint
 @access: confidential';
 COMMENT ON COLUMN user_session_consent_resources.tool_selection IS '@access: opaque-restricted';
 COMMENT ON COLUMN user_session_consent_resources.session_duration_hours IS '@access: confidential';
+COMMENT ON COLUMN user_session_consent_resources.session_inactivity_hours IS 'Inactivity limit the person chose on the consent screen, in hours. NULL when no choice was made.
+@access: confidential';
 COMMENT ON COLUMN user_session_consent_resources.created_at IS '@access: confidential';
 COMMENT ON COLUMN user_session_consent_resources.updated_at IS '@access: confidential';
 COMMENT ON COLUMN user_session_consent_resources.deleted_at IS '@access: confidential';
@@ -6370,6 +6386,10 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   refresh_token_hash TEXT,
   refresh_expires_at timestamptz NOT NULL,
   expires_at timestamptz NOT NULL,
+  -- Policy copied when the session is issued. NULL marks a legacy fixed-duration
+  -- session. The absolute deadline never slides with activity.
+  session_inactivity_timeout_seconds INTEGER,
+  session_absolute_expires_at timestamptz,
   -- Tool selection the subject chose on the consent screen, carried across
   -- refresh-grant slides. NULL means all tools. Shape and mode values are
   -- validated in application code.
@@ -6422,6 +6442,9 @@ COMMENT ON COLUMN user_sessions.jti IS '@access: secret-restricted';
 COMMENT ON COLUMN user_sessions.refresh_token_hash IS '@access: secret-restricted';
 COMMENT ON COLUMN user_sessions.refresh_expires_at IS '@access: confidential';
 COMMENT ON COLUMN user_sessions.expires_at IS '@access: confidential';
+COMMENT ON COLUMN user_sessions.session_inactivity_timeout_seconds IS 'Inactivity limit copied from the issuer at issuance, in seconds. NULL marks a legacy fixed-duration session.
+@access: confidential';
+COMMENT ON COLUMN user_sessions.session_absolute_expires_at IS '@access: confidential';
 COMMENT ON COLUMN user_sessions.tool_selection IS '@access: opaque-restricted';
 COMMENT ON COLUMN user_sessions.last_used_at IS '@access: confidential';
 COMMENT ON COLUMN user_sessions.resource IS '@access: restricted';
@@ -6787,6 +6810,9 @@ CREATE TABLE IF NOT EXISTS remote_sessions (
   access_expires_at timestamptz,
   refresh_token_encrypted TEXT,
   refresh_token_org_encrypted TEXT,
+  -- Start of the current upstream authorization grant. NULL on grants created
+  -- before session policy began recording it. Token refresh does not move it.
+  authorized_at timestamptz,
   -- Absolute upstream authorization deadline reported via
   -- authorization_expires_in. Separate from the sliding refresh-token idle
   -- deadline because exchanging a token resets only the latter.
@@ -6862,6 +6888,7 @@ COMMENT ON COLUMN remote_sessions.access_token_org_encrypted IS '@access: secret
 COMMENT ON COLUMN remote_sessions.access_expires_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.refresh_token_encrypted IS '@access: secret-restricted';
 COMMENT ON COLUMN remote_sessions.refresh_token_org_encrypted IS '@access: secret-restricted';
+COMMENT ON COLUMN remote_sessions.authorized_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.authorization_expires_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.refresh_expires_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.scopes IS '@access: opaque-restricted';
