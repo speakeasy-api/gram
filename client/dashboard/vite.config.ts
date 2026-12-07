@@ -348,7 +348,10 @@ export default defineConfig(async (env) => {
       __GRAM_DEV_BRANCH_ASK__: JSON.stringify(isDev ? DEV_BRANCH_ASK : ""),
     },
     build: {
-      sourcemap: true,
+      // "hidden" still writes .map files for CI to upload to Datadog, but
+      // leaves the sourceMappingURL comment out of the bundles. The maps are
+      // kept out of the image by .dockerignore, so they never reach the CDN.
+      sourcemap: "hidden",
       // Fonts must stay as standalone asset files — inlining them as base64
       // bloats the CSS bundle and defeats CDN caching of the font files.
       // Returning undefined keeps Vite's default inlining behavior for

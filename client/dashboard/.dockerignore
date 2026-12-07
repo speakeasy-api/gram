@@ -1,6 +1,9 @@
 **
 
 !/dist
+# Source maps hold the full app source. CI uploads them to Datadog before the
+# image is built; they must not ship in the image or reach the CDN bucket.
+/dist/**/*.map
 !nginx.conf
 !40-admin-server-url.sh
 !41-preview-runtime-values.sh
