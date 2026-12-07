@@ -434,31 +434,36 @@ func TestSearchFiltersAssistantRowsBeforeApplyingResultLimit(t *testing.T) {
 	require.Len(t, assistantBatches[0], 2)
 }
 
-func TestSearchGatesGatewayCollectionAndFiltersMCPRows(t *testing.T) {
+func TestSearchFiltersMCPAndGatewayRowsOneByOne(t *testing.T) {
 	t.Parallel()
 
 	projectID := uuid.New()
 	store := storeWithAllKinds()
 	mcpID := store.mcpServers[0].ID.String()
-	var rowChecks int
-	authorizer := fakeAuthz{allow: func(check authz.Check) bool {
-		switch {
-		case check.Scope != authz.ScopeMCPRead:
-			return true
-		case check.ResourceID == projectID.String():
-			return false
-		}
-		rowChecks++
-		require.Equal(t, mcpID, check.ResourceID)
-		require.Equal(t, map[string]string{authz.SelectorKeyProjectID: projectID.String()}, check.Dimensions)
-		return true
+	gatewayID := store.gateways[0].ID.String()
+	batches := &checkBatches{}
+	authorizer := fakeAuthz{batches: batches, allow: func(check authz.Check) bool {
+		return check.Scope != authz.ScopeMCPRead || check.ResourceID == mcpID
 	}}
 	result, err := service(t, store, authorizer).Search(ctxFor(projectID), &gen.SearchPayload{Q: "mc"})
 	require.NoError(t, err)
-	require.Zero(t, store.calls["gateway"])
+	require.False(t, result.Partial)
+	require.Equal(t, 1, store.calls["gateway"])
 	require.Equal(t, 1, store.calls["mcp"])
 	require.Contains(t, itemKinds(result.Items), "mcp")
-	require.Equal(t, 1, rowChecks)
+	require.NotContains(t, itemKinds(result.Items), "gateway")
+
+	var checked []string
+	for _, batch := range batches.all {
+		for _, check := range batch {
+			if check.Scope != authz.ScopeMCPRead {
+				continue
+			}
+			require.Equal(t, map[string]string{authz.SelectorKeyProjectID: projectID.String()}, check.Dimensions)
+			checked = append(checked, check.ResourceID)
+		}
+	}
+	require.ElementsMatch(t, []string{mcpID, gatewayID}, checked)
 }
 
 func itemIDs(items []*gen.Commandresourceindexitem, kind string) []string {

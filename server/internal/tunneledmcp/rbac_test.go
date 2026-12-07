@@ -191,6 +191,12 @@ func TestReadOnAServerUsingTheTunnelShowsTheTunnel(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	_, err = ti.service.GetServerMetrics(readCtx, &gen.GetServerMetricsPayload{ID: tunnel.ID.String(), Window: "hour"})
+	require.NoError(t, err)
+
+	_, err = ti.service.GetServerMetrics(readCtx, &gen.GetServerMetricsPayload{ID: otherTunnel.ID.String(), Window: "hour"})
+	requireOopsCode(t, err, oops.CodeForbidden)
+
 	_, err = ti.service.GetServer(readCtx, &gen.GetServerPayload{
 		ID:               otherTunnel.ID.String(),
 		SessionToken:     nil,

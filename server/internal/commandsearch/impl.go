@@ -358,7 +358,7 @@ func (s *Service) adapters(org string, project uuid.UUID, searchQuery string, al
 		return x, nil
 	})
 	add("gateway", func(ctx context.Context) ([]*gen.Commandresourceindexitem, error) {
-		rows, e := s.repo.ListCommandIndexGateways(ctx, repo.ListCommandIndexGatewaysParams{LowerBound: bounds.lower, LowerCeiling: bounds.lowerCeiling, OrganizationID: org, ProjectID: project, ResultLimit: limit})
+		rows, e := s.repo.ListCommandIndexGateways(ctx, repo.ListCommandIndexGatewaysParams{LowerBound: bounds.lower, LowerCeiling: bounds.lowerCeiling, OrganizationID: org, ProjectID: project, ResultLimit: rowAuthorizedQueryLimit})
 		if e != nil {
 			return nil, fmt.Errorf("list command search gateways: %w", e)
 		}
@@ -436,7 +436,7 @@ func (s *Service) adapters(org string, project uuid.UUID, searchQuery string, al
 		return x, nil
 	})
 
-	// Assistant and MCP grants can name one resource or exclude individual
+	// Assistant, MCP and gateway grants can name one resource or exclude individual
 	// resources. Fetch every prefix match for those kinds, authorize each row,
 	// and only then apply the response cap so denied rows cannot hide a later
 	// authorized match. The browser still receives at most perKindLimit rows.
@@ -450,9 +450,11 @@ func (s *Service) adapters(org string, project uuid.UUID, searchQuery string, al
 	rowCheck("assistant", func(id string) authz.Check {
 		return authz.Assistant(authz.AssistantIDFrom(id), authz.ProjectIDOf(project)).Read()
 	})
-	rowCheck("mcp", func(id string) authz.Check {
+	mcpRead := func(id string) authz.Check {
 		return authz.MCPServer(authz.MCPServerIDFrom(id), authz.ProjectIDOf(project)).Read()
-	})
+	}
+	rowCheck("mcp", mcpRead)
+	rowCheck("gateway", mcpRead)
 	return out
 }
 
@@ -471,9 +473,6 @@ func (s *Service) authorizedKinds(ctx context.Context, organizationID string, pr
 		check authz.Check
 	}{
 		{[]string{"environment"}, authz.Project(authz.ProjectIDOf(projectID)).Read()},
-		// Matches metamcp.ListMetaMcpServers. MCP checks must carry the project
-		// dimension: the engine rejects one without it as malformed.
-		{[]string{"gateway"}, authz.MCPServers(authz.ProjectIDOf(projectID)).Read()},
 		// Match access.listMembers: organization readers and project readers can
 		// both use the active member roster. Duplicate kind checks are ORed below.
 		{[]string{"person"}, authz.Org(authz.OrgIDFrom(organizationID)).Read()},
@@ -482,9 +481,9 @@ func (s *Service) authorizedKinds(ctx context.Context, organizationID string, pr
 		{[]string{"rule"}, authz.Org(authz.OrgIDFrom(organizationID)).Admin()},
 		{[]string{"skill"}, authz.Skills(authz.ProjectIDOf(projectID)).Read()},
 	}
-	// Assistant and MCP rows are authorized after their bounded prefix queries,
-	// matching their list endpoints and allowing resource-specific grants.
-	result := map[string]bool{"agent_identity": true, "assistant": true, "mcp": true}
+	// Assistant, MCP and gateway rows are authorized after their bounded prefix
+	// queries, matching their list endpoints and allowing resource-specific grants.
+	result := map[string]bool{"agent_identity": true, "assistant": true, "gateway": true, "mcp": true}
 	kindChecks := make([]authz.Check, len(checks))
 	for i, candidate := range checks {
 		kindChecks[i] = candidate.check

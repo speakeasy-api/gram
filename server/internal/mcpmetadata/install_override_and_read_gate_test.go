@@ -262,7 +262,7 @@ func TestServeInstallPage_PrivateToolsetBackedServerReadGrantNamesToolset(t *tes
 	require.Equal(t, http.StatusOK, allowed.Code)
 }
 
-func TestServeInstallPage_GatewayRequiresProjectServerReadGrant(t *testing.T) {
+func TestServeInstallPage_GatewayRequiresProjectAndGatewayRead(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestMCPMetadataService(t)
@@ -271,19 +271,27 @@ func TestServeInstallPage_GatewayRequiresProjectServerReadGrant(t *testing.T) {
 	require.NotNil(t, authCtx.ProjectID)
 
 	mcpSlug := "meta-read-gate-" + uuid.NewString()[:8]
-	seedMetaBackedEndpoint(t, ctx, ti, mcpSlug, metaEndpointFixtureOptions{
+	meta := seedMetaBackedEndpoint(t, ctx, ti, mcpSlug, metaEndpointFixtureOptions{
 		visibility:          "",
 		userSessionIssuerID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 	})
 	sessionCtx := contextvalues.SetAuthContext(context.Background(), authCtx)
+	projectRead := authz.NewGrant(authz.ScopeProjectRead, authCtx.ProjectID.String())
+	gatewayRead := authz.NewGrant(authz.ScopeMCPRead, meta.ID.String())
 
 	denied := serveMetaInstallPage(t, authztest.WithExactGrants(t, sessionCtx), ti, mcpSlug)
 	require.Equal(t, http.StatusNotFound, denied.Code)
 	require.Contains(t, denied.Body.String(), "Server Not Found")
 
-	mcpOnly := serveMetaInstallPage(t, authztest.WithExactGrants(t, sessionCtx, authz.NewGrant(authz.ScopeMCPRead, authCtx.ProjectID.String())), ti, mcpSlug)
+	mcpOnly := serveMetaInstallPage(t, authztest.WithExactGrants(t, sessionCtx, gatewayRead), ti, mcpSlug)
 	require.Equal(t, http.StatusNotFound, mcpOnly.Code)
 
-	allowed := serveMetaInstallPage(t, authztest.WithExactGrants(t, sessionCtx, authz.NewGrant(authz.ScopeProjectRead, authCtx.ProjectID.String()), authz.NewGrant(authz.ScopeMCPRead, authCtx.ProjectID.String())), ti, mcpSlug)
+	otherGateway := serveMetaInstallPage(t, authztest.WithExactGrants(t, sessionCtx, projectRead, authz.NewGrant(authz.ScopeMCPRead, uuid.NewString())), ti, mcpSlug)
+	require.Equal(t, http.StatusNotFound, otherGateway.Code)
+
+	blocked := serveMetaInstallPage(t, authztest.WithExactGrants(t, sessionCtx, projectRead, authz.NewGrant(authz.ScopeMCPRead, authz.WildcardResource), authz.NewGrant(authz.ScopeMCPBlockedRead, meta.ID.String())), ti, mcpSlug)
+	require.Equal(t, http.StatusNotFound, blocked.Code)
+
+	allowed := serveMetaInstallPage(t, authztest.WithExactGrants(t, sessionCtx, projectRead, gatewayRead), ti, mcpSlug)
 	require.Equal(t, http.StatusOK, allowed.Code)
 }

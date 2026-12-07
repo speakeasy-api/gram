@@ -31,6 +31,8 @@ import (
 	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	gatewaymcp "github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	mcpendpointsrepo "github.com/speakeasy-api/gram/server/internal/mcpendpoints/repo"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/serveraccess"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/metamcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
@@ -230,13 +232,13 @@ func (s *Service) GetMetaMcpServer(ctx context.Context, payload *gen.GetMetaMcpS
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
 	serverID, err := uuid.Parse(payload.ID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid meta mcp server id").LogError(ctx, s.logger)
+	}
+
+	if err := s.authz.Require(ctx, gatewayReadCheck(*authCtx.ProjectID, serverID)); err != nil {
+		return nil, err
 	}
 
 	row, err := repo.New(s.db).GetMetaMCPServer(ctx, repo.GetMetaMCPServerParams{
@@ -260,16 +262,27 @@ func (s *Service) ListMetaMcpServers(ctx context.Context, payload *gen.ListMetaM
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
-	rows, err := repo.New(s.db).ListMetaMCPServers(ctx, repo.ListMetaMCPServersParams{
+	all, err := repo.New(s.db).ListMetaMCPServers(ctx, repo.ListMetaMCPServersParams{
 		OrganizationID: authCtx.ActiveOrganizationID,
 		ProjectID:      *authCtx.ProjectID,
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list meta mcp servers").LogError(ctx, s.logger)
+	}
+
+	checks := make([]authz.Check, len(all))
+	for i, row := range all {
+		checks[i] = gatewayReadCheck(*authCtx.ProjectID, row.MetaMcpServer.ID)
+	}
+	decisions, err := s.authz.Decide(ctx, checks...)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]repo.ListMetaMCPServersRow, 0, len(all))
+	for i, row := range all {
+		if decisions.Each[i].Allowed {
+			rows = append(rows, row)
+		}
 	}
 
 	views := mv.BuildMetaMcpServerListView(rows)
@@ -748,13 +761,13 @@ func (s *Service) ListMetaMcpMembers(ctx context.Context, payload *gen.ListMetaM
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	if err := s.authz.Require(ctx, authz.MCPServers(authz.ProjectIDOf(*authCtx.ProjectID)).Read()); err != nil {
-		return nil, err
-	}
-
 	metaID, err := uuid.Parse(payload.MetaMcpServerID)
 	if err != nil {
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid meta_mcp_server_id").LogError(ctx, s.logger)
+	}
+
+	if err := s.authz.Require(ctx, gatewayReadCheck(*authCtx.ProjectID, metaID)); err != nil {
+		return nil, err
 	}
 
 	r := repo.New(s.db)
@@ -770,12 +783,16 @@ func (s *Service) ListMetaMcpMembers(ctx context.Context, payload *gen.ListMetaM
 		return nil, oops.E(oops.CodeUnexpected, err, "get meta mcp server").LogError(ctx, s.logger)
 	}
 
-	rows, err := r.ListMetaMCPMembers(ctx, repo.ListMetaMCPMembersParams{
+	all, err := r.ListMetaMCPMembers(ctx, repo.ListMetaMCPMembersParams{
 		MetaMcpServerID: metaID,
 		ProjectID:       *authCtx.ProjectID,
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "list meta mcp members").LogError(ctx, s.logger)
+	}
+	rows, err := s.unblockedMembers(ctx, *authCtx.ProjectID, metaID, all)
+	if err != nil {
+		return nil, err
 	}
 
 	return &gen.ListMetaMcpMembersResult{Members: mv.BuildMetaMcpMemberListView(rows)}, nil
@@ -1072,4 +1089,60 @@ func sortOrderValue(v *int) (int32, error) {
 		return 0, errors.New("sort_order out of range")
 	}
 	return int32(value), nil
+}
+
+func gatewayReadCheck(projectID, gatewayID uuid.UUID) authz.Check {
+	return authz.MCPServer(authz.MCPServerIDOf(gatewayID), authz.ProjectIDOf(projectID)).Read()
+}
+
+// unblockedMembers drops the members whose server the caller is blocked from.
+// Reading the gateway is enough to see a member, so each member is checked as
+// Either(gateway read, server read): a block on the server refuses it.
+func (s *Service) unblockedMembers(ctx context.Context, projectID, gatewayID uuid.UUID, members []repo.ListMetaMCPMembersRow) ([]repo.ListMetaMCPMembersRow, error) {
+	if len(members) == 0 {
+		return members, nil
+	}
+	ids := make([]uuid.UUID, len(members))
+	for i, member := range members {
+		ids[i] = member.McpServerID
+	}
+	servers, err := mcpserversrepo.New(s.db).ListMCPServersByIDsAndProjectID(ctx, mcpserversrepo.ListMCPServersByIDsAndProjectIDParams{
+		Ids:       ids,
+		ProjectID: projectID,
+	})
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "list member mcp servers").LogError(ctx, s.logger)
+	}
+	toolsetOf := make(map[uuid.UUID]uuid.NullUUID, len(servers))
+	for _, server := range servers {
+		toolsetOf[server.ID] = server.ToolsetID
+	}
+
+	// A member whose server was deleted after the member list was read is
+	// dropped rather than checked under a grant key that may no longer be its own.
+	live := make([]repo.ListMetaMCPMembersRow, 0, len(members))
+	for _, member := range members {
+		if _, ok := toolsetOf[member.McpServerID]; ok {
+			live = append(live, member)
+		}
+	}
+	gatewayRead := gatewayReadCheck(projectID, gatewayID)
+	checks := make([]authz.Check, len(live))
+	for i, member := range live {
+		checks[i] = authz.Either(gatewayRead, serveraccess.ReadCheck(projectID, member.McpServerID, toolsetOf[member.McpServerID]))
+	}
+	if len(checks) == 0 {
+		return live, nil
+	}
+	decisions, err := s.authz.Decide(ctx, checks...)
+	if err != nil {
+		return nil, err
+	}
+	visible := make([]repo.ListMetaMCPMembersRow, 0, len(live))
+	for i, member := range live {
+		if decisions.Each[i].Allowed {
+			visible = append(visible, member)
+		}
+	}
+	return visible, nil
 }

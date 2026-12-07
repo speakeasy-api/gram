@@ -1108,9 +1108,9 @@ func (ic *installContext) organizationID() string {
 
 // serverReadChecks returns the checks the management API applies to read the
 // install target: project:read on its project, and mcp:read on the server's
-// grant id (its toolset for a hosted server) for an mcp_server, or on every
-// server in the project for a gateway, as metaMcp.getMetaMcpServer asks. It
-// returns nil when the install target has neither.
+// grant id (its toolset for a hosted server) for an mcp_server, or on the
+// gateway itself, as metaMcp.getMetaMcpServer asks. It returns nil when the
+// install target has neither.
 func (ic *installContext) serverReadChecks() []authz.Check {
 	switch {
 	case ic.mcpServer != nil:
@@ -1127,7 +1127,7 @@ func (ic *installContext) serverReadChecks() []authz.Check {
 		project := authz.ProjectIDOf(ic.metaServer.ProjectID)
 		return []authz.Check{
 			authz.Project(project).Read(),
-			authz.MCPServers(project).Read(),
+			authz.MCPServer(authz.MCPServerIDOf(ic.metaServer.ID), project).Read(),
 		}
 	default:
 		return nil
