@@ -10755,6 +10755,17 @@ ON security_audit_logs (organization_id, project_id, seq DESC);
 CREATE INDEX IF NOT EXISTS security_audit_logs_organization_subject_action_seq_idx
 ON security_audit_logs (organization_id, subject_type, subject_id, action, seq DESC);
 
+-- The newest entry for a subject and action in one project, or with a NULL
+-- project_id in the organization, so a check that one was just recorded in
+-- that scope reads a single row however many other scopes share the subject.
+-- For the organization, order by project_id too:
+--   WHERE ... AND project_id IS NULL ORDER BY project_id, seq DESC LIMIT 1
+-- Postgres does not treat IS NULL as fixing project_id, so ORDER BY seq DESC
+-- alone would read security_audit_logs_organization_subject_action_seq_idx
+-- and skip other projects' newer entries one by one.
+CREATE INDEX IF NOT EXISTS security_audit_logs_org_subject_action_project_seq_idx
+ON security_audit_logs (organization_id, subject_type, subject_id, action, project_id, seq DESC);
+
 CREATE INDEX IF NOT EXISTS security_audit_logs_organization_subject_seq_idx
 ON security_audit_logs (organization_id, subject_id, seq DESC);
 
