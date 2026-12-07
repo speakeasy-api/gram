@@ -1,2 +1,10 @@
-* @speakeasy-api/dev-gram
-client/dashboard/ @speakeasy-api/dev-gram @speakeasy-api/design-engineers
+/CODEOWNERS                     @speakeasy-api/dev-gram
+/docs/CODEOWNERS                @speakeasy-api/dev-gram
+/.github/                       @speakeasy-api/dev-gram
+
+/server/migrations/             @speakeasy-api/dev-gram
+/server/clickhouse/migrations/  @speakeasy-api/dev-gram
+
+/server/internal/auth*/         @speakeasy-api/dev-gram
+/server/internal/oauth*/        @speakeasy-api/dev-gram
+/server/internal/access/        @speakeasy-api/dev-gram
