@@ -57,6 +57,20 @@ export type ClientIdMetadataAdmissionMode = OpenEnum<
 >;
 
 /**
+ * The EFFECTIVE Dynamic Client Registration admission policy in force for this issuer: enabled | disabled. Always populated: an issuer that never had one set reports 'enabled', as does a stored value Speakeasy does not recognize.
+ */
+export const DynamicClientRegistrationAdmissionMode = {
+  Enabled: "enabled",
+  Disabled: "disabled",
+} as const;
+/**
+ * The EFFECTIVE Dynamic Client Registration admission policy in force for this issuer: enabled | disabled. Always populated: an issuer that never had one set reports 'enabled', as does a stored value Speakeasy does not recognize.
+ */
+export type DynamicClientRegistrationAdmissionMode = OpenEnum<
+  typeof DynamicClientRegistrationAdmissionMode
+>;
+
+/**
  * A user_session_issuer record.
  */
 export type UserSessionIssuer = {
@@ -87,6 +101,11 @@ export type UserSessionIssuer = {
    */
   clientIdMetadataAdmissionMode: ClientIdMetadataAdmissionMode;
   createdAt: Date;
+  /**
+   * The EFFECTIVE Dynamic Client Registration admission policy in force for this issuer: enabled | disabled. Always populated: an issuer that never had one set reports 'enabled', as does a stored value Speakeasy does not recognize.
+   */
+  dynamicClientRegistrationAdmissionMode:
+    DynamicClientRegistrationAdmissionMode;
   /**
    * The user_session_issuer id.
    */
@@ -163,6 +182,11 @@ export const ClientIdMetadataAdmissionMode$inboundSchema: z.ZodMiniType<
 > = openEnums.inboundSchema(ClientIdMetadataAdmissionMode);
 
 /** @internal */
+export const DynamicClientRegistrationAdmissionMode$inboundSchema:
+  z.ZodMiniType<DynamicClientRegistrationAdmissionMode, unknown> = openEnums
+    .inboundSchema(DynamicClientRegistrationAdmissionMode);
+
+/** @internal */
 export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
   UserSessionIssuer,
   unknown
@@ -181,6 +205,8 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
     ),
+    dynamic_client_registration_admission_mode:
+      DynamicClientRegistrationAdmissionMode$inboundSchema,
     id: z.string(),
     issuer_url: z.optional(z.string()),
     issuer_url_pinned: z.boolean(),
@@ -211,6 +237,8 @@ export const UserSessionIssuer$inboundSchema: z.ZodMiniType<
         "authorizationServerUnavailableReason",
       "client_id_metadata_admission_mode": "clientIdMetadataAdmissionMode",
       "created_at": "createdAt",
+      "dynamic_client_registration_admission_mode":
+        "dynamicClientRegistrationAdmissionMode",
       "issuer_url": "issuerUrl",
       "issuer_url_pinned": "issuerUrlPinned",
       "organization_id": "organizationId",

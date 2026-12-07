@@ -320,6 +320,11 @@ func newPrivateIngressRuntime(ctx context.Context, c *cli.Context, logger *slog.
 	assistantsCore.SetFeatureProvider(featureFlags)
 	assistantsCore.SetSiteURL(siteURL)
 	assistantsCore.SetOutboundCallbackOrigin(callbackOrigins.Outbound)
+	speakeasyIssuerOrigins := []string{authenticationHost.BaseURL()}
+	for _, baseURL := range platformHosts {
+		speakeasyIssuerOrigins = append(speakeasyIssuerOrigins, baseURL)
+	}
+	assistantsCore.SetSpeakeasyIssuerOrigins(speakeasyIssuerOrigins)
 	triggerApp.RegisterDispatcher(assistants.NewService(logger, tracerProvider, meterProvider, db, sessionManager, authzEngine, assistantsCore, &background.AssistantWorkflowSignaler{TemporalEnv: r.Temporal}, ratelimit.NewRedisStore(redisClient)))
 	platformExtras := append([]platformtools.ExternalTool{}, platformruntime.MemoryExternalTools(memoryService)...)
 	platformExtras = append(platformExtras, platformruntime.AssistantSkillTools(logger, db, platformskills.WithEfficacySignaler(efficacySignaler))...)

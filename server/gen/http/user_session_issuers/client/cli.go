@@ -93,7 +93,7 @@ func BuildUpdateUserSessionIssuerPayload(userSessionIssuersUpdateUserSessionIssu
 	{
 		err = json.Unmarshal([]byte(userSessionIssuersUpdateUserSessionIssuerBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"allowed_redirect_hosts\": [\n         \"abc123\"\n      ],\n      \"authn_challenge_mode\": \"interactive\",\n      \"client_id_metadata_admission_mode\": \"presets\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"session_duration_hours\": 2,\n      \"slug\": \"abc123\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"allowed_redirect_hosts\": [\n         \"abc123\"\n      ],\n      \"authn_challenge_mode\": \"interactive\",\n      \"client_id_metadata_admission_mode\": \"presets\",\n      \"dynamic_client_registration_admission_mode\": \"disabled\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"session_duration_hours\": 2,\n      \"slug\": \"abc123\"\n   }'")
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
 		if body.AuthnChallengeMode != nil {
@@ -114,6 +114,11 @@ func BuildUpdateUserSessionIssuerPayload(userSessionIssuersUpdateUserSessionIssu
 		if body.ClientIDMetadataAdmissionMode != nil {
 			if !(*body.ClientIDMetadataAdmissionMode == "disabled" || *body.ClientIDMetadataAdmissionMode == "presets" || *body.ClientIDMetadataAdmissionMode == "open") {
 				err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.client_id_metadata_admission_mode", *body.ClientIDMetadataAdmissionMode, []any{"disabled", "presets", "open"}))
+			}
+		}
+		if body.DynamicClientRegistrationAdmissionMode != nil {
+			if !(*body.DynamicClientRegistrationAdmissionMode == "enabled" || *body.DynamicClientRegistrationAdmissionMode == "disabled") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.dynamic_client_registration_admission_mode", *body.DynamicClientRegistrationAdmissionMode, []any{"enabled", "disabled"}))
 			}
 		}
 		if err != nil {
@@ -139,11 +144,12 @@ func BuildUpdateUserSessionIssuerPayload(userSessionIssuersUpdateUserSessionIssu
 		}
 	}
 	v := &usersessionissuers.UpdateUserSessionIssuerPayload{
-		ID:                            body.ID,
-		Slug:                          body.Slug,
-		AuthnChallengeMode:            body.AuthnChallengeMode,
-		SessionDurationHours:          body.SessionDurationHours,
-		ClientIDMetadataAdmissionMode: body.ClientIDMetadataAdmissionMode,
+		ID:                                     body.ID,
+		Slug:                                   body.Slug,
+		AuthnChallengeMode:                     body.AuthnChallengeMode,
+		SessionDurationHours:                   body.SessionDurationHours,
+		ClientIDMetadataAdmissionMode:          body.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: body.DynamicClientRegistrationAdmissionMode,
 	}
 	if body.AllowedRedirectHosts != nil {
 		v.AllowedRedirectHosts = make([]string, len(body.AllowedRedirectHosts))

@@ -202,6 +202,7 @@ var (
 
 	// App signs in to Speakeasy.
 	CodeCIMDAdmissionDenied      = define("cimd_admission_denied", OutcomeBlocked, WhoAdmin, "This server does not allow this app to connect this way.", "Ask for this app to be allowed.")
+	CodeRegistrationDisabled     = define("registration_disabled", OutcomeBlocked, WhoAdmin, "This server does not let apps register themselves.", "Ask for this app to be registered for you, or for self-registration to be turned on.")
 	CodeAIToolBlocked            = define("ai_tool_blocked", OutcomeBlocked, WhoAdmin, "Your organization has blocked this AI app.", "Use an approved app, or ask for this one to be approved.")
 	CodeNotOrgMember             = define("not_org_member", OutcomeBlocked, WhoAdmin, "This account is not a member of the organization.", "Ask to be added to the organization.")
 	CodeNoServerAccess           = define("no_server_access", OutcomeBlocked, WhoAdmin, "This account does not have access to this server.", "Ask for access to the server.")

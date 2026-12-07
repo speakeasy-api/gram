@@ -90,7 +90,7 @@ func TestClientAdmissionWriteSerializesWithCallbackRefresh(t *testing.T) {
 	require.NoError(t, refresh(usersessionsrepo.New(inFlight), "https://moved.example.test/callback"))
 	written := make(chan error, 1)
 	go func() {
-		_, err := fx.service.Set(ctx, fx.principal, fx.project, fx.registrationID, "", proposed, preview.RedirectHostPreview.ReviewToken, true)
+		_, err := fx.service.Set(ctx, fx.principal, fx.project, fx.registrationID, ClientAdmissionChange{AllowedRedirectHosts: proposed, RedirectHostReviewToken: preview.RedirectHostPreview.ReviewToken}, true)
 		written <- err
 	}()
 	testenv.WaitForQueryBlockedBy(t, ctx, conn, testenv.BackendPID(inFlight), "%LockPlatformMCPIssuerRedirectClients :many%")
@@ -157,7 +157,7 @@ func TestClientAdmissionRefusesAnInventoryTooLargeToReview(t *testing.T) {
 
 			_, err = fx.service.Get(ctx, fx.principal, fx.project, fx.registrationID, []string{"app-1.example.test"}, true)
 			require.ErrorIs(t, err, ErrClientAdmissionInventoryTooLarge)
-			_, err = fx.service.Set(ctx, fx.principal, fx.project, fx.registrationID, "", []string{"app-1.example.test"}, "any-token", true)
+			_, err = fx.service.Set(ctx, fx.principal, fx.project, fx.registrationID, ClientAdmissionChange{AllowedRedirectHosts: []string{"app-1.example.test"}, RedirectHostReviewToken: "any-token"}, true)
 			require.ErrorIs(t, err, ErrClientAdmissionInventoryTooLarge)
 			result, ok := clientAdmissionToolError(ErrClientAdmissionInventoryTooLarge)
 			require.True(t, ok)

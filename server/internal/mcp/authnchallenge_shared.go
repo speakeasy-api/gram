@@ -245,6 +245,11 @@ type sharedIssuer struct {
 	// attachmentScope is the owner kind of the issuer.
 	attachmentScope dcr.IssuerAttachmentScope
 
+	// dcrAdmissionModeRaw is the issuer's stored
+	// dynamic_client_registration_admission_mode, carried verbatim for
+	// dcr.ResolveMode.
+	dcrAdmissionModeRaw pgtype.Text
+
 	// organizationID scopes capability queries to the issuer's organization.
 	organizationID string
 
@@ -302,6 +307,7 @@ func (s *Service) sharedIssuerForRequest(r *http.Request) (*sharedIssuer, error)
 		cimdAdmissionModeRaw: row.UserSessionIssuer.ClientIDMetadataAdmissionMode,
 		allowedRedirectHosts: row.UserSessionIssuer.AllowedRedirectHosts,
 		attachmentScope:      dcr.IssuerAttachmentScopeOf(row.UserSessionIssuer.ProjectID, row.UserSessionIssuer.OrganizationID),
+		dcrAdmissionModeRaw:  row.UserSessionIssuer.DynamicClientRegistrationAdmissionMode,
 		organizationID:       row.ResolvedOrganizationID,
 		idJAGConfigured:      issuerIDJAGConfigured(row.UserSessionIssuer),
 		logger:               logger.With(attr.SlogOrganizationID(row.ResolvedOrganizationID)),

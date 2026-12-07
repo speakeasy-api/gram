@@ -193,6 +193,55 @@ func TestGetOrRegisterMCPAuthClientRejectsSoonExpiringRegistration(t *testing.T)
 	require.Equal(t, int32(1), registrations.Load())
 }
 
+func TestGetOrRegisterMCPAuthClientReportsRegistrationDisabled(t *testing.T) {
+	t.Parallel()
+
+	conn, err := assistantsInfra.CloneTestDatabase(t, "assistants_mcp_oauth_client_registration_disabled")
+	require.NoError(t, err)
+	projectID, assistantID, _, _ := insertAssistantFixture(t, conn)
+
+	registrationServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error":             "access_denied",
+			"error_description": "this server does not accept dynamic client registration",
+		})
+	}))
+	t.Cleanup(registrationServer.Close)
+
+	service := newMCPAuthTestService(t, conn)
+	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
+	_, err = service.getOrRegisterMCPAuthClient(
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+	)
+	require.ErrorIs(t, err, errMCPRegistrationDisabled)
+}
+
+func TestGetOrRegisterMCPAuthClientKeepsOtherForbiddenRegistrationsGeneric(t *testing.T) {
+	t.Parallel()
+
+	conn, err := assistantsInfra.CloneTestDatabase(t, "assistants_mcp_oauth_client_registration_forbidden")
+	require.NoError(t, err)
+	projectID, assistantID, _, _ := insertAssistantFixture(t, conn)
+
+	registrationServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_client_metadata"})
+	}))
+	t.Cleanup(registrationServer.Close)
+
+	service := newMCPAuthTestService(t, conn)
+	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
+	_, err = service.getOrRegisterMCPAuthClient(
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+	)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, errMCPRegistrationDisabled)
+	require.ErrorContains(t, err, "status=403")
+}
+
 func TestGetOrRegisterMCPAuthClientSerializesFirstRegistration(t *testing.T) {
 	t.Parallel()
 

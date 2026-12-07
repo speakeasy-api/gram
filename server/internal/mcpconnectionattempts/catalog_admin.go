@@ -9,6 +9,7 @@ type adminMeaning struct {
 // adminMeanings holds every code's administrator sentence, in catalog order.
 var adminMeanings = map[Code]adminMeaning{
 	CodeCIMDAdmissionDenied:              {"The sign-in settings this server uses did not admit this app.", "The app identifies itself with a client ID metadata document, and admission of that app was denied or is turned off."},
+	CodeRegistrationDisabled:             {"The sign-in settings this server uses do not let apps register themselves, so Speakeasy refused this app's registration.", "Dynamic client registration is disabled on the server's MCP sign-in. Clients that registered before it was disabled keep working."},
 	CodeAIToolBlocked:                    {"The organization has blocked this AI app.", ""},
 	CodeNotOrgMember:                     {"The person signed in, but their account is not a member of this organization in Speakeasy.", ""},
 	CodeNoServerAccess:                   {"The account was not allowed to use this server, or the connection this server uses.", ""},

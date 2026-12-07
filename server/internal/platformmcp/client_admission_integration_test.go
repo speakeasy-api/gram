@@ -61,8 +61,11 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	require.Equal(t, []string{"disabled", "presets", "open"}, current.AllowedModes)
 	require.Empty(t, current.CustomClientURLs)
 	require.Equal(t, &[]string{}, current.AllowedRedirectHosts)
+	require.Equal(t, "enabled", current.DynamicClientRegistrationMode, "an issuer created without a DCR mode reports the resolved default")
+	require.Equal(t, []string{"enabled", "disabled"}, current.DynamicClientRegistrationAllowedModes)
+	require.False(t, current.LocksOutNewClients())
 
-	updated, err := service.Set(ctx, assistant, project, registrationID, "presets", nil, "", true)
+	updated, err := service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{Mode: "presets"}, true)
 	require.NoError(t, err)
 	require.Equal(t, "presets", updated.Mode)
 
@@ -80,7 +83,7 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "presets", external.Mode)
 
-	_, err = service.Set(ctx, assistant, project, registrationID, "reporting", nil, "", true)
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{Mode: "reporting"}, true)
 	require.ErrorIs(t, err, ErrClientAdmissionInvalid, "reporting is a deployment default, never a caller-selectable mode")
 
 	_, err = service.Get(ctx, assistant, project, uuid.New(), nil, true)
@@ -88,16 +91,16 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 
 	foreign := assistant
 	foreign.UserID = "user_" + uuid.NewString()
-	_, err = service.Set(ctx, foreign, project, registrationID, "open", nil, "", true)
+	_, err = service.Set(ctx, foreign, project, registrationID, ClientAdmissionChange{Mode: "open"}, true)
 	require.ErrorIs(t, err, ErrRegistrationInvalid, "another user's registration is not a writable target")
 
 	registration, err := service.admissionRegistration(ctx, conn, assistant, project, registrationID)
 	require.NoError(t, err)
 	issuerID := registration.UserSessionIssuerID.UUID
 
-	_, err = service.Set(ctx, assistant, project, registrationID, "", []string{"https://invalid.example.test"}, "", true)
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{AllowedRedirectHosts: []string{"https://invalid.example.test"}}, true)
 	require.ErrorIs(t, err, ErrClientAdmissionInvalid)
-	_, err = service.Set(ctx, foreign, project, registrationID, "", []string{"callbacks.example.test"}, "", true)
+	_, err = service.Set(ctx, foreign, project, registrationID, ClientAdmissionChange{AllowedRedirectHosts: []string{"callbacks.example.test"}}, true)
 	require.ErrorIs(t, err, ErrRegistrationInvalid)
 
 	otherProject, err := projectsrepo.New(conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
@@ -135,7 +138,7 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	require.Equal(t, "presets", noInventory.Mode)
 	require.Nil(t, noInventory.RegisteredRedirectClients)
 	require.Nil(t, noInventory.AllowedRedirectHosts, "the redirect policy needs project read")
-	modeOnly, err := registrations.SetClientAdmission(ctx, assistant, project.Slug, registrationID.String(), "presets", nil, "", denyRead)
+	modeOnly, err := registrations.SetClientAdmission(ctx, assistant, project.Slug, registrationID.String(), ClientAdmissionChange{Mode: "presets"}, denyRead)
 	require.NoError(t, err, "missing project read does not break a mode-only write")
 	require.Nil(t, modeOnly.AllowedRedirectHosts, "a mode-only write does not report the redirect policy without project read")
 	_, err = registrations.GetClientAdmission(ctx, assistant, project.Slug, registrationID.String(), proposed, denyRead)
@@ -176,11 +179,11 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 		require.Equal(t, []authz.Check{projectRef.Write()}, checks)
 		return ErrForbidden
 	}
-	_, err = registrations.SetClientAdmission(ctx, assistant, project.Slug, registrationID.String(), "", proposed, preview.RedirectHostPreview.ReviewToken, denyWrite)
+	_, err = registrations.SetClientAdmission(ctx, assistant, project.Slug, registrationID.String(), ClientAdmissionChange{AllowedRedirectHosts: proposed, RedirectHostReviewToken: preview.RedirectHostPreview.ReviewToken}, denyWrite)
 	require.ErrorIs(t, err, ErrForbidden, "a valid preview token is not write authorization")
-	_, err = service.Set(ctx, assistant, project, registrationID, "", proposed, "", true)
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{AllowedRedirectHosts: proposed}, true)
 	require.ErrorIs(t, err, ErrClientAdmissionStaleReview)
-	_, err = service.Set(ctx, assistant, project, registrationID, "", []string{"different.example.test"}, preview.RedirectHostPreview.ReviewToken, true)
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{AllowedRedirectHosts: []string{"different.example.test"}, RedirectHostReviewToken: preview.RedirectHostPreview.ReviewToken}, true)
 	require.ErrorIs(t, err, ErrClientAdmissionStaleReview, "the review is bound to the proposed hosts")
 
 	// Take a dashboard-style write between preview and apply. Use the same
@@ -189,7 +192,7 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 		ID: issuerID, ProjectID: project.ID, AllowedRedirectHosts: []string{"dashboard.example.test"},
 	})
 	require.NoError(t, err)
-	_, err = service.Set(ctx, assistant, project, registrationID, "open", proposed, preview.RedirectHostPreview.ReviewToken, true)
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{Mode: "open", AllowedRedirectHosts: proposed, RedirectHostReviewToken: preview.RedirectHostPreview.ReviewToken}, true)
 	require.ErrorIs(t, err, ErrClientAdmissionStaleReview)
 	preview, err = service.Get(ctx, assistant, project, registrationID, proposed, true)
 	require.NoError(t, err)
@@ -202,13 +205,13 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	})
 	require.NoError(t, err)
 	createClient("new-app", "New app", []string{"https://new.example.test/callback"})
-	_, err = service.Set(ctx, assistant, project, registrationID, "", proposed, preview.RedirectHostPreview.ReviewToken, true)
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{AllowedRedirectHosts: proposed, RedirectHostReviewToken: preview.RedirectHostPreview.ReviewToken}, true)
 	require.ErrorIs(t, err, ErrClientAdmissionStaleReview)
 	preview, err = service.Get(ctx, assistant, project, registrationID, proposed, true)
 	require.NoError(t, err)
 	require.True(t, preview.RedirectHostPreview.AffectedClients[0].FullyBlocked)
 
-	updated, err = service.Set(ctx, assistant, project, registrationID, "", proposed, preview.RedirectHostPreview.ReviewToken, true)
+	updated, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{AllowedRedirectHosts: proposed, RedirectHostReviewToken: preview.RedirectHostPreview.ReviewToken}, true)
 	require.NoError(t, err)
 	require.Equal(t, "presets", updated.Mode, "changing redirect hosts preserves admission mode")
 	require.Equal(t, &[]string{"callbacks.example.test"}, updated.AllowedRedirectHosts)
@@ -218,7 +221,7 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	require.NotContains(t, string(auditRecord.BeforeSnapshot), "callbacks.example.test")
 	require.Contains(t, string(auditRecord.AfterSnapshot), "callbacks.example.test")
 
-	updated, err = service.Set(ctx, assistant, project, registrationID, "disabled", nil, "", true)
+	updated, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{Mode: "disabled"}, true)
 	require.NoError(t, err)
 	require.Equal(t, &[]string{"callbacks.example.test"}, updated.AllowedRedirectHosts, "omitting redirect hosts preserves the list")
 
@@ -229,7 +232,7 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 		RemoteMcpServerID: registration.RemoteMcpServerID, Visibility: "private",
 	})
 	require.NoError(t, err)
-	_, err = service.Set(ctx, assistant, project, registrationID, "open", []string{}, "", true)
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{Mode: "open", AllowedRedirectHosts: []string{}}, true)
 	require.ErrorIs(t, err, ErrClientAdmissionSharedIssuer)
 	stored, err = service.Get(ctx, connected, project, registrationID, nil, true)
 	require.NoError(t, err)
@@ -282,6 +285,26 @@ func TestClientAdmissionRoundTripsWithoutAConnection(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, "presets", issuer.ClientIDMetadataAdmissionMode.String, "the rejected writes left the stored mode alone")
+	require.False(t, issuer.DynamicClientRegistrationAdmissionMode.Valid, "writing only the CIMD mode leaves the DCR mode unset")
+
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{}, true)
+	require.ErrorIs(t, err, ErrClientAdmissionInvalid, "a change must set at least one mode")
+	_, err = service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{DynamicClientRegistrationMode: "open"}, true)
+	require.ErrorIs(t, err, ErrClientAdmissionInvalid, "open is not a DCR mode")
+
+	closed, err := service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{DynamicClientRegistrationMode: "disabled"}, true)
+	require.NoError(t, err)
+	require.Equal(t, "disabled", closed.DynamicClientRegistrationMode)
+	require.Equal(t, "presets", closed.Mode, "writing only the DCR mode leaves the CIMD mode alone")
+	require.False(t, closed.LocksOutNewClients(), "CIMD presets still admits listed clients")
+
+	lockedOut, err := service.Set(ctx, assistant, project, registrationID, ClientAdmissionChange{Mode: "disabled", DynamicClientRegistrationMode: "disabled"}, true)
+	require.NoError(t, err)
+	require.True(t, lockedOut.LocksOutNewClients())
+
+	dcrAudit, err := audittest.LatestAuditLogByAction(ctx, conn, audit.ActionUserSessionIssuerUpdate)
+	require.NoError(t, err)
+	require.Contains(t, string(dcrAudit.AfterSnapshot), `"DynamicClientRegistrationAdmissionMode": "disabled"`)
 }
 
 func TestClientAdmissionAllowedWithActiveEMABindings(t *testing.T) {
@@ -333,7 +356,7 @@ func TestClientAdmissionAllowedWithActiveEMABindings(t *testing.T) {
 				require.NoError(t, err)
 				done := make(chan error, 1)
 				go func() {
-					_, err := service.Set(ctx, principal, project, registrationID, "disabled", nil, "", true)
+					_, err := service.Set(ctx, principal, project, registrationID, ClientAdmissionChange{Mode: "disabled"}, true)
 					done <- err
 				}()
 				testenv.WaitForQueryBlockedBy(t, ctx, conn, testenv.BackendPID(tx), "%LockEMAUserIssuer :one%")
@@ -347,7 +370,7 @@ func TestClientAdmissionAllowedWithActiveEMABindings(t *testing.T) {
 				}
 			} else {
 				require.NoError(t, q.EnsureEMABinding(ctx, bindingParams))
-				_, err = service.Set(ctx, principal, project, registrationID, "disabled", nil, "", true)
+				_, err = service.Set(ctx, principal, project, registrationID, ClientAdmissionChange{Mode: "disabled"}, true)
 			}
 			require.NoError(t, err, "admission mode does not affect identity-chaining bindings")
 			stored, err := service.Get(ctx, principal, project, registrationID, nil, true)
@@ -448,7 +471,7 @@ func TestClientAdmissionReportsCurrentDashboardInspectCallbacks(t *testing.T) {
 	}
 	racing := make(chan setResult, 1)
 	go func() {
-		admission, err := service.Set(ctx, connected, project, registrationID, "open", nil, "", true)
+		admission, err := service.Set(ctx, connected, project, registrationID, ClientAdmissionChange{Mode: "open"}, true)
 		racing <- setResult{admission: admission, err: err}
 	}()
 	testenv.WaitForQueryBlockedBy(t, ctx, conn, testenv.BackendPID(replace), "%LockPlatformMCPServerIssuerAttachment :one%")
@@ -463,9 +486,9 @@ func TestClientAdmissionReportsCurrentDashboardInspectCallbacks(t *testing.T) {
 	require.Nil(t, detached.RegisteredRedirectClients)
 	_, err = service.Get(ctx, connected, project, registrationID, []string{"dashboard.example.test"}, true)
 	require.ErrorIs(t, err, ErrClientAdmissionSharedIssuer)
-	_, err = service.Set(ctx, connected, project, registrationID, "", []string{"dashboard.example.test", "webhook.site"}, token, true)
+	_, err = service.Set(ctx, connected, project, registrationID, ClientAdmissionChange{AllowedRedirectHosts: []string{"dashboard.example.test", "webhook.site"}, RedirectHostReviewToken: token}, true)
 	require.ErrorIs(t, err, ErrClientAdmissionStaleReview)
-	modeOnly, err := service.Set(ctx, connected, project, registrationID, "presets", nil, "", true)
+	modeOnly, err := service.Set(ctx, connected, project, registrationID, ClientAdmissionChange{Mode: "presets"}, true)
 	require.NoError(t, err)
 	require.Nil(t, modeOnly.AllowedRedirectHosts, "a mode-only write does not report the former issuer's hosts either")
 	registrar := newRegistrar(newTestMCPServer())

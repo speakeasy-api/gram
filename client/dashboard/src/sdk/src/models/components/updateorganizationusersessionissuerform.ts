@@ -37,6 +37,22 @@ export type UpdateOrganizationUserSessionIssuerFormClientIdMetadataAdmissionMode
   >;
 
 /**
+ * Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.
+ */
+export const UpdateOrganizationUserSessionIssuerFormDynamicClientRegistrationAdmissionMode =
+  {
+    Enabled: "enabled",
+    Disabled: "disabled",
+  } as const;
+/**
+ * Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.
+ */
+export type UpdateOrganizationUserSessionIssuerFormDynamicClientRegistrationAdmissionMode =
+  ClosedEnum<
+    typeof UpdateOrganizationUserSessionIssuerFormDynamicClientRegistrationAdmissionMode
+  >;
+
+/**
  * Form for updating an organization-owned user_session_issuer. All non-id fields are optional patches.
  */
 export type UpdateOrganizationUserSessionIssuerForm = {
@@ -55,6 +71,12 @@ export type UpdateOrganizationUserSessionIssuerForm = {
    */
   clientIdMetadataAdmissionMode?:
     | UpdateOrganizationUserSessionIssuerFormClientIdMetadataAdmissionMode
+    | undefined;
+  /**
+   * Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.
+   */
+  dynamicClientRegistrationAdmissionMode?:
+    | UpdateOrganizationUserSessionIssuerFormDynamicClientRegistrationAdmissionMode
     | undefined;
   /**
    * The user_session_issuer id.
@@ -93,10 +115,19 @@ export const UpdateOrganizationUserSessionIssuerFormClientIdMetadataAdmissionMod
   );
 
 /** @internal */
+export const UpdateOrganizationUserSessionIssuerFormDynamicClientRegistrationAdmissionMode$outboundSchema:
+  z.ZodMiniEnum<
+    typeof UpdateOrganizationUserSessionIssuerFormDynamicClientRegistrationAdmissionMode
+  > = z.enum(
+    UpdateOrganizationUserSessionIssuerFormDynamicClientRegistrationAdmissionMode,
+  );
+
+/** @internal */
 export type UpdateOrganizationUserSessionIssuerForm$Outbound = {
   allowed_redirect_hosts?: Array<string> | undefined;
   authn_challenge_mode?: string | undefined;
   client_id_metadata_admission_mode?: string | undefined;
+  dynamic_client_registration_admission_mode?: string | undefined;
   id: string;
   session_duration_hours?: number | undefined;
   slug?: string | undefined;
@@ -118,6 +149,9 @@ export const UpdateOrganizationUserSessionIssuerForm$outboundSchema:
       clientIdMetadataAdmissionMode: z.optional(
         UpdateOrganizationUserSessionIssuerFormClientIdMetadataAdmissionMode$outboundSchema,
       ),
+      dynamicClientRegistrationAdmissionMode: z.optional(
+        UpdateOrganizationUserSessionIssuerFormDynamicClientRegistrationAdmissionMode$outboundSchema,
+      ),
       id: z.string(),
       sessionDurationHours: z.optional(z.int()),
       slug: z.optional(z.string()),
@@ -129,6 +163,8 @@ export const UpdateOrganizationUserSessionIssuerForm$outboundSchema:
         allowedRedirectHosts: "allowed_redirect_hosts",
         authnChallengeMode: "authn_challenge_mode",
         clientIdMetadataAdmissionMode: "client_id_metadata_admission_mode",
+        dynamicClientRegistrationAdmissionMode:
+          "dynamic_client_registration_admission_mode",
         sessionDurationHours: "session_duration_hours",
         trustedRemoteSessionClientId: "trusted_remote_session_client_id",
         trustedRemoteSessionIssuerId: "trusted_remote_session_issuer_id",

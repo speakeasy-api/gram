@@ -55,6 +55,7 @@ import { SOURCE_LABELS, VISIBILITY_LABELS } from "./mcpServerLabels";
 import {
   adminMcpPrompt,
   admissionLabel,
+  dcrAdmissionLabel,
   bucketSquares,
   callsPerSquare,
   CHALLENGE_MODE_LABELS,
@@ -991,6 +992,12 @@ function IssuerPanel({
         </KeyValue>
         <KeyValue label="CIMD admission">
           {admissionLabel(issuer.clientIdMetadataAdmissionMode)}
+        </KeyValue>
+        <KeyValue label="DCR admission">
+          {dcrAdmissionLabel(
+            issuer.dynamicClientRegistrationAdmissionMode,
+            issuer.dynamicClientRegistrationAdmissionModeUnrecognized,
+          )}
         </KeyValue>
         <KeyValue label="Authentication host">
           {issuer.useAuthenticationHost ? "Used" : "Not used"}

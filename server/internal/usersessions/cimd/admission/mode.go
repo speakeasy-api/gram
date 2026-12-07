@@ -8,7 +8,8 @@ const (
 	// omits client_id_metadata_document_supported from its RFC 8414
 	// metadata: advertising support while admitting nothing would route
 	// spec-compliant clients into a guaranteed-failure flow instead of
-	// letting them degrade to dynamic client registration.
+	// letting them use dynamic client registration, when the issuer has
+	// that enabled. With both disabled, no new client can onboard.
 	ModeDisabled Mode = "disabled"
 
 	// ModePresets admits the enabled catalog entries plus the issuer's own

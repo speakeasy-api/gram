@@ -13,7 +13,10 @@ import { scopeLabel } from "@/components/killswitch/killswitch-view-model";
 import { useSession } from "@/contexts/Auth";
 import { useKillswitchMCPServers } from "@gram/client/react-query/killswitchMCPServers.js";
 import { useMembers } from "@gram/client/react-query/members.js";
-import { clientAccessLabel } from "../providers";
+import {
+  effectiveClientAccessLabel,
+  selfRegistrationLabel,
+} from "../providers";
 import type { UserSessionIssuer } from "@gram/client/models/components/usersessionissuer.js";
 import { ArrowRight, Pencil } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
@@ -72,11 +75,24 @@ const DENIED_CLIENT_REASONS = [
   "cimd_admission_denied",
   "ai_tool_blocked",
   "client_not_cimd",
+  "registration_disabled",
 ] as const;
 
 const SIGN_IN_ACTIVITY_FILTERS: AttemptFilters = {
   steps: [...SIGN_IN_STEPS],
 };
+
+/**
+ * Stretches the last fact of the Configuration grid across the empty columns of
+ * its row, at 2 columns and at 4 from `lg`, so no row ends in a gap. Each rule
+ * matches the last child by its position in the row.
+ */
+const FILL_LAST_ROW = [
+  "[&>:last-child:nth-child(2n+1)]:col-span-2",
+  "lg:[&>:last-child:nth-child(4n+1)]:col-span-4",
+  "lg:[&>:last-child:nth-child(4n+2)]:col-span-3",
+  "lg:[&>:last-child:nth-child(4n+3)]:col-span-2",
+].join(" ");
 
 /** MCP Sign-in › Overview: how sign-in through this MCP sign-in is going. */
 export function OverviewTab({
@@ -478,11 +494,10 @@ function Configuration({
       "Session duration",
       formatSessionLength(provider.sessionDurationHours * 3_600),
     ],
+    ["Client access", effectiveClientAccessLabel(provider)],
     [
-      "Client access",
-      provider.clientIdMetadataAdmissionMode === "disabled"
-        ? "Self-registered clients only"
-        : clientAccessLabel(provider.clientIdMetadataAdmissionMode),
+      "Self-registration",
+      selfRegistrationLabel(provider.dynamicClientRegistrationAdmissionMode),
     ],
     ["Mode", authorizationServerModeLabel(provider)],
     [
@@ -504,17 +519,22 @@ function Configuration({
         </Link>
       }
     >
-      <dl className="bg-card grid grid-cols-2 border lg:grid-cols-4">
-        {facts.map(([label, value], index) => (
-          <div
-            key={label}
-            className={`space-y-2 px-6 py-5 ${index > 0 ? "lg:border-l" : ""} ${index % 2 ? "border-l" : ""} ${index > 1 ? "border-t lg:border-t-0" : ""}`}
-          >
-            <dt className="text-eyebrow">{label}</dt>
-            <dd className="text-sm">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      {/* Each fact draws its own top and left hairline; the grid is pulled
+          up and left by one pixel under the clipped outer border, so the
+          first row and column lose theirs. The last fact fills the rest of
+          its row, so a wrapped row's top hairline runs the full width. */}
+      <div className="bg-card overflow-hidden border">
+        <dl
+          className={`-mt-px -ml-px grid grid-cols-2 lg:grid-cols-4 ${FILL_LAST_ROW}`}
+        >
+          {facts.map(([label, value]) => (
+            <div key={label} className="space-y-2 border-t border-l px-6 py-5">
+              <dt className="text-eyebrow">{label}</dt>
+              <dd className="text-sm">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
     </OverviewSection>
   );
 }

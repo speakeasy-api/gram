@@ -127,7 +127,8 @@ func (s *Service) HandleSharedAuthorizationServerMetadata(w http.ResponseWriter,
 			grantTypes = append(grantTypes, oauthwire.GrantTypeJWTBearer)
 		}
 	}
-	return writeJSONMetadata(ctx, w, r, issuer.logger, s.authorizationServerMetadata(ctx, urls, issuer.cimdAdmissionModeRaw, grantTypes, grantProfiles))
+	clientAdmission := issuerClientAdmission{cimdModeRaw: issuer.cimdAdmissionModeRaw, dcrModeRaw: issuer.dcrAdmissionModeRaw}
+	return writeJSONMetadata(ctx, w, r, issuer.logger, s.authorizationServerMetadata(ctx, issuer.logger, urls, clientAdmission, grantTypes, grantProfiles))
 }
 
 // HandleSharedRegister serves RFC 7591 dynamic client registration on a
@@ -148,8 +149,14 @@ func (s *Service) HandleSharedRegister(w http.ResponseWriter, r *http.Request) e
 		issuerID:             issuer.authorizationServer.issuerID,
 		attachmentScope:      issuer.attachmentScope,
 		allowedRedirectHosts: issuer.allowedRedirectHosts,
-		logger:               issuer.logger,
-		// A shared authorization server names no server, so a refusal has no row to land on.
+		dcrAdmissionModeRaw:  issuer.dcrAdmissionModeRaw,
+		// sharedIssuerForRequest always reads the issuer row.
+		issuerPolicyLoaded: true,
+		logger:             issuer.logger,
+		// A shared authorization server names no server, so a refusal has no
+		// row to land on. The reason is register_ and the refusal code:
+		// disabled for a policy refusal, redirect_host_denied, internal_error,
+		// or the RFC 7591 error code.
 		refused: func(ctx context.Context, what mcpconnectionattempts.Code, code string) {
 			if what == mcpconnectionattempts.CodeRedirectHostDenied {
 				code = what.String()

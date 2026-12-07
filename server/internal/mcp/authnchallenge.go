@@ -1542,6 +1542,8 @@ func (s *Service) RequireUserSessionIssuer(ctx context.Context, endpoint *Resolv
 	endpoint.allowedRedirectHosts = issuer.AllowedRedirectHosts
 	endpoint.idJAGConfigured = issuerIDJAGConfigured(issuer)
 	endpoint.issuerAttachmentScope = dcr.IssuerAttachmentScopeOf(issuer.ProjectID, issuer.OrganizationID)
+	// Verbatim, NULL included; dcr.ResolveMode decides what it means.
+	endpoint.dcrAdmissionModeRaw = issuer.DynamicClientRegistrationAdmissionMode
 	endpoint.useAuthenticationHost = issuer.UseAuthenticationHost
 	// A shared-mode issuer whose shared authorization server cannot be built
 	// keeps its MCP servers on their per-endpoint authorization servers, which

@@ -93,6 +93,20 @@ export type ClientIdMetadataAdmissionMode = ClosedEnum<
 >;
 
 /**
+ * The effective Dynamic Client Registration admission mode. enabled when unset, and when the stored value is unrecognized.
+ */
+export const DynamicClientRegistrationAdmissionMode = {
+  Enabled: "enabled",
+  Disabled: "disabled",
+} as const;
+/**
+ * The effective Dynamic Client Registration admission mode. enabled when unset, and when the stored value is unrecognized.
+ */
+export type DynamicClientRegistrationAdmissionMode = ClosedEnum<
+  typeof DynamicClientRegistrationAdmissionMode
+>;
+
+/**
  * The user session issuer that authenticates the server's users.
  */
 export type AdminMcpServerHealthUserSessionIssuer = {
@@ -117,6 +131,15 @@ export type AdminMcpServerHealthUserSessionIssuer = {
    */
   clientIdMetadataAdmissionMode?: ClientIdMetadataAdmissionMode | undefined;
   createdAt: Date;
+  /**
+   * The effective Dynamic Client Registration admission mode. enabled when unset, and when the stored value is unrecognized.
+   */
+  dynamicClientRegistrationAdmissionMode:
+    DynamicClientRegistrationAdmissionMode;
+  /**
+   * Whether the stored Dynamic Client Registration admission mode is a value Speakeasy does not recognize. Registration then stays enabled.
+   */
+  dynamicClientRegistrationAdmissionModeUnrecognized: boolean;
   /**
    * The user session issuer ID.
    */
@@ -181,6 +204,12 @@ export const ClientIdMetadataAdmissionMode$inboundSchema: z.ZodMiniEnum<
 > = z.enum(ClientIdMetadataAdmissionMode);
 
 /** @internal */
+export const DynamicClientRegistrationAdmissionMode$inboundSchema:
+  z.ZodMiniEnum<typeof DynamicClientRegistrationAdmissionMode> = z.enum(
+    DynamicClientRegistrationAdmissionMode,
+  );
+
+/** @internal */
 export const AdminMcpServerHealthUserSessionIssuer$inboundSchema: z.ZodMiniType<
   AdminMcpServerHealthUserSessionIssuer,
   unknown
@@ -197,6 +226,9 @@ export const AdminMcpServerHealthUserSessionIssuer$inboundSchema: z.ZodMiniType<
       z.iso.datetime({ offset: true }),
       z.transform(v => new Date(v)),
     ),
+    dynamic_client_registration_admission_mode:
+      DynamicClientRegistrationAdmissionMode$inboundSchema,
+    dynamic_client_registration_admission_mode_unrecognized: z.boolean(),
     id: z.string(),
     issuer_url_pinned: z.boolean(),
     other_servers_using_issuer: z.array(
@@ -220,6 +252,10 @@ export const AdminMcpServerHealthUserSessionIssuer$inboundSchema: z.ZodMiniType<
       "authorization_server_mode": "authorizationServerMode",
       "client_id_metadata_admission_mode": "clientIdMetadataAdmissionMode",
       "created_at": "createdAt",
+      "dynamic_client_registration_admission_mode":
+        "dynamicClientRegistrationAdmissionMode",
+      "dynamic_client_registration_admission_mode_unrecognized":
+        "dynamicClientRegistrationAdmissionModeUnrecognized",
       "issuer_url_pinned": "issuerUrlPinned",
       "other_servers_using_issuer": "otherServersUsingIssuer",
       "remote_session_clients": "remoteSessionClients",

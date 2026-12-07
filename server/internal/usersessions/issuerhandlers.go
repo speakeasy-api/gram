@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/lifecycle"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -162,6 +163,9 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 	if payload.ClientIDMetadataAdmissionMode != nil && !admission.IsValidMode(*payload.ClientIDMetadataAdmissionMode) {
 		return nil, oops.E(oops.CodeBadRequest, nil, "client_id_metadata_admission_mode must be one of %v", admission.Modes()).LogError(ctx, s.logger)
 	}
+	if payload.DynamicClientRegistrationAdmissionMode != nil && !dcr.IsValidMode(*payload.DynamicClientRegistrationAdmissionMode) {
+		return nil, oops.E(oops.CodeBadRequest, nil, "dynamic_client_registration_admission_mode must be one of %v", dcr.Modes()).LogWarn(ctx, s.logger)
+	}
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -194,9 +198,10 @@ func (s *Service) UpdateUserSessionIssuer(ctx context.Context, payload *gen.Upda
 		AllowedRedirectHosts: allowedRedirectHosts,
 		// Omitted leaves the stored value untouched, NULL included; the
 		// query COALESCEs on it.
-		ClientIDMetadataAdmissionMode: conv.PtrToPGText(payload.ClientIDMetadataAdmissionMode),
-		ID:                            id,
-		ProjectID:                     *authCtx.ProjectID,
+		ClientIDMetadataAdmissionMode:          conv.PtrToPGText(payload.ClientIDMetadataAdmissionMode),
+		DynamicClientRegistrationAdmissionMode: conv.PtrToPGText(payload.DynamicClientRegistrationAdmissionMode),
+		ID:                                     id,
+		ProjectID:                              *authCtx.ProjectID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -493,6 +498,10 @@ func UserSessionIssuerView(row repo.UserSessionIssuer) *types.UserSessionIssuer 
 	// API — including the audit snapshots built from this view — should never
 	// have to know the unset state exists.
 	mode, _ := admission.ResolveMode(row.ClientIDMetadataAdmissionMode.String, row.ClientIDMetadataAdmissionMode.Valid)
+	// Likewise the effective DCR mode. An unrecognized stored value reports
+	// enabled because that is what registration does with it; the
+	// registration handler logs it.
+	dcrMode, _ := dcr.ResolveMode(row.DynamicClientRegistrationAdmissionMode.String, row.DynamicClientRegistrationAdmissionMode.Valid)
 	// Likewise the effective authorization server mode: the column is not
 	// constrained, and any value but 'shared' serves per-endpoint
 	// authorization servers.
@@ -510,27 +519,28 @@ func UserSessionIssuerView(row repo.UserSessionIssuer) *types.UserSessionIssuer 
 	}
 
 	return &types.UserSessionIssuer{
-		ID:                                   row.ID.String(),
-		ProjectID:                            projectID,
-		OrganizationID:                       conv.FromPGTextOrEmpty[string](row.OrganizationID),
-		Slug:                                 row.Slug,
-		AuthnChallengeMode:                   row.AuthnChallengeMode,
-		SessionDurationHours:                 int(dur / time.Hour),
-		AllowedRedirectHosts:                 allowedRedirectHosts,
-		RegisteredRedirectClients:            nil,
-		ClientIDMetadataAdmissionMode:        string(mode),
-		TrustedRemoteSessionIssuerID:         conv.FromNullableUUID(row.TrustedRemoteSessionIssuerID),
-		TrustedRemoteSessionClientID:         conv.FromNullableUUID(row.TrustedRemoteSessionClientID),
-		AuthorizationServerMode:              string(authorizationServerMode),
-		UseAuthenticationHost:                row.UseAuthenticationHost,
-		IssuerURLPinned:                      authserver.IssuerURLPinned(row),
-		IssuerURL:                            nil,
-		TokenEndpoint:                        nil,
-		AuthorizationServerUnavailableReason: nil,
-		ProjectName:                          nil,
-		AuthenticationHostAvailable:          nil,
-		CreatedAt:                            row.CreatedAt.Time.Format(time.RFC3339),
-		UpdatedAt:                            row.UpdatedAt.Time.Format(time.RFC3339),
+		ID:                                     row.ID.String(),
+		ProjectID:                              projectID,
+		OrganizationID:                         conv.FromPGTextOrEmpty[string](row.OrganizationID),
+		Slug:                                   row.Slug,
+		AuthnChallengeMode:                     row.AuthnChallengeMode,
+		SessionDurationHours:                   int(dur / time.Hour),
+		AllowedRedirectHosts:                   allowedRedirectHosts,
+		RegisteredRedirectClients:              nil,
+		ClientIDMetadataAdmissionMode:          string(mode),
+		DynamicClientRegistrationAdmissionMode: string(dcrMode),
+		TrustedRemoteSessionIssuerID:           conv.FromNullableUUID(row.TrustedRemoteSessionIssuerID),
+		TrustedRemoteSessionClientID:           conv.FromNullableUUID(row.TrustedRemoteSessionClientID),
+		AuthorizationServerMode:                string(authorizationServerMode),
+		UseAuthenticationHost:                  row.UseAuthenticationHost,
+		IssuerURLPinned:                        authserver.IssuerURLPinned(row),
+		IssuerURL:                              nil,
+		TokenEndpoint:                          nil,
+		AuthorizationServerUnavailableReason:   nil,
+		ProjectName:                            nil,
+		AuthenticationHostAvailable:            nil,
+		CreatedAt:                              row.CreatedAt.Time.Format(time.RFC3339),
+		UpdatedAt:                              row.UpdatedAt.Time.Format(time.RFC3339),
 	}
 }
 

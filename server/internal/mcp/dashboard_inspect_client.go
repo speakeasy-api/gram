@@ -80,6 +80,10 @@ func (s *Service) registerDashboardInspectClient(ctx context.Context, logger *sl
 		return nil, err
 	}
 
+	// Created whatever the issuer's dynamic client registration mode, on
+	// purpose: this first-party client has a fixed client_id and redirects
+	// only to Speakeasy's own dashboard, so no caller chooses anything about
+	// it and it is not a way around a closed registration endpoint.
 	var noText pgtype.Text
 	var noExpiry pgtype.Timestamptz
 	row, err := usersessions_repo.New(s.db).CreateUserSessionClient(ctx, usersessions_repo.CreateUserSessionClientParams{

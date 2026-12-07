@@ -34651,6 +34651,12 @@ type AdminMcpServerHealthUserSessionIssuerResponseBody struct {
 	AttachmentScope string `form:"attachment_scope" json:"attachment_scope" xml:"attachment_scope"`
 	// The stored CIMD admission mode. Absent when unset, which admits as open.
 	ClientIDMetadataAdmissionMode *string `form:"client_id_metadata_admission_mode,omitempty" json:"client_id_metadata_admission_mode,omitempty" xml:"client_id_metadata_admission_mode,omitempty"`
+	// The effective Dynamic Client Registration admission mode. enabled when
+	// unset, and when the stored value is unrecognized.
+	DynamicClientRegistrationAdmissionMode string `form:"dynamic_client_registration_admission_mode" json:"dynamic_client_registration_admission_mode" xml:"dynamic_client_registration_admission_mode"`
+	// Whether the stored Dynamic Client Registration admission mode is a value
+	// Speakeasy does not recognize. Registration then stays enabled.
+	DynamicClientRegistrationAdmissionModeUnrecognized bool `form:"dynamic_client_registration_admission_mode_unrecognized" json:"dynamic_client_registration_admission_mode_unrecognized" xml:"dynamic_client_registration_admission_mode_unrecognized"`
 	// Whether the issuer announces the authentication host as its origin.
 	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
 	// Which OAuth authorization server the issuer's MCP servers point clients to:

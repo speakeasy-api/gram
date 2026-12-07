@@ -6317,7 +6317,7 @@
     },
     {
       "name": "get_mcp_client_admission",
-      "description": "Show which MCP clients are allowed to sign in to one MCP server: the setting in force now, the settings you can choose, any custom client ID metadata URLs, and any issuer-level OAuth callback host restriction. For a dedicated project issuer, show registered callback hosts by client. Pass proposed_redirect_hosts to preview which stored callbacks a proposed replacement would block and obtain the review token required to apply it; the preview's note says what it does not check. This tool does not change settings.",
+      "description": "Show which MCP clients are allowed to sign in to one MCP server: the client ID metadata document setting in force now and the settings you can choose, any custom client ID metadata URLs, whether apps without such a document may register themselves (dynamic client registration), and any issuer-level OAuth callback host restriction. For a dedicated project issuer, show registered callback hosts by client. Pass proposed_redirect_hosts to preview which stored callbacks a proposed replacement would block and obtain the review token required to apply it; the preview's note says what it does not check. This tool does not change settings.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -6350,7 +6350,7 @@
     },
     {
       "name": "set_mcp_client_admission",
-      "description": "Change which MCP clients may sign in to one MCP server, restrict which hosts can receive OAuth callbacks, or both. OAuth callback hosts can only be changed here for a dedicated project issuer. For a host change, first call get_mcp_client_admission with the proposed hosts, show the user the current settings, exact changes, affected callbacks and the preview's note, then obtain explicit confirmation. Apply the same hosts with the returned redirect_host_preview.review_token as redirect_host_review_token and confirmed: true. For a mode-only change, read the current mode and ask for explicit confirmation; no review token is required. A nonempty host list blocks OAuth callbacks to all other hosts and callbacks without a web hostname, including native app schemes. An empty list removes this extra host restriction, while normal OAuth redirect URI rules still apply. Constraints: \"known apps only\" turns away every app that is not on the list, with no way through — make sure the user accepts that. This tool never accepts or returns credentials, OAuth codes, tokens, or client secrets.",
+      "description": "Change which MCP clients may sign in to one MCP server: set mode (client ID metadata documents), dynamic_client_registration_mode (whether apps may register themselves), the hosts that can receive OAuth callbacks, or any combination. OAuth callback hosts can only be changed here for a dedicated project issuer. For a host change, first call get_mcp_client_admission with the proposed hosts, show the user the current settings, exact changes, affected callbacks and the preview's note, then obtain explicit confirmation. Apply the same hosts with the returned redirect_host_preview.review_token as redirect_host_review_token and confirmed: true. For a change of modes only, read the current settings and ask for explicit confirmation; no review token is required. A nonempty host list blocks OAuth callbacks to all other hosts and callbacks without a web hostname, including native app schemes. An empty list removes this extra host restriction, while normal OAuth redirect URI rules still apply. Constraints: \"known apps only\" turns away every app that is not on the list, with no way through — make sure the user accepts that. Turning self-registration off stops new apps from registering; apps that already registered keep working. This tool never accepts or returns credentials, OAuth codes, tokens, or client secrets.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -6365,6 +6365,10 @@
           "mode": {
             "type": "string",
             "description": "which MCP clients that identify themselves with a client ID metadata document may sign in; one of presets, open, or disabled; omit to leave unchanged"
+          },
+          "dynamic_client_registration_mode": {
+            "type": "string",
+            "description": "whether apps that publish no client ID metadata document may register themselves; enabled or disabled. disabled stops new registrations, and apps that already registered keep working; omit to leave unchanged"
           },
           "allowed_redirect_hosts": {
             "type": ["null", "array"],

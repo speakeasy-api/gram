@@ -37930,17 +37930,19 @@ func unmarshalAdminMcpServerHealthUserSessionIssuerResponseBodyToAdminAdminMcpSe
 		return nil
 	}
 	res := &admin.AdminMcpServerHealthUserSessionIssuer{
-		ID:                            *v.ID,
-		Slug:                          *v.Slug,
-		Classification:                *v.Classification,
-		AuthnChallengeMode:            *v.AuthnChallengeMode,
-		SessionDurationHours:          *v.SessionDurationHours,
-		AttachmentScope:               *v.AttachmentScope,
-		ClientIDMetadataAdmissionMode: v.ClientIDMetadataAdmissionMode,
-		UseAuthenticationHost:         *v.UseAuthenticationHost,
-		AuthorizationServerMode:       *v.AuthorizationServerMode,
-		IssuerURLPinned:               *v.IssuerURLPinned,
-		CreatedAt:                     *v.CreatedAt,
+		ID:                                     *v.ID,
+		Slug:                                   *v.Slug,
+		Classification:                         *v.Classification,
+		AuthnChallengeMode:                     *v.AuthnChallengeMode,
+		SessionDurationHours:                   *v.SessionDurationHours,
+		AttachmentScope:                        *v.AttachmentScope,
+		ClientIDMetadataAdmissionMode:          v.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode: *v.DynamicClientRegistrationAdmissionMode,
+		DynamicClientRegistrationAdmissionModeUnrecognized: *v.DynamicClientRegistrationAdmissionModeUnrecognized,
+		UseAuthenticationHost:                              *v.UseAuthenticationHost,
+		AuthorizationServerMode:                            *v.AuthorizationServerMode,
+		IssuerURLPinned:                                    *v.IssuerURLPinned,
+		CreatedAt:                                          *v.CreatedAt,
 	}
 	if v.TrustedRemoteSession != nil {
 		res.TrustedRemoteSession = unmarshalAdminMcpServerHealthTrustedRemoteSessionResponseBodyToAdminAdminMcpServerHealthTrustedRemoteSession(v.TrustedRemoteSession)

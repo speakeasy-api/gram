@@ -50,12 +50,14 @@ func testServerHealth() *gen.AdminMcpServerHealth {
 		UserSessionIssuer: &gen.AdminMcpServerHealthUserSessionIssuer{
 			ID: testHealthIssuerID, Slug: "example-issuer", Classification: "custom", AuthnChallengeMode: "interactive",
 			SessionDurationHours: 24, AttachmentScope: "project", ClientIDMetadataAdmissionMode: new("presets"),
-			UseAuthenticationHost:   true,
-			AuthorizationServerMode: "shared",
-			IssuerURLPinned:         true,
-			TrustedRemoteSession:    &gen.AdminMcpServerHealthTrustedRemoteSession{IssuerID: testHealthRemoteID, ClientID: "trusted-client"},
-			OtherServersUsingIssuer: []*gen.AdminMcpServerHealthServerRef{{ID: testHealthOtherID, Name: "Other"}},
-			CreatedAt:               "2026-01-02T00:00:00Z",
+			DynamicClientRegistrationAdmissionMode:             "enabled",
+			DynamicClientRegistrationAdmissionModeUnrecognized: true,
+			UseAuthenticationHost:                              true,
+			AuthorizationServerMode:                            "shared",
+			IssuerURLPinned:                                    true,
+			TrustedRemoteSession:                               &gen.AdminMcpServerHealthTrustedRemoteSession{IssuerID: testHealthRemoteID, ClientID: "trusted-client"},
+			OtherServersUsingIssuer:                            []*gen.AdminMcpServerHealthServerRef{{ID: testHealthOtherID, Name: "Other"}},
+			CreatedAt:                                          "2026-01-02T00:00:00Z",
 			Sessions: &gen.AdminMcpServerHealthUserSessions{
 				DistinctSubjectsEver: 12, DistinctSubjectsInWindow: 4, FirstIssuedAt: new("2026-01-03T00:00:00Z"),
 				LastIssuedAt: new("2026-09-01T12:30:00.123Z"), Live: 3,
@@ -167,6 +169,8 @@ func TestDescribeMCPServerHealthExactTargetAndProjection(t *testing.T) {
 	require.Nil(t, output.LegacyAuth)
 	require.NotNil(t, output.UserSessionIssuer)
 	require.Equal(t, "shared", output.UserSessionIssuer.AuthorizationServerMode)
+	require.Equal(t, "enabled", output.UserSessionIssuer.DynamicClientRegistrationAdmissionMode)
+	require.True(t, output.UserSessionIssuer.DynamicClientRegistrationAdmissionModeUnrecognized)
 	require.True(t, output.UserSessionIssuer.IssuerURLPinned)
 	require.Len(t, output.UserSessionIssuer.RemoteSessionClients, 2)
 	client := output.UserSessionIssuer.RemoteSessionClients[0]
@@ -348,8 +352,11 @@ func TestDescribeMCPServerHealthFailsClosedOnMalformedResults(t *testing.T) {
 		},
 		"unknown authn mode": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.AuthnChallengeMode = "silent" },
 		"unknown admission":  func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.ClientIDMetadataAdmissionMode = new("any") },
-		"nil user sessions":  func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.Sessions = nil },
-		"negative live":      func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.Sessions.Live = -1 },
+		"raw dcr mode": func(h *gen.AdminMcpServerHealth) {
+			h.UserSessionIssuer.DynamicClientRegistrationAdmissionMode = "closed"
+		},
+		"nil user sessions": func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.Sessions = nil },
+		"negative live":     func(h *gen.AdminMcpServerHealth) { h.UserSessionIssuer.Sessions.Live = -1 },
 		"nil other server": func(h *gen.AdminMcpServerHealth) {
 			h.UserSessionIssuer.OtherServersUsingIssuer = append(h.UserSessionIssuer.OtherServersUsingIssuer, nil)
 		},

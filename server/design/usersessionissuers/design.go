@@ -574,6 +574,9 @@ var UpdateUserSessionIssuerForm = Type("UpdateUserSessionIssuerForm", func() {
 	Attribute("client_id_metadata_admission_mode", String, "Which CIMD (OAuth Client ID Metadata Document) clients this issuer admits. 'presets' admits Speakeasy's curated catalog plus this issuer's custom URLs; 'open' admits any spec-valid document; 'disabled' admits none and stops advertising CIMD support. Omit to leave unchanged.", func() {
 		Enum("disabled", "presets", "open")
 	})
+	Attribute("dynamic_client_registration_admission_mode", String, "Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled' accepts any client; 'disabled' refuses new registrations with access_denied and stops advertising registration_endpoint. Clients registered before it was disabled keep working; revoke one with userSessionClients.revoke. With client_id_metadata_admission_mode also 'disabled', no new client can onboard by itself. Omit to leave unchanged.", func() {
+		Enum("enabled", "disabled")
+	})
 
 	Required("id")
 })
@@ -617,6 +620,9 @@ var UserSessionIssuer = Type("UserSessionIssuer", func() {
 	Attribute("client_id_metadata_admission_mode", String, "The EFFECTIVE CIMD admission policy in force for this issuer: disabled | presets | reporting | open. Always populated, so clients never have to reason about an unset state. 'open' is the resting policy an issuer carries unless an operator chooses otherwise: it admits any spec-valid document, and 'presets' enforcement is opt-in because a denial under it is unrecoverable for the end user. Note 'reporting' can be READ but not written: it is a legacy value that admits exactly what 'open' admits, and no issuer is created with it.", func() {
 		Enum("disabled", "presets", "reporting", "open")
 	})
+	Attribute("dynamic_client_registration_admission_mode", String, "The EFFECTIVE Dynamic Client Registration admission policy in force for this issuer: enabled | disabled. Always populated: an issuer that never had one set reports 'enabled', as does a stored value Speakeasy does not recognize.", func() {
+		Enum("enabled", "disabled")
+	})
 	Attribute("trusted_remote_session_issuer_id", String, "The organization-level or global remote_session_issuer whose assertions this issuer trusts. Absent when enterprise-managed authorization is disabled.", func() {
 		Format(FormatUUID)
 	})
@@ -642,7 +648,7 @@ var UserSessionIssuer = Type("UserSessionIssuer", func() {
 		Format(FormatDateTime)
 	})
 
-	Required("id", "project_id", "organization_id", "slug", "authn_challenge_mode", "session_duration_hours", "allowed_redirect_hosts", "client_id_metadata_admission_mode", "authorization_server_mode", "use_authentication_host", "issuer_url_pinned", "created_at", "updated_at")
+	Required("id", "project_id", "organization_id", "slug", "authn_challenge_mode", "session_duration_hours", "allowed_redirect_hosts", "client_id_metadata_admission_mode", "dynamic_client_registration_admission_mode", "authorization_server_mode", "use_authentication_host", "issuer_url_pinned", "created_at", "updated_at")
 })
 
 var UserSessionIssuerRegisteredRedirectClient = Type("UserSessionIssuerRegisteredRedirectClient", func() {

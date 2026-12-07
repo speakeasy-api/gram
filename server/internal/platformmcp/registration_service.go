@@ -217,8 +217,8 @@ func (s *RegistrationService) UpdateMCPMetadata(ctx context.Context, principal P
 	return s.lifecycleMetadata.Update(ctx, principal, input)
 }
 
-// WithClientAdmission enables reading and setting the CIMD client admission
-// policy of a registered MCP's session issuer over MCP, which is otherwise
+// WithClientAdmission enables reading and setting the CIMD and DCR client
+// admission policies of a registered MCP's session issuer over MCP, which is otherwise
 // reachable only from the dashboard's Authentication settings.
 func (s *RegistrationService) WithClientAdmission(clientAdmission *ClientAdmissionService) *RegistrationService {
 	if s != nil {
@@ -249,13 +249,13 @@ func (s *RegistrationService) GetClientAdmission(ctx context.Context, principal 
 // SetClientAdmission applies a confirmed client admission change. Confirmation is
 // enforced at the tool boundary; this path assumes it and only verifies that
 // the caller may act on the registration.
-func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID, mode string, allowedRedirectHosts []string, redirectHostReviewToken string, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
+func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID string, change ClientAdmissionChange, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
 	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, registrationID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
 	projectRef := authz.Project(authz.ProjectIDOf(project.ID))
-	if allowedRedirectHosts != nil {
+	if change.AllowedRedirectHosts != nil {
 		allowed, err := clientAdmissionProjectAllowed(ctx, checkProject, projectRef.Write())
 		if err != nil {
 			return ClientAdmission{}, err
@@ -264,13 +264,13 @@ func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal 
 			return ClientAdmission{}, ErrForbidden
 		}
 	}
-	// A mode-only change still succeeds without project read, but then does
+	// A change of modes only still succeeds without project read, but then does
 	// not report the redirect policy, as the read does not either.
 	canRead, err := clientAdmissionProjectAllowed(ctx, checkProject, projectRef.Read())
 	if err != nil {
 		return ClientAdmission{}, err
 	}
-	return s.clientAdmission.Set(ctx, principal, project, parsedID, mode, allowedRedirectHosts, redirectHostReviewToken, canRead)
+	return s.clientAdmission.Set(ctx, principal, project, parsedID, change, canRead)
 }
 
 func clientAdmissionProjectAllowed(ctx context.Context, checkProject clientAdmissionProjectCheck, check authz.Check) (bool, error) {

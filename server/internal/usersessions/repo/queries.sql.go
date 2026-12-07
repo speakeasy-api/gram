@@ -8151,34 +8151,40 @@ SET
     session_duration = COALESCE($3::interval, session_duration),
     client_id_metadata_admission_mode = COALESCE($4::text, client_id_metadata_admission_mode),
     allowed_redirect_hosts = COALESCE($5::text[], allowed_redirect_hosts),
+    -- Omitting it keeps the stored value, NULL included; NULL resolves to
+    -- enabled in application code (dcr.ResolveMode). An explicit 'enabled'
+    -- cannot be reset to NULL here, so a future change to what NULL resolves
+    -- to would not reach rows an operator set to 'enabled'.
+    dynamic_client_registration_admission_mode = COALESCE($6::text, dynamic_client_registration_admission_mode),
     trusted_remote_session_issuer_id = CASE
-        WHEN $6::text IS NULL THEN trusted_remote_session_issuer_id
-        WHEN BTRIM($6::text) = '' THEN NULL
-        ELSE $6::text::uuid
-    END,
-    trusted_remote_session_client_id = CASE
-        WHEN $7::text IS NULL THEN trusted_remote_session_client_id
+        WHEN $7::text IS NULL THEN trusted_remote_session_issuer_id
         WHEN BTRIM($7::text) = '' THEN NULL
         ELSE $7::text::uuid
     END,
+    trusted_remote_session_client_id = CASE
+        WHEN $8::text IS NULL THEN trusted_remote_session_client_id
+        WHEN BTRIM($8::text) = '' THEN NULL
+        ELSE $8::text::uuid
+    END,
     updated_at = clock_timestamp()
-WHERE id = $8
+WHERE id = $9
   AND project_id IS NULL
-  AND organization_id = $9::text
+  AND organization_id = $10::text
   AND deleted IS FALSE
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
 
 type UpdateOrganizationUserSessionIssuerParams struct {
-	Slug                          pgtype.Text
-	AuthnChallengeMode            pgtype.Text
-	SessionDuration               pgtype.Interval
-	ClientIDMetadataAdmissionMode pgtype.Text
-	AllowedRedirectHosts          []string
-	TrustedRemoteSessionIssuerID  pgtype.Text
-	TrustedRemoteSessionClientID  pgtype.Text
-	ID                            uuid.UUID
-	OrganizationID                string
+	Slug                                   pgtype.Text
+	AuthnChallengeMode                     pgtype.Text
+	SessionDuration                        pgtype.Interval
+	ClientIDMetadataAdmissionMode          pgtype.Text
+	AllowedRedirectHosts                   []string
+	DynamicClientRegistrationAdmissionMode pgtype.Text
+	TrustedRemoteSessionIssuerID           pgtype.Text
+	TrustedRemoteSessionClientID           pgtype.Text
+	ID                                     uuid.UUID
+	OrganizationID                         string
 }
 
 func (q *Queries) UpdateOrganizationUserSessionIssuer(ctx context.Context, arg UpdateOrganizationUserSessionIssuerParams) (UserSessionIssuer, error) {
@@ -8188,6 +8194,7 @@ func (q *Queries) UpdateOrganizationUserSessionIssuer(ctx context.Context, arg U
 		arg.SessionDuration,
 		arg.ClientIDMetadataAdmissionMode,
 		arg.AllowedRedirectHosts,
+		arg.DynamicClientRegistrationAdmissionMode,
 		arg.TrustedRemoteSessionIssuerID,
 		arg.TrustedRemoteSessionClientID,
 		arg.ID,
@@ -8712,21 +8719,27 @@ SET
     -- reports the resolved effective mode either way.
     client_id_metadata_admission_mode = COALESCE($4::text, client_id_metadata_admission_mode),
     allowed_redirect_hosts = COALESCE($5::text[], allowed_redirect_hosts),
+    -- Omitting it keeps the stored value, NULL included; NULL resolves to
+    -- enabled in application code (dcr.ResolveMode). An explicit 'enabled'
+    -- cannot be reset to NULL here, so a future change to what NULL resolves
+    -- to would not reach rows an operator set to 'enabled'.
+    dynamic_client_registration_admission_mode = COALESCE($6::text, dynamic_client_registration_admission_mode),
     updated_at = clock_timestamp()
-WHERE id = $6
-  AND project_id = $7::uuid
+WHERE id = $7
+  AND project_id = $8::uuid
   AND deleted IS FALSE
 RETURNING id, project_id, organization_id, attachment_scope, slug, authn_challenge_mode, session_duration, classification, client_id_metadata_admission_mode, dynamic_client_registration_admission_mode, trusted_remote_session_issuer_id, trusted_remote_session_client_id, use_authentication_host, authorization_server_mode, pinned_issuer_url, created_at, updated_at, deleted_at, deleted, allowed_redirect_hosts
 `
 
 type UpdateUserSessionIssuerParams struct {
-	Slug                          pgtype.Text
-	AuthnChallengeMode            pgtype.Text
-	SessionDuration               pgtype.Interval
-	ClientIDMetadataAdmissionMode pgtype.Text
-	AllowedRedirectHosts          []string
-	ID                            uuid.UUID
-	ProjectID                     uuid.UUID
+	Slug                                   pgtype.Text
+	AuthnChallengeMode                     pgtype.Text
+	SessionDuration                        pgtype.Interval
+	ClientIDMetadataAdmissionMode          pgtype.Text
+	AllowedRedirectHosts                   []string
+	DynamicClientRegistrationAdmissionMode pgtype.Text
+	ID                                     uuid.UUID
+	ProjectID                              uuid.UUID
 }
 
 func (q *Queries) UpdateUserSessionIssuer(ctx context.Context, arg UpdateUserSessionIssuerParams) (UserSessionIssuer, error) {
@@ -8736,6 +8749,7 @@ func (q *Queries) UpdateUserSessionIssuer(ctx context.Context, arg UpdateUserSes
 		arg.SessionDuration,
 		arg.ClientIDMetadataAdmissionMode,
 		arg.AllowedRedirectHosts,
+		arg.DynamicClientRegistrationAdmissionMode,
 		arg.ID,
 		arg.ProjectID,
 	)

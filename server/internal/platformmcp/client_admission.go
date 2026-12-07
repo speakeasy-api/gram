@@ -12,11 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd/admission"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/dcr"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/lifecycle"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -36,13 +38,28 @@ var (
 	ErrClientAdmissionInventoryTooLarge = errors.New("platform mcp redirect host inventory too large")
 )
 
-// ClientAdmission is the CIMD admission state of one registered MCP's session
-// issuer. Mode is always the EFFECTIVE mode: an issuer that never had one set
-// reports the resolved default, matching what the dashboard shows.
+// ClientAdmission is the client admission state of one registered MCP's
+// session issuer. Both modes are always the EFFECTIVE modes: an issuer that
+// never had one set reports the resolved default, matching what the dashboard
+// shows.
 type ClientAdmission struct {
-	Mode             string
-	AllowedModes     []string
+	// Mode is the CIMD admission mode.
+	Mode string
+
+	// AllowedModes are the CIMD admission modes a caller may write.
+	AllowedModes []string
+
+	// CustomClientURLs are the client ID metadata document URLs the issuer
+	// admits on top of the catalog.
 	CustomClientURLs []string
+
+	// DynamicClientRegistrationMode is the DCR admission mode.
+	DynamicClientRegistrationMode string
+
+	// DynamicClientRegistrationAllowedModes are the DCR admission modes a
+	// caller may write.
+	DynamicClientRegistrationAllowedModes []string
+
 	// AllowedRedirectHosts is nil when the caller may not read the issuer's
 	// redirect policy, which is distinct from an empty, unrestricted list.
 	AllowedRedirectHosts      *[]string
@@ -53,8 +70,46 @@ type ClientAdmission struct {
 	RedirectHostPreview              *RedirectHostPreview
 }
 
-// ClientAdmissionService reads and writes the CIMD admission policy of the
-// session issuer a Platform MCP registration owns. It is the tool-surface
+// LocksOutNewClients reports that the issuer accepts neither client ID
+// metadata documents nor dynamic registration, so no new client can onboard
+// without an operator registering it.
+func (a ClientAdmission) LocksOutNewClients() bool {
+	return admission.Mode(a.Mode) == admission.ModeDisabled && dcr.Mode(a.DynamicClientRegistrationMode) == dcr.ModeDisabled
+}
+
+// ClientAdmissionChange is one confirmed change to a registered MCP's client
+// admission. An empty mode or a nil host list leaves that setting as it is; at
+// least one is set.
+type ClientAdmissionChange struct {
+	// Mode is the CIMD admission mode to write.
+	Mode string
+
+	// DynamicClientRegistrationMode is the DCR admission mode to write.
+	DynamicClientRegistrationMode string
+
+	// AllowedRedirectHosts replaces the issuer's redirect host list. Nil
+	// leaves it as it is; an empty, non-nil list clears it.
+	AllowedRedirectHosts []string
+
+	// RedirectHostReviewToken must match the review of AllowedRedirectHosts
+	// that the user confirmed. It is ignored when AllowedRedirectHosts is nil.
+	RedirectHostReviewToken string
+}
+
+// valid reports whether the change sets at least one setting and every mode
+// it sets is writable.
+func (c ClientAdmissionChange) valid() bool {
+	if c.Mode == "" && c.DynamicClientRegistrationMode == "" && c.AllowedRedirectHosts == nil {
+		return false
+	}
+	if c.Mode != "" && !admission.IsValidMode(c.Mode) {
+		return false
+	}
+	return c.DynamicClientRegistrationMode == "" || dcr.IsValidMode(c.DynamicClientRegistrationMode)
+}
+
+// ClientAdmissionService reads and writes the CIMD and DCR admission policies
+// of the session issuer a Platform MCP registration owns. It is the tool-surface
 // equivalent of MCP Server -> Settings -> Authentication, and writes the same
 // audit event the management API writes for the same change.
 //
@@ -173,19 +228,21 @@ func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, p
 	return result, nil
 }
 
-// Set patches the admission mode and/or redirect hosts. The caller is
-// responsible for having obtained explicit user confirmation of the changes.
-func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, mode string, allowedRedirectHosts []string, redirectHostReviewToken string, includeRedirectPolicy bool) (ClientAdmission, error) {
+// Set writes a confirmed admission change. The caller is responsible for having
+// obtained explicit user confirmation: this changes which MCP clients may
+// authorize against the registered server, and either mode set to disabled
+// also withdraws that mechanism from the issuer's RFC 8414 metadata.
+func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, change ClientAdmissionChange, includeRedirectPolicy bool) (ClientAdmission, error) {
 	if !s.valid() || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
 		return ClientAdmission{}, ErrClientAdmissionUnavailable
 	}
 	// Validated here as well as at the tool boundary: the enum documented on
 	// the tool schema only guards a well-behaved client.
-	if (mode == "" && allowedRedirectHosts == nil) || (mode != "" && !admission.IsValidMode(mode)) {
+	if !change.valid() {
 		return ClientAdmission{}, ErrClientAdmissionInvalid
 	}
 
-	hosts, err := oauthwire.NormalizeRedirectHosts(allowedRedirectHosts)
+	hosts, err := oauthwire.NormalizeRedirectHosts(change.AllowedRedirectHosts)
 	if err != nil {
 		return ClientAdmission{}, fmt.Errorf("%w: %w", ErrClientAdmissionInvalid, err)
 	}
@@ -247,19 +304,21 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 		if err != nil {
 			return ClientAdmission{}, err
 		}
-		if redirectHostReviewToken != token {
+		if change.RedirectHostReviewToken != token {
 			return ClientAdmission{}, ErrClientAdmissionStaleReview
 		}
 	}
 	updated, err := q.UpdateUserSessionIssuer(ctx, usersessionsrepo.UpdateUserSessionIssuerParams{
-		// Omitted fields keep their stored values.
-		Slug:                          pgtype.Text{String: "", Valid: false},
-		AuthnChallengeMode:            pgtype.Text{String: "", Valid: false},
-		SessionDuration:               pgtype.Interval{Microseconds: 0, Days: 0, Months: 0, Valid: false},
-		ClientIDMetadataAdmissionMode: pgtype.Text{String: mode, Valid: mode != ""},
-		AllowedRedirectHosts:          hosts,
-		ID:                            issuerID,
-		ProjectID:                     project.ID,
+		// Omitted fields keep their stored values: only the settings the
+		// change sets are written here.
+		Slug:                                   pgtype.Text{String: "", Valid: false},
+		AuthnChallengeMode:                     pgtype.Text{String: "", Valid: false},
+		SessionDuration:                        pgtype.Interval{Microseconds: 0, Days: 0, Months: 0, Valid: false},
+		ClientIDMetadataAdmissionMode:          conv.ToPGTextEmpty(change.Mode),
+		DynamicClientRegistrationAdmissionMode: conv.ToPGTextEmpty(change.DynamicClientRegistrationMode),
+		AllowedRedirectHosts:                   hosts,
+		ID:                                     issuerID,
+		ProjectID:                              project.ID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ClientAdmission{}, ErrRegistrationInvalid
@@ -329,11 +388,17 @@ func (s *ClientAdmissionService) customClientURLs(ctx context.Context, q *userse
 	return urls, nil
 }
 
+// clientAdmission is the effective admission state of an issuer row.
 func clientAdmission(issuer usersessionsrepo.UserSessionIssuer, urls []string, includeRedirectPolicy bool) ClientAdmission {
 	mode, _ := admission.ResolveMode(issuer.ClientIDMetadataAdmissionMode.String, issuer.ClientIDMetadataAdmissionMode.Valid)
+	dcrMode, _ := dcr.ResolveMode(issuer.DynamicClientRegistrationAdmissionMode.String, issuer.DynamicClientRegistrationAdmissionMode.Valid)
 	allowed := make([]string, 0, len(admission.Modes()))
 	for _, value := range admission.Modes() {
 		allowed = append(allowed, string(value))
+	}
+	dcrAllowed := make([]string, 0, len(dcr.Modes()))
+	for _, value := range dcr.Modes() {
+		dcrAllowed = append(dcrAllowed, string(value))
 	}
 	var redirectHosts *[]string
 	if includeRedirectPolicy {
@@ -341,9 +406,15 @@ func clientAdmission(issuer usersessionsrepo.UserSessionIssuer, urls []string, i
 		redirectHosts = &hosts
 	}
 	return ClientAdmission{
-		Mode: string(mode), AllowedModes: allowed, CustomClientURLs: urls,
-		AllowedRedirectHosts:      redirectHosts,
-		RegisteredRedirectClients: nil, RegisteredRedirectClientsOmitted: "", RedirectHostPreview: nil,
+		Mode:                                  string(mode),
+		AllowedModes:                          allowed,
+		CustomClientURLs:                      urls,
+		DynamicClientRegistrationMode:         string(dcrMode),
+		DynamicClientRegistrationAllowedModes: dcrAllowed,
+		AllowedRedirectHosts:                  redirectHosts,
+		RegisteredRedirectClients:             nil,
+		RegisteredRedirectClientsOmitted:      "",
+		RedirectHostPreview:                   nil,
 	}
 }
 

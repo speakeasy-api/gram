@@ -15,4 +15,5 @@
 //   - attachment_scope.go: IssuerAttachmentScope, the id-free owner kind of
 //     the issuer a registration targets
 //   - metrics.go: the dcr.registrations instrument
+//   - mode.go: Mode, the per-issuer admission policy for registration
 package dcr

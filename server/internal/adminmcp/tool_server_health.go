@@ -42,13 +42,18 @@ var (
 	healthAuthnChallengeModes = []string{"chain", "interactive"}
 	healthAttachmentScopes    = []string{"project", "organization", "global"}
 	healthAdmissionModes      = []string{"disabled", "presets", "reporting", "open"}
-	healthAuthorizationModes  = []string{"endpoint", "shared"}
-	healthRegistrations       = []string{"cimd", "dcr", "static"}
-	healthTokenAuthMethods    = []string{"client_secret_basic", "client_secret_post", "none", "private_key_jwt"}
-	healthNetworking          = []string{"public", "tunneled"}
-	healthPKCE                = []string{"supported", "unsupported", "none", "uncaptured"}
-	healthWindowDays          = []int{14, 30, 90}
-	healthScopeSources        = []string{"client_scope", "challenge_scope", "resource_pin", "live_resource", "cached_resource", "issuer_override", "issuer_omitted", "issuer_catalogue", "none"}
+	// healthDCRModes are the effective DCR modes the health read reports. It
+	// never reports a raw stored value: an unrecognized one arrives as
+	// "enabled" with dynamic_client_registration_admission_mode_unrecognized
+	// set, so staff still see the issuer.
+	healthDCRModes           = []string{"enabled", "disabled"}
+	healthAuthorizationModes = []string{"endpoint", "shared"}
+	healthRegistrations      = []string{"cimd", "dcr", "static"}
+	healthTokenAuthMethods   = []string{"client_secret_basic", "client_secret_post", "none", "private_key_jwt"}
+	healthNetworking         = []string{"public", "tunneled"}
+	healthPKCE               = []string{"supported", "unsupported", "none", "uncaptured"}
+	healthWindowDays         = []int{14, 30, 90}
+	healthScopeSources       = []string{"client_scope", "challenge_scope", "resource_pin", "live_resource", "cached_resource", "issuer_override", "issuer_omitted", "issuer_catalogue", "none"}
 )
 
 type MCPServerHealthReader interface {
@@ -130,21 +135,30 @@ type MCPServerHealthCorrelation struct {
 }
 
 type MCPServerHealthUserIssuer struct {
-	ID                            string                               `json:"id"`
-	Slug                          string                               `json:"slug"`
-	Classification                string                               `json:"classification"`
-	AuthnChallengeMode            string                               `json:"authn_challenge_mode"`
-	SessionDurationHours          int64                                `json:"session_duration_hours"`
-	AttachmentScope               string                               `json:"attachment_scope"`
-	ClientIDMetadataAdmissionMode *string                              `json:"client_id_metadata_admission_mode,omitempty"`
-	UseAuthenticationHost         bool                                 `json:"use_authentication_host"`
-	AuthorizationServerMode       string                               `json:"authorization_server_mode"`
-	IssuerURLPinned               bool                                 `json:"issuer_url_pinned"`
-	TrustedRemoteSession          *MCPServerHealthTrustedSession       `json:"trusted_remote_session,omitempty"`
-	OtherServersUsingIssuer       []MCPServerHealthServerRef           `json:"other_servers_using_issuer"`
-	CreatedAt                     string                               `json:"created_at"`
-	Sessions                      MCPServerHealthUserSessions          `json:"sessions"`
-	RemoteSessionClients          []MCPServerHealthRemoteSessionClient `json:"remote_session_clients"`
+	ID                            string  `json:"id"`
+	Slug                          string  `json:"slug"`
+	Classification                string  `json:"classification"`
+	AuthnChallengeMode            string  `json:"authn_challenge_mode"`
+	SessionDurationHours          int64   `json:"session_duration_hours"`
+	AttachmentScope               string  `json:"attachment_scope"`
+	ClientIDMetadataAdmissionMode *string `json:"client_id_metadata_admission_mode,omitempty"`
+
+	// DynamicClientRegistrationAdmissionMode is the effective DCR mode,
+	// enabled or disabled.
+	DynamicClientRegistrationAdmissionMode string `json:"dynamic_client_registration_admission_mode"`
+
+	// DynamicClientRegistrationAdmissionModeUnrecognized reports a stored
+	// DCR mode Speakeasy does not recognize, under which registration stays
+	// enabled.
+	DynamicClientRegistrationAdmissionModeUnrecognized bool                                 `json:"dynamic_client_registration_admission_mode_unrecognized"`
+	UseAuthenticationHost                              bool                                 `json:"use_authentication_host"`
+	AuthorizationServerMode                            string                               `json:"authorization_server_mode"`
+	IssuerURLPinned                                    bool                                 `json:"issuer_url_pinned"`
+	TrustedRemoteSession                               *MCPServerHealthTrustedSession       `json:"trusted_remote_session,omitempty"`
+	OtherServersUsingIssuer                            []MCPServerHealthServerRef           `json:"other_servers_using_issuer"`
+	CreatedAt                                          string                               `json:"created_at"`
+	Sessions                                           MCPServerHealthUserSessions          `json:"sessions"`
+	RemoteSessionClients                               []MCPServerHealthRemoteSessionClient `json:"remote_session_clients"`
 }
 
 type MCPServerHealthTrustedSession struct {
@@ -430,6 +444,7 @@ func projectHealthUserIssuer(i *gen.AdminMcpServerHealthUserSessionIssuer) (MCPS
 		!slices.Contains(healthAuthnChallengeModes, i.AuthnChallengeMode) || i.SessionDurationHours < 0 ||
 		!slices.Contains(healthAttachmentScopes, i.AttachmentScope) || !validHealthTime(i.CreatedAt) ||
 		(i.ClientIDMetadataAdmissionMode != nil && !slices.Contains(healthAdmissionModes, *i.ClientIDMetadataAdmissionMode)) ||
+		!slices.Contains(healthDCRModes, i.DynamicClientRegistrationAdmissionMode) ||
 		!slices.Contains(healthAuthorizationModes, i.AuthorizationServerMode) ||
 		i.Sessions == nil || len(i.OtherServersUsingIssuer) > maxHealthOtherServers || len(i.RemoteSessionClients) > maxHealthClients {
 		return MCPServerHealthUserIssuer{}, false
@@ -442,8 +457,11 @@ func projectHealthUserIssuer(i *gen.AdminMcpServerHealthUserSessionIssuer) (MCPS
 	output := MCPServerHealthUserIssuer{
 		ID: i.ID, Slug: i.Slug, Classification: i.Classification, AuthnChallengeMode: i.AuthnChallengeMode,
 		SessionDurationHours: i.SessionDurationHours, AttachmentScope: i.AttachmentScope,
-		ClientIDMetadataAdmissionMode: i.ClientIDMetadataAdmissionMode, UseAuthenticationHost: i.UseAuthenticationHost,
-		AuthorizationServerMode: i.AuthorizationServerMode, IssuerURLPinned: i.IssuerURLPinned,
+		ClientIDMetadataAdmissionMode:                      i.ClientIDMetadataAdmissionMode,
+		DynamicClientRegistrationAdmissionMode:             i.DynamicClientRegistrationAdmissionMode,
+		DynamicClientRegistrationAdmissionModeUnrecognized: i.DynamicClientRegistrationAdmissionModeUnrecognized,
+		UseAuthenticationHost:                              i.UseAuthenticationHost,
+		AuthorizationServerMode:                            i.AuthorizationServerMode, IssuerURLPinned: i.IssuerURLPinned,
 		OtherServersUsingIssuer: []MCPServerHealthServerRef{}, CreatedAt: i.CreatedAt,
 		Sessions: MCPServerHealthUserSessions{
 			DistinctSubjectsEver: sessions.DistinctSubjectsEver, DistinctSubjectsInWindow: sessions.DistinctSubjectsInWindow,

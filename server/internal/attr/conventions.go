@@ -443,6 +443,11 @@ const (
 	// "internal" and "canceled" for an error.
 	DCRRegistrationReasonKey = attribute.Key("gram.dcr.registration_reason")
 
+	// DCRAdmissionModeKey is a user session issuer's stored dynamic client
+	// registration admission mode, logged when the stored value is not one
+	// the application recognizes. Operator-chosen, never attacker-influenced.
+	DCRAdmissionModeKey = attribute.Key("gram.dcr.admission_mode")
+
 	// JWKSOriginKey is the host of a remote JWK Set URL — the per-key-host
 	// dimension on jwks.fetch.* metrics. Omitted for inline key sets, which
 	// have no fetch and no origin.
@@ -2447,6 +2452,14 @@ func DCRRegistrationReason[V ~string](v V) attribute.KeyValue {
 
 func SlogDCRRegistrationReason[V ~string](v V) slog.Attr {
 	return slog.String(string(DCRRegistrationReasonKey), string(v))
+}
+
+func DCRAdmissionMode[V ~string](v V) attribute.KeyValue {
+	return DCRAdmissionModeKey.String(string(v))
+}
+
+func SlogDCRAdmissionMode[V ~string](v V) slog.Attr {
+	return slog.String(string(DCRAdmissionModeKey), string(v))
 }
 
 func JWKSOrigin(v string) attribute.KeyValue { return JWKSOriginKey.String(v) }

@@ -136,6 +136,7 @@ var frozenCodes = []string{
 	"unmanaged_account",
 	"gateway_machine_access_disabled",
 	"redirect_host_denied",
+	"registration_disabled",
 }
 
 // frozenResults pins each result's stored name, append-only like the codes.
@@ -294,6 +295,7 @@ func TestCatalog_MessagesHoldOnEverySite(t *testing.T) {
 		{CodeNeedsSignIn, WhoPerson, []string{"need to sign in"}, []string{"yet"}},
 		{CodeInvalidRemoteSession, WhoPerson, []string{"usable connection", "connect to the service", "choose another connection"}, []string{"reconnect to the service.", "missing or has expired"}},
 		{CodeCIMDAdmissionDenied, WhoAdmin, []string{"this way", "allowed"}, []string{"allowed list", "your organization"}},
+		{CodeRegistrationDisabled, WhoAdmin, []string{"register themselves", "registered for you"}, []string{"the app needs fixing", "update the app"}},
 		{CodeCatalogTooLarge, WhoAdmin, []string{"too large", "if you can"}, []string{"gateway"}},
 		{CodeAssertionInvalid, WhoApp, []string{"the app"}, []string{"sign-in setup"}},
 		{CodeRefreshTokenClientMismatch, WhoApp, []string{"different app"}, []string{"connect to the server again"}},

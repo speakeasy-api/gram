@@ -38,6 +38,7 @@ import (
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -47,6 +48,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/metering"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/platformtools"
+	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
 	slackclient "github.com/speakeasy-api/gram/server/internal/thirdparty/slack/client"
@@ -517,6 +519,11 @@ type ServiceCore struct {
 	// the server URL moves. Set by SetOutboundCallbackOrigin.
 	outboundOrigin *url.URL
 
+	// speakeasyIssuerOrigins are origins, besides the server URL and the
+	// outbound origin, that Speakeasy's own authorization servers are served
+	// on: the authentication host and the first-party platform hosts.
+	speakeasyIssuerOrigins []string
+
 	// managedCeilingsRepaired holds the IDs of assistants whose managed
 	// ceilings this process has repaired, or found not to need them, so a turn
 	// reaches the database for the repair at most once per assistant per
@@ -584,6 +591,7 @@ func NewServiceCore(
 		featureFlags:                nil,
 		turnClassified:              turnClassified,
 		outboundOrigin:              nil,
+		speakeasyIssuerOrigins:      nil,
 		managedCeilingsRepaired:     sync.Map{},
 		projectGatewayEvaluator:     nil,
 	}
@@ -655,6 +663,54 @@ func (s *ServiceCore) SetOutboundCallbackOrigin(origin *url.URL) {
 	if origin != nil {
 		s.outboundOrigin = origin
 	}
+}
+
+// SetSpeakeasyIssuerOrigins records the origins, besides the server URL and
+// the outbound origin, that Speakeasy's own authorization servers are served
+// on, such as the authentication host and the first-party platform hosts.
+// Empty values are ignored.
+func (s *ServiceCore) SetSpeakeasyIssuerOrigins(baseURLs []string) {
+	origins := make([]string, 0, len(baseURLs))
+	for _, raw := range baseURLs {
+		if origin := requestorigin.URLOrigin(raw); origin != "" {
+			origins = append(origins, origin)
+		}
+	}
+	s.speakeasyIssuerOrigins = origins
+}
+
+// isSpeakeasyIssuer reports whether an authorization server issuer belongs to
+// Speakeasy itself, judged only by origins Speakeasy controls: the server URL,
+// the outbound origin, the configured first-party origins, and a verified,
+// activated custom domain. The shape of the URL is never evidence, so a third
+// party serving metadata next to a Speakeasy-hosted MCP URL is not mistaken
+// for one. A failed custom domain lookup answers no, which only costs the
+// caller Speakeasy-specific advice.
+func (s *ServiceCore) isSpeakeasyIssuer(ctx context.Context, issuer string) bool {
+	origin := requestorigin.URLOrigin(issuer)
+	if origin == "" {
+		return false
+	}
+	if slices.Contains(s.speakeasyIssuerOrigins, origin) {
+		return true
+	}
+	for _, base := range []*url.URL{s.serverURL, s.outboundOrigin} {
+		if base != nil && origin == requestorigin.URLOrigin(base.String()) {
+			return true
+		}
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Scheme != "https" || parsed.Port() != "" {
+		return false
+	}
+	domain, err := customdomainsrepo.New(s.db).GetCustomDomainByDomain(ctx, parsed.Hostname())
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			s.logger.WarnContext(ctx, "look up custom domain of mcp authorization server issuer", attr.SlogError(err))
+		}
+		return false
+	}
+	return domain.Verified && domain.Activated
 }
 
 // mcpAuthOrigin is the origin of the MCP auth CIMD client_id and redirect_uri.

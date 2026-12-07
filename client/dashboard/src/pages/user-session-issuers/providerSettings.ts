@@ -56,6 +56,7 @@ export type ProviderSettingsChanges = {
   allowedRedirectHosts?: string[];
   sessionDurationHours?: number;
   clientIdMetadataAdmissionMode?: "presets" | "open";
+  dynamicClientRegistrationAdmissionMode?: "enabled" | "disabled";
 };
 
 export const redirectPolicyVerificationKey = (id: string) =>

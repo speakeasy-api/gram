@@ -83,6 +83,10 @@ const MISMATCH_FIELDS: Record<
     label: "Allowed redirect hosts",
     value: (raw) => raw || "Any host",
   },
+  dynamic_client_registration_admission_mode: {
+    label: "Self-registration",
+    value: (raw) => ({ enabled: "On", disabled: "Off" })[raw] ?? raw,
+  },
   authn_challenge_mode: {
     label: "Sign-in flow",
     value: (raw) =>

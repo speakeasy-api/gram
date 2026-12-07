@@ -481,6 +481,13 @@ type UpdateIssuerPayload struct {
 	// 'open' admits any spec-valid document; 'disabled' admits none and stops
 	// advertising CIMD support. Omit to leave unchanged.
 	ClientIDMetadataAdmissionMode *string
+	// Whether this issuer accepts RFC 7591 Dynamic Client Registration. 'enabled'
+	// accepts any client; 'disabled' refuses new registrations with access_denied
+	// and stops advertising registration_endpoint. Clients registered before it
+	// was disabled keep working; revoke one with userSessionClients.revoke. With
+	// client_id_metadata_admission_mode also 'disabled', no new client can onboard
+	// by itself. Omit to leave unchanged.
+	DynamicClientRegistrationAdmissionMode *string
 }
 
 // UserSessionIssuerAuthenticationHostImpact is the result type of the

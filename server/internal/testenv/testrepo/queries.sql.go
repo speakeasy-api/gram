@@ -8809,6 +8809,26 @@ func (q *Queries) SetUserSessionIssuerCIMDAdmissionMode(ctx context.Context, arg
 	return err
 }
 
+const setUserSessionIssuerDCRAdmissionMode = `-- name: SetUserSessionIssuerDCRAdmissionMode :exec
+UPDATE user_session_issuers
+SET dynamic_client_registration_admission_mode = $1
+WHERE id = $2 AND deleted IS FALSE
+`
+
+type SetUserSessionIssuerDCRAdmissionModeParams struct {
+	DynamicClientRegistrationAdmissionMode pgtype.Text
+	ID                                     uuid.UUID
+}
+
+// Test-only fixture: writes an issuer's dynamic client registration admission
+// mode as a single-column update, NULL included, for the same reason as the
+// CIMD fixture above. It matches organization-owned issuers too, which have no
+// project.
+func (q *Queries) SetUserSessionIssuerDCRAdmissionMode(ctx context.Context, arg SetUserSessionIssuerDCRAdmissionModeParams) error {
+	_, err := q.db.Exec(ctx, setUserSessionIssuerDCRAdmissionMode, arg.DynamicClientRegistrationAdmissionMode, arg.ID)
+	return err
+}
+
 const setUserSessionIssuerOrganizationID = `-- name: SetUserSessionIssuerOrganizationID :exec
 UPDATE user_session_issuers
 SET organization_id = $1

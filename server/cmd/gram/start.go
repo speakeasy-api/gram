@@ -1349,6 +1349,14 @@ func newStartCommand() *cli.Command {
 			assistantsCore.SetProjectGatewayEvaluator(mcpService)
 			assistantsCore.SetSiteURL(siteURL)
 			assistantsCore.SetOutboundCallbackOrigin(callbackOrigins.Outbound)
+			// Origins Speakeasy's own authorization servers answer on, so a
+			// refused assistant registration only names a Speakeasy setting
+			// when the issuer is really Speakeasy's.
+			speakeasyIssuerOrigins := []string{mcpAuthenticationHost.BaseURL()}
+			for _, baseURL := range platformHosts {
+				speakeasyIssuerOrigins = append(speakeasyIssuerOrigins, baseURL)
+			}
+			assistantsCore.SetSpeakeasyIssuerOrigins(speakeasyIssuerOrigins)
 			assistantsSvc := assistants.NewService(logger, tracerProvider, meterProvider, db, sessionManager, authzEngine, assistantsCore, &background.AssistantWorkflowSignaler{TemporalEnv: temporalEnv}, ratelimit.NewRedisStore(redisClient))
 			assistantsSvc.SetIntentCompleter(chatClient, ratelimit.NewRedisStore(redisClient))
 			triggerApp.RegisterDispatcher(assistantsSvc)

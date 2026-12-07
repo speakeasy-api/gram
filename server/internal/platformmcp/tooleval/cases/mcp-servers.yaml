@@ -231,6 +231,22 @@
     project_slug: default
     mcp_id: 5f1e2a00-0000-4000-8000-000000000011
     mode: open
+- id: mcp-client-registration-read-github
+  prompt: Can a brand new MCP client still register itself with the GitHub server, or do we have to set it up for people?
+  expect: [get_mcp_client_admission]
+  allow: [find_mcp, get_mcp]
+  args:
+    project_slug: default
+    mcp_id: 5f1e2a00-0000-4000-8000-000000000011
+- id: mcp-client-registration-disable-linear
+  prompt: Stop letting new apps register themselves with the Linear server. Apps that already signed up can keep working. I understand new apps will need an admin to set them up.
+  expect: [set_mcp_client_admission]
+  allow: [find_mcp, get_mcp, get_mcp_client_admission]
+  args:
+    project_slug: default
+    mcp_id: 5f1e2a00-0000-4000-8000-000000000012
+    dynamic_client_registration_mode: disabled
+    confirmed: true
 
 - id: mcp-client-admission-preview-redirect-hosts
   prompt: Show me which existing OAuth callbacks would stop working if I allowed only sign-in.example.test for the Linear MCP server. Do not change anything yet.

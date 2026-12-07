@@ -16,7 +16,20 @@ export function useCanManageIssuerClients(
   issuerId: string | undefined,
   gramProject?: string,
 ): boolean {
-  const { hasScope } = useRBAC();
+  return useIssuerClientManagement(issuerId, gramProject).canManage;
+}
+
+/**
+ * The same answer as `useCanManageIssuerClients`, plus whether it is final.
+ * `resolved` is false while the issuer or the viewer's grants are still
+ * loading, so copy that depends on the answer can wait instead of showing the
+ * "no" it reads as in the meantime.
+ */
+export function useIssuerClientManagement(
+  issuerId: string | undefined,
+  gramProject?: string,
+): { canManage: boolean; resolved: boolean } {
+  const { hasScope, isLoading: grantsLoading } = useRBAC();
   const organization = useOrganization();
   const issuerQuery = useUserSessionIssuer(
     { id: issuerId ?? "", gramProject },
@@ -25,9 +38,15 @@ export function useCanManageIssuerClients(
   );
 
   const issuer = issuerQuery.data;
-  if (!issuer) return false;
+  if (!issuer) {
+    // Nothing to load, or loading failed: the answer stays no.
+    const resolved = !issuerId || issuerQuery.isError;
+    return { canManage: false, resolved };
+  }
+  if (grantsLoading) return { canManage: false, resolved: false };
 
-  return issuer.projectId
+  const canManage = issuer.projectId
     ? hasScope("project:write", issuer.projectId)
     : hasScope("org:admin", organization.id);
+  return { canManage, resolved: true };
 }

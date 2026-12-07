@@ -1734,6 +1734,12 @@ type AdminMcpServerHealthUserSessionIssuer struct {
 	AttachmentScope string
 	// The stored CIMD admission mode. Absent when unset, which admits as open.
 	ClientIDMetadataAdmissionMode *string
+	// The effective Dynamic Client Registration admission mode. enabled when
+	// unset, and when the stored value is unrecognized.
+	DynamicClientRegistrationAdmissionMode string
+	// Whether the stored Dynamic Client Registration admission mode is a value
+	// Speakeasy does not recognize. Registration then stays enabled.
+	DynamicClientRegistrationAdmissionModeUnrecognized bool
 	// Whether the issuer announces the authentication host as its origin.
 	UseAuthenticationHost bool
 	// Which OAuth authorization server the issuer's MCP servers point clients to:

@@ -332,6 +332,7 @@ func (s *Service) userSessionMigrationWarnings(ctx context.Context, source, targ
 		{field: "session_duration_hours", source: strconv.Itoa(sourceView.SessionDurationHours), target: strconv.Itoa(targetView.SessionDurationHours)},
 		{field: "client_id_metadata_admission_mode", source: sourceView.ClientIDMetadataAdmissionMode, target: targetView.ClientIDMetadataAdmissionMode},
 		{field: "allowed_redirect_hosts", source: strings.Join(source.AllowedRedirectHosts, ", "), target: strings.Join(target.AllowedRedirectHosts, ", ")},
+		{field: "dynamic_client_registration_admission_mode", source: sourceView.DynamicClientRegistrationAdmissionMode, target: targetView.DynamicClientRegistrationAdmissionMode},
 		{field: "authn_challenge_mode", source: source.AuthnChallengeMode, target: target.AuthnChallengeMode},
 		{field: "trusted_remote_session_issuer_id", source: nullableUUIDString(source.TrustedRemoteSessionIssuerID), target: nullableUUIDString(target.TrustedRemoteSessionIssuerID)},
 		{field: "trusted_remote_session_client_id", source: nullableUUIDString(source.TrustedRemoteSessionClientID), target: nullableUUIDString(target.TrustedRemoteSessionClientID)},

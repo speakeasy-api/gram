@@ -89,6 +89,14 @@ type ResolvedMcpEndpoint struct {
 	// RequireUserSessionIssuer; empty on an unstamped endpoint.
 	issuerAttachmentScope dcr.IssuerAttachmentScope
 
+	// dcrAdmissionModeRaw is the issuer's stored
+	// dynamic_client_registration_admission_mode, carried verbatim so that
+	// dcr.ResolveMode stays the single place deciding what it means. Stamped
+	// by RequireUserSessionIssuer. Because NULL resolves to enabled, an
+	// unstamped endpoint would read as enabled, so the registration and
+	// metadata handlers refuse to serve one (issuerStamped).
+	dcrAdmissionModeRaw pgtype.Text
+
 	// issuerStamped reports that RequireUserSessionIssuer has copied the
 	// issuer's configuration onto this endpoint. The runtime issuer gate builds
 	// toolset endpoints without it and stamps them only when a token needs it.
@@ -536,6 +544,7 @@ func NewResolvedMcpEndpointFromMcpServer(
 		IsPublic:                  mcpServer.Visibility == mcpservers.VisibilityPublic,
 		idJAGConfigured:           false,
 		issuerAttachmentScope:     "",
+		dcrAdmissionModeRaw:       pgtype.Text{String: "", Valid: false},
 		issuerStamped:             false,
 		useAuthenticationHost:     false,
 		McpServerID:               uuid.NullUUID{UUID: mcpServer.ID, Valid: true},
@@ -601,6 +610,7 @@ func NewResolvedMcpEndpointFromMetaMcpServer(
 		IsPublic:                  false,
 		idJAGConfigured:           false,
 		issuerAttachmentScope:     "",
+		dcrAdmissionModeRaw:       pgtype.Text{String: "", Valid: false},
 		issuerStamped:             false,
 		useAuthenticationHost:     false,
 		McpServerID:               uuid.NullUUID{UUID: uuid.Nil, Valid: false},
