@@ -594,22 +594,30 @@ func newLocalFeatureFlags(ctx context.Context, logger *slog.Logger, csvPath stri
 		return inmem
 	}
 
+	// A configured file that fails to load, or has a row that cannot be read,
+	// may have held the idle API key revocation kill switch, so revocation
+	// stays a dry run until it loads cleanly.
+	loadFailed := func() *feature.InMemory {
+		inmem.SetFlag(feature.FlagIdleAPIKeyRevocationDryRun, feature.AnyDistinctID, true)
+		return inmem
+	}
+
 	wd, err := os.Getwd()
 	if err != nil {
 		logger.ErrorContext(ctx, "newLocalFeatureFlags: error reading current directory", attr.SlogError(err))
-		return inmem
+		return loadFailed()
 	}
 
 	p := filepath.Clean(csvPath)
 	if !strings.HasPrefix(p, wd) {
 		logger.ErrorContext(ctx, "newLocalFeatureFlags: csv path is not within the current working directory", attr.SlogFilePath(csvPath))
-		return inmem
+		return loadFailed()
 	}
 
 	file, err := os.Open(p)
 	if err != nil {
 		logger.ErrorContext(ctx, "newLocalFeatureFlags: error opening local feature flags csv file", attr.SlogError(err), attr.SlogFilePath(csvPath))
-		return inmem
+		return loadFailed()
 	}
 	defer o11y.LogDefer(ctx, logger, "failed to close local feature flags csv file", func() error { return file.Close() })
 
@@ -619,35 +627,95 @@ func newLocalFeatureFlags(ctx context.Context, logger *slog.Logger, csvPath stri
 	records, err := rdr.ReadAll()
 	if err != nil {
 		logger.ErrorContext(ctx, "newLocalFeatureFlags: failed to read local feature flags csv file", attr.SlogError(err))
-		return inmem
+		return loadFailed()
+	}
+	// An empty or comments-only file has no header to check, so it may be a
+	// truncated file that held the kill switch. A file with only the header
+	// still loads as no flags.
+	if len(records) == 0 {
+		logger.ErrorContext(ctx, "newLocalFeatureFlags: local feature flags csv file has no distinct_id,flag,enabled[,variant] header")
+		return loadFailed()
 	}
 
+	// Rows are applied only after every row is read: when the header or a
+	// row cannot be read, rows for the kill switch are dropped too, so an organization's
+	// "off" row never outranks the wildcard dry run set below.
+	type localFlagRow struct {
+		distinctID string
+		flag       feature.Flag
+		enabled    bool
+		variant    feature.Variant
+	}
+	rows := make([]localFlagRow, 0, len(records))
+	invalidRows := false
 	for i, record := range records {
 		rowid := fmt.Sprint(i + 1)
 
 		if i == 0 {
-			// Skip header row
+			// The header is required. Without it the first row, which may
+			// set the kill switch, would be skipped as one.
+			if !slices.Equal(record, []string{"distinct_id", "flag", "enabled"}) && !slices.Equal(record, []string{"distinct_id", "flag", "enabled", "variant"}) {
+				logger.ErrorContext(ctx, "newLocalFeatureFlags: local feature flags csv file has no distinct_id,flag,enabled[,variant] header")
+				invalidRows = true
+			}
 			continue
 		}
 
 		if len(record) != 3 && len(record) != 4 {
 			logger.ErrorContext(ctx, "newLocalFeatureFlags: invalid record in local feature flags csv file at row "+rowid)
+			invalidRows = true
 			continue
 		}
 
 		enabled, err := strconv.ParseBool(record[2])
 		if err != nil {
 			logger.ErrorContext(ctx, "newLocalFeatureFlags: invalid boolean value in local feature flags csv file at row "+rowid, attr.SlogError(err))
+			invalidRows = true
 			continue
 		}
 
-		inmem.SetFlag(feature.Flag(record[1]), record[0], enabled)
+		variant := feature.Variant("")
+		if len(record) == 4 {
+			variant = feature.Variant(record[3])
+		}
+		// Flag names are matched exactly too, so a padded switch name would be
+		// stored under another flag and the switch would read as absent.
+		isSwitch := feature.Flag(strings.TrimSpace(record[1])) == feature.FlagIdleAPIKeyRevocationDryRun
+		if isSwitch && feature.Flag(record[1]) != feature.FlagIdleAPIKeyRevocationDryRun {
+			logger.ErrorContext(ctx, "newLocalFeatureFlags: the idle api key revocation dry-run flag name has surrounding whitespace, at row "+rowid)
+			invalidRows = true
+			continue
+		}
+		// The kill switch is a boolean; a variant makes its "off" unconfirmed.
+		if variant != "" && isSwitch {
+			logger.ErrorContext(ctx, "newLocalFeatureFlags: the idle api key revocation dry-run flag takes no variant, at row "+rowid)
+			invalidRows = true
+			continue
+		}
+		// Targets are matched exactly, so no organization is looked up under
+		// a blank or padded one, such as "* ", and the row would be lost.
+		// "*" is the explicit wildcard.
+		if (record[0] == "" || strings.TrimSpace(record[0]) != record[0]) && isSwitch {
+			logger.ErrorContext(ctx, "newLocalFeatureFlags: the idle api key revocation dry-run flag needs a distinct_id or *, at row "+rowid)
+			invalidRows = true
+			continue
+		}
+		rows = append(rows, localFlagRow{distinctID: record[0], flag: feature.Flag(record[1]), enabled: enabled, variant: variant})
+	}
 
-		if len(record) == 4 && record[3] != "" {
-			inmem.SetFlagVariant(feature.Flag(record[1]), record[0], feature.Variant(record[3]))
+	for _, row := range rows {
+		if invalidRows && row.flag == feature.FlagIdleAPIKeyRevocationDryRun {
+			continue
+		}
+		inmem.SetFlag(row.flag, row.distinctID, row.enabled)
+		if row.variant != "" {
+			inmem.SetFlagVariant(row.flag, row.distinctID, row.variant)
 		}
 	}
 
+	if invalidRows {
+		return loadFailed()
+	}
 	return inmem
 }
 

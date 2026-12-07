@@ -3,6 +3,7 @@ package feature
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -202,6 +203,45 @@ type LocalEvaluationProvider interface {
 // trusting an old result. ok is false when the definitions were never current.
 type DefinitionsFreshness interface {
 	FlagDefinitionsConfirmedAt() (at time.Time, ok bool)
+}
+
+// FlagDefinitions is implemented by providers that evaluate flags from
+// definitions they hold locally, so a caller can tell a flag that is not
+// defined from one whose evaluation failed. A remote lookup cannot make that
+// distinction: PostHog reports a transient failure and an unknown flag the
+// same way.
+type FlagDefinitions interface {
+	// HasFlagDefinition reports what the provider's current definitions say
+	// about flag, read from one snapshot. It returns an error when the
+	// provider holds no definitions it can read, such as when it evaluates
+	// flags remotely, has not confirmed any yet, or is installing new ones.
+	HasFlagDefinition(ctx context.Context, flag Flag) (FlagDefinition, error)
+}
+
+// FlagDefinition is what one snapshot of a provider's definitions says about
+// a flag.
+type FlagDefinition struct {
+	// Defined reports that the flag is in the definitions.
+	Defined bool
+	// ConfirmedAt is when the definitions were last confirmed current.
+	ConfirmedAt time.Time
+	// Generation identifies the installed definitions. It changes when the
+	// provider installs new ones, not when it reconfirms the same ones, so a
+	// caller can tell whether an evaluation came from the snapshot it read.
+	Generation uint64
+}
+
+// HasFlagDefinition reports whether any boolean, payload or variant entry is
+// set for flag: in-memory flags are the whole definition, always current.
+func (imp *InMemory) HasFlagDefinition(_ context.Context, flag Flag) (FlagDefinition, error) {
+	suffix := ":" + string(flag)
+	defined := false
+	(*sync.Map)(imp).Range(func(key, _ any) bool {
+		name, ok := key.(string)
+		defined = ok && strings.HasSuffix(name, suffix)
+		return !defined
+	})
+	return FlagDefinition{Defined: defined, ConfirmedAt: time.Now(), Generation: 0}, nil
 }
 
 // EvaluateFlag returns an indeterminate result for providers that only expose

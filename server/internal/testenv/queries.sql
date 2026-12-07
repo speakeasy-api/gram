@@ -3023,6 +3023,13 @@ LOCK TABLE agents IN ACCESS EXCLUSIVE MODE;
 -- ingress authority lookup.
 LOCK TABLE network_ingresses IN ACCESS EXCLUSIVE MODE;
 
+-- name: SetOrganizationAccountTypeFixture :exec
+-- Test-only fixture: puts an existing organization on the given plan.
+UPDATE organization_metadata
+SET gram_account_type = @gram_account_type,
+    updated_at = clock_timestamp()
+WHERE id = @organization_id;
+
 -- name: LockOrganizationMetadataTableFixture :exec
 -- Blocks every read of organization_metadata until the caller's transaction
 -- ends, so a test can fail a request while it waits on an organization lookup.

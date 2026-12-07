@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Text } from "@/components/ui/Text";
 import { useOrganization } from "@/contexts/Auth";
 import { useAgentToken } from "@/hooks/useAgentToken";
+import { useIdleKeyRevocationNotice } from "@/pages/org/idle-key-revocation";
 import { clientServerURLOverride } from "@/lib/client-host";
 import { cn, getServerURL } from "@/lib/utils";
 import { useOrgRoutes } from "@/routes";
@@ -903,6 +904,7 @@ export function ManagedProfileExample({
     hasExistingAgentKey,
     generate,
   } = useAgentToken({ buildCopyText: buildManagedJson });
+  const idleKeyNotice = useIdleKeyRevocationNotice();
 
   // org_token starts as a sentinel that CodeBlock renders as an inline
   // "generate" button; once minted we splice the real key in (returned once).
@@ -979,7 +981,7 @@ export function ManagedProfileExample({
               <Link to={apiKeysHref} className={LINK_CLASS}>
                 API Keys
               </Link>
-              .
+              .{idleKeyNotice && ` ${idleKeyNotice}`}
             </AlertDescription>
           </Alert>
         )}
@@ -1707,6 +1709,7 @@ function OrgValues() {
     hasExistingAgentKey,
     generate,
   } = useAgentToken({ buildCopyText: (token) => token });
+  const idleKeyNotice = useIdleKeyRevocationNotice();
 
   return (
     <div className="border-border bg-card border p-4">
@@ -1758,7 +1761,7 @@ function OrgValues() {
             <Link to={apiKeysHref} className={LINK_CLASS}>
               API Keys
             </Link>
-            .
+            .{idleKeyNotice && ` ${idleKeyNotice}`}
           </AlertDescription>
         </Alert>
       )}

@@ -24,6 +24,7 @@ const (
 // mcpFindingEvidenceCleanup is the hourly sweep's schedule and retry policy.
 var mcpFindingEvidenceCleanup = hourlyCleanup{
 	name:               "mcp-finding-evidence-cleanup",
+	interval:           hourlyCleanupInterval,
 	activityTimeout:    10 * time.Minute,
 	maxAttempts:        3,
 	retryInterval:      time.Minute,

@@ -179,6 +179,11 @@ const (
 	ErrorKindKey                     = attribute.Key("error.kind")
 	ExternalUserIDKey                = attribute.Key("gram.external_user.id")
 	APIKeyIDKey                      = attribute.Key("gram.api_key.id")
+	APIKeyCreatedAtKey               = attribute.Key("gram.api_key.created_at")
+	APIKeyLastAccessedAtKey          = attribute.Key("gram.api_key.last_accessed_at")
+	IdleAPIKeysRevokedKey            = attribute.Key("gram.idle_api_keys.revoked")
+	IdleAPIKeysDryRunKey             = attribute.Key("gram.idle_api_keys.dry_run")
+	IdleAPIKeysOutOfTimeKey          = attribute.Key("gram.idle_api_keys.out_of_time")
 	ContainerIDKey                   = semconv.ContainerIDKey
 	ContainerNetworkIDKey            = attribute.Key("container.network.id")
 	FilePathKey                      = semconv.FilePathKey
@@ -2168,6 +2173,20 @@ func SlogRequestCustomDomainName(v string) slog.Attr {
 
 func APIKeyID(v string) attribute.KeyValue { return APIKeyIDKey.String(v) }
 func SlogAPIKeyID(v string) slog.Attr      { return slog.String(string(APIKeyIDKey), v) }
+func SlogAPIKeyCreatedAt(v time.Time) slog.Attr {
+	return slog.Time(string(APIKeyCreatedAtKey), v)
+}
+
+// SlogAPIKeyLastAccessedAt records when a key was last used; a key never used
+// is recorded as the zero time.
+func SlogAPIKeyLastAccessedAt(v time.Time) slog.Attr {
+	return slog.Time(string(APIKeyLastAccessedAtKey), v)
+}
+func SlogIdleAPIKeysRevoked(v int) slog.Attr { return slog.Int(string(IdleAPIKeysRevokedKey), v) }
+func SlogIdleAPIKeysDryRun(v int) slog.Attr  { return slog.Int(string(IdleAPIKeysDryRunKey), v) }
+func SlogIdleAPIKeysOutOfTime(v bool) slog.Attr {
+	return slog.Bool(string(IdleAPIKeysOutOfTimeKey), v)
+}
 
 func Actual(v any) attribute.KeyValue { return ActualKey.String(fmt.Sprintf("%v", v)) }
 func SlogActual(v any) slog.Attr      { return slog.Any(string(ActualKey), v) }

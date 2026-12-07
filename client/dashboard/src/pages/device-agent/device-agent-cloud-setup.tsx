@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/Label";
 import { Link as ExternalLink } from "@/components/ui/Link";
 import { Text } from "@/components/ui/Text";
 import { useAgentToken } from "@/hooks/useAgentToken";
+import { useIdleKeyRevocationNotice } from "@/pages/org/idle-key-revocation";
 import { clientServerURLOverride } from "@/lib/client-host";
 import { agentEgressHosts } from "@/lib/utils";
 import { useOrgRoutes } from "@/routes";
@@ -158,6 +159,7 @@ function CloudSetupScript({
     hasExistingAgentKey,
     generate,
   } = useAgentToken({ buildCopyText: buildScript });
+  const idleKeyNotice = useIdleKeyRevocationNotice();
 
   const hasIdentityEmail = EMAIL_PATTERN.test(identityEmail.trim());
   const script = hasIdentityEmail
@@ -251,7 +253,7 @@ function CloudSetupScript({
             <Link to={apiKeysHref} className={LINK_CLASS}>
               API Keys
             </Link>
-            .
+            .{idleKeyNotice && ` ${idleKeyNotice}`}
           </AlertDescription>
         </Alert>
       )}

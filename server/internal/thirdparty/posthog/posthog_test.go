@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	posthoggo "github.com/posthog/posthog-go"
 	"github.com/stretchr/testify/require"
@@ -104,6 +106,60 @@ func TestPosthogEvaluateFlag(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPosthogHasFlagDefinition(t *testing.T) {
+	t.Parallel()
+
+	confirmedAt := time.Now().Add(-time.Minute)
+	installed := &definitionsSnapshot{confirmedAt: confirmedAt, keys: map[string]struct{}{"other-feature": {}, string(testFeatureFlag): {}}, installing: false}
+	withoutFlag := &definitionsSnapshot{confirmedAt: confirmedAt, keys: map[string]struct{}{"other-feature": {}}, installing: false}
+	installing := &definitionsSnapshot{confirmedAt: confirmedAt, keys: map[string]struct{}{"other-feature": {}}, installing: true}
+
+	tests := []struct {
+		name            string
+		snapshot        *definitionsSnapshot
+		localEvaluation bool
+		want            bool
+		isErr           bool
+	}{
+		{name: "defined", localEvaluation: true, snapshot: installed, want: true},
+		{name: "not defined", localEvaluation: true, snapshot: withoutFlag, want: false},
+		{name: "definitions not confirmed", localEvaluation: true, snapshot: nil, isErr: true},
+		// The SDK may already evaluate newer definitions than these keys.
+		{name: "newer definitions installing", localEvaluation: true, snapshot: installing, isErr: true},
+		// Remote evaluation reports an unknown flag and a transient failure
+		// alike, so absence cannot be confirmed without local definitions.
+		{name: "remote only", localEvaluation: false, snapshot: installed, isErr: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			definitions := &atomic.Pointer[definitionsSnapshot]{}
+			definitions.Store(test.snapshot)
+			provider := &Posthog{
+				client:          &evaluationClient{},
+				localEvaluation: test.localEvaluation,
+				logger:          slog.New(slog.DiscardHandler), //nolint:forbidigo // importing testenv would create an import cycle through thirdparty/posthog
+				definitions:     definitions,
+			}
+
+			definition, err := provider.HasFlagDefinition(t.Context(), testFeatureFlag)
+			if test.isErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, test.want, definition.Defined)
+			require.Equal(t, confirmedAt, definition.ConfirmedAt, "the confirmation comes from the same snapshot as the keys")
+		})
+	}
+
+	var nilProvider *Posthog
+	_, err := nilProvider.HasFlagDefinition(t.Context(), testFeatureFlag)
+	require.Error(t, err)
 }
 
 // A nil provider is the shape callers hold before wiring completes; resolving a

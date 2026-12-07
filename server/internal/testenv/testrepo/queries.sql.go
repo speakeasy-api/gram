@@ -8250,6 +8250,24 @@ func (q *Queries) SetOrgWebhookConfig(ctx context.Context, arg SetOrgWebhookConf
 	return err
 }
 
+const setOrganizationAccountTypeFixture = `-- name: SetOrganizationAccountTypeFixture :exec
+UPDATE organization_metadata
+SET gram_account_type = $1,
+    updated_at = clock_timestamp()
+WHERE id = $2
+`
+
+type SetOrganizationAccountTypeFixtureParams struct {
+	GramAccountType string
+	OrganizationID  string
+}
+
+// Test-only fixture: puts an existing organization on the given plan.
+func (q *Queries) SetOrganizationAccountTypeFixture(ctx context.Context, arg SetOrganizationAccountTypeFixtureParams) error {
+	_, err := q.db.Exec(ctx, setOrganizationAccountTypeFixture, arg.GramAccountType, arg.OrganizationID)
+	return err
+}
+
 const setOrganizationServingStateFixture = `-- name: SetOrganizationServingStateFixture :exec
 UPDATE organization_metadata
 SET whitelisted = $1,

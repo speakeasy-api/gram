@@ -279,6 +279,19 @@ const (
 	// indeterminate hides the setup and stops syncing. Admins can still read
 	// and delete a saved connection.
 	FlagGeminiConversationsImport Flag = "gemini-conversations-import"
+
+	// FlagIdleAPIKeyRevocationDryRun is the kill switch for the daily idle
+	// key revocation job, which revokes API keys nobody has used for 30 days.
+	// A boolean flag targeted by PostHog organization group (org slug). The
+	// worker evaluates it before each organization and before each revocation
+	// batch, from locally cached definitions only (PostHog personal API key);
+	// the dashboard hides its notice about revocation while it is on. On for
+	// an organization, the job only logs the keys it would revoke there.
+	// Defined and off, or not defined at all, the job revokes. Definitions not
+	// confirmed within keys.IdleAPIKeyFlagMaxAge, no local definitions, a
+	// failed lookup or an undecided evaluation also mean a dry run for that
+	// organization, because a revocation cannot be undone.
+	FlagIdleAPIKeyRevocationDryRun Flag = "idle-api-key-revocation-dry-run" //nolint:gosec // G101: a flag key, not a credential
 )
 
 // Variants of FlagPlatformMCPDiscoveryMode. Anything else — no variant, an

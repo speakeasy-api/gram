@@ -19,10 +19,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/oauthtest"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 	toolsets_repo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // ---------------------------------------------------------------------------
@@ -410,4 +415,76 @@ func TestServePublic_DualSecurity_APIKeyOnly_Succeeds(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestServePublic_PrivateWithoutOAuth_IdleRevokedAPIKey_ExplainsTheRevocation(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	require.NotNil(t, authCtx.ProjectID)
+
+	toolsetsRepo := toolsets_repo.New(ti.conn)
+	slug := "private-idle-key-mcp-" + uuid.New().String()[:8]
+	toolsetRow, err := toolsetsRepo.CreateToolset(ctx, toolsets_repo.CreateToolsetParams{
+		OrganizationID:         authCtx.ActiveOrganizationID,
+		ProjectID:              *authCtx.ProjectID,
+		Name:                   "Private Idle Key MCP",
+		Slug:                   slug,
+		Description:            conv.ToPGText("A private MCP server for the idle key denial"),
+		DefaultEnvironmentSlug: pgtype.Text{String: "", Valid: false},
+	})
+	require.NoError(t, err)
+	toolset := hostToolset(t, ctx, ti, toolsetRow, slug, "private", noIssuer())
+
+	// A consumer key the idle key revocation job revoked: deleted, with the
+	// job's audit entry.
+	token, keyHash, keyPrefix, err := auth.GenerateAPIKeyMaterial(auth.APIKeyPrefix("test"))
+	require.NoError(t, err)
+	key, err := keysrepo.New(ti.conn).CreateAPIKey(ctx, keysrepo.CreateAPIKeyParams{
+		OrganizationID:  authCtx.ActiveOrganizationID,
+		ProjectID:       uuid.NullUUID{UUID: *authCtx.ProjectID, Valid: true},
+		CreatedByUserID: authCtx.UserID,
+		Name:            "idle revoked key",
+		KeyHash:         keyHash,
+		KeyPrefix:       keyPrefix,
+		Scopes:          []string{"consumer"},
+	})
+	require.NoError(t, err)
+	_, err = keysrepo.New(ti.conn).DeleteAPIKey(ctx, keysrepo.DeleteAPIKeyParams{ID: key.ID, OrganizationID: authCtx.ActiveOrganizationID})
+	require.NoError(t, err)
+	err = audit.NewLogger().LogKeyRevoke(ctx, ti.conn, audit.LogKeyRevokeEvent{
+		OrganizationID:   authCtx.ActiveOrganizationID,
+		ProjectID:        key.ProjectID,
+		Actor:            urn.NewSystemPrincipal(auth.IdleAPIKeyRevokerComponent),
+		ActorDisplayName: nil,
+		ActorSlug:        nil,
+		KeyURN:           urn.NewAPIKey(key.ID),
+		KeyName:          key.Name,
+		Scopes:           key.Scopes,
+		AgentCredential:  nil,
+		PolicyGrants:     nil,
+	})
+	require.NoError(t, err)
+
+	mcpSlug := toolset.McpSlug.String
+	req := httptest.NewRequest(http.MethodPost, "/mcp/"+mcpSlug, bytes.NewReader(makeInitializeBody()))
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("mcpSlug", mcpSlug)
+	req = req.WithContext(context.WithValue(t.Context(), chi.RouteCtxKey, rctx))
+
+	w := httptest.NewRecorder()
+	err = ti.service.ServePublic(w, req)
+	require.Error(t, err)
+	var shareable *oops.ShareableError
+	require.ErrorAs(t, err, &shareable)
+	require.Equal(t, oops.CodeUnauthorized, shareable.Code)
+	require.Contains(t, err.Error(), "this API key was revoked automatically on ")
+	require.NotContains(t, err.Error(), "expired or invalid access token")
 }

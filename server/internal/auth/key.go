@@ -297,7 +297,7 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 	apiKey, err := k.keyDB.GetAPIKeyByKeyHash(ctx, keyHash)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return ctx, oops.E(oops.CodeUnauthorized, err, "unauthorized: api key not found")
+		return ctx, k.unknownKeyError(ctx, keyHash, err)
 	case err != nil:
 		return ctx, oops.E(oops.CodeUnexpected, err, "error loading api key details")
 	}

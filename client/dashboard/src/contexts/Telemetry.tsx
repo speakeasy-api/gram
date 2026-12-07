@@ -34,17 +34,25 @@ export const nullTelemetry: Telemetry = {
 };
 
 // Variants the localhost provider reports for multivariate flags. Every
-// other flag reads as a plain enabled boolean (`isFeatureEnabled` is always
-// true, `getFeatureFlag` is undefined). The risk analyzer defaults to `shadow`
+// other flag reads as a plain enabled boolean (`isFeatureEnabled` is true
+// except for the kill switches below, `getFeatureFlag` is undefined). The risk analyzer defaults to `shadow`
 // so the local dashboard shows the legacy policy editor. Change the entry
 // here to exercise another variant locally.
 const DEV_FEATURE_FLAG_VARIANTS: Partial<Record<string, string>> = {
   [FEATURE_FLAGS.riskLlmAnalyzer]: "shadow",
 };
 
+// Kill switches the localhost and logging providers report off, matching
+// the local server, where they are unset. The local worker revokes idle API
+// keys, so key creation shows the notice that says so.
+const DEV_DISABLED_FEATURE_FLAGS: ReadonlySet<string> = new Set([
+  FEATURE_FLAGS.idleApiKeyRevocationDryRun,
+]);
+
 export const devTelemetry: Telemetry = {
   ...nullTelemetry,
-  isFeatureEnabled: () => true,
+  isFeatureEnabled: (feature: string) =>
+    !DEV_DISABLED_FEATURE_FLAGS.has(feature),
   getFeatureFlag: (feature: string) => DEV_FEATURE_FLAG_VARIANTS[feature],
 };
 
@@ -74,7 +82,7 @@ export const testTelemetry: Telemetry = {
   },
   isFeatureEnabled: (feature: string) => {
     console.log("POSTHOG IS_FEATURE_ENABLED", feature);
-    return true;
+    return !DEV_DISABLED_FEATURE_FLAGS.has(feature);
   },
   getFeatureFlag: (feature: string) => {
     const variant = TEST_FEATURE_FLAG_VARIANTS[feature];

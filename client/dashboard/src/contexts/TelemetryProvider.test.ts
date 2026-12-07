@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { nullTelemetry, type Telemetry } from "./Telemetry";
+import {
+  devTelemetry,
+  nullTelemetry,
+  testTelemetry,
+  type Telemetry,
+} from "./Telemetry";
 import {
   failOpenMissingFlags,
   isGramHost,
@@ -42,6 +47,25 @@ describe("shouldFailOpenMissingFlags", () => {
   });
 });
 
+describe("devTelemetry", () => {
+  it("reports rollout flags on and the idle key revocation kill switch off", () => {
+    expect(devTelemetry.isFeatureEnabled("gram-explore")).toBe(true);
+    expect(
+      devTelemetry.isFeatureEnabled("idle-api-key-revocation-dry-run"),
+    ).toBe(false);
+  });
+});
+
+describe("testTelemetry", () => {
+  it("reports the idle key revocation kill switch off", () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(
+      testTelemetry.isFeatureEnabled("idle-api-key-revocation-dry-run"),
+    ).toBe(false);
+    expect(testTelemetry.isFeatureEnabled("gram-explore")).toBe(true);
+  });
+});
+
 describe("failOpenMissingFlags", () => {
   function wrap(value: boolean | undefined): Telemetry {
     return failOpenMissingFlags({
@@ -61,6 +85,9 @@ describe("failOpenMissingFlags", () => {
     expect(wrap(true).isFeatureEnabled("gemini-conversations-import")).toBe(
       true,
     );
+    expect(
+      wrap(undefined).isFeatureEnabled("idle-api-key-revocation-dry-run"),
+    ).toBeUndefined();
   });
 
   it("preserves an explicit off so rollouts can be tested", () => {

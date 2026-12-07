@@ -2175,6 +2175,9 @@ func (s *Service) RequirePrivateIdentityAuth(ctx context.Context, w http.Respons
 			fmt.Sprintf(`Bearer resource_metadata="%s"`, wwwAuthResourceMetadataURL),
 		)
 	}
+	if errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
+		return ctx, err
+	}
 
 	return ctx, oops.E(oops.CodeUnauthorized, nil, "expired or invalid access token")
 }
@@ -2237,6 +2240,13 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	if err == nil {
 		return s.stampAuthenticatedAPIKey(ctx)
 	}
+	// A key the idle key revocation job revoked fails every strategy; its
+	// denial, from either API key attempt, says why, so it is returned in
+	// place of the generic one.
+	var idleRevoked error
+	if errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
+		idleRevoked = err
+	}
 
 	// Strategy 3: Try API key authentication (chat scope fallback)
 	sc = security.APIKeyScheme{
@@ -2248,6 +2258,9 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	if err == nil {
 		return s.stampAuthenticatedAPIKey(ctx)
 	}
+	if idleRevoked == nil && errors.Is(err, auth.ErrIdleAPIKeyRevoked) {
+		idleRevoked = err
+	}
 
 	// Strategy 4: Try Chat Sessions Token authentication
 	ctx, err = s.chatSessionsManager.Authorize(ctx, token)
@@ -2258,6 +2271,9 @@ func (s *Service) authenticateToken(ctx context.Context, token string, oauthReso
 	var authErr *oops.ShareableError
 	if errors.As(err, &authErr) && authErr.HTTPStatus(ctx) >= http.StatusInternalServerError {
 		return ctx, err
+	}
+	if idleRevoked != nil {
+		return ctx, idleRevoked
 	}
 
 	return ctx, oops.E(oops.CodeUnauthorized, errors.New("failed to authorize token using any strategy"), "failed to authorize").LogWarn(ctx, s.logger, attr.SlogToolsetID(oauthResourceID.String()))

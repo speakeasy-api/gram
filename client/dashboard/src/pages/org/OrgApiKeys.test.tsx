@@ -36,6 +36,15 @@ const mocks = vi.hoisted(() => ({
   listKeys: vi.fn<(request: ListRequest) => Promise<ListPage>>(),
   revoke: vi.fn(),
   admin: true,
+  idleKeyRevocationDryRun: "disabled" as string,
+}));
+vi.mock("@/hooks/useFeatureFlag", () => ({
+  useFeatureFlag: (flag: string) => ({
+    status:
+      flag === "idle-api-key-revocation-dry-run"
+        ? mocks.idleKeyRevocationDryRun
+        : "disabled",
+  }),
 }));
 vi.mock("@/contexts/Auth", () => ({
   useOrganization: () => mocks.organization,
@@ -137,6 +146,7 @@ beforeEach(() => {
   mocks.pending = false;
   mocks.keys = [];
   mocks.admin = true;
+  mocks.idleKeyRevocationDryRun = "disabled";
   mocks.organization = {
     id: "org_test",
     projects: [
@@ -653,5 +663,41 @@ describe("API key list paging and search", () => {
     );
     expect(await screen.findByRole("cell", { name: "New key" })).toBeTruthy();
     expect(mocks.listKeys).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("idle API key revocation notice", () => {
+  const notice = /Unused keys are revoked after 30 days\./;
+
+  async function createKey() {
+    await act(() =>
+      mocks.onCreated({
+        id: "key_created",
+        name: "Test key",
+        key: "synthetic-test-secret",
+      }),
+    );
+  }
+
+  it.each(["disabled", "loading", "missing", "error"])(
+    "tells the creator on the form and with the new key while the dry-run switch is %s",
+    async (status) => {
+      mocks.idleKeyRevocationDryRun = status;
+      renderPage();
+      await openForm();
+      expect(screen.getByText(notice)).toBeTruthy();
+      await createKey();
+      expect(screen.getByText("synthetic-test-secret")).toBeTruthy();
+      expect(screen.getByText(notice)).toBeTruthy();
+    },
+  );
+
+  it("stays hidden while the dry-run switch is on", async () => {
+    mocks.idleKeyRevocationDryRun = "enabled";
+    renderPage();
+    await openForm();
+    expect(screen.queryByText(notice)).toBeNull();
+    await createKey();
+    expect(screen.queryByText(notice)).toBeNull();
   });
 });
