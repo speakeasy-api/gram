@@ -314,6 +314,25 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
 
+	// Org and user refusals run before scope checks so a dead key answers 401
+	// on every route instead of revealing it is live through a 403.
+	orgMetadata, err := k.orgRepo.GetOrganizationMetadata(ctx, apiKey.OrganizationID)
+	if err != nil {
+		return ctx, oops.E(oops.CodeUnexpected, err, "error loading organization")
+	}
+
+	// A disabled organization and one that is not whitelisted are both cut off
+	// from API access, the same as from their MCP servers.
+	if err := orgServingError(orgMetadata); err != nil {
+		return ctx, err
+	}
+
+	// Reject a key whose creator or, for a principal key, whose authorizing
+	// user staff blocked from the platform.
+	if err := k.userBlock.Check(ctx, logger, "api_key", apiKey.CreatedByUserID, credential.AuthorizerUserID); err != nil {
+		return ctx, fmt.Errorf("api key user: %w", err)
+	}
+
 	scopes := []string(nil)
 	if principalBacked && !principalAPIKeySupportsTransportScopes(requiredScopes) {
 		return ctx, oops.C(oops.CodeForbidden)
@@ -327,25 +346,11 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 		}
 	}
 
-	org, err := orgaccount.Describe(ctx, logger, k.orgRepo, k.billingRepo, apiKey.OrganizationID)
-	if err != nil {
-		return ctx, oops.E(oops.CodeUnexpected, err, "error loading organization")
-	}
-
-	// A disabled organization and one that is not whitelisted are both cut off
-	// from API access, the same as from their MCP servers.
-	switch orgserving.Check(org.OrganizationMetadatum) {
-	case orgserving.RefusalNone:
-	case orgserving.RefusalNotWhitelisted:
-		return ctx, oops.E(oops.CodeUnauthorized, nil, "this organization does not have access to Speakeasy, please reach out to support@speakeasy.com for more information")
-	default:
-		return ctx, oops.E(oops.CodeUnauthorized, nil, "this organization is disabled, please reach out to support@speakeasy.com for more information")
-	}
-
-	// Reject a key whose creator or, for a principal key, whose authorizing
-	// user staff blocked from the platform.
-	if err := k.userBlock.Check(ctx, logger, "api_key", apiKey.CreatedByUserID, credential.AuthorizerUserID); err != nil {
-		return ctx, fmt.Errorf("api key user: %w", err)
+	// Billing lookup and tier reconciliation run only for an admitted key.
+	org := orgaccount.DescribeLoaded(ctx, logger, k.orgRepo, k.billingRepo, orgMetadata)
+	// Reconciliation can return a newer row, so refuse again on what it saw.
+	if err := orgServingError(org.OrganizationMetadatum); err != nil {
+		return ctx, err
 	}
 
 	if !principalBacked {
@@ -396,6 +401,17 @@ func (k *ByKey) KeyBasedAuth(ctx context.Context, key string, requiredScopes []s
 	}
 
 	return ctx, nil
+}
+
+func orgServingError(org orgRepo.OrganizationMetadatum) error {
+	switch orgserving.Check(org) {
+	case orgserving.RefusalNone:
+		return nil
+	case orgserving.RefusalNotWhitelisted:
+		return oops.E(oops.CodeUnauthorized, nil, "this organization does not have access to Speakeasy, please reach out to support@speakeasy.com for more information")
+	default:
+		return oops.E(oops.CodeUnauthorized, nil, "this organization is disabled, please reach out to support@speakeasy.com for more information")
+	}
 }
 
 // principalAPIKeySupportsTransportScopes gates which routes principal keys may

@@ -19,11 +19,15 @@ func TestKeyBasedAuth_OrganizationServingState(t *testing.T) {
 	cases := map[string]struct {
 		whitelisted bool
 		disabled    bool
-		allowed     bool
+		scope       string
+		want        oops.Code
 	}{
-		"whitelisted and enabled": {whitelisted: true, disabled: false, allowed: true},
-		"not whitelisted":         {whitelisted: false, disabled: false, allowed: false},
-		"disabled":                {whitelisted: true, disabled: true, allowed: false},
+		"whitelisted and enabled":            {whitelisted: true, disabled: false, scope: "consumer", want: ""},
+		"not whitelisted":                    {whitelisted: false, disabled: false, scope: "consumer", want: oops.CodeUnauthorized},
+		"disabled":                           {whitelisted: true, disabled: true, scope: "consumer", want: oops.CodeUnauthorized},
+		"enabled with missing scope":         {whitelisted: true, disabled: false, scope: "producer", want: oops.CodeForbidden},
+		"not whitelisted with missing scope": {whitelisted: false, disabled: false, scope: "producer", want: oops.CodeUnauthorized},
+		"disabled with missing scope":        {whitelisted: true, disabled: true, scope: "producer", want: oops.CodeUnauthorized},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -53,14 +57,14 @@ func TestKeyBasedAuth_OrganizationServingState(t *testing.T) {
 				ID:          authCtx.ActiveOrganizationID,
 			}))
 
-			_, err = ti.keyAuth.KeyBasedAuth(ctx, rawKey, []string{"consumer"})
-			if tc.allowed {
+			_, err = ti.keyAuth.KeyBasedAuth(ctx, rawKey, []string{tc.scope})
+			if tc.want == "" {
 				require.NoError(t, err)
 				return
 			}
 			var oopsErr *oops.ShareableError
 			require.ErrorAs(t, err, &oopsErr)
-			require.Equal(t, oops.CodeUnauthorized, oopsErr.Code)
+			require.Equal(t, tc.want, oopsErr.Code)
 
 			// A refused request is not use, so it cannot keep a stale key alive.
 			key, err := keysrepo.New(ti.conn).GetAPIKeyByID(ctx, keysrepo.GetAPIKeyByIDParams{ID: created.ID, OrganizationID: authCtx.ActiveOrganizationID})

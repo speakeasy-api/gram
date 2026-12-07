@@ -23,6 +23,13 @@ func Describe(ctx context.Context, logger *slog.Logger, orgRepo *org_repo.Querie
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to get organization metadata")
 	}
+	return DescribeLoaded(ctx, logger, orgRepo, billingRepo, orgMetadata), nil
+}
+
+// DescribeLoaded is Describe for metadata the caller already read, so a caller
+// can refuse a request before any billing lookup or tier reconciliation.
+func DescribeLoaded(ctx context.Context, logger *slog.Logger, orgRepo *org_repo.Queries, billingRepo billing.Repository, orgMetadata org_repo.OrganizationMetadatum) *Description {
+	orgID := orgMetadata.ID
 	previousAccountType := orgMetadata.GramAccountType
 
 	org := Description{
@@ -57,7 +64,7 @@ func Describe(ctx context.Context, logger *slog.Logger, orgRepo *org_repo.Querie
 		}
 	}
 
-	return &org, nil
+	return &org
 }
 
 // ResolveTier resolves the current billing tier without loading or
