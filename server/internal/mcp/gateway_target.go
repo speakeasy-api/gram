@@ -82,7 +82,7 @@ func gatewayTargetFromEndpoint(endpoint *ResolvedMcpEndpoint) (gatewayTarget, er
 }
 
 func (t gatewayTarget) authorizationTarget(projectID uuid.UUID) (*AgentAuthorizationTarget, bool) {
-	if (t.kind != gatewayKindStored && t.kind != gatewayKindProject) || t.id == uuid.Nil || projectID == uuid.Nil {
+	if !t.kind.admitsMachineCallers() || t.id == uuid.Nil || projectID == uuid.Nil {
 		return nil, false
 	}
 	return &AgentAuthorizationTarget{
@@ -100,7 +100,7 @@ func (t gatewayTarget) admits(caller gatewayCaller, projectID uuid.UUID, machine
 	if caller.kind == gatewayCallerPerson {
 		return admitGateway(), nil
 	}
-	if t.kind != gatewayKindStored && t.kind != gatewayKindProject {
+	if !t.kind.admitsMachineCallers() {
 		return refuseGateway(gatewayRefusalUnsupportedGatewayType), nil
 	}
 	if !machineAccess {

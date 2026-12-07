@@ -165,7 +165,7 @@ func (s *Service) remoteLoginTypedAuthorization(ctx context.Context, endpoint *R
 	if member.serverID.Valid {
 		serverID, projectID = member.serverID, member.projectID
 	}
-	if !serverID.Valid && (endpoint.MetaMcpServerID.Valid || endpoint.IsOrganizationGateway()) {
+	if !serverID.Valid && endpoint.isGateway() {
 		// Without a resource-qualified member, require exactly one authorized
 		// typed member rather than choosing arbitrary server provenance.
 		// Hosted members are authorized separately by their exact placement.

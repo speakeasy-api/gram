@@ -114,7 +114,7 @@ func (s *Service) hostedConsentRegistrations(ctx context.Context, endpoint *Reso
 		}
 		return map[uuid.UUID]uuid.UUID{id: endpoint.ProjectID}, nil
 	}
-	if !endpoint.MetaMcpServerID.Valid && !endpoint.IsOrganizationGateway() {
+	if !endpoint.isGateway() {
 		return nil, nil
 	}
 	members, err := s.consentSubjectMembers(ctx, endpoint, state)

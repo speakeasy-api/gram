@@ -627,10 +627,9 @@ func (s *Service) validateUserSessionToken(ctx context.Context, token, baseURL s
 			return ctx, nil, nil, false, err
 		}
 	}
-	// The organization-wide gateway serves the organization's users, each with
-	// the servers their own access reaches. Machine callers use project-scoped
-	// gateways instead and are refused here before session state is read.
-	if endpoint.IsOrganizationWideGateway() && session.Subject().Kind != urn.SessionSubjectKindUser {
+	// A gateway that serves people only refuses machine callers here, before
+	// session state is read.
+	if !endpoint.gatewayKind().admitsMachineCallers() && session.Subject().Kind != urn.SessionSubjectKindUser {
 		return ctx, nil, nil, false, fmt.Errorf("%w: the organization gateway accepts user sessions only", errCredentialRejected)
 	}
 	if endpoint.IsProjectGateway() && session.Subject().Kind == urn.SessionSubjectKindAnonymous {
@@ -1164,11 +1163,11 @@ func (s *Service) authenticateIssuerGate(
 		refreshable   bool
 		valErr        error
 	)
-	// The organization-wide gateway serves the organization's users and refuses
-	// machine credentials. Other endpoints continue through their own admission.
-	organizationWideGateway := endpoint.IsOrganizationWideGateway()
+	// A gateway that serves people only refuses machine credentials. Other
+	// endpoints continue through their own admission.
+	machineCallers := endpoint.gatewayKind().admitsMachineCallers()
 	switch {
-	case principalcredential.IsToken(authToken) && !organizationWideGateway:
+	case principalcredential.IsToken(authToken) && machineCallers:
 		newCtx, subject, valErr = s.authenticateIssuerGatePrincipalCredential(ctx, authToken, endpoint)
 	case principalcredential.IsToken(authToken):
 		valErr = fmt.Errorf("%w: the organization gateway accepts user sessions only", errCredentialRejected)
@@ -1176,7 +1175,7 @@ func (s *Service) authenticateIssuerGate(
 		newCtx, subject, toolSelection, refreshable, valErr = s.validateUserSessionToken(ctx, authToken, baseURL, endpoint)
 	}
 	refreshableUserSession := subject != nil && refreshable
-	if subject == nil && !organizationWideGateway && strings.HasPrefix(authToken, "gram_") {
+	if subject == nil && machineCallers && strings.HasPrefix(authToken, "gram_") {
 		newCtx, subject, valErr = s.authenticateIssuerGateAgentKey(ctx, authToken, endpoint)
 		var denied *oops.ShareableError
 		if errors.As(valErr, &denied) && denied.Code == oops.CodeNotFound {

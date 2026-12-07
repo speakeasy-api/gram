@@ -388,7 +388,7 @@ func (s *Service) ServeGetAuthorizationServer(w http.ResponseWriter, r *http.Req
 		oauthwire.GrantTypeAuthorizationCode,
 		oauthwire.GrantTypeRefreshToken,
 	}
-	if s.assistantWorkloadTokens != nil && !endpoint.IsOrganizationGateway() {
+	if s.assistantWorkloadTokens != nil && !endpoint.gatewayKind().derived() {
 		grantTypes = append(grantTypes, "client_credentials")
 	}
 	var grantProfiles []string

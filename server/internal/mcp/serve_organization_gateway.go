@@ -379,7 +379,7 @@ func (s *Service) organizationGatewayRows(ctx context.Context, organization orgs
 		Name:                organization.Name,
 		// NULL serves Speakeasy's built-in gateway instructions.
 		Instructions:      pgtype.Text{String: "", Valid: false},
-		DiscoveryMode:     "progressive",
+		DiscoveryMode:     string(derivedGatewayDiscoveryMode),
 		Visibility:        visibility.Private,
 		NetworkAccessMode: pgtype.Text{String: "", Valid: false},
 		CreatedAt:         pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
@@ -612,7 +612,7 @@ func (s *Service) listSignInClients(ctx context.Context, endpoint *ResolvedMcpEn
 	if endpoint.ToolsetID.Valid && endpoint.McpServerID.Valid {
 		return s.hostedSignInClients(ctx, endpoint.OrganizationID, endpoint.ProjectID, endpoint.McpServerID.UUID)
 	}
-	if endpoint.IsOrganizationGateway() || endpoint.MetaMcpServerID.Valid {
+	if endpoint.isGateway() {
 		members, err := loadMembers()
 		if err != nil {
 			return nil, err

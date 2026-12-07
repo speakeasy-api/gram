@@ -283,7 +283,7 @@ func (s *Service) probeRemoteSession(
 		if placement.serverID != uuid.Nil {
 			return s.probeHostedRemoteSession(ctx, attribution, logger, fromRequest, endpoint, challengeState, client, placement, expectedGrant, skipped, trigger)
 		}
-		if directHosted || (usesTypedConsentInventory(ctx) && (endpoint.MetaMcpServerID.Valid || endpoint.IsOrganizationGateway())) {
+		if directHosted || (usesTypedConsentInventory(ctx) && endpoint.isGateway()) {
 			return hostedValidationPlacementChanged(ctx, logger)
 		}
 	}
@@ -477,7 +477,7 @@ func (s *Service) runRemoteSessionProbe(ctx, probeCtx context.Context, logger *s
 }
 
 func isDirectHostedValidation(endpoint *ResolvedMcpEndpoint) bool {
-	return endpoint.McpServerID.Valid && endpoint.ToolsetID.Valid && !endpoint.MetaMcpServerID.Valid && !endpoint.IsOrganizationGateway()
+	return endpoint.McpServerID.Valid && endpoint.ToolsetID.Valid && !endpoint.isGateway()
 }
 
 type hostedValidationPlacement struct {
@@ -508,7 +508,7 @@ func (s *Service) hostedValidationPlacement(ctx context.Context, logger *slog.Lo
 		}
 		return p, nil
 	}
-	if (!endpoint.MetaMcpServerID.Valid && !endpoint.IsOrganizationGateway()) || (registrationProjectID.Valid && endpoint.ProjectID != uuid.Nil && registrationProjectID.UUID != endpoint.ProjectID) {
+	if !endpoint.isGateway() || (registrationProjectID.Valid && endpoint.ProjectID != uuid.Nil && registrationProjectID.UUID != endpoint.ProjectID) {
 		return none, nil
 	}
 	members, err := s.consentSubjectMembers(ctx, endpoint, state)
@@ -618,7 +618,7 @@ func (s *Service) verifyHostedRemoteSession(ctx context.Context, logger *slog.Lo
 	// not attempt a tool call. Only a provider-proved verdict is attributable.
 	if verdict == remotesessions.ValidationOutcomeInactive {
 		memberID := uuid.Nil
-		if endpoint.MetaMcpServerID.Valid || endpoint.IsOrganizationGateway() {
+		if endpoint.isGateway() {
 			memberID = placement.serverID
 		}
 		var target validationTarget

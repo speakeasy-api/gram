@@ -1034,7 +1034,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	if codeModeUnavailable {
 		prefillDiscoveryMode = metamcp.DiscoveryModeProgressive
 	}
-	if !dashboardInspectGateway && (endpoint.IsOrganizationGateway() || endpoint.MetaMcpServerID.Valid) && focusServer == "" {
+	if !dashboardInspectGateway && endpoint.isGateway() && focusServer == "" {
 		defaultMode, readErr := s.gatewayDefaultDiscoveryMode(ctx, endpoint)
 		// Display only: an unreadable default leaves the page without it.
 		if readErr != nil {
@@ -2428,7 +2428,7 @@ func (s *Service) buildRemoteSessionCards(
 		// even without legacy issuer attachments or with alternative providers.
 		_, typedOffer := typed[c.ID]
 		typedTarget := typedOffer && endpoint.McpServerID.Valid && !endpoint.ToolsetID.Valid &&
-			!endpoint.MetaMcpServerID.Valid && !endpoint.IsOrganizationGateway()
+			!endpoint.isGateway()
 		if hasServerResource && (typedTarget || resourceApplies[c.ID]) {
 			resourceScopes = serverResource
 		}

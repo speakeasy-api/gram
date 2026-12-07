@@ -348,7 +348,7 @@ func (s *Service) hostedLoginPlacement(ctx context.Context, endpoint *ResolvedMc
 		}
 		return &remotesessions.HostedPlacement{AssociationID: uuid.Nil, OrganizationID: endpoint.OrganizationID, ProjectID: endpoint.ProjectID, ServerID: endpoint.McpServerID.UUID, RemoteSessionClientID: client.ID, GatewayProjectID: uuid.Nil, OAuthClientID: challenge.ClientID}, nil
 	}
-	if !endpoint.MetaMcpServerID.Valid && !endpoint.IsOrganizationGateway() {
+	if !endpoint.isGateway() {
 		return nil, nil
 	}
 	members, err := s.consentSubjectMembers(ctx, endpoint, challenge)
