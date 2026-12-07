@@ -248,6 +248,46 @@ func TestUpdateConfigurationAcceptsDisableCrashReports(t *testing.T) {
 	require.NotContains(t, updated.Config, "disable_crash_reports")
 }
 
+func TestUpdateConfigurationAcceptsOrganizationGatewayModes(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAgentService(t)
+	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeOrgAdmin, ti.orgID))
+
+	for _, mode := range []string{"required", "preferred", "opt_in", "unavailable"} {
+		_, err := ti.service.UpdateConfiguration(ctx, &gen.UpdateConfigurationPayload{
+			Config: map[string]any{"organization_gateway": mode},
+		})
+		require.NoError(t, err, mode)
+
+		poll, err := ti.service.GetPlugins(ctx, &gen.GetPluginsPayload{Email: new("developer@example.com")})
+		require.NoError(t, err)
+		require.NotNil(t, poll.Configuration)
+		require.Equal(t, mode, poll.Configuration.Config["organization_gateway"])
+	}
+
+	// A known key, so an update that omits it returns the gateway to unset.
+	updated, err := ti.service.UpdateConfiguration(ctx, &gen.UpdateConfigurationPayload{
+		Config: map[string]any{"sync_interval_seconds": 300},
+	})
+	require.NoError(t, err)
+	require.NotContains(t, updated.Config, "organization_gateway")
+}
+
+func TestUpdateConfigurationRejectsInvalidOrganizationGatewayMode(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestAgentService(t)
+	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeOrgAdmin, ti.orgID))
+
+	for _, invalid := range []any{"opt-in", "Required", "", true, 1, nil} {
+		_, err := ti.service.UpdateConfiguration(ctx, &gen.UpdateConfigurationPayload{
+			Config: map[string]any{"organization_gateway": invalid},
+		})
+		var shareableErr *oops.ShareableError
+		require.ErrorAs(t, err, &shareableErr, "value %v must be rejected", invalid)
+		require.Equal(t, oops.CodeInvalid, shareableErr.Code)
+	}
+}
+
 func TestUpdateConfigurationPreservesStoredUnknownKeys(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestAgentService(t)

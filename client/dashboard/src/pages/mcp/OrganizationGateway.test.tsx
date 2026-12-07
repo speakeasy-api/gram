@@ -82,10 +82,12 @@ vi.mock("@/components/require-scope", () => ({
     children,
     scope,
     level,
+    resourceId,
   }: {
     children: ReactNode;
     scope: string;
     level: string;
+    resourceId?: string;
   }) => {
     if (scope === "project:read") return state.projectRead ? children : null;
     if (scope !== "org:admin" || (state.admin && !state.permissionsLoading))
@@ -94,6 +96,7 @@ vi.mock("@/components/require-scope", () => ({
       return (
         <div
           aria-disabled="true"
+          data-resource-id={resourceId}
           onClickCapture={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -123,6 +126,11 @@ vi.mock("@/contexts/Auth", () => ({
 vi.mock("@/contexts/Sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/contexts/Sdk")>()),
   useProjectSlugForRequests: () => "sales",
+}));
+vi.mock("@gram/client/react-query/deviceAgentConfiguration.js", () => ({
+  useDeviceAgentConfiguration: () => ({
+    data: { config: { organization_gateway: "preferred" } },
+  }),
 }));
 vi.mock("@/hooks/useIsCurrentOrganization", () => ({
   useIsCurrentOrganization: () => () => true,
@@ -413,6 +421,34 @@ it("points the Organization Gateway page at Project Gateways", () => {
     screen.getByRole("button", { name: "Open Project Gateway" }),
   ).toBeTruthy();
   expect(screen.queryByRole("tab")).toBeNull();
+});
+
+it("links an admin to the device agent distribution setting", () => {
+  state.on = true;
+  render(<OrganizationGateway />);
+  expect(screen.getByText("Preferred")).toBeTruthy();
+  const link = screen.getByRole("link", {
+    name: "Manage device agent distribution",
+  });
+  expect(link.getAttribute("href")).toContain("device-agent/configuration");
+});
+
+it("shows non-admins the device agent distribution link greyed out", () => {
+  state.on = true;
+  state.admin = false;
+  render(<OrganizationGateway />);
+  expect(
+    screen.queryByRole("link", { name: "Manage device agent distribution" }),
+  ).toBeNull();
+  const button = screen.getByRole("button", {
+    name: "Manage device agent distribution",
+  });
+  const prompt = button.closest('[aria-disabled="true"]');
+  expect(prompt).toBeTruthy();
+  // The prompt checks and requests access for this organization, so a block
+  // on it is seen even when a wildcard admin grant would match.
+  expect(prompt?.getAttribute("data-resource-id")).toBe("test-org");
+  expect(screen.queryByText("Preferred")).toBeNull();
 });
 
 it("serves a project member without organization access their project's gateway", async () => {

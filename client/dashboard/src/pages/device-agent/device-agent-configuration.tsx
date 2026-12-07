@@ -34,8 +34,16 @@ import {
   recordValue,
   type EnforcementLayer,
 } from "./platform-layers";
+import {
+  ORGANIZATION_GATEWAY_MODES,
+  type OrganizationGatewayMode,
+  organizationGatewayMode,
+} from "./organization-gateway-distribution";
 import { useQueryClient } from "@tanstack/react-query";
+import { useOrgRoutes } from "@/routes";
+import { useOrganizationGateway } from "@gram/client/react-query/organizationGateway.js";
 import { type ReactNode, useState } from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 
 const PLATFORMS = [
@@ -251,6 +259,10 @@ function DeviceAgentConfigurationForm({
   const [crashReportsEnabled, setCrashReportsEnabled] = useState(() =>
     crashReportsEnabledSetting(configuration),
   );
+  const [organizationGateway, setOrganizationGateway] =
+    useState<OrganizationGatewayMode>(() =>
+      organizationGatewayMode(configuration),
+    );
   const [saveError, setSaveError] = useState<string>();
 
   const mutation = useUpdateDeviceAgentConfigurationMutation({
@@ -286,7 +298,8 @@ function DeviceAgentConfigurationForm({
     pinnedTarget !== stringSetting(configuration, "pinned_target", "") ||
     blockedVersions !== blockedVersionsSetting(configuration) ||
     aiScanEnabled !== aiScanEnabledSetting(configuration) ||
-    crashReportsEnabled !== crashReportsEnabledSetting(configuration);
+    crashReportsEnabled !== crashReportsEnabledSetting(configuration) ||
+    organizationGateway !== organizationGatewayMode(configuration);
   const disabled = mutation.isPending || !canEdit;
 
   const handleSave = () => {
@@ -319,6 +332,12 @@ function DeviceAgentConfigurationForm({
       delete config.disable_crash_reports;
     } else {
       config.disable_crash_reports = true;
+    }
+
+    if (organizationGateway === "unavailable") {
+      delete config.organization_gateway;
+    } else {
+      config.organization_gateway = organizationGateway;
     }
 
     if (pinnedTarget.trim()) {
@@ -456,6 +475,44 @@ function DeviceAgentConfigurationForm({
             disabled={disabled}
             aria-label="Crash reports"
           />
+        </div>
+
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <Text variant="body" className="font-medium">
+              Organization gateway
+            </Text>
+            <Text muted small>
+              Offer the Organization Gateway in the device agent. When a user
+              has it on, the agent adds the gateway to their AI tools.
+            </Text>
+            <OrganizationGatewayAvailability mode={organizationGateway} />
+          </div>
+          <Select
+            value={organizationGateway}
+            onValueChange={(value) =>
+              setOrganizationGateway(value as OrganizationGatewayMode)
+            }
+            disabled={disabled}
+          >
+            <SelectTrigger
+              className="w-40"
+              aria-label="Organization gateway distribution"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ORGANIZATION_GATEWAY_MODES.map((mode) => (
+                <SelectItem
+                  key={mode.value}
+                  value={mode.value}
+                  description={mode.description}
+                >
+                  {mode.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <div className="border-border border-t" />
@@ -631,5 +688,37 @@ function DeviceAgentConfigurationForm({
         </div>
       </Stack>
     </div>
+  );
+}
+
+/**
+ * Devices receive the saved mode on every poll, but install the gateway only
+ * when the poll also carries its URL, which it does only while the
+ * Organization Gateway is available to the organization. When it is not, say
+ * so and point to its setup, so a Required mode isn't read as already on for
+ * every user. Says nothing while the gateway loads or can't be read, or when
+ * the mode offers nothing.
+ */
+function OrganizationGatewayAvailability({
+  mode,
+}: {
+  mode: OrganizationGatewayMode;
+}): JSX.Element | null {
+  const orgRoutes = useOrgRoutes();
+  const gateway = useOrganizationGateway(undefined, undefined, {
+    throwOnError: false,
+  });
+  if (mode === "unavailable" || !gateway.data || gateway.data.available) {
+    return null;
+  }
+  return (
+    <Text small className="text-warning mt-2">
+      The Organization Gateway isn&apos;t available yet, so devices won&apos;t
+      get it until it is. Set it up on the{" "}
+      <Link to={orgRoutes.gateway.href()} className="underline">
+        Organization Gateway
+      </Link>{" "}
+      page.
+    </Text>
   );
 }

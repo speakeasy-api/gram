@@ -41,6 +41,27 @@ The configuration document supports these keys:
   queued on the device. Omit the key (the dashboard deletes it when the
   switch is turned back on) to let each device's local or MDM setting apply.
   Agents pick up a change on their next configuration sync, without a restart.
+- `organization_gateway`: optional string saying how the device agent offers
+  the Organization Gateway to people. One of `required` (on for every user,
+  who can't turn it off), `preferred` (on until the user turns it off),
+  `opt_in` (off until the user turns it on), or `unavailable` (not offered).
+  Any other value is rejected. An absent key means `unavailable`. Because
+  this is a known setting, an update that omits it clears the saved mode, so
+  a client must send the current value to keep it. Resend only one of the
+  four supported values: a stored value that is no longer supported (for
+  example `opt-in`) is rejected if sent back, so omit it or replace it with a
+  supported mode. The dashboard drops such a value on save and deletes the key when
+  `unavailable` is chosen. `agent.getPlugins` delivers the saved
+  mode whether or not the gateway is served, so a poll can carry a mode
+  without `organization_gateway_url`. Agents install the gateway only when
+  both are present. The URL is included, on agent identity polls too, when
+  Speakeasy's lookup succeeds and finds the Organization Gateway available to
+  the organization; it says nothing about the caller. A missing URL can also
+  mean the lookup failed while the rest of the poll succeeded, so on its own
+  it does not mean an admin turned the gateway off or changed the saved mode.
+  Using the gateway needs a user session: it
+  refuses agent identity credentials, and agents never offer it to agent
+  identities.
 
 Every key is optional. The organization's document must stay under 64 KiB;
 server-injected keys (below) are bounded separately. The envelope

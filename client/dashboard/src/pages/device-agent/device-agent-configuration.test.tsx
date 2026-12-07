@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   isPlatformAdmin: false,
   configuration: undefined as unknown,
+  gateway: { available: true } as unknown,
 }));
 
 vi.mock("@/contexts/Auth", () => ({
@@ -31,6 +32,17 @@ vi.mock("@gram/client/react-query/updateDeviceAgentConfiguration.js", () => ({
     mutate: mocks.mutate,
     isPending: false,
   }),
+}));
+vi.mock("@gram/client/react-query/organizationGateway.js", () => ({
+  useOrganizationGateway: () => ({ data: mocks.gateway }),
+}));
+vi.mock("@/routes", () => ({
+  useOrgRoutes: () => ({ gateway: { href: () => "/org/gateway" } }),
+}));
+vi.mock("react-router", () => ({
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
+    <a href={to}>{children}</a>
+  ),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -59,6 +71,57 @@ describe("DeviceAgentConfigurationTab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.configuration = storedConfiguration;
+    mocks.gateway = { available: true };
+  });
+
+  it("drops an unsupported stored gateway mode on an unrelated save", () => {
+    mocks.isPlatformAdmin = false;
+    mocks.configuration = {
+      ...storedConfiguration,
+      config: { ...storedConfiguration.config, organization_gateway: "opt-in" },
+    };
+    renderAndSave();
+    expect(
+      screen.getByRole("combobox", {
+        name: "Organization gateway distribution",
+      }).textContent,
+    ).toContain("Unavailable");
+    const config = sentConfig();
+    expect(config.sync_interval_seconds).toBe(120);
+    expect(config).not.toHaveProperty("organization_gateway");
+  });
+
+  it("keeps a supported stored gateway mode on an unrelated save", () => {
+    mocks.isPlatformAdmin = false;
+    mocks.configuration = {
+      ...storedConfiguration,
+      config: { ...storedConfiguration.config, organization_gateway: "opt_in" },
+    };
+    renderAndSave();
+    expect(sentConfig().organization_gateway).toBe("opt_in");
+  });
+
+  it("says when a saved gateway mode can't reach devices yet", () => {
+    mocks.isPlatformAdmin = false;
+    mocks.gateway = { available: false, unavailableReason: "turned_off" };
+    mocks.configuration = {
+      ...storedConfiguration,
+      config: {
+        ...storedConfiguration.config,
+        organization_gateway: "required",
+      },
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DeviceAgentConfigurationTab />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(/isn.t available yet/).textContent).toContain(
+      "Organization Gateway",
+    );
+    expect(
+      screen.getByRole("link", { name: "Organization Gateway" }),
+    ).toHaveProperty("href", expect.stringContaining("/org/gateway"));
   });
 
   function renderAndSave(): void {
