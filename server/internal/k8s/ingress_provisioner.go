@@ -198,17 +198,18 @@ func (p *IngressProvisioner) deleteBinding(ctx context.Context, resourceName, se
 	}
 	primaryReferencedSecret := primaryIngress != nil && secretName != "" && ingressReferencesSecret(primaryIngress, secretName)
 
-	// Persist verified provenance on the Secret before removing the primary
+	// Verify the Secret and persist its provenance before removing the primary
 	// Ingress so a transient Secret deletion error can safely retry after the
-	// primary Ingress is gone. If the Secret has a confirmed ownership
-	// conflict, still remove the independently verified primary Ingress while
-	// leaving the Secret untouched.
-	var secretConflictErr error
-	var verifiedSecretUID types.UID
+	// primary Ingress is gone. A confirmed ownership conflict and an RBAC
+	// refusal are both permanent, so a retry cannot clear them: the
+	// independently verified primary Ingress is still removed, which stops the
+	// deleted domain from routing, and the Secret is left untouched.
+	var permanentSecretErr error
+	var verifiedSecret *secretProvenance
 	if secretName != "" && primaryReferencedSecret {
-		verifiedSecretUID, secretConflictErr = p.stampVerifiedSecretOwnership(ctx, secretName, normalizedOwner, primaryIngress)
-		if secretConflictErr != nil && !errors.Is(secretConflictErr, ErrResourceOwnershipConflict) {
-			return errors.Join(cleanupErr, secretConflictErr)
+		verifiedSecret, permanentSecretErr = p.stampVerifiedSecretOwnership(ctx, secretName, normalizedOwner, primaryIngress)
+		if permanentSecretErr != nil && !errors.Is(permanentSecretErr, ErrResourceOwnershipConflict) && !k8serrors.IsForbidden(permanentSecretErr) {
+			return errors.Join(cleanupErr, permanentSecretErr)
 		}
 	}
 
@@ -217,14 +218,28 @@ func (p *IngressProvisioner) deleteBinding(ctx context.Context, resourceName, se
 			return err
 		}
 	}
-	if secretConflictErr != nil {
-		return errors.Join(cleanupErr, secretConflictErr)
+	if permanentSecretErr != nil {
+		return errors.Join(cleanupErr, permanentSecretErr)
 	}
 
 	if secretName == "" {
 		return cleanupErr
 	}
-	return errors.Join(cleanupErr, p.deleteSecret(ctx, secretName, normalizedOwner, verifiedSecretUID))
+	return errors.Join(cleanupErr, p.deleteSecret(ctx, secretName, normalizedOwner, verifiedSecret))
+}
+
+// secretProvenance is the ownership evidence Delete gathers for the TLS Secret
+// while the verified primary Ingress still exists. Delete carries it in memory
+// so that removing the Secret in the same call does not depend on the
+// provenance annotations having been written to the Secret.
+type secretProvenance struct {
+	// secretUID is the UID of the Secret that passed verification. A Secret
+	// with another UID was created afterwards and is not covered.
+	secretUID types.UID
+
+	// ingressUID is the UID of the verified primary Ingress that referenced the
+	// Secret. A Certificate controlled by that Ingress belongs to this domain.
+	ingressUID types.UID
 }
 
 // removeLegacyResources deletes the unhashed-name primary, root and
@@ -371,30 +386,35 @@ func (p *IngressProvisioner) removeVerifiedIngress(ctx context.Context, existing
 	return nil
 }
 
-func (p *IngressProvisioner) stampVerifiedSecretOwnership(ctx context.Context, secretName string, owner ResourceOwner, primaryIngress *networkingv1.Ingress) (types.UID, error) {
+// stampVerifiedSecretOwnership verifies that the TLS Secret belongs to owner
+// while primaryIngress still exists, then writes that provenance to the Secret
+// so a later retry can verify it without the Ingress. It returns nil provenance
+// when the Secret does not exist.
+func (p *IngressProvisioner) stampVerifiedSecretOwnership(ctx context.Context, secretName string, owner ResourceOwner, primaryIngress *networkingv1.Ingress) (*secretProvenance, error) {
 	secrets := p.clientset.CoreV1().Secrets(p.namespace)
 	existing, err := secrets.Get(ctx, secretName, metav1.GetOptions{})
 	if err != nil {
 		if k8serrors.IsNotFound(err) {
-			return "", nil
+			return nil, nil
 		}
-		return "", fmt.Errorf("get secret %s: %w", secretName, err)
+		return nil, fmt.Errorf("get secret %s: %w", secretName, err)
 	}
 
-	if err := p.verifySecretOwnership(ctx, existing, owner, primaryIngress); err != nil {
+	if err := p.verifySecretOwnership(ctx, existing, owner, primaryIngress, nil); err != nil {
 		p.logger.WarnContext(ctx, "refusing secret deletion due to ownership conflict",
 			attr.SlogSecretName(secretName),
 			attr.SlogURLDomain(owner.Domain),
 			attr.SlogError(err),
 		)
-		return "", fmt.Errorf("verify secret %s ownership: %w", secretName, err)
+		return nil, fmt.Errorf("verify secret %s ownership: %w", secretName, err)
 	}
+	verified := &secretProvenance{secretUID: existing.UID, ingressUID: primaryIngress.UID}
 
 	needsDomain := strings.TrimSpace(existing.Annotations[customDomainAnnotationKey]) == ""
 	needsID := owner.CustomDomainID != uuid.Nil && strings.TrimSpace(existing.Annotations[customDomainIDAnnotationKey]) == ""
 	needsIngressUID := primaryIngress.UID != "" && existing.Annotations[customDomainIngressUIDAnnotationKey] == ""
 	if !needsDomain && !needsID && !needsIngressUID {
-		return existing.UID, nil
+		return verified, nil
 	}
 
 	updated := existing.DeepCopy()
@@ -406,12 +426,30 @@ func (p *IngressProvisioner) stampVerifiedSecretOwnership(ctx context.Context, s
 		updated.Annotations[customDomainIngressUIDAnnotationKey] = string(primaryIngress.UID)
 	}
 	if _, err := secrets.Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
-		return "", fmt.Errorf("stamp secret %s ownership: %w", secretName, err)
+		// The Secret is already verified; only recording that on the Secret was
+		// refused. The API server gives the same answer on every attempt when
+		// the role cannot update Secrets (Forbidden) and when validation or an
+		// admission policy rejects the stamped Secret (Invalid), so failing
+		// here would keep the deleted domain routing. Cleanup in this call uses
+		// the in-memory provenance; a retry after a failed Secret deletion has
+		// to verify the Secret from its own contents.
+		if !k8serrors.IsForbidden(err) && !k8serrors.IsInvalid(err) {
+			return nil, fmt.Errorf("stamp secret %s ownership: %w", secretName, err)
+		}
+		p.logger.WarnContext(ctx, "secret ownership stamp refused; continuing with ownership verified in this call",
+			attr.SlogSecretName(secretName),
+			attr.SlogURLDomain(owner.Domain),
+			attr.SlogError(err),
+		)
 	}
-	return existing.UID, nil
+	return verified, nil
 }
 
-func (p *IngressProvisioner) deleteSecret(ctx context.Context, secretName string, owner ResourceOwner, verifiedSecretUID types.UID) error {
+// deleteSecret removes the TLS Secret after re-verifying its ownership.
+// verified is the provenance gathered earlier in the same Delete call, or nil
+// when the primary Ingress was already gone and the Secret has to prove
+// ownership on its own.
+func (p *IngressProvisioner) deleteSecret(ctx context.Context, secretName string, owner ResourceOwner, verified *secretProvenance) error {
 	secrets := p.clientset.CoreV1().Secrets(p.namespace)
 	existing, err := secrets.Get(ctx, secretName, metav1.GetOptions{})
 	if err != nil {
@@ -421,10 +459,11 @@ func (p *IngressProvisioner) deleteSecret(ctx context.Context, secretName string
 		return fmt.Errorf("get secret %s: %w", secretName, err)
 	}
 
-	if verifiedSecretUID != "" && existing.UID != verifiedSecretUID {
+	if verified != nil && existing.UID != verified.secretUID {
 		return fmt.Errorf("%w: secret %s was replaced during cleanup", ErrResourceOwnershipConflict, secretName)
 	}
-	if err := p.verifySecretOwnership(ctx, existing, owner, nil); err != nil {
+
+	if err := p.verifySecretOwnership(ctx, existing, owner, nil, verified); err != nil {
 		p.logger.WarnContext(ctx, "refusing secret deletion due to ownership conflict",
 			attr.SlogSecretName(secretName),
 			attr.SlogURLDomain(owner.Domain),
@@ -542,11 +581,20 @@ func (p *IngressProvisioner) verifyCertificateClaims(ctx context.Context, secret
 	return nil
 }
 
-func (p *IngressProvisioner) verifySecretOwnership(ctx context.Context, secret *corev1.Secret, owner ResourceOwner, primaryIngress *networkingv1.Ingress) error {
-	hasPositiveEvidence := primaryIngress != nil
+// verifySecretOwnership checks that the TLS Secret belongs to owner and that
+// nothing else still uses it. primaryIngress is the live verified primary
+// Ingress, when it still exists. verified is the provenance of this same Secret
+// from earlier in the same Delete call, when the primary Ingress is already
+// removed. Either one is positive evidence and names the Ingress whose
+// Certificate may claim the Secret.
+func (p *IngressProvisioner) verifySecretOwnership(ctx context.Context, secret *corev1.Secret, owner ResourceOwner, primaryIngress *networkingv1.Ingress, verified *secretProvenance) error {
+	hasPositiveEvidence := primaryIngress != nil || verified != nil
 	var ingressUID types.UID
-	if primaryIngress != nil {
+	switch {
+	case primaryIngress != nil:
 		ingressUID = primaryIngress.UID
+	case verified != nil:
+		ingressUID = verified.ingressUID
 	}
 
 	if existingID := strings.TrimSpace(secret.Annotations[customDomainIDAnnotationKey]); existingID != "" {
