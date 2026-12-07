@@ -20,6 +20,13 @@ import type { LauncherCandidate } from "./types";
 
 const redirectHostsAnchor = "allowed-redirect-hosts";
 
+// Names the Allowed redirect hosts section is searched by.
+const redirectHostsSectionNames = [
+  "allowed redirect hosts",
+  "redirect allowlist",
+  "mcp sign-in settings",
+];
+
 export function useMcpSignInCandidates({
   enabled,
   canReadSettings,
@@ -116,17 +123,19 @@ export function useMcpSignInCandidates({
             kind: "page",
             title: "Allowed redirect hosts",
             detail: `${issuer.slug} · ${label}`,
-            // The provider's slug finds this section together with its
-            // name; its ID stays with the provider row, which an exact
-            // lookup should open. The whole phrases pick this provider's
-            // shortcut over one whose slug shares its words ("acme" and
-            // "acme-eu").
+            // The provider's slug finds this section together with any of
+            // its names; its ID stays with the provider row, which an exact
+            // lookup should open. Each name is also qualified by the slug in
+            // both orders, so the named provider's shortcut wins over one
+            // whose slug shares its words ("acme" and "acme-server").
             keywords: [
               issuer.slug,
-              `${issuer.slug} allowed redirect hosts`,
-              `allowed redirect hosts ${issuer.slug}`,
-              "redirect allowlist",
-              "mcp sign-in settings",
+              ...redirectHostsSectionNames.flatMap((name) => [
+                name,
+                `${issuer.slug} ${name}`,
+                `${name} ${issuer.slug}`,
+                `${name} for ${issuer.slug}`,
+              ]),
             ],
             rankOffset: SHORTCUT_RANK_OFFSET,
             verbs: ["open"],

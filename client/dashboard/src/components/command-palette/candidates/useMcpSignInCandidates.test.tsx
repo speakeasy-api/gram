@@ -228,6 +228,26 @@ describe("MCP sign-in Command K candidates", () => {
       expect(first("open acme Allowed redirect hosts")).toBe(
         "mcp-sign-in:acme-id:allowed-redirect-hosts",
       );
+      for (const name of ["redirect allowlist", "MCP Sign-in settings"]) {
+        expect(first(`open ${longSlug} ${name}`)).toBe(
+          "mcp-sign-in:long-id:allowed-redirect-hosts",
+        );
+        expect(first(`${name} acme`)).toBe(
+          "mcp-sign-in:acme-id:allowed-redirect-hosts",
+        );
+      }
+      for (const name of [
+        "Allowed redirect hosts",
+        "redirect allowlist",
+        "MCP Sign-in settings",
+      ]) {
+        expect(first(`${name} for ${longSlug}`)).toBe(
+          "mcp-sign-in:long-id:allowed-redirect-hosts",
+        );
+        expect(first(`${name} for acme`)).toBe(
+          "mcp-sign-in:acme-id:allowed-redirect-hosts",
+        );
+      }
       expect(first(longSlug)).toBe("mcp-sign-in:long-id");
       expect(first(`open ${longSlug}`)).toBe("mcp-sign-in:long-id");
       expect(first("acme")).toBe("mcp-sign-in:acme-id");
