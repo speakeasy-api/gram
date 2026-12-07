@@ -85,6 +85,7 @@ func TestRequireWritableRequest(t *testing.T) {
 		{"demo write", demo, http.MethodPost, "widgets", "create", true},
 		{"demo delete", demo, http.MethodDelete, "environments", "deleteEnvironment", true},
 		{"demo read over POST", demo, http.MethodPost, "telemetry", "searchLogs", false},
+		{"demo project problems read over POST", demo, http.MethodPost, "mcpConnectionHealth", "listProjectSuspectedProblems", false},
 		{"demo GET", demo, http.MethodGet, "widgets", "list", false},
 		{"demo request outside Goa", demo, http.MethodPost, "", "", false},
 		{"demo without an HTTP request", demo, "", "widgets", "create", false},

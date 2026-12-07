@@ -41,6 +41,7 @@ var demoReadMethods = map[string]struct{}{
 	"mcpConnectionHealth.getSuspectedProblem":                  {},
 	"mcpConnectionHealth.listAttempts":                         {},
 	"mcpConnectionHealth.listDeniedClients":                    {},
+	"mcpConnectionHealth.listProjectSuspectedProblems":         {},
 	"mcpConnectionHealth.listSuspectedProblems":                {},
 	"mcpMetadata.exportMcpMetadata":                            {},
 	"organizationUserSessionIssuers.getIssuerMigratePreflight": {},
