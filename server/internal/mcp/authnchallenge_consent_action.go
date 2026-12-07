@@ -125,8 +125,7 @@ func (s *Service) ServeConsentAction(w http.ResponseWriter, r *http.Request, end
 		return oauthAuthorityError(err).LogError(ctx, logger)
 	}
 	action := r.PostForm.Get("action")
-	// Off, the switch action is an unknown action, as before the flag.
-	switchAccount := action == consentActionSwitchAccount && s.accountSwitchEnabled(ctx, endpoint.OrganizationID)
+	switchAccount := action == consentActionSwitchAccount
 	if endpoint.MetaMcpServerID.Valid && (action == "identity_chaining_check" || action == "validate" || switchAccount) {
 		lockedDown, err := s.endpointCustomDomainLockdown(ctx, logger, endpoint)
 		if err != nil {
