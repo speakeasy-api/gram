@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/codemode"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
@@ -518,6 +519,50 @@ func TestOrganizationGatewayRoutes_ShadowedEndpointKeepsItsGetRoutes(t *testing.
 
 	w = getGatewayPath(t, router, "/mcp/gateway/authorize")
 	require.NotEqual(t, http.StatusMethodNotAllowed, w.Code, "the endpoint's own authorize route answers")
+}
+
+// An install link naming its namespace reaches the install page of an
+// endpoint whose slug is "gateway", even when no endpoint by that slug
+// resolves on the platform host. Without the selector the path still names an
+// organization.
+func TestOrganizationGatewayRoutes_ShadowedInstallWithSelectorReachesEndpoint(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestMCPService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	router := goahttp.NewMuxer()
+	mcp.Attach(router, ti.service.Service, newInstallPageService(t, ti))
+
+	toolset, _ := createPublicMCPToolsetWithCustomDomain(t, ctx, ti, authCtx, "gateway", "shadowed-install.example.com")
+	require.Equal(t, "gateway", toolset.McpSlug.String)
+
+	req := httptest.NewRequest(http.MethodGet, "/mcp/gateway/install?domain=custom", nil).WithContext(ctx)
+	req.Header.Set("Accept", "text/html")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), toolset.Name)
+	require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+
+	w = getGatewayPath(t, router, "/mcp/gateway/install?network=private")
+	require.Equal(t, http.StatusFound, w.Code, "the install page sends a signed-out visitor to login")
+	loginURL, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "/mcp/gateway/install?network=private", loginURL.Query().Get("redirect"))
+
+	w = getGatewayPath(t, router, "/mcp/gateway/install")
+	require.Equal(t, http.StatusMethodNotAllowed, w.Code, "without a selector the path names an organization")
+
+	domainID := uuid.New()
+	customCtx := customdomains.WithContext(context.Background(), &customdomains.Context{OrganizationID: authCtx.ActiveOrganizationID, Domain: "no-gateway-endpoint.example.com", DomainID: domainID})
+	req = httptest.NewRequest(http.MethodGet, "/mcp/gateway/install", nil).WithContext(customCtx)
+	req.Header.Set("Accept", "text/html")
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusFound, w.Code, "on a custom domain the path is always the install page")
+	loginURL, err = url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "/mcp/gateway/install?domain="+domainID.String(), loginURL.Query().Get("redirect"))
 }
 
 // The gateway's consent page lists only the servers the person can reach,

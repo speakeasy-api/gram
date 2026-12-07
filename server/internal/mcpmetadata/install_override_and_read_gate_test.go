@@ -106,7 +106,7 @@ func TestSetMcpMetadata_InstallationOverrideURL_RejectsUnsafeURLs(t *testing.T) 
 		require.Equal(t, oops.CodeBadRequest, shareable.Code, name)
 	}
 
-	rr := serveInstallPageAt(t, context.Background(), ti, "/mcp/"+endpointSlug+"/install", endpointSlug)
+	rr := serveInstallPageAt(t, ctx, ti, "/mcp/"+endpointSlug+"/install", endpointSlug)
 	require.Equal(t, http.StatusOK, rr.Code)
 	require.Empty(t, rr.Header().Get("Location"))
 }
@@ -149,7 +149,7 @@ func TestServeInstallPage_StoredUnsafeOverrideRendersDefaultPage(t *testing.T) {
 		})
 		require.NoError(t, err, name)
 
-		rr := serveInstallPageAt(t, context.Background(), ti, "/mcp/"+endpointSlug+"/install?x=1", endpointSlug)
+		rr := serveInstallPageAt(t, ctx, ti, "/mcp/"+endpointSlug+"/install?x=1", endpointSlug)
 		require.Equal(t, http.StatusOK, rr.Code, name)
 		require.Empty(t, rr.Header().Get("Location"), name)
 	}
@@ -171,7 +171,7 @@ func TestServeInstallPage_OverrideRedirectDropsVisitorQuery(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	rr := serveInstallPageAt(t, context.Background(), ti, "/mcp/"+endpointSlug+"/install?next=vscode%3A%2F%2Fx&configured=2", endpointSlug)
+	rr := serveInstallPageAt(t, ctx, ti, "/mcp/"+endpointSlug+"/install?next=vscode%3A%2F%2Fx&configured=2", endpointSlug)
 	require.Equal(t, http.StatusFound, rr.Code)
 	require.Equal(t, override, rr.Header().Get("Location"))
 
@@ -181,7 +181,7 @@ func TestServeInstallPage_OverrideRedirectDropsVisitorQuery(t *testing.T) {
 		InstallationOverrideURL: &emptyFragment,
 	})
 	require.NoError(t, err)
-	rr = serveInstallPageAt(t, context.Background(), ti, "/mcp/"+endpointSlug+"/install", endpointSlug)
+	rr = serveInstallPageAt(t, ctx, ti, "/mcp/"+endpointSlug+"/install", endpointSlug)
 	require.Equal(t, http.StatusFound, rr.Code)
 	require.Equal(t, emptyFragment, rr.Header().Get("Location"))
 }

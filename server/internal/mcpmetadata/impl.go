@@ -192,7 +192,6 @@ type hostedPageData struct {
 	CursorInstallLink template.URL
 	VSCodeInstallLink template.URL
 	OrganizationName  string
-	SiteURL           string
 	ScriptURL         string
 	LogoAssetURL      string
 	DocsURL           string
@@ -1091,9 +1090,8 @@ type installContext struct {
 	mcpURLOverride string
 }
 
-// isPublic returns true when the install page is accessible without auth: the
-// mcp_servers row's visibility is authoritative. Gateways (meta_mcp_servers)
-// have no public visibility, so their install page is always session-gated.
+// isPublic reports whether the mcp_servers row is public. Gateways are never
+// public.
 func (ic *installContext) isPublic() bool {
 	return ic.mcpServer != nil && ic.mcpServer.Visibility == mcpservers.VisibilityPublic
 }
@@ -1169,50 +1167,73 @@ func validateInstallationOverrideURL(raw string) error {
 
 func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+	// Every answer depends on the visitor's session.
+	w.Header().Set("Cache-Control", "no-store")
 
 	mcpSlug := chi.URLParam(r, "mcpSlug")
 	if mcpSlug == "" {
 		return oops.E(oops.CodeBadRequest, nil, "an mcp slug must be provided").LogError(ctx, s.logger)
 	}
 
-	sessionToken, _ := contextvalues.GetSessionTokenFromContext(ctx)
-
-	ctx, _ = s.auth.Authorize(ctx, sessionToken, &security.APIKeyScheme{
-		Name:           constants.SessionSecurityScheme,
-		Scopes:         []string{},
-		RequiredScopes: []string{},
-	})
+	ctx, authCtx, err := s.authorizeSession(ctx)
+	if err != nil {
+		return err
+	}
 
 	network := r.URL.Query().Get("network")
 	if network != "" && network != "private" {
 		return oops.E(oops.CodeBadRequest, nil, "unsupported install page network")
 	}
 	privateNetworkInstall := network == "private"
-	// Set by dashboard links: resolve the slug on the signed-in org's custom domain.
-	orgDomainInstall := !privateNetworkInstall && r.URL.Query().Get("domain") == "custom" && customdomains.FromContext(ctx) == nil
+	// Set by dashboard links: resolve the slug on the signed-in org's custom
+	// domain. The value is that domain's ID, or "custom" in links made before
+	// the ID was carried.
+	domainSelector := r.URL.Query().Get("domain")
+	orgDomainInstall := !privateNetworkInstall && domainSelector != "" && customdomains.FromContext(ctx) == nil
+	var expectedDomainID uuid.NullUUID
+	validDomainSelector := true
+	if orgDomainInstall && domainSelector != customDomainSelector {
+		id, parseErr := uuid.Parse(domainSelector)
+		validDomainSelector = parseErr == nil && id.String() == domainSelector
+		expectedDomainID = uuid.NullUUID{UUID: id, Valid: validDomainSelector}
+	}
 
-	// We get the authCtx now, because we need session information in order to look up private servers
-	// but we don't check that auth is ok unless we encounter a private toolset on lookup
-	authCtx, authOk := contextvalues.GetAuthContext(ctx)
-
-	if (privateNetworkInstall || orgDomainInstall) && (authCtx == nil || authCtx.ActiveOrganizationID == "") {
-		// Login cannot give a signed-in visitor an organization; redirecting would loop.
-		if authCtx == nil && s.serverURL != nil {
-			http.Redirect(w, r, s.loginRedirectURL(r), http.StatusFound)
+	// Every install page requires a session. Nothing tenant-specific runs for
+	// signed-out visitors.
+	if authCtx == nil {
+		if s.serverURL != nil {
+			// The dashboard reloads the page after login only for the
+			// /install form; a bare MCP URL would route as an org slug.
+			http.Redirect(w, r, s.loginRedirectURL(r, "/mcp/"+url.PathEscape(mcpSlug)+"/install"), http.StatusFound)
 			return nil
 		}
+		s.logger.InfoContext(ctx, "serving not found page: serverURL is nil", attr.SlogToolsetMCPSlug(mcpSlug))
+		return s.serveNotFoundPage(w, mcpSlug)
+	}
+
+	// Login cannot give a signed-in visitor an organization; redirecting would loop.
+	if (privateNetworkInstall || orgDomainInstall) && authCtx.ActiveOrganizationID == "" {
+		return s.serveNotFoundPage(w, mcpSlug)
+	}
+	if !validDomainSelector {
+		s.logger.InfoContext(ctx, "serving not found page: malformed custom domain selector", attr.SlogToolsetMCPSlug(mcpSlug))
+		return s.serveNotFoundPage(w, mcpSlug)
+	}
+	// A session presented on a custom domain follows the rule its links do:
+	// the page is for the organization that owns the domain.
+	if domain := customdomains.FromContext(ctx); domain != nil && domain.OrganizationID != authCtx.ActiveOrganizationID {
+		s.logger.InfoContext(ctx, "serving not found page: custom domain belongs to another organization", attr.SlogToolsetMCPSlug(mcpSlug))
 		return s.serveNotFoundPage(w, mcpSlug)
 	}
 
 	var ic *installContext
-	var err error
 	if privateNetworkInstall {
 		if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 			return err
 		}
 		ic, err = s.resolvePrivateInstallContext(ctx, mcpSlug, authCtx.ActiveOrganizationID)
 	} else if orgDomainInstall {
-		ic, err = s.resolveOrgCustomDomainInstallContext(ctx, mcpSlug, authCtx.ActiveOrganizationID)
+		ic, err = s.resolveOrgCustomDomainInstallContext(ctx, mcpSlug, authCtx.ActiveOrganizationID, expectedDomainID)
 	} else {
 		ic, err = s.resolveInstallContext(ctx, mcpSlug)
 	}
@@ -1224,21 +1245,12 @@ func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error
 		return oops.E(oops.CodeUnexpected, err, "load mcp server").LogError(ctx, s.logger, attr.SlogToolsetMCPSlug(mcpSlug))
 	}
 
+	// Any signed-in user may view a public server's page. Other pages require
+	// the visitor's active organization to own the server.
 	if !ic.isPublic() {
-		// If no auth context, redirect to login page
-		if authCtx == nil {
-			if s.serverURL != nil {
-				http.Redirect(w, r, s.loginRedirectURL(r), http.StatusFound)
-				return nil
-			}
-			// Fallback if serverURL is nil
-			s.logger.InfoContext(ctx, "serving not found page: serverURL is nil", attr.SlogToolsetMCPSlug(mcpSlug))
-			return s.serveNotFoundPage(w, mcpSlug)
-		}
-
 		// Ought one to check if the user has access to the organization rather than just if the org is active?
-		if !authOk || authCtx.ActiveOrganizationID != ic.organizationID() {
-			s.logger.InfoContext(ctx, "serving not found page: wrong org or no auth", attr.SlogToolsetMCPSlug(mcpSlug))
+		if authCtx.ActiveOrganizationID != ic.organizationID() {
+			s.logger.InfoContext(ctx, "serving not found page: wrong org", attr.SlogToolsetMCPSlug(mcpSlug))
 			return s.serveNotFoundPage(w, mcpSlug)
 		}
 
@@ -1290,22 +1302,58 @@ func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error
 	}
 }
 
+// customDomainSelector is the domain query value of install links that name
+// no particular custom domain.
+const customDomainSelector = "custom"
+
+// authorizeSession authenticates the visitor's dashboard session. It returns
+// no auth context and no error when there is no session or it has expired, so
+// the caller can send the visitor to sign in; any other failure is an error.
+func (s *Service) authorizeSession(ctx context.Context) (context.Context, *contextvalues.AuthContext, error) {
+	// A session already validated for this request is not authenticated again.
+	if contextvalues.HasValidatedGramSession(ctx) {
+		authCtx, _ := contextvalues.GetAuthContext(ctx)
+		return ctx, authCtx, nil
+	}
+
+	sessionToken, _ := contextvalues.GetSessionTokenFromContext(ctx)
+	if sessionToken == "" {
+		return ctx, nil, nil
+	}
+	authorized, err := s.auth.Authorize(ctx, sessionToken, &security.APIKeyScheme{
+		Name:           constants.SessionSecurityScheme,
+		Scopes:         []string{},
+		RequiredScopes: []string{},
+	})
+	if shareable, ok := errors.AsType[*oops.ShareableError](err); ok && shareable.Code == oops.CodeUnauthorized {
+		return ctx, nil, nil
+	}
+	if err != nil {
+		return ctx, nil, fmt.Errorf("authorize install page session: %w", err)
+	}
+
+	authCtx, ok := contextvalues.GetAuthContext(authorized)
+	if !ok || authCtx == nil || authCtx.UserID == "" {
+		return ctx, nil, nil
+	}
+	return authorized, authCtx, nil
+}
+
 // loginRedirectURL returns the dashboard login URL that brings the visitor back
-// to this install page afterwards. It stays on the platform host the request
-// arrived on, because the session cookie is host-only. The return target is
-// the request's own path and query, never an absolute URL, so it cannot send
-// the visitor to another origin.
-func (s *Service) loginRedirectURL(r *http.Request) string {
-	loginURL := s.serverURL.JoinPath("login")
-	serverBase := s.serverURL.String()
-	if base, err := url.Parse(requestorigin.PlatformHostBaseURL(r.Context(), serverBase, serverBase)); err == nil {
+// to returnPath with the request's query. It stays on the platform host the
+// request arrived on, because the session cookie is host-only. The return
+// target is a path, never an absolute URL, so it cannot send the visitor to
+// another origin.
+func (s *Service) loginRedirectURL(r *http.Request, returnPath string) string {
+	loginURL := s.siteURL.JoinPath("login")
+	if base, err := url.Parse(requestorigin.PlatformHostBaseURL(r.Context(), s.serverURL.String(), s.siteURL.String())); err == nil {
 		loginURL = base.JoinPath("login")
 	}
-	redirect := *r.URL
-	if customdomains.FromContext(r.Context()) != nil {
+	redirect := url.URL{Path: returnPath, RawQuery: r.URL.RawQuery}
+	if domain := customdomains.FromContext(r.Context()); domain != nil {
 		// The slug only exists on the custom domain the visitor is leaving.
 		redirectQuery := redirect.Query()
-		redirectQuery.Set("domain", "custom")
+		redirectQuery.Set("domain", domain.DomainID.String())
 		redirect.RawQuery = redirectQuery.Encode()
 	}
 	query := loginURL.Query()
@@ -1390,9 +1438,10 @@ func (s *Service) resolveInstallContext(ctx context.Context, mcpSlug string) (*i
 	}
 }
 
-// resolveOrgCustomDomainInstallContext resolves a slug in the organization's
-// custom-domain namespace for a session-gated page opened on the platform host.
-func (s *Service) resolveOrgCustomDomainInstallContext(ctx context.Context, mcpSlug, organizationID string) (*installContext, error) {
+// resolveOrgCustomDomainInstallContext resolves mcpSlug on the organization's
+// custom domain for a page opened on the platform host. A valid
+// expectedDomainID must name that domain.
+func (s *Service) resolveOrgCustomDomainInstallContext(ctx context.Context, mcpSlug, organizationID string, expectedDomainID uuid.NullUUID) (*installContext, error) {
 	domain, err := s.domainsRepo.GetCustomDomainByOrganization(ctx, organizationID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -1402,6 +1451,9 @@ func (s *Service) resolveOrgCustomDomainInstallContext(ctx context.Context, mcpS
 	}
 	if !domain.Verified || !domain.Activated {
 		return nil, fmt.Errorf("%w: custom domain is not active", errToolsetNotFound)
+	}
+	if expectedDomainID.Valid && expectedDomainID.UUID != domain.ID {
+		return nil, fmt.Errorf("%w: link names another custom domain", errToolsetNotFound)
 	}
 	result, err := mcpendpoints.Resolve(ctx, s.db, s.logger, mcpendpoints.ResolutionInput{
 		Slug:                 mcpSlug,
@@ -1899,7 +1951,6 @@ func (s *Service) writeInstallPage(ctx context.Context, w http.ResponseWriter, i
 		CursorInstallLink: defaultConn.Cursor,
 		VSCodeInstallLink: defaultConn.VSCode,
 		OrganizationName:  in.OrgName,
-		SiteURL:           s.siteURL.String(),
 		ScriptURL:         "/mcp/install-page-" + s.installPageScriptHash + ".js",
 		LogoAssetURL:      in.LogoAssetURL,
 		DocsURL:           in.DocsURL,

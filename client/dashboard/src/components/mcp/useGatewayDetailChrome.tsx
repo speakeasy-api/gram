@@ -2,10 +2,7 @@ import { useProject } from "@/contexts/Auth";
 import { AUTHORIZATION_SERVERS_FIELD_ID } from "@/pages/mcp/x/tabs/settings/sections/authentication/RemoteIdentityProvidersField";
 import { useRBAC } from "@/hooks/useRBAC";
 import { useSkillsOverMcpEnabled } from "@/pages/skills/use-skills-over-mcp";
-import {
-  gatewayInstallPageUrl,
-  useResolvedMcpServerUrl,
-} from "@/hooks/useToolsetUrl";
+import { useResolvedMcpServerUrl } from "@/hooks/useToolsetUrl";
 import {
   activeTabFromPath,
   gatewayTabHref,
@@ -63,8 +60,10 @@ export function useGatewayDetailChrome(): McpDetailChrome | null {
       enabled: id !== "",
     });
   const endpoints = endpointsResult?.mcpEndpoints ?? [];
-  const { mcpUrl } = useResolvedMcpServerUrl(endpoints, isLoadingEndpoints);
-  const installPageUrl = gatewayInstallPageUrl(endpoints);
+  const { mcpUrl, installPageUrl } = useResolvedMcpServerUrl(
+    endpoints,
+    isLoadingEndpoints,
+  );
   const {
     rows,
     isLoading: isLoadingMembers,
