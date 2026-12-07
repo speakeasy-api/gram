@@ -104,6 +104,17 @@ describe("distribution-only plugin detail", () => {
     fireEvent.click(screen.getByText("Skills for plugin-a"));
     expect(state.success).toHaveBeenCalledWith("Skill added to plugin");
   });
+  it("links back to the scoped skill, or to Skills on direct navigation", () => {
+    show("/plugins/plugin-a?skillId=scoped-skill");
+    expect(
+      screen.getByRole("link", { name: "Back to skill" }).getAttribute("href"),
+    ).toMatch(/\/skills\/scoped-skill$/);
+    cleanup();
+    show();
+    expect(
+      screen.getByRole("link", { name: "Back to skills" }).getAttribute("href"),
+    ).toMatch(/\/skills$/);
+  });
   it("never submits discovery with an empty authorization context", () => {
     state.skills.mockReturnValue({
       data: { pages: [{ result: { skills: [] } }] },

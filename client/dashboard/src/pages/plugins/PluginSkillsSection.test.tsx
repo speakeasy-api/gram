@@ -107,6 +107,14 @@ describe("plugin membership authorization", () => {
         </MemoryRouter>
       </TooltipProvider>,
     );
+    // The skill's name opens it in the Skills section; its link covers the card.
+    const skillLink = screen.getByRole("link", { name: "Example skill" });
+    expect(skillLink.getAttribute("href")).toBe(
+      "/org/projects/project-a/skills/skill-a",
+    );
+    // The version badge is hidden from screen readers; the link describes it.
+    const statusId = skillLink.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(statusId)?.textContent).toBe("Latest");
     const remove = screen.getByRole("button", { name: "Remove skill" });
     // The card must not own button semantics that intercept nested keyboard actions.
     expect(remove.parentElement?.closest('[role="button"]')).toBeNull();

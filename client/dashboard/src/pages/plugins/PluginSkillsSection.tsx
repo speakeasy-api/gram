@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { useQueryClient } from "@tanstack/react-query";
 import { Sparkles, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { SettingsSection } from "@/components/detail/settings-section";
@@ -288,9 +288,17 @@ function PluginSkillCard({
   onRemove: () => void;
 }): JSX.Element {
   const routes = useRoutes();
+  const href = routes.skills.detail.href(distribution.skillId);
+  const versionStatusId = useId();
 
   return (
-    <Card.Entity icon={<Sparkles className="text-muted-foreground h-8 w-8" />}>
+    // The name's link stretches over the whole card, so any click on the card
+    // opens the skill, as the table row does. The card stays a plain element,
+    // so the Remove button keeps its own keyboard behavior.
+    <Card.Entity
+      icon={<Sparkles className="text-muted-foreground h-8 w-8" />}
+      className="relative"
+    >
       <div className="mb-2 flex items-start justify-between gap-2">
         <Text
           variant="subheading"
@@ -299,16 +307,31 @@ function PluginSkillCard({
           title={distribution.skillDisplayName}
         >
           <Link
-            to={routes.skills.detail.href(distribution.skillId)}
-            onClick={(e) => e.stopPropagation()}
+            to={href}
+            aria-describedby={versionStatusId}
+            className="after:absolute after:inset-0 hover:no-underline"
           >
             {distribution.skillDisplayName}
           </Link>
         </Text>
-        <SkillDistributionVersionBadge
-          pinnedVersionId={distribution.pinnedVersionId}
-          className="text-xs"
-        />
+        {/* The visible badge below is hidden from screen readers, so the
+            skill link carries its version status as a description. */}
+        <span id={versionStatusId} className="sr-only">
+          {distribution.pinnedVersionId ? "Pinned" : "Latest"}
+        </span>
+        {/* Above the link overlay, so hovering shows the pinned version ID.
+            It links to the skill too, so clicking it still opens the skill. */}
+        <Link
+          to={href}
+          tabIndex={-1}
+          aria-hidden
+          className="relative z-10 hover:no-underline"
+        >
+          <SkillDistributionVersionBadge
+            pinnedVersionId={distribution.pinnedVersionId}
+            className="text-xs"
+          />
+        </Link>
       </div>
       <Text small muted className="truncate font-mono">
         {distribution.skillName}
@@ -316,22 +339,26 @@ function PluginSkillCard({
 
       <div className="mt-auto flex items-center justify-end gap-2 pt-2">
         <RequirePluginWrite>
-          <UiButton
-            type="button"
-            variant="tertiary"
-            size="sm"
-            tooltip="Remove skill"
-            aria-label="Remove skill"
-            className="hover:text-destructive"
-            disabled={isRemoving}
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemove();
-            }}
-          >
-            <Trash2 className="h-4 w-4" />
-            Remove
-          </UiButton>
+          {/* The wrapper sits above the link overlay. It also catches clicks
+              while the button is disabled, so they do not open the skill. */}
+          <span className="relative z-10">
+            <UiButton
+              type="button"
+              variant="tertiary"
+              size="sm"
+              tooltip="Remove skill"
+              aria-label="Remove skill"
+              className="hover:text-destructive"
+              disabled={isRemoving}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemove();
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+              Remove
+            </UiButton>
+          </span>
         </RequirePluginWrite>
       </div>
     </Card.Entity>

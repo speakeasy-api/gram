@@ -160,8 +160,18 @@ export function SkillActivitySections({
             {drift.targetState === "ambiguous" &&
               "Multiple plugin distribution targets are configured, so drift is indeterminate."}
           </Text>
-          {(skill.firstSeenAt || skill.lastSeenAt) && (
+          {(skill.seenCount > 0 || skill.firstSeenAt || skill.lastSeenAt) && (
             <Text small muted>
+              {/* The all-time total, so a skill with no recent activity still
+                  shows its history next to the 30-day count. */}
+              {skill.seenCount > 0 && (
+                <>
+                  {metricValue(skill.seenCount)}{" "}
+                  {skill.seenCount === 1 ? "activation" : "activations"} all
+                  time
+                </>
+              )}
+              {skill.seenCount > 0 && skill.firstSeenAt && " · "}
               {skill.firstSeenAt && (
                 <>
                   First activated <HumanizeDateTime date={skill.firstSeenAt} />
