@@ -54,7 +54,7 @@ var rejectedOverrideURLs = map[string]string{
 	"dash label edge":     "https://-install.example.com/setup",
 }
 
-func seedPublicRemoteServer(t *testing.T, ctx context.Context, ti *testInstance, slugPrefix string) (uuid.UUID, string) {
+func seedRemoteServer(t *testing.T, ctx context.Context, ti *testInstance, visibility, slugPrefix string) (uuid.UUID, string) {
 	t.Helper()
 
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
@@ -69,7 +69,7 @@ func seedPublicRemoteServer(t *testing.T, ctx context.Context, ti *testInstance,
 	issuer := createUserSessionIssuer(t, ctx, ti, *authCtx.ProjectID)
 	endpointSlug := slugPrefix + uuid.NewString()[:8]
 	server, _ := createMcpServerWithEndpoint(t, ctx, ti, mcpServerFixtureOptions{
-		visibility:          mcpservers.VisibilityPublic,
+		visibility:          visibility,
 		endpointSlug:        endpointSlug,
 		remoteMcpServerID:   uuid.NullUUID{UUID: remoteServer.ID, Valid: true},
 		userSessionIssuerID: uuid.NullUUID{UUID: issuer.ID, Valid: true},
@@ -93,7 +93,7 @@ func TestSetMcpMetadata_InstallationOverrideURL_RejectsUnsafeURLs(t *testing.T) 
 	t.Parallel()
 
 	ctx, ti := newTestMCPMetadataService(t)
-	serverID, endpointSlug := seedPublicRemoteServer(t, ctx, ti, "override-reject-")
+	serverID, endpointSlug := seedRemoteServer(t, ctx, ti, mcpservers.VisibilityPublic, "override-reject-")
 	serverIDStr := serverID.String()
 
 	for name, override := range rejectedOverrideURLs {
@@ -115,7 +115,7 @@ func TestSetMcpMetadata_InstallationOverrideURL_AcceptsHTTPSAndEmpty(t *testing.
 	t.Parallel()
 
 	ctx, ti := newTestMCPMetadataService(t)
-	serverID, _ := seedPublicRemoteServer(t, ctx, ti, "override-accept-")
+	serverID, _ := seedRemoteServer(t, ctx, ti, mcpservers.VisibilityPublic, "override-accept-")
 	serverIDStr := serverID.String()
 
 	for _, override := range []string{"https://install.example.com/setup?ref=docs#top", "HTTPS://Install.Example.com", "https://install.example.com:8443/setup%20guide", ""} {
@@ -136,7 +136,7 @@ func TestServeInstallPage_StoredUnsafeOverrideRendersDefaultPage(t *testing.T) {
 	require.True(t, ok)
 
 	for name, override := range rejectedOverrideURLs {
-		serverID, endpointSlug := seedPublicRemoteServer(t, ctx, ti, "override-stored-")
+		serverID, endpointSlug := seedRemoteServer(t, ctx, ti, mcpservers.VisibilityPublic, "override-stored-")
 		_, err := mcpmetadata_repo.New(ti.conn).UpsertMetadataByMcpServerID(ctx, mcpmetadata_repo.UpsertMetadataByMcpServerIDParams{
 			McpServerID:               serverID,
 			ProjectID:                 *authCtx.ProjectID,
@@ -161,7 +161,7 @@ func TestServeInstallPage_OverrideRedirectDropsVisitorQuery(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestMCPMetadataService(t)
-	serverID, endpointSlug := seedPublicRemoteServer(t, ctx, ti, "override-query-")
+	serverID, endpointSlug := seedRemoteServer(t, ctx, ti, mcpservers.VisibilityPublic, "override-query-")
 	serverIDStr := serverID.String()
 
 	override := "https://install.example.com/setup?configured=1#top"

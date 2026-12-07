@@ -146,7 +146,9 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
     mcpUrl,
     installPageUrl,
     loading: isResolvingUrl,
-  } = useResolvedMcpServerUrl(endpoints, isLoadingEndpoints);
+  } = useResolvedMcpServerUrl(endpoints, isLoadingEndpoints, {
+    isPublic: mcpServer?.visibility === "public",
+  });
   // A custom-domain endpoint has no URL until its domain resolves; until
   // then the server isn't missing one, it is still being checked.
   const hasCustomDomainEndpoint = endpoints.some(

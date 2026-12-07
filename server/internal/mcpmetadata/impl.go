@@ -192,6 +192,7 @@ type hostedPageData struct {
 	CursorInstallLink template.URL
 	VSCodeInstallLink template.URL
 	OrganizationName  string
+	PublicPageURL     string
 	ScriptURL         string
 	LogoAssetURL      string
 	DocsURL           string
@@ -1088,6 +1089,9 @@ type installContext struct {
 	mcpEndpoint    *mcpendpoints_repo.McpEndpoint
 	organization   organizations_repo.OrganizationMetadatum
 	mcpURLOverride string
+	// selected is true when the request named a namespace (?network=private
+	// or ?domain=), which needs the visitor's organization.
+	selected bool
 }
 
 // isPublic reports whether the mcp_servers row is public. Gateways are never
@@ -1167,7 +1171,7 @@ func validateInstallationOverrideURL(raw string) error {
 
 func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	// Every answer depends on the visitor's session.
+	// The same URL answers differently per session, so no answer is cached.
 	w.Header().Set("Cache-Control", "no-store")
 
 	mcpSlug := chi.URLParam(r, "mcpSlug")
@@ -1175,10 +1179,8 @@ func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error
 		return oops.E(oops.CodeBadRequest, nil, "an mcp slug must be provided").LogError(ctx, s.logger)
 	}
 
-	ctx, authCtx, err := s.authorizeSession(ctx)
-	if err != nil {
-		return err
-	}
+	// A failed check is an error only where a session is needed.
+	ctx, authCtx, sessionErr := s.authorizeSession(ctx)
 
 	network := r.URL.Query().Get("network")
 	if network != "" && network != "private" {
@@ -1198,35 +1200,29 @@ func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error
 		expectedDomainID = uuid.NullUUID{UUID: id, Valid: validDomainSelector}
 	}
 
-	// Every install page requires a session. Nothing tenant-specific runs for
-	// signed-out visitors.
-	if authCtx == nil {
-		if s.serverURL != nil {
-			// The dashboard reloads the page after login only for the
-			// /install form; a bare MCP URL would route as an org slug.
-			http.Redirect(w, r, s.loginRedirectURL(r, "/mcp/"+url.PathEscape(mcpSlug)+"/install"), http.StatusFound)
-			return nil
+	// Both selectors resolve the slug within the visitor's organization.
+	if privateNetworkInstall || orgDomainInstall {
+		if authCtx == nil {
+			return s.requireSignIn(w, r, mcpSlug, sessionErr)
 		}
-		s.logger.InfoContext(ctx, "serving not found page: serverURL is nil", attr.SlogToolsetMCPSlug(mcpSlug))
-		return s.serveNotFoundPage(w, mcpSlug)
-	}
-
-	// Login cannot give a signed-in visitor an organization; redirecting would loop.
-	if (privateNetworkInstall || orgDomainInstall) && authCtx.ActiveOrganizationID == "" {
-		return s.serveNotFoundPage(w, mcpSlug)
+		// Login cannot give a signed-in visitor an organization; redirecting would loop.
+		if authCtx.ActiveOrganizationID == "" {
+			return s.serveNotFoundPage(w, mcpSlug)
+		}
+		// A selector resolves within the visitor's organization, so on a custom
+		// domain it is only answered for the organization that owns the domain.
+		if domain := customdomains.FromContext(ctx); domain != nil && domain.OrganizationID != authCtx.ActiveOrganizationID {
+			s.logger.InfoContext(ctx, "serving not found page: custom domain belongs to another organization", attr.SlogToolsetMCPSlug(mcpSlug))
+			return s.serveNotFoundPage(w, mcpSlug)
+		}
 	}
 	if !validDomainSelector {
 		s.logger.InfoContext(ctx, "serving not found page: malformed custom domain selector", attr.SlogToolsetMCPSlug(mcpSlug))
 		return s.serveNotFoundPage(w, mcpSlug)
 	}
-	// A session presented on a custom domain follows the rule its links do:
-	// the page is for the organization that owns the domain.
-	if domain := customdomains.FromContext(ctx); domain != nil && domain.OrganizationID != authCtx.ActiveOrganizationID {
-		s.logger.InfoContext(ctx, "serving not found page: custom domain belongs to another organization", attr.SlogToolsetMCPSlug(mcpSlug))
-		return s.serveNotFoundPage(w, mcpSlug)
-	}
 
 	var ic *installContext
+	var err error
 	if privateNetworkInstall {
 		if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 			return err
@@ -1239,15 +1235,29 @@ func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error
 	}
 	switch {
 	case errors.Is(err, errToolsetNotFound):
-		s.logger.InfoContext(ctx, "serving not found page: install target not resolved", attr.SlogToolsetMCPSlug(mcpSlug), attr.SlogError(err))
+		s.logger.InfoContext(ctx, "install target not resolved", attr.SlogToolsetMCPSlug(mcpSlug), attr.SlogError(err))
+		// Signed out, a missing server looks like a private one.
+		if authCtx == nil {
+			return s.requireSignIn(w, r, mcpSlug, sessionErr)
+		}
 		return s.serveNotFoundPage(w, mcpSlug)
 	case err != nil:
 		return oops.E(oops.CodeUnexpected, err, "load mcp server").LogError(ctx, s.logger, attr.SlogToolsetMCPSlug(mcpSlug))
 	}
+	ic.selected = privateNetworkInstall || orgDomainInstall
 
-	// Any signed-in user may view a public server's page. Other pages require
-	// the visitor's active organization to own the server.
+	// A public server's page is open to everyone. Other pages require the
+	// visitor's active organization to own the server.
 	if !ic.isPublic() {
+		if authCtx == nil {
+			return s.requireSignIn(w, r, mcpSlug, sessionErr)
+		}
+		// A session presented on a custom domain follows the rule its links do:
+		// the page is for the organization that owns the domain.
+		if domain := customdomains.FromContext(ctx); domain != nil && domain.OrganizationID != authCtx.ActiveOrganizationID {
+			s.logger.InfoContext(ctx, "serving not found page: custom domain belongs to another organization", attr.SlogToolsetMCPSlug(mcpSlug))
+			return s.serveNotFoundPage(w, mcpSlug)
+		}
 		// Ought one to check if the user has access to the organization rather than just if the org is active?
 		if authCtx.ActiveOrganizationID != ic.organizationID() {
 			s.logger.InfoContext(ctx, "serving not found page: wrong org", attr.SlogToolsetMCPSlug(mcpSlug))
@@ -1267,6 +1277,8 @@ func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error
 			}
 			return err
 		}
+	} else if sessionErr != nil {
+		s.logger.WarnContext(ctx, "serving public install page without a session check", attr.SlogToolsetMCPSlug(mcpSlug), attr.SlogError(sessionErr))
 	}
 
 	// Load metadata from the server's row, falling back to the backing
@@ -1300,6 +1312,23 @@ func (s *Service) ServeInstallPage(w http.ResponseWriter, r *http.Request) error
 	default:
 		return s.renderRemoteMcpInstallPage(ctx, w, ic, metadataRecord)
 	}
+}
+
+// requireSignIn answers a visitor without a usable session on a page that
+// needs one. A session that could not be checked is an error; otherwise the
+// visitor is sent to sign in.
+func (s *Service) requireSignIn(w http.ResponseWriter, r *http.Request, mcpSlug string, sessionErr error) error {
+	if sessionErr != nil {
+		return sessionErr
+	}
+	if s.serverURL == nil {
+		s.logger.InfoContext(r.Context(), "serving not found page: serverURL is nil", attr.SlogToolsetMCPSlug(mcpSlug))
+		return s.serveNotFoundPage(w, mcpSlug)
+	}
+	// The dashboard reloads the page after login only for the /install form;
+	// a bare MCP URL would route as an org slug.
+	http.Redirect(w, r, s.loginRedirectURL(r, "/mcp/"+url.PathEscape(mcpSlug)+"/install"), http.StatusFound)
+	return nil
 }
 
 // customDomainSelector is the domain query value of install links that name
@@ -1419,6 +1448,7 @@ func (s *Service) resolvePrivateInstallContext(ctx context.Context, mcpSlug, org
 		mcpEndpoint:    result.Endpoint,
 		organization:   org,
 		mcpURLOverride: "https://" + ingress.DnsName.String + "/mcp/" + url.PathEscape(result.Endpoint.Slug),
+		selected:       false,
 	}, nil
 }
 
@@ -1489,6 +1519,7 @@ func (s *Service) endpointInstallContext(ctx context.Context, endpoint *mcpendpo
 			mcpEndpoint:    endpoint,
 			organization:   org,
 			mcpURLOverride: mcpURLOverride,
+			selected:       false,
 		}, nil
 	}
 
@@ -1521,6 +1552,7 @@ func (s *Service) endpointInstallContext(ctx context.Context, endpoint *mcpendpo
 		mcpEndpoint:    endpoint,
 		organization:   org,
 		mcpURLOverride: mcpURLOverride,
+		selected:       false,
 	}, nil
 }
 
@@ -1725,12 +1757,12 @@ func (s *Service) renderToolsetInstallPage(ctx context.Context, w http.ResponseW
 	if publicSlug == "" && ic.mcpEndpoint != nil {
 		publicSlug = ic.mcpEndpoint.Slug
 	}
-
 	return s.writeInstallPage(ctx, w, hostedPageRenderInputs{
 		MCPName:          toolset.Name,
 		MCPSlug:          publicSlug,
 		MCPDescription:   toolset.Description.String,
 		MCPURL:           mcpURL,
+		PublicPageURL:    s.publicPageURL(ctx, ic, publicSlug),
 		SecurityInputs:   securityInputs,
 		Tools:            tools,
 		LogoAssetURL:     logoAssetURL,
@@ -1793,6 +1825,7 @@ func (s *Service) renderRemoteMcpInstallPage(ctx context.Context, w http.Respons
 		MCPSlug:        endpoint.Slug,
 		MCPDescription: "",
 		MCPURL:         mcpURL,
+		PublicPageURL:  s.publicPageURL(ctx, ic, endpoint.Slug),
 		SecurityInputs: []securityInput{},
 		Tools:          []toolInfo{},
 		LogoAssetURL:   logoAssetURL,
@@ -1832,6 +1865,7 @@ func (s *Service) renderMetaMcpInstallPage(ctx context.Context, w http.ResponseW
 		MCPSlug:          endpoint.Slug,
 		MCPDescription:   "",
 		MCPURL:           mcpURL,
+		PublicPageURL:    "",
 		SecurityInputs:   []securityInput{},
 		Tools:            []toolInfo{},
 		LogoAssetURL:     s.siteURL.String() + "/external/sticker-logo.png",
@@ -1853,6 +1887,9 @@ type hostedPageRenderInputs struct {
 	MCPSlug        string
 	MCPDescription string
 	MCPURL         string
+	// PublicPageURL is the address a public page is shared at. When set, the
+	// page carries link preview tags and may be indexed.
+	PublicPageURL  string
 	SecurityInputs []securityInput
 	Tools          []toolInfo
 	LogoAssetURL   string
@@ -1951,6 +1988,7 @@ func (s *Service) writeInstallPage(ctx context.Context, w http.ResponseWriter, i
 		CursorInstallLink: defaultConn.Cursor,
 		VSCodeInstallLink: defaultConn.VSCode,
 		OrganizationName:  in.OrgName,
+		PublicPageURL:     in.PublicPageURL,
 		ScriptURL:         "/mcp/install-page-" + s.installPageScriptHash + ".js",
 		LogoAssetURL:      in.LogoAssetURL,
 		DocsURL:           in.DocsURL,
@@ -1987,6 +2025,22 @@ func (s *Service) writeInstallPage(ctx context.Context, w http.ResponseWriter, i
 // install from the current request origin. A domain-root endpoint remains bare.
 func (s *Service) resolveMcpEndpointURL(ctx context.Context, endpoint *mcpendpoints_repo.McpEndpoint) (string, error) {
 	return mcpEndpointURL(requestorigin.BaseURL(ctx, s.serverURL.String()), endpoint)
+}
+
+// publicPageURL is the address a public install page is shared at, on the
+// custom domain the request arrived on or the site URL otherwise. It is empty
+// unless an anonymous visitor could open the same page: a public server
+// reached without a namespace selector.
+func (s *Service) publicPageURL(ctx context.Context, ic *installContext, mcpSlug string) string {
+	if !ic.isPublic() || ic.selected {
+		return ""
+	}
+	base := s.siteURL
+	if domain := customdomains.FromContext(ctx); domain != nil {
+		base = &url.URL{Scheme: "https", Host: domain.Domain}
+	}
+	// Domain-root endpoints also serve their page at /mcp/<slug>/install.
+	return base.JoinPath("mcp", mcpSlug, "install").String()
 }
 
 func mcpEndpointURL(baseURL string, endpoint *mcpendpoints_repo.McpEndpoint) (string, error) {

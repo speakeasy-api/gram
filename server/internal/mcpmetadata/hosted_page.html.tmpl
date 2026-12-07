@@ -10,7 +10,27 @@
     />
     <meta name="author" content="{{ .OrganizationName }}" />
     <meta name="generator" content="Speakeasy MCP" />
+    {{- if .PublicPageURL }}
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="{{ .PublicPageURL }}" />
+    <meta property="og:title" content="{{ .MCPName }} - MCP Server" />
+    <meta
+      property="og:description"
+      content="Install {{ .MCPName }} MCP server by {{ .OrganizationName }}."
+    />
+    <meta property="og:site_name" content="Speakeasy MCP" />
+    <meta property="twitter:card" content="summary" />
+    <meta property="twitter:url" content="{{ .PublicPageURL }}" />
+    <meta property="twitter:title" content="{{ .MCPName }} - MCP Server" />
+    <meta
+      property="twitter:description"
+      content="Install {{ .MCPName }} MCP server by {{ .OrganizationName }}."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="{{ .PublicPageURL }}" />
+    {{- else }}
     <meta name="robots" content="noindex, nofollow" />
+    {{- end }}
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />

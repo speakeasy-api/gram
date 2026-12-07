@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -65,7 +66,7 @@ func TestServeInstallPage_Authentication(t *testing.T) {
 		shouldContain    string
 	}{
 		{
-			name:          "public toolset redirects to login without authentication",
+			name:          "public toolset renders page without authentication",
 			mcpSlug:       "public-test-toolset",
 			shouldContain: "",
 			setupToolset: func(t *testing.T, ctx context.Context) (toolsetOrgID string) {
@@ -80,7 +81,7 @@ func TestServeInstallPage_Authentication(t *testing.T) {
 				t.Helper()
 				return context.Background()
 			},
-			expectedRedirect: true,
+			expectedError: false,
 		},
 		{
 			name:    "private toolset redirects to login without authentication",
@@ -1134,7 +1135,8 @@ func TestServeInstallPage_McpServer_RemoteBacked_PublicRenders(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp/"+endpointSlug+"/install", nil)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("mcpSlug", endpointSlug)
-	req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
+	// A public install must not require an auth context.
+	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
 	require.NoError(t, ti.service.ServeInstallPage(rr, req))
@@ -1656,7 +1658,9 @@ func TestServeInstallPage_CustomDomain_RootEndpointRendersBareDomainURL(t *testi
 
 	body := rr.Body.String()
 	require.Contains(t, body, "https://root-install.example.com", "install page advertises the bare domain")
-	require.NotContains(t, body, "https://root-install.example.com/mcp/", "root endpoint installs do not use the /mcp path")
+	require.NotRegexp(t, `https://root-install\.example\.com/mcp/`+regexp.QuoteMeta(endpointSlug)+`(?:[^/]|$)`, body, "root endpoint installs do not use the /mcp path")
+	// The page itself is still served at /mcp/<slug>/install on the domain.
+	requireIndexablePage(t, rr, "https://root-install.example.com/mcp/"+endpointSlug+"/install")
 }
 
 // A private-only endpoint is an authoritative 404 on the public install
@@ -1704,6 +1708,17 @@ func TestServeInstallPage_PrivateNetworkUsesControlPlanePage(t *testing.T) {
 	require.Contains(t, rr.Body.String(), "https://private.example.ts.net/mcp/"+mcpSlug)
 	require.NotContains(t, rr.Body.String(), "private.example.ts.net/mcp/"+mcpSlug+"/install")
 	require.NotEqual(t, overrideURL, rr.Header().Get("Location"), "private installs must remain on the authenticated Speakeasy renderer")
+	requireUnindexedPage(t, rr)
+
+	// On another organization's custom domain the selector is not answered,
+	// even though the server is public.
+	foreignDomain := activeCustomDomain(t, ctx, ti, "other-org-"+uuid.NewString()[:8], "foreign-"+uuid.NewString()[:8]+".example.com")
+	foreignHost := httptest.NewRequest("GET", "/mcp/"+mcpSlug+"/install?network=private", nil)
+	foreignHost = foreignHost.WithContext(context.WithValue(customDomainRequestContext(ctx, foreignDomain), chi.RouteCtxKey, rctx))
+	foreignHostResult := httptest.NewRecorder()
+	require.NoError(t, ti.service.ServeInstallPage(foreignHostResult, foreignHost))
+	require.Equal(t, http.StatusNotFound, foreignHostResult.Code)
+	require.NotContains(t, foreignHostResult.Body.String(), "private.example.ts.net")
 
 	unauthenticated := httptest.NewRequest("GET", "/mcp/"+mcpSlug+"/install?network=private", nil)
 	unauthenticated = unauthenticated.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))

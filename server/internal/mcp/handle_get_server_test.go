@@ -117,16 +117,15 @@ func TestHandleGetServer_ContentNegotiation(t *testing.T) {
 	}
 }
 
-// A signed-out browser on a bare MCP URL returns to the install page after login.
-func TestHandleGetServer_SignedOutBrowserReturnsToInstallPage(t *testing.T) {
-	t.Parallel()
+// signedOutBrowserGet opens a bare MCP URL signed out, for a server with the
+// given visibility.
+func signedOutBrowserGet(t *testing.T, visibility string) (*httptest.ResponseRecorder, string) {
+	t.Helper()
 	ctx, ti := newTestMCPService(t)
 
 	toolset, _, _ := seedPrivateToolsetWithIssuer(t, ctx, ti)
-	testenv.SetHostedMCP(t, ctx, ti.conn, toolset.ProjectID, toolset.ID, testenv.HostedMCP{Visibility: "public"})
+	testenv.SetHostedMCP(t, ctx, ti.conn, toolset.ProjectID, toolset.ID, testenv.HostedMCP{Visibility: visibility})
 	mcpSlug := toolset.McpSlug.String
-
-	metadataService := newInstallPageService(t, ti)
 
 	req := httptest.NewRequest(http.MethodGet, "/mcp/"+mcpSlug+"?tags=read", nil)
 	req.Header.Set("Accept", "text/html")
@@ -135,7 +134,22 @@ func TestHandleGetServer_SignedOutBrowserReturnsToInstallPage(t *testing.T) {
 	req = req.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
 
 	rr := httptest.NewRecorder()
-	require.NoError(t, ti.service.HandleGetServer(rr, req, metadataService))
+	require.NoError(t, ti.service.HandleGetServer(rr, req, newInstallPageService(t, ti)))
+	return rr, mcpSlug
+}
+
+func TestHandleGetServer_SignedOutBrowserSeesPublicInstallPage(t *testing.T) {
+	t.Parallel()
+	rr, mcpSlug := signedOutBrowserGet(t, "public")
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Contains(t, rr.Body.String(), mcpSlug)
+}
+
+// A signed-out browser on a private server's bare MCP URL returns to the
+// install page after login.
+func TestHandleGetServer_SignedOutBrowserReturnsToInstallPage(t *testing.T) {
+	t.Parallel()
+	rr, mcpSlug := signedOutBrowserGet(t, "private")
 
 	require.Equal(t, http.StatusFound, rr.Code)
 	loginURL, err := url.Parse(rr.Header().Get("Location"))
