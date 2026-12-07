@@ -753,6 +753,23 @@ var Definitions = Registry{
 			// include secrets.
 		},
 	},
+	APIKeyPresets: map[string][]Scope{
+		// No preset holds org:admin: an admin adds it to a key explicitly.
+		APIKeyPresetConsumer: {"org:read", "project:read", "mcp:read", "mcp:connect", "mcp:auth"},
+		// Producer leaves out data a deploy key should not see, though producer
+		// keys reach it today: chat:read and chat:write, since chat:read also
+		// reveals unmasked risk findings, and log:read, which holds tool
+		// arguments and prompts.
+		APIKeyPresetProducer: {
+			"org:read", "project:read", "project:write",
+			"mcp:read", "mcp:write", "mcp:connect", "mcp:auth",
+			"environment:read", "skill:read", "skill:write", "assistant:read",
+		},
+		// Hooks keys are treated as public, so they get hook ingestion and
+		// nothing else, not even project:read. Hook routes must check
+		// org:hooks_ingest in place of project:read before keys are enforced.
+		APIKeyPresetHooks: {"org:hooks_ingest"},
+	},
 	Retired: []Scope{"mcp_approval:read", "mcp_approval:decide"},
 }
 

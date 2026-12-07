@@ -336,6 +336,13 @@ var systemRoleScopes = map[string][]Scope{
 	"member": {"org:read", "project:read", "mcp:read", "mcp:connect", "mcp:auth", "skill:read", "assistant:read", "workload:read"},
 }
 
+// apiKeyPresetScopes lists the scopes each API key preset grants.
+var apiKeyPresetScopes = map[string][]Scope{
+	"consumer": {"org:read", "project:read", "mcp:read", "mcp:connect", "mcp:auth"},
+	"hooks":    {"org:hooks_ingest"},
+	"producer": {"org:read", "project:read", "project:write", "mcp:read", "mcp:write", "mcp:connect", "mcp:auth", "environment:read", "skill:read", "skill:write", "assistant:read"},
+}
+
 // agentEligibilityByScope is the agent eligibility of every scope the registry
 // knows, retired tombstones included.
 var agentEligibilityByScope = map[Scope]DerivedAgentEligibility{

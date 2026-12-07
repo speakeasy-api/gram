@@ -236,23 +236,32 @@ func (r Registry) Validate() error {
 	}
 
 	for role, roleScopes := range r.SystemRoles {
-		seen := make(map[Scope]bool)
-		for _, scope := range roleScopes {
-			owner, ok := scopes[scope]
-			switch {
-			case !ok:
-				fail("system role %q names unknown scope %q", role, scope)
-			case strings.HasSuffix(owner, "(block)") || owner == "root":
-				fail("system role %q names %q, which is not a grantable permission", role, scope)
-			}
-			if seen[scope] {
-				fail("system role %q names %q twice", role, scope)
-			}
-			seen[scope] = true
-		}
+		validateGrantableScopes(fail, scopes, fmt.Sprintf("system role %q", role), roleScopes)
+	}
+	for preset, presetScopes := range r.APIKeyPresets {
+		validateGrantableScopes(fail, scopes, fmt.Sprintf("API key preset %q", preset), presetScopes)
 	}
 
 	return errors.Join(errs...)
+}
+
+// validateGrantableScopes checks a list of scopes a role or preset grants:
+// each is a declared permission, not a block or root, and named once.
+func validateGrantableScopes(fail func(string, ...any), scopes map[Scope]string, owner string, list []Scope) {
+	seen := make(map[Scope]bool)
+	for _, scope := range list {
+		declaredBy, ok := scopes[scope]
+		switch {
+		case !ok:
+			fail("%s names unknown scope %q", owner, scope)
+		case strings.HasSuffix(declaredBy, "(block)") || declaredBy == "root":
+			fail("%s names %q, which is not a grantable permission", owner, scope)
+		}
+		if seen[scope] {
+			fail("%s names %q twice", owner, scope)
+		}
+		seen[scope] = true
+	}
 }
 
 func validateDimension(fail func(string, ...any), owner string, d Dimension) {

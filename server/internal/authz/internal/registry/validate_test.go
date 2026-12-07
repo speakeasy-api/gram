@@ -41,10 +41,11 @@ func validTestType(kind Kind, permissions ...Permission) ResourceType {
 
 func validTestRegistry(types ...ResourceType) Registry {
 	return Registry{
-		Root:        RootPermission{Scope: Scope("root"), Agent: AgentUnsafe()},
-		Types:       types,
-		SystemRoles: nil,
-		Retired:     nil,
+		Root:          RootPermission{Scope: Scope("root"), Agent: AgentUnsafe()},
+		Types:         types,
+		SystemRoles:   nil,
+		APIKeyPresets: nil,
+		Retired:       nil,
 	}
 }
 
@@ -304,6 +305,15 @@ func TestRegistryValidate_RejectsBrokenModels(t *testing.T) {
 				return r
 			}(),
 			want: `system role "admin" names "thing:read" twice`,
+		},
+		{
+			name: "API key preset names an unknown scope",
+			model: func() Registry {
+				r := validTestRegistry(validTestType("thing", validTestPermission("read")))
+				r.APIKeyPresets = map[string][]Scope{"reader": {"thing:write"}}
+				return r
+			}(),
+			want: `API key preset "reader" names unknown scope "thing:write"`,
 		},
 	}
 
