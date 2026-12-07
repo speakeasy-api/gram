@@ -117,24 +117,18 @@ func TestInsertAgentEvents(t *testing.T) {
 		require.Empty(t, out[1].roles, "a nil slice lands as an empty array")
 	})
 
-	t.Run("it leaves the content columns at their defaults", func(t *testing.T) {
+	t.Run("it has no conversation content columns", func(t *testing.T) {
 		t.Parallel()
-		require.NoError(t, queries.InsertAgentEvents(t.Context(), []AgentEventRow{
-			row("record-content", "record-content", "api_request", nil),
-		}))
-
-		var text, outcomeMessage, inputContent, outputContent, attributes string
+		var dropped, kept uint64
 		require.NoError(t, conn.QueryRow(t.Context(), `
-			SELECT text, outcome_message, input_content, output_content, toJSONString(attributes)
-			FROM agent_events
-			WHERE organization_id = ? AND record_id = 'record-content'
-		`, orgID).Scan(&text, &outcomeMessage, &inputContent, &outputContent, &attributes))
-
-		require.Empty(t, text)
-		require.Empty(t, outcomeMessage)
-		require.Empty(t, inputContent)
-		require.Empty(t, outputContent)
-		require.JSONEq(t, `{}`, attributes)
+			SELECT
+			  countIf(name IN ('text', 'outcome_message', 'input_content', 'output_content', 'attributes')),
+			  countIf(name IN ('resource_attributes', 'scope_attributes'))
+			FROM system.columns
+			WHERE database = currentDatabase() AND table = 'agent_events'
+		`).Scan(&dropped, &kept))
+		require.Zero(t, dropped)
+		require.Equal(t, uint64(2), kept, "the resource and scope attributes stay")
 	})
 
 	t.Run("it still folds tool calls into tool_calls", func(t *testing.T) {

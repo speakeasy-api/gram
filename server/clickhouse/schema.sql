@@ -2586,20 +2586,9 @@ CREATE TABLE IF NOT EXISTS agent_events (
     mcp_tool_name String COMMENT 'MCP family (mcp_*). MCP tool involved, when the record says so. Empty otherwise. Deprecated in favour of name, which carries the tool on tool_call, tool_call_result and tool_decision whether or not it is an MCP tool.\n@access: opaque-confidential' CODEC(ZSTD),
     tool_name String COMMENT 'Tool family (tool_*), for tools that are not MCP. Tool the record concerns, when the record says so. Empty otherwise. Deprecated in favour of name, which carries the tool on tool_call, tool_call_result and tool_decision whether or not it is an MCP tool.\n@access: opaque-confidential' CODEC(ZSTD),
 
-    -- What the record said, in words
-    text String COMMENT 'The record in words. Empty where the producer put everything in attributes, in which case raw_event_name is the readable headline.\n@access: opaque-restricted' CODEC(ZSTD),
-
     -- How it went, and how long it took
     outcome LowCardinality(String) COMMENT 'Agent-vocabulary outcome: ok | error | rejected (a tool call the user or a policy refused to run) | refused (a model declining to answer) | empty when not stated. Not a protocol status code.\n@access: confidential',
-    outcome_message String COMMENT 'Producer-stated message accompanying an error outcome. Empty otherwise.\n@access: opaque-restricted' CODEC(ZSTD),
     duration_nano Int64 COMMENT 'Duration in nanoseconds when the producer states one (span duration, tool call duration). 0 when not stated.\n@access: confidential' CODEC(Delta, ZSTD),
-
-    -- Content. Deprecated with no replacement on 2026-10-07: text carries the
-    -- words and attributes carries the structure. Nothing reads these, the
-    -- writer stops filling them once the column enrichers land, and a later
-    -- contract migration drops them.
-    input_content String COMMENT 'Deprecated with no replacement, decided 2026-10-07: text carries the words and attributes carries the structure. Nothing reads it, and the writer stops filling it once the column enrichers land. Was the normalized input message JSON.\n@access: opaque-restricted' CODEC(ZSTD),
-    output_content String COMMENT 'Deprecated with no replacement, decided 2026-10-07: text carries the words and attributes carries the structure. Nothing reads it, and the writer stops filling it once the column enrichers land. Was the normalized output message JSON.\n@access: opaque-restricted' CODEC(ZSTD),
 
     -- Usage carried on the record itself, present when the producer log or span states it
     input_tokens Int64 COMMENT 'Input tokens stated on the record. 0 when not stated.\n@access: confidential',
@@ -2608,8 +2597,10 @@ CREATE TABLE IF NOT EXISTS agent_events (
     cache_write_tokens Int64 COMMENT 'Cache write tokens stated on the record. 0 when not stated.\n@access: confidential',
     cost_usd Float64 COMMENT 'Cost in USD stated on the record. 0 when not stated.\n@access: confidential',
 
-    -- Verbatim payload. The three levels stay separate, matching otel_logs and otel_traces.
-    attributes JSON COMMENT 'Record attributes verbatim, including Speakeasy enrichments. Anything not typed above survives here.\n@access: opaque-restricted' CODEC(ZSTD),
+    -- Producer context. The record's own words and attributes are
+    -- conversation content and are not stored here: the text,
+    -- outcome_message, input_content, output_content and attributes columns
+    -- were dropped so agent_events holds typed columns only.
     resource_attributes JSON COMMENT 'Attributes of the resource that produced the record.\n@access: opaque-restricted' CODEC(ZSTD),
     scope_attributes JSON COMMENT 'Instrumentation scope attributes.\n@access: opaque-restricted' CODEC(ZSTD)
 ) ENGINE = MergeTree
