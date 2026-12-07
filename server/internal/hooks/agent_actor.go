@@ -12,10 +12,9 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/auth/deviceagenttoken"
-	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -63,46 +62,16 @@ var spoofableAttributionKeys = []string{
 	string(attr.WorkloadSubjectKey),
 }
 
-// requireAgentHooksIngest requires org:hooks_ingest on the target project from
-// an agent or workload actor. Other callers pass unchanged.
-func (s *Service) requireAgentHooksIngest(ctx context.Context) error {
-	if !isAgentActor(ctx) {
-		return nil
-	}
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil {
-		return oops.C(oops.CodeUnauthorized)
-	}
-	// A request bound to no project has nothing to check the grant's project
-	// bound against, so it is refused rather than matched loosely.
-	if authCtx.ProjectID == nil {
-		return oops.E(oops.CodeForbidden, nil, "hooks must name the project they are sent to")
-	}
-	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).HooksIngest(authz.ProjectIDOf(*authCtx.ProjectID))); err != nil {
-		return fmt.Errorf("authorize agent hooks ingest: %w", err)
-	}
-	return nil
-}
-
 // authorizeHooksProject resolves the Gram-Project a hooks ingestion request
-// names and decides whether the caller may send hooks there. An agent actor,
-// directly or as a workload, needs org:hooks_ingest bounded to that project
-// and not project:read, so its project resolves without the project:read gate
-// and requireAgentHooksIngest decides. Tenant scoping and a key's own project
-// binding still apply. Every other caller keeps the project:read gate.
+// names and requires org:hooks_ingest there, from every caller. Tenant scoping
+// and a key's own project binding still apply.
 func (s *Service) authorizeHooksProject(ctx context.Context, projectSlug string, scheme *security.APIKeyScheme) (context.Context, error) {
-	resolveProject := s.auth.Authorize
-	if isAgentActor(ctx) {
-		resolveProject = s.auth.AuthorizeWithHandlerProjectAccess
-	}
-	authorized, err := resolveProject(ctx, projectSlug, scheme)
+	authorized, err := s.auth.AuthorizeWithHandlerProjectAccess(ctx, projectSlug, scheme)
 	if err != nil {
 		return authorized, fmt.Errorf("authorize hooks project: %w", err)
 	}
-	// The hooks grant may be bounded to one project, so it is checked only
-	// once the project slug has resolved.
-	if err := s.requireAgentHooksIngest(authorized); err != nil {
-		return authorized, err
+	if err := auth.RequireHooksIngest(authorized, s.authz); err != nil {
+		return authorized, fmt.Errorf("require hooks ingest: %w", err)
 	}
 	return authorized, nil
 }

@@ -38,11 +38,11 @@ type captureFeatureStub struct {
 type fixedHookAuthorizer struct{ authCtx *contextvalues.AuthContext }
 
 func (a fixedHookAuthorizer) Authorize(ctx context.Context, _ string, _ *goasecurity.APIKeyScheme) (context.Context, error) {
-	return contextvalues.SetAuthContext(ctx, a.authCtx), nil
+	return keyAuthenticatedContext(ctx, a.authCtx), nil
 }
 
 func (a fixedHookAuthorizer) AuthorizeWithHandlerProjectAccess(ctx context.Context, _ string, _ *goasecurity.APIKeyScheme) (context.Context, error) {
-	return contextvalues.SetAuthContext(ctx, a.authCtx), nil
+	return keyAuthenticatedContext(ctx, a.authCtx), nil
 }
 
 func (s captureFeatureStub) IsFeatureEnabled(_ context.Context, _ string, feature productfeatures.Feature) (bool, error) {

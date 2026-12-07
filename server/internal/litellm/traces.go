@@ -172,7 +172,11 @@ func (s *Service) authenticateOTLPRequest(ctx context.Context, header http.Heade
 		Scopes:         []string{"consumer", "producer", "chat", "hooks", "agent", "agent_user"},
 		RequiredScopes: []string{"hooks"},
 	}
-	ctx, err := s.APIKeyAuth(ctx, credentialHeader(header.Get(constants.APIKeyHeader)), keyScheme)
+	key := credentialHeader(header.Get(constants.APIKeyHeader))
+	if err := s.requireCredential(ctx, key, keyScheme); err != nil {
+		return ctx, err
+	}
+	ctx, err := s.checkAuthorized(s.auth.Authorize(ctx, key, keyScheme))
 	if err != nil {
 		return ctx, err
 	}
@@ -182,7 +186,11 @@ func (s *Service) authenticateOTLPRequest(ctx context.Context, header http.Heade
 		Scopes:         []string{},
 		RequiredScopes: []string{"hooks"},
 	}
-	return s.APIKeyAuth(ctx, credentialHeader(header.Get(constants.ProjectHeader)), projectScheme)
+	projectSlug := credentialHeader(header.Get(constants.ProjectHeader))
+	if err := s.requireCredential(ctx, projectSlug, projectScheme); err != nil {
+		return ctx, err
+	}
+	return s.checkAuthorized(s.authorizeIngestProject(ctx, projectSlug, projectScheme))
 }
 
 func credentialHeader(value string) string {

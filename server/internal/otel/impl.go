@@ -92,7 +92,17 @@ func Attach(mux goahttp.Muxer, service *Service) {
 }
 
 func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {
-	ctx, err := s.auth.Authorize(ctx, key, schema)
+	var err error
+	if schema.Name == constants.ProjectSlugSecuritySchema {
+		// Every method that names a project here ingests telemetry, which
+		// org:hooks_ingest decides rather than project:read.
+		ctx, err = s.auth.AuthorizeWithHandlerProjectAccess(ctx, key, schema)
+		if err == nil {
+			err = auth.RequireHooksIngest(ctx, s.authz)
+		}
+	} else {
+		ctx, err = s.auth.Authorize(ctx, key, schema)
+	}
 	if err != nil {
 		return ctx, fmt.Errorf("authorize otel request: %w", err)
 	}

@@ -31,19 +31,29 @@ func (a *ahpTestAuthorizer) Authorize(ctx context.Context, key string, scheme *s
 	case scheme.Name == constants.KeySecurityScheme && key == "example":
 		authCopy := *a.authCtx
 		authCopy.ProjectID = nil
-		return contextvalues.SetAuthContext(ctx, &authCopy), nil
+		return keyAuthenticatedContext(ctx, &authCopy), nil
 	case scheme.Name == constants.ProjectSlugSecuritySchema && key == "chosen":
-		authCopy := *a.authCtx
-		return contextvalues.SetAuthContext(ctx, &authCopy), nil
+		return keyAuthenticatedContext(ctx, a.authCtx), nil
 	default:
 		return ctx, errors.New("unauthorized")
 	}
 }
 
 // AuthorizeWithHandlerProjectAccess resolves the project the way Authorize
-// does: these tests authenticate humans, whose project check stays upstream.
+// does.
 func (a *ahpTestAuthorizer) AuthorizeWithHandlerProjectAccess(ctx context.Context, key string, scheme *security.APIKeyScheme) (context.Context, error) {
 	return a.Authorize(ctx, key, scheme)
+}
+
+// keyAuthenticatedContext puts authCtx on ctx the way authenticating an
+// ordinary hooks key does: with the legacy key profile, which leaves the key
+// to its own scoping rather than RBAC.
+func keyAuthenticatedContext(ctx context.Context, authCtx *contextvalues.AuthContext) context.Context {
+	key := *authCtx
+	if key.APIKeyID == "" {
+		key.APIKeyID = "key_fixture"
+	}
+	return contextvalues.WithLegacyAPIKeyAuthorization(ctx, &key)
 }
 
 func ahpRequest(t *testing.T, h http.Handler, method string, event map[string]any, effects []string, headers map[string]string) *httptest.ResponseRecorder {

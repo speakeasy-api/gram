@@ -23,6 +23,7 @@ import (
 	agentsrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/cache"
@@ -106,48 +107,6 @@ func admittedAgentContext(t *testing.T, ctx context.Context, ti *testInstance, g
 		return requestCtx, fmt.Errorf("admit agent credential: %w", err)
 	}
 	return prepared, nil
-}
-
-func TestRequireAgentHooksIngest_AllowsGrantedAgent(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	agentCtx, err := admittedAgentContext(t, ctx, ti, true, authCtx.ActiveOrganizationID)
-	require.NoError(t, err)
-	require.NoError(t, ti.service.requireAgentHooksIngest(agentCtx))
-}
-
-func TestRequireAgentHooksIngest_RejectsAgentWithoutGrant(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-
-	agentCtx, err := admittedAgentContext(t, ctx, ti, false, authCtx.ActiveOrganizationID)
-	require.NoError(t, err)
-	var oopsErr *oops.ShareableError
-	require.ErrorAs(t, ti.service.requireAgentHooksIngest(agentCtx), &oopsErr)
-	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
-}
-
-func TestRequireAgentHooksIngest_RejectsGrantOnAnotherOrg(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-
-	agentCtx, err := admittedAgentContext(t, ctx, ti, true, "org-other-"+uuid.NewString())
-	if err == nil {
-		err = ti.service.requireAgentHooksIngest(agentCtx)
-	}
-	require.Error(t, err)
-}
-
-func TestRequireAgentHooksIngest_HumanUnaffected(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestHooksService(t)
-
-	require.NoError(t, ti.service.requireAgentHooksIngest(authztest.WithExactGrants(t, ctx)))
 }
 
 func TestResolveCanonicalActor_AgentIgnoresSelfReportedEmail(t *testing.T) {
@@ -280,6 +239,41 @@ func TestWithAgentActor_StripsSelfReportedIdentityForAgentsOnly(t *testing.T) {
 		require.Equal(t, "payload-"+string(key), humanAttrs[key], "human rows keep %s", key)
 	}
 	require.Equal(t, "agent", agentAttrs[attr.AuthorizationActorTypeKey])
+}
+
+func TestRequireHooksIngest_AllowsGrantedAgent(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	agentCtx, err := admittedAgentContext(t, ctx, ti, true, authCtx.ActiveOrganizationID)
+	require.NoError(t, err)
+	require.NoError(t, auth.RequireHooksIngest(agentCtx, ti.service.authz))
+}
+
+func TestRequireHooksIngest_RejectsAgentWithoutGrant(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	agentCtx, err := admittedAgentContext(t, ctx, ti, false, authCtx.ActiveOrganizationID)
+	require.NoError(t, err)
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, auth.RequireHooksIngest(agentCtx, ti.service.authz), &oopsErr)
+	require.Equal(t, oops.CodeForbidden, oopsErr.Code)
+}
+
+func TestRequireHooksIngest_RejectsGrantOnAnotherOrg(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestHooksService(t)
+
+	agentCtx, err := admittedAgentContext(t, ctx, ti, true, "org-other-"+uuid.NewString())
+	if err == nil {
+		err = auth.RequireHooksIngest(agentCtx, ti.service.authz)
+	}
+	require.Error(t, err)
 }
 
 // stubAuthorizer returns the same result for every scheme.

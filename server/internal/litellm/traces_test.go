@@ -57,7 +57,7 @@ func (a *traceTestAuthorizer) Authorize(ctx context.Context, value string, schem
 		if value != a.key {
 			return ctx, oops.E(oops.CodeUnauthorized, nil, "invalid API key")
 		}
-		return contextvalues.SetAuthContext(ctx, a.authCtx), nil
+		return authenticatedContext(ctx, a.authCtx), nil
 	case constants.ProjectSlugSecuritySchema:
 		if value != a.project {
 			return ctx, oops.E(oops.CodeForbidden, nil, "project does not match API key")
@@ -66,6 +66,10 @@ func (a *traceTestAuthorizer) Authorize(ctx context.Context, value string, schem
 	default:
 		return ctx, oops.E(oops.CodeUnauthorized, nil, "unsupported security scheme")
 	}
+}
+
+func (a *traceTestAuthorizer) AuthorizeWithHandlerProjectAccess(ctx context.Context, value string, scheme *security.APIKeyScheme) (context.Context, error) {
+	return a.Authorize(ctx, value, scheme)
 }
 
 func newTraceTestService(t *testing.T, authorizer authorizer, meterProvider metric.MeterProvider, logBulk func(context.Context, []telemetry.LogParams) error) (*Service, *TraceProcessor) {

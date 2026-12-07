@@ -233,7 +233,7 @@ func TestHooks_AgentKeyWithoutTheHooksGrantIsRefused(t *testing.T) {
 }
 
 // projectGateAuthorizer answers every request and is told which project path
-// ran: "gate" when project:read applies, "handler" when the hooks check
+// ran: "gate" when project:read applies, "hooks" when org:hooks_ingest
 // decides instead.
 type projectGateAuthorizer func(path string) (context.Context, error)
 
@@ -242,13 +242,13 @@ func (a projectGateAuthorizer) Authorize(context.Context, string, *security.APIK
 }
 
 func (a projectGateAuthorizer) AuthorizeWithHandlerProjectAccess(context.Context, string, *security.APIKeyScheme) (context.Context, error) {
-	return a("handler")
+	return a("hooks")
 }
 
-// Only an agent on an ingestion method resolves its project without the
-// project:read gate. Every other caller keeps the gate, and an agent on any
-// other method is refused before its project resolves.
-func TestAPIKeyAuth_OnlyAgentIngestSkipsTheProjectReadGate(t *testing.T) {
+// Every caller on an ingestion method is checked for org:hooks_ingest in place
+// of project:read. Other methods keep project:read, and an agent on one of
+// them is refused before its project resolves.
+func TestAPIKeyAuth_IngestMethodsCheckHooksIngestInPlaceOfProjectRead(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestHooksService(t)
 	agentCtx := grantedAgentContext(t, ctx, ti)
@@ -265,13 +265,18 @@ func TestAPIKeyAuth_OnlyAgentIngestSkipsTheProjectReadGate(t *testing.T) {
 
 	paths, err := resolve(agentCtx, "cursor")
 	require.NoError(t, err)
-	require.Equal(t, []string{"handler"}, paths)
+	require.Equal(t, []string{"hooks"}, paths)
 
 	paths, err = resolve(agentCtx, "getStatus")
 	requireShareableCode(t, err, oops.CodeForbidden)
 	require.Empty(t, paths)
 
-	for _, method := range []string{"cursor", "getStatus", "list"} {
+	for _, method := range []string{"cursor", "logs", "metrics", "uploadSkillContent", "skillFeedback"} {
+		paths, err = resolve(ctx, method)
+		require.NoError(t, err, method)
+		require.Equal(t, []string{"hooks"}, paths, method)
+	}
+	for _, method := range []string{"getStatus", "list"} {
 		paths, err = resolve(ctx, method)
 		require.NoError(t, err, method)
 		require.Equal(t, []string{"gate"}, paths, method)

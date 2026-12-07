@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/trace"
 	goahttp "goa.design/goa/v3/http"
+	goa "goa.design/goa/v3/pkg"
 	"goa.design/goa/v3/security"
 
 	hooksgen "github.com/speakeasy-api/gram/server/gen/hooks"
@@ -44,6 +45,7 @@ type HookIngester interface {
 
 type authorizer interface {
 	Authorize(context.Context, string, *security.APIKeyScheme) (context.Context, error)
+	AuthorizeWithHandlerProjectAccess(context.Context, string, *security.APIKeyScheme) (context.Context, error)
 }
 
 type Service struct {
@@ -97,17 +99,56 @@ func Attach(mux goahttp.Muxer, service *Service) {
 }
 
 func (s *Service) APIKeyAuth(ctx context.Context, key string, scheme *security.APIKeyScheme) (context.Context, error) {
-	if strings.TrimSpace(key) == "" && scheme.Name != constants.SessionSecurityScheme {
-		var err error
-		if scheme.Name == constants.ProjectSlugSecuritySchema {
-			err = oops.E(oops.CodeUnauthorized, nil, "project header is required")
-		} else {
-			err = oops.E(oops.CodeUnauthorized, nil, "API key is required")
-		}
-		s.health.Record(ctx, healthSignalNone, "", err)
+	if err := s.requireCredential(ctx, key, scheme); err != nil {
 		return ctx, err
 	}
-	ctx, err := s.auth.Authorize(ctx, key, scheme)
+	if scheme.Name == constants.ProjectSlugSecuritySchema && ingestMethods[goaMethod(ctx)] {
+		return s.checkAuthorized(s.authorizeIngestProject(ctx, key, scheme))
+	}
+	return s.checkAuthorized(s.auth.Authorize(ctx, key, scheme))
+}
+
+// ingestMethods are the Goa methods that send telemetry, which
+// org:hooks_ingest decides rather than project:read.
+var ingestMethods = map[string]bool{
+	"ingest": true,
+	"traces": true,
+}
+
+func goaMethod(ctx context.Context) string {
+	method, _ := ctx.Value(goa.MethodKey).(string)
+	return method
+}
+
+// requireCredential refuses a request that sent no key or project header.
+func (s *Service) requireCredential(ctx context.Context, credential string, scheme *security.APIKeyScheme) error {
+	if strings.TrimSpace(credential) != "" || scheme.Name == constants.SessionSecurityScheme {
+		return nil
+	}
+	err := oops.E(oops.CodeUnauthorized, nil, "API key is required")
+	if scheme.Name == constants.ProjectSlugSecuritySchema {
+		err = oops.E(oops.CodeUnauthorized, nil, "project header is required")
+	}
+	s.health.Record(ctx, healthSignalNone, "", err)
+	return err
+}
+
+// authorizeIngestProject resolves the project a telemetry request names and
+// requires org:hooks_ingest on it in place of project:read.
+func (s *Service) authorizeIngestProject(ctx context.Context, projectSlug string, scheme *security.APIKeyScheme) (context.Context, error) {
+	ctx, err := s.auth.AuthorizeWithHandlerProjectAccess(ctx, projectSlug, scheme)
+	if err != nil {
+		return ctx, fmt.Errorf("authorize ingest project: %w", err)
+	}
+	if err := auth.RequireHooksIngest(ctx, s.authz); err != nil {
+		return ctx, fmt.Errorf("require hooks ingest: %w", err)
+	}
+	return ctx, nil
+}
+
+// checkAuthorized takes the result of authorizing a request, records a
+// refusal in the instance's health, and refuses agent-principal keys.
+func (s *Service) checkAuthorized(ctx context.Context, err error) (context.Context, error) {
 	if err != nil {
 		err = fmt.Errorf("authorize LiteLLM request: %w", err)
 		s.health.Record(ctx, healthSignalNone, "", err)

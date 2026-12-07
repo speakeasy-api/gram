@@ -372,13 +372,14 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 		return s.authorizeWorkloadProject(ctx, key, schema)
 	}
 	if schema.Name == constants.ProjectSlugSecuritySchema {
-		// Every method an agent key reaches pairs the key with this scheme, so
-		// the project-scoped hooks check runs here, once the project resolves.
-		// An agent skips project:read only on an ingestion method.
-		if isAgentActor(ctx) && !isAgentIngestMethod(ctx) {
+		if isAgentActor(ctx) && !agentIngestMethods[goaMethod(ctx)] {
 			return ctx, oops.C(oops.CodeForbidden)
 		}
-		return s.authorizeHooksProject(ctx, key, schema)
+		// The hooks grant may be limited to one project, so it is checked
+		// here, once the project resolves.
+		if ingestMethods[goaMethod(ctx)] {
+			return s.authorizeHooksProject(ctx, key, schema)
+		}
 	}
 
 	ctx, err := s.auth.Authorize(ctx, key, schema)
@@ -386,22 +387,34 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 		return ctx, fmt.Errorf("authorize hooks api key: %w", err)
 	}
 	// Agent-principal keys may only reach the ingestion methods.
-	if schema.Name == constants.KeySecurityScheme && isAgentActor(ctx) && !isAgentIngestMethod(ctx) {
+	if schema.Name == constants.KeySecurityScheme && isAgentActor(ctx) && !agentIngestMethods[goaMethod(ctx)] {
 		return ctx, oops.C(oops.CodeForbidden)
 	}
 	return ctx, nil
 }
 
-// isAgentIngestMethod reports whether the Goa method on ctx ingests events,
-// the only hooks methods an agent actor may call through Goa security. The
-// claude and ingest methods authenticate inside their handlers instead.
-func isAgentIngestMethod(ctx context.Context) bool {
-	switch method, _ := ctx.Value(goa.MethodKey).(string); method {
-	case "cursor", "logs", "metrics":
-		return true
-	default:
-		return false
-	}
+// ingestMethods are the Goa methods that send hook events or telemetry, which
+// org:hooks_ingest decides rather than project:read. The claude and ingest
+// methods authenticate inside their handlers instead.
+var ingestMethods = map[string]bool{
+	"cursor":             true,
+	"logs":               true,
+	"metrics":            true,
+	"uploadSkillContent": true,
+	"skillFeedback":      true,
+}
+
+// agentIngestMethods are the only hooks methods an agent actor may call
+// through Goa security.
+var agentIngestMethods = map[string]bool{
+	"cursor":  true,
+	"logs":    true,
+	"metrics": true,
+}
+
+func goaMethod(ctx context.Context) string {
+	method, _ := ctx.Value(goa.MethodKey).(string)
+	return method
 }
 
 // JWTAuth admits a device-agent token on the ingestion methods; the project step
@@ -420,7 +433,7 @@ func (s *Service) JWTAuth(ctx context.Context, token string, _ *security.JWTSche
 		refusal := oops.E(oops.CodeUnauthorized, nil, "this deployment does not accept device-agent tokens")
 		return deviceagenttoken.WithAuthFailure(ctx, refusal), refusal
 	}
-	if !isAgentIngestMethod(ctx) {
+	if !agentIngestMethods[goaMethod(ctx)] {
 		return ctx, oops.C(oops.CodeForbidden)
 	}
 
@@ -432,7 +445,7 @@ func (s *Service) JWTAuth(ctx context.Context, token string, _ *security.JWTSche
 }
 
 // authorizeWorkloadProject binds a workload's hooks to the Gram-Project named;
-// requireAgentHooksIngest decides whether it may send there.
+// authorizeHooksProject decides whether it may send there.
 func (s *Service) authorizeWorkloadProject(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {
 	if _, ok := deviceagenttoken.AssignedAgentFromContext(ctx); !ok {
 		return ctx, oops.C(oops.CodeUnauthorized)
