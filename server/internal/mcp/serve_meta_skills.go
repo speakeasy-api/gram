@@ -74,7 +74,7 @@ func (s *Service) metaSkillScope(ctx context.Context, logger *slog.Logger, metaS
 	}
 
 	target := mcpskills.MetaMCPServerTarget(metaServerID)
-	if gate.organizationGateway {
+	if gate.kind.derived() {
 		target = mcpskills.OrganizationGatewayTarget()
 	}
 

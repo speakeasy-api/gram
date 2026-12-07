@@ -6,7 +6,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/speakeasy-api/gram/server/internal/authz"
-	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 )
 
 // gatewayKind identifies the membership and admission semantics of a gateway.
@@ -74,17 +73,10 @@ func gatewayTargetFromEndpoint(endpoint *ResolvedMcpEndpoint) (gatewayTarget, er
 		return gatewayTarget{}, fmt.Errorf("gateway target is incomplete")
 	}
 
-	kind := gatewayKindStored
-	if endpoint.RouteBase == mcproute.OrganizationGateway {
-		kind = gatewayKindProject
-		if endpoint.ProjectID == uuid.Nil {
-			kind = gatewayKindOrganization
-		}
-	}
 	return gatewayTarget{
 		organizationID:      endpoint.OrganizationID,
 		userSessionIssuerID: endpoint.UserSessionIssuerID,
-		kind:                kind,
+		kind:                endpoint.gatewayKind(),
 		id:                  endpoint.MetaMcpServerID.UUID,
 	}, nil
 }

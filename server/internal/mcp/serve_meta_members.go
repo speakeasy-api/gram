@@ -239,29 +239,43 @@ func (s *Service) resolveMetaMemberSnapshot(
 	return s.admitMetaMembers(ctx, logger, surface, organizationID, candidates)
 }
 
-// resolveEndpointMemberSnapshot resolves the members an OAuth flow for a
-// gateway endpoint authorizes against: a stored gateway's membership rows, or
-// an organization gateway's derived members.
-func (s *Service) resolveEndpointMemberSnapshot(ctx context.Context, logger *slog.Logger, surface string, endpoint *ResolvedMcpEndpoint) (context.Context, []metaMember, error) {
-	var members []metaMember
-	var err error
-	if endpoint.IsOrganizationGateway() {
-		if surface == mandatorySurfaceConsent && usesTypedConsentInventory(ctx) {
-			ctx = withTypedConsentAuth(ctx)
-		}
-		ctx, members, _, err = s.resolveOrganizationMemberSnapshot(ctx, logger, surface, endpoint.OrganizationID, true, endpoint.UserSessionIssuerID, endpoint.ProjectID, false)
-	} else {
-		ctx, members, _, err = s.resolveMetaMemberSnapshot(ctx, logger, surface, endpoint.OrganizationID, endpoint.MetaMcpServerID.UUID, endpoint.ProjectID)
+// resolveGatewayMembers resolves a gateway's members for any gateway kind: a
+// stored gateway's membership rows, or a derived gateway's members from the
+// caller's access across its organization or project. person is set when a
+// signed-in person is the caller: a derived gateway then matches sign-in
+// eligibility to its issuer and leaves out servers backed by toolsets with
+// Platform tools. serving is set for
+// a request that answers from the members rather than an OAuth flow.
+func (s *Service) resolveGatewayMembers(ctx context.Context, logger *slog.Logger, surface string, kind gatewayKind, organizationID string, metaServerID, projectID, userSessionIssuerID uuid.UUID, person, serving bool) (context.Context, []metaMember, []metaMember, error) {
+	if !kind.derived() {
+		return s.resolveMetaMemberSnapshot(ctx, logger, surface, organizationID, metaServerID, projectID)
 	}
+	if !person {
+		userSessionIssuerID = uuid.Nil
+	}
+	return s.resolveOrganizationMemberSnapshot(ctx, logger, surface, organizationID, person, userSessionIssuerID, projectID, serving)
+}
+
+// resolveEndpointMemberSnapshot resolves the members an OAuth flow for a
+// gateway endpoint authorizes against. People run OAuth flows, so a derived
+// gateway resolves the signed-in person's members.
+func (s *Service) resolveEndpointMemberSnapshot(ctx context.Context, logger *slog.Logger, surface string, endpoint *ResolvedMcpEndpoint) (context.Context, []metaMember, error) {
+	kind := endpoint.gatewayKind()
+	if kind.derived() && surface == mandatorySurfaceConsent && usesTypedConsentInventory(ctx) {
+		ctx = withTypedConsentAuth(ctx)
+	}
+	ctx, members, _, err := s.resolveGatewayMembers(ctx, logger, surface, kind, endpoint.OrganizationID, endpoint.MetaMcpServerID.UUID, endpoint.ProjectID, endpoint.UserSessionIssuerID, true, false)
 	if err != nil {
 		return ctx, nil, err
 	}
 	switch {
-	case surface == mandatorySurfaceConsent && usesTypedConsentInventory(ctx) && !endpoint.IsOrganizationGateway():
+	case kind.derived():
+		// Derived members carry their typed offers and clients already.
+	case surface == mandatorySurfaceConsent && usesTypedConsentInventory(ctx):
 		if err := s.withTypedMemberRegistrations(ctx, endpoint.OrganizationID, members); err != nil {
 			return ctx, nil, oops.E(oops.CodeUnexpected, err, "load gateway member offers").LogError(ctx, logger)
 		}
-	case !endpoint.IsOrganizationGateway() && endpoint.UserSessionIssuerID != uuid.Nil:
+	case endpoint.UserSessionIssuerID != uuid.Nil:
 		if err := s.attachAssociatedClients(ctx, endpoint.OrganizationID, members); err != nil {
 			return ctx, nil, oops.E(oops.CodeUnexpected, err, "load gateway member clients").LogError(ctx, logger)
 		}
@@ -274,24 +288,8 @@ func (s *Service) resolveEndpointMemberSnapshot(ctx context.Context, logger *slo
 // its membership rows, each proxied member narrowed to the credential's
 // chosen client.
 func (s *Service) resolveGateMemberSnapshot(ctx context.Context, logger *slog.Logger, gate *metaGateContext, metaServerID, projectID uuid.UUID) (context.Context, []metaMember, error) {
-	var (
-		members []metaMember
-		err     error
-	)
-	storedMembership := !gate.organizationGateway
-	if storedMembership {
-		ctx, members, gate.deniedMembers, err = s.resolveMetaMemberSnapshot(ctx, logger, mandatorySurfaceGatewayMember, gate.organizationID, metaServerID, projectID)
-	} else {
-		issuer := uuid.Nil
-		scopeProjectID := uuid.Nil
-		if gate.organizationGateway {
-			scopeProjectID = gate.projectID
-			if gate.caller.kind == gatewayCallerPerson {
-				issuer = gate.userSessionIssuerID
-			}
-		}
-		ctx, members, gate.deniedMembers, err = s.resolveOrganizationMemberSnapshot(ctx, logger, mandatorySurfaceGatewayMember, gate.organizationID, gate.organizationGateway && gate.caller.kind == gatewayCallerPerson, issuer, scopeProjectID, true)
-	}
+	ctx, members, denied, err := s.resolveGatewayMembers(ctx, logger, mandatorySurfaceGatewayMember, gate.kind, gate.organizationID, metaServerID, projectID, gate.userSessionIssuerID, gate.caller.kind == gatewayCallerPerson, true)
+	gate.deniedMembers = denied
 	if err == nil && gate.userID != "" && !isAssistantRequest(ctx) {
 		members, gate.hiddenMembers = s.splitHiddenMembers(ctx, logger, gate.organizationID, gate.userID, members)
 	}

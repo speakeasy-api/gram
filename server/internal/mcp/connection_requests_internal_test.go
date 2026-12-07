@@ -91,7 +91,7 @@ func TestGateConnectionScope(t *testing.T) {
 
 	rec := mcpconnectionattemptstest.New(t)
 	gateway := uuid.New()
-	organizationGate := &metaGateContext{organizationID: "org", metaServerID: gateway, organizationGateway: true}
+	organizationGate := &metaGateContext{organizationID: "org", metaServerID: gateway, kind: gatewayKindOrganization}
 	rec.Recorder.Once(t.Context(), organizationGate.connectionScope(t.Context(), aivendors.CompiledSnapshot()), mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected)
 	require.Equal(t, uuid.Nil, rec.Rows()[0].ProjectID)
 	require.Equal(t, gateway.String(), rec.Rows()[0].ServerID)

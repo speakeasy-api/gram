@@ -29,6 +29,15 @@ func TestCodeBridgeTemporaryFailureIsNotRevocation(t *testing.T) {
 	require.False(t, backend.revoked.Load())
 }
 
+func TestCodeBridgeGatewayChangeRevokesAfterCallbackDeadline(t *testing.T) {
+	t.Parallel()
+	backend := &metaCodeBackend{}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, backend.refreshFailure(ctx, errGatewayChanged), codemode.ErrExecutionRevoked)
+	require.True(t, backend.revoked.Load())
+}
+
 // NewTestMetaCodeHost lets the external integration fixtures exercise the real
 // private bridge without exposing gateway routing state in the production API.
 func NewTestMetaCodeHost(t *testing.T, ctx context.Context, service *Service, gatewayID uuid.UUID) codemode.Host {
@@ -58,7 +67,12 @@ func NewTestMetaCodeBackend(t *testing.T, ctx context.Context, service *Service,
 	endpoints, err := endpointrepo.New(service.db).ListMCPEndpointsByMetaMCPServerID(ctx, endpointrepo.ListMCPEndpointsByMetaMCPServerIDParams{ProjectID: *auth.ProjectID, MetaMcpServerID: gatewayID})
 	require.NoError(t, err)
 	require.NotEmpty(t, endpoints)
-	backend, err := newMetaCodeBackend(ctx, service, gate, members, endpoints[0], server.UserSessionIssuerID, nil, func(ctx context.Context, _ *metamcprepo.MetaMcpServer) (context.Context, *metaGateContext, error) {
+	gateway := &metaGateway{kind: gatewayKindStored, metaServer: &server, endpoint: &endpoints[0], resolved: nil}
+	surface := requestNetworkSurface(ctx)
+	backend, err := newMetaCodeBackend(ctx, service, gate, members, nil, func(ctx context.Context) (context.Context, *metaGateContext, error) {
+		if _, err := service.reloadMetaGateway(ctx, gateway, surface); err != nil {
+			return ctx, nil, err
+		}
 		return ctx, gate, nil
 	})
 	require.NoError(t, err)

@@ -72,15 +72,6 @@ func (e *ResolvedMcpEndpoint) IsOrganizationWideGateway() bool {
 	return e.IsOrganizationGateway() && e.ProjectID == uuid.Nil
 }
 
-// organizationGateway is a resolved organization gateway: the synthetic rows
-// the meta runtime is shaped around, and the issuer-gate endpoint built from
-// them.
-type organizationGateway struct {
-	metaServer *metamcprepo.MetaMcpServer
-	endpoint   *mcpendpointsrepo.McpEndpoint
-	resolved   *ResolvedMcpEndpoint
-}
-
 // ServeOrganizationGateway terminates MCP for organization and project gateways.
 func (s *Service) ServeOrganizationGateway(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
@@ -95,8 +86,7 @@ func (s *Service) ServeOrganizationGateway(w http.ResponseWriter, r *http.Reques
 		attr.SlogMetaMcpServerID(gateway.metaServer.ID.String()),
 	)
 
-	membership := metaMembership{organization: true}
-	if err := s.serveResolvedMetaMCPEndpoint(w, r, logger, gateway.endpoint, gateway.metaServer, membership, gateway.resolved); err != nil {
+	if err := s.serveResolvedMetaMCPEndpoint(w, r, logger, gateway); err != nil {
 		return fmt.Errorf("serve organization gateway: %w", err)
 	}
 	return nil
@@ -306,13 +296,14 @@ func organizationGatewayRequestSlug(r *http.Request) string {
 }
 
 // loadOrganizationGateway resolves an organization slug, optionally followed by
-// /projects/{projectSlug}, to its derived gateway.
+// /projects/{projectSlug}, to its derived gateway: the synthetic rows the meta
+// runtime is shaped around, and the issuer-gate endpoint built from them.
 // Every way the gateway can be unavailable reads as not found: an unknown
 // organization, a request on a custom domain, and an organization
 // orggateway.Availability serves none, including one whose custom domain
 // locks its servers to an allowlist. Answering anything else would tell an
 // anonymous caller which organizations exist.
-func (s *Service) loadOrganizationGateway(ctx context.Context, gatewaySlug string) (*organizationGateway, error) {
+func (s *Service) loadOrganizationGateway(ctx context.Context, gatewaySlug string) (*metaGateway, error) {
 	organizationSlug, projectSlug, scoped := strings.Cut(gatewaySlug, "/projects/")
 	if strings.Contains(organizationSlug, "/") || (scoped && (projectSlug == "" || strings.Contains(projectSlug, "/"))) {
 		return nil, oops.C(oops.CodeNotFound)
@@ -364,7 +355,7 @@ func (s *Service) loadOrganizationGateway(ctx context.Context, gatewaySlug strin
 		return nil, err
 	}
 
-	return &organizationGateway{metaServer: metaServer, endpoint: endpoint, resolved: resolved}, nil
+	return &metaGateway{kind: resolved.gatewayKind(), metaServer: metaServer, endpoint: endpoint, resolved: resolved}, nil
 }
 
 // organizationGatewayRows builds the synthetic rows an organization's gateway
