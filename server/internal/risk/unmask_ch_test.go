@@ -382,6 +382,57 @@ func TestUnmaskRiskResult_ClickHouseScanSurface(t *testing.T) {
 	require.Equal(t, secret, res.Match)
 }
 
+// TestUnmaskRiskResult_ClickHouseContentSurfaceOnToolCallArgs: gitleaks rows
+// stamped "content" on a tool-call message whose offsets index the composed
+// scan surface still reveal, including when the message content is empty.
+func TestUnmaskRiskResult_ClickHouseContentSurfaceOnToolCallArgs(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestRiskService(t)
+
+	authCtx, _ := contextvalues.GetAuthContext(ctx)
+	projectID := *authCtx.ProjectID
+	orgID := authCtx.ActiveOrganizationID
+
+	secret := "tok_content_stamp_1234567890"
+	args := `{"url":"https://app.example.test/login?api_key=` + secret + `"}`
+	toolCalls := `[{"id":"call_1","function":{"name":"web_fetch","arguments":` + strconv.Quote(args) + `}}]`
+	start := strings.Index(args, secret)
+
+	repo := riskrepo.New(ti.conn)
+	chatID, err := repo.CreateChatForTest(ctx, riskrepo.CreateChatForTestParams{
+		ProjectID: projectID, OrganizationID: orgID, UserID: pgtype.Text{}, ExternalUserID: pgtype.Text{},
+	})
+	require.NoError(t, err)
+	msgID, err := repo.CreateChatMessageWithToolCallsForTest(ctx, riskrepo.CreateChatMessageWithToolCallsForTestParams{
+		ChatID:    chatID,
+		ProjectID: uuid.NullUUID{UUID: projectID, Valid: true},
+		Role:      "assistant",
+		Content:   "",
+		ToolCalls: []byte(toolCalls),
+	})
+	require.NoError(t, err)
+
+	ctx = withExactAccessGrants(t, ctx, ti.conn,
+		authz.Grant{Scope: authz.ScopeOrgAdmin, Selector: authz.NewSelector(authz.ScopeOrgAdmin, orgID)},
+		authz.NewGrant(authz.ScopeChatRead, chatID.String()),
+	)
+
+	rowID := insertUnmaskFinding(t, ti, unmaskFinding{
+		orgID:         orgID,
+		projectID:     projectID.String(),
+		chatMessageID: msgID.String(),
+		chatID:        chatID.String(),
+		startPos:      int32(start),
+		endPos:        int32(start + len(secret)),
+		matchLen:      uint32(len(secret)),
+		surface:       "content",
+	})
+
+	res, err := ti.service.UnmaskRiskResult(ctx, &gen.UnmaskRiskResultPayload{ID: rowID.String()})
+	require.NoError(t, err)
+	require.Equal(t, secret, res.Match)
+}
+
 // TestUnmaskRiskResult_ClickHouseToolArgsAndJSONPath covers the span-recorded
 // surfaces: tool_args offsets index one call's raw arguments (narrowed by the
 // recorded call id), json_path offsets index the gjson-decoded value the

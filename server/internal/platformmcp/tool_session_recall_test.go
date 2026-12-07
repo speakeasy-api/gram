@@ -501,6 +501,29 @@ func TestMaskFindingSpansWithholdsOnStaleOffsets(t *testing.T) {
 	require.Equal(t, withheldContentPlaceholder, masks.content[messageID])
 }
 
+// A composed scan surface starts with the message content, so a span inside
+// that prose masks inline; a span in the appended tool arguments withholds.
+func TestMaskFindingSpansScanSurfaceProsePrefix(t *testing.T) {
+	t.Parallel()
+
+	messageID := uuid.New()
+	content := "aaaaSECRETbbbb"
+
+	masks := maskFindingSpans(
+		[]platformrepo.ListOwnedChatTranscriptMessagesForRecallRow{recallMessageRow(messageID, "assistant", content)},
+		[]chrepo.RiskFindingUnmaskRow{recallFinding(messageID, "scan_surface", "SECRET", 4)},
+	)
+	require.Equal(t, 0, masks.withheld)
+	require.Equal(t, "aaaa"+maskdisplay.Display("gitleaks", "secret.generic", "SECRET")+"bbbb", masks.content[messageID])
+
+	masks = maskFindingSpans(
+		[]platformrepo.ListOwnedChatTranscriptMessagesForRecallRow{recallMessageRow(messageID, "assistant", content)},
+		[]chrepo.RiskFindingUnmaskRow{recallFinding(messageID, "scan_surface", "SECRET", len(content)+1)},
+	)
+	require.Equal(t, 1, masks.withheld)
+	require.Equal(t, withheldContentPlaceholder, masks.content[messageID])
+}
+
 // Rows written before the surface column derive it like the Postgres path.
 func TestMaskFindingSpansDerivesMissingSurface(t *testing.T) {
 	t.Parallel()

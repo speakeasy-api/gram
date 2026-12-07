@@ -66,7 +66,7 @@ func (h *Handler) Handle(ctx context.Context, m *riskv1.GitleaksAnalysis, _ gcp.
 		RiskPolicyID:      m.GetRiskPolicyId(),
 		RiskPolicyVersion: m.GetRiskPolicyVersion(),
 		Shadow:            false,
-	}, findings)
+	}, findings, scanners.WithFindingSurface(m.GetFindingSurface()))
 
 	published := 0
 	var publishErr error

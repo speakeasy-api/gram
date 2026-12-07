@@ -47,6 +47,18 @@ func WithFindingMCPContext(attribution *riskv1.Finding_Attribution, execution *r
 	}
 }
 
+// WithFindingSurface overrides the surface derived from the finding's span
+// attribution when the producer scanned a composed text (for example message
+// content plus tool-call arguments). An empty surface keeps the derived one.
+func WithFindingSurface(surface string) FindingOption {
+	return func(finding *riskv1.Finding) {
+		if surface == "" {
+			return
+		}
+		finding.SetSurface(surface)
+	}
+}
+
 // WithFindingID overrides the default content-derived finding identity.
 func WithFindingID(id uuid.UUID) FindingOption {
 	return func(finding *riskv1.Finding) {

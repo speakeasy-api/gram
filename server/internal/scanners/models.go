@@ -201,6 +201,9 @@ const (
 	SurfaceJSONPath = "json_path"
 	SurfaceDerived  = "derived"
 	SurfaceNone     = "none"
+	// SurfaceScanSurface: offsets index message content plus each tool
+	// call's non-empty arguments, newline-joined (batch scanSurface).
+	SurfaceScanSurface = "scan_surface"
 )
 
 // FindingSurface maps a finding's span attribution (field, path) — or, when
