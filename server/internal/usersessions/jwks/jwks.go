@@ -14,8 +14,19 @@ const (
 	maxKeySetBytes = 256 * 1024
 
 	// fetchTimeout bounds a single key set fetch, applied per attempt on top
-	// of the caller's context.
+	// of the resolution's context.
 	fetchTimeout = 10 * time.Second
+
+	// sharedFlightTimeout bounds a coalesced resolution, which runs detached
+	// from its callers: the cache read, limiter charge, fetch, and cache
+	// write. Twice fetchTimeout so a slow upstream ends on the fetch's own
+	// timeout, which is classified as transient.
+	sharedFlightTimeout = 2 * fetchTimeout
+
+	// consultFailureMarkTimeout bounds recording a failed consult, which runs
+	// detached from the flight so the flight's deadline cannot cut it off.
+	// One cache write needs far less.
+	consultFailureMarkTimeout = 2 * time.Second
 
 	// defaultCacheTTL applies when the key set response carries no usable
 	// freshness header.

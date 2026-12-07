@@ -538,7 +538,11 @@ func (s *Service) authenticateTokenClient(
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "build authorization server URLs").LogError(ctx, logger)
 	}
-	if reason := s.authenticateOAuthClient(ctx, logger, endpoint.UserSessionIssuerID, urls, clientAssertionAtToken, clientRow, creds); reason != "" {
+	reason, err = s.authenticateOAuthClient(ctx, logger, endpoint.UserSessionIssuerID, urls, clientAssertionAtToken, clientRow, creds)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "authenticate token client").LogError(ctx, logger)
+	}
+	if reason != "" {
 		s.rejectTokenClient(ctx, logger, r, endpoint, grantType, clientID, presentedAuthMethod, reason, mcpmetrics.IDJAGRejectionClientInvalid)
 		return nil, writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
 	}

@@ -28,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
@@ -296,6 +297,33 @@ func TestIDJAGExchangeRecordsKeyOutage(t *testing.T) {
 	row := requireOneIDJAGRow(t, rec, mcpconnectionattempts.CodeIDPTransientFailure, assertion, jti)
 	requireRefusedBy(t, row, mcpconnectionattempts.WhoProvider, "assertion_key_unresolvable")
 	require.Empty(t, row.ProviderHost)
+}
+
+// A fault inside the key resolver is ours: a server error, not a refusal or a provider outage, and the assertion stays unspent.
+func TestIDJAGExchangeKeyResolverFaultIsServerError(t *testing.T) {
+	t.Parallel()
+
+	ctx, f := newIDJAGOutageFixture(t, true)
+	rec := mcpconnectionattemptstest.New(t)
+	f.ti.service.SetConnectionRecorder(rec.Recorder)
+	redisClient, err := infra.NewRedisClient(t, 0)
+	require.NoError(t, err)
+	f.ti.service.PanicNextIDJAGKeyCacheRead(t, redisClient)
+	jti := uuid.NewString()
+	assertion := f.signer.sign(t, idJAGOutageIssuer, f.resource, f.resource, f.clientID, mockidp.MockUserEmail, jti)
+
+	w := postIDJAGForm(t, ctx, f.ti, f.slug, idJAGForm(f.clientID, assertion))
+	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	require.JSONEq(t, `{"error":"server_error","error_description":"the request could not be completed"}`, w.Body.String())
+	require.Empty(t, w.Header().Get("Retry-After"))
+	require.Empty(t, w.Header().Get(constants.HeaderProxiedResponse))
+	require.Zero(t, f.fetches.Load())
+
+	row := requireOneIDJAGRow(t, rec, mcpconnectionattempts.CodeInternalError, assertion, jti)
+	requireRefusedBy(t, row, mcpconnectionattempts.WhoSpeakeasy, "assertion_key_resolver_fault")
+
+	w = postIDJAGForm(t, ctx, f.ti, f.slug, idJAGForm(f.clientID, assertion))
+	require.Equal(t, http.StatusOK, w.Code, "the same assertion is accepted next: %s", w.Body.String())
 }
 
 // refusalsWithoutRow reads mcp.connection.refusals_without_row as reason -> count.

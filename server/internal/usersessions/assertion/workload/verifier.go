@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -62,6 +63,8 @@ func (v *Verifier) WithReplayGuard(guard assertioncore.ReplayGuard) (*Verifier, 
 // Verify checks a signed platform assertion after its issuer and subject
 // have been selected through tenant admission. Its jti or uti is single-use;
 // a platform token with neither can be reused only as identical JWT bytes.
+// A fault inside the key resolver is no refusal: it is returned as a plain
+// error wrapping jwks.ErrKeyResolverFault.
 func (v *Verifier) Verify(ctx context.Context, raw string, expect Expectation) (*Result, error) {
 	if err := expect.validate(); err != nil {
 		return nil, err
@@ -87,6 +90,9 @@ func (v *Verifier) Verify(ctx context.Context, raw string, expect Expectation) (
 	var confirmation confirmationClaims
 	if err := assertioncore.VerifiedClaims(ctx, v.keys, expect.KeySource, token, &claims, &extra, &confirmation); err != nil {
 		if verifiedErr, ok := errors.AsType[*assertioncore.VerificationError](err); ok && verifiedErr.Stage == assertioncore.VerificationKeyResolution {
+			if errors.Is(err, jwks.ErrKeyResolverFault) {
+				return nil, fmt.Errorf("resolve workload assertion key: %w", err)
+			}
 			if errors.Is(err, jwks.ErrKeyNotFound) || errors.Is(err, jwks.ErrRefreshRateLimited) || errors.Is(err, jwks.ErrFetchRateLimited) {
 				return nil, rejectWith(ReasonKeyUnknown, err)
 			}

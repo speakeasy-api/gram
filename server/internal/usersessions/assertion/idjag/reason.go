@@ -17,6 +17,7 @@ const (
 	ReasonKeyUnknown             Reason = "assertion_key_unknown"
 	ReasonKeyUnresolvable        Reason = "assertion_key_unresolvable"
 	ReasonKeyStoreUnavailable    Reason = "assertion_key_store_unavailable"
+	ReasonKeyResolverFault       Reason = "assertion_key_resolver_fault"
 	ReasonKeyUnusable            Reason = "assertion_key_unusable"
 	ReasonKeyBudgetExhausted     Reason = "assertion_key_budget_exhausted"
 	ReasonSignatureInvalid       Reason = "assertion_signature_invalid"
@@ -52,9 +53,11 @@ func IsOutage(err error) bool {
 	}
 }
 
-// IsStoreFault reports a refusal our own store caused without being down, such as a broken query.
+// IsStoreFault reports a refusal our own store or key resolver caused without being down, such as a broken query.
 func IsStoreFault(err error) bool {
 	switch ReasonOf(err) {
+	case ReasonKeyResolverFault:
+		return true
 	case ReasonKeyStoreUnavailable, ReasonSubjectUnavailable, ReasonReplayStoreUnavailable, ReasonTrustUnavailable:
 		return !IsOutage(err) && !errors.Is(err, ErrNoTrustedIssuer) && !errors.Is(err, ErrTrustedIssuerHasNoJWKS)
 	default:

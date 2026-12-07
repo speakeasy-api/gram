@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	otellog "go.opentelemetry.io/otel/log"
 
@@ -39,8 +41,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	assertioncore "github.com/speakeasy-api/gram/server/internal/usersessions/assertion"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/workload"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/replay"
 )
 
 // ConnectionCatalogKey exposes where an approved catalog is stored.
@@ -115,6 +120,75 @@ func (s *Service) SetWorkloadReplayGuard(guard assertioncore.ReplayGuard) error 
 	grant.verifier = verifier
 	s.workloadGrant = &grant
 	return nil
+}
+
+// panicOnceKeyCache panics on its first read.
+type panicOnceKeyCache struct {
+	jwks.Cache
+	armed *atomic.Bool
+}
+
+func newPanicOnceKeyCache(cache jwks.Cache) panicOnceKeyCache {
+	armed := &atomic.Bool{}
+	armed.Store(true)
+	return panicOnceKeyCache{Cache: cache, armed: armed}
+}
+
+func (c panicOnceKeyCache) Get(ctx context.Context, key string) (jwks.CacheState, error) {
+	if c.armed.CompareAndSwap(true, false) {
+		panic("key cache read panicked")
+	}
+	state, err := c.Cache.Get(ctx, key)
+	if err != nil {
+		return state, fmt.Errorf("read key cache: %w", err)
+	}
+	return state, nil
+}
+
+// PanicNextIDJAGKeyCacheRead rebuilds the ID-JAG validator, wired as
+// newIDJAGValidator wires it, so its next key cache read panics.
+func (s *Service) PanicNextIDJAGKeyCacheRead(t *testing.T, redisClient *redis.Client) {
+	t.Helper()
+	issuerCache, err := idjag.NewIssuerKeyCache(s.db)
+	require.NoError(t, err)
+	cache := newPanicOnceKeyCache(issuerCache)
+	store := ratelimit.NewRedisStore(redisClient)
+	keyResolver, err := jwks.NewKeyResolver(
+		jwks.NewResolver(s.guardianPolicy, testenv.NewMeterProvider(t), s.logger),
+		cache,
+		ratelimit.New(store, "idjag_jwks_refresh", idJAGKeyRefreshRate),
+		ratelimit.New(store, "idjag_jwks_fetch", idJAGKeyFetchRate),
+		s.logger,
+	)
+	require.NoError(t, err)
+	keys, err := idjag.NewIssuerVerificationKeys(keyResolver, cache)
+	require.NoError(t, err)
+	guard, err := replay.NewRedisGuard(redisClient, "idjag_jti", assertioncore.ReplayHoldFor(idjag.MaxLifetime))
+	require.NoError(t, err)
+	validator, err := idjag.NewValidator(keys, guard, s.idJAGTrust)
+	require.NoError(t, err)
+	s.idJAGValidator = validator
+}
+
+// PanicNextClientAssertionKeyCacheRead rebuilds the client assertion
+// verifier, wired as newClientAssertionVerifier wires it, so its next key
+// cache read panics.
+func (s *Service) PanicNextClientAssertionKeyCacheRead(t *testing.T, redisClient *redis.Client) {
+	t.Helper()
+	store := ratelimit.NewRedisStore(redisClient)
+	keys, err := jwks.NewKeyResolver(
+		jwks.NewResolver(s.guardianPolicy, testenv.NewMeterProvider(t), s.logger),
+		newPanicOnceKeyCache(jwks.NewMemoryCache()),
+		ratelimit.New(store, "client_assertion_jwks_refresh", clientAssertionKeyRefreshRate),
+		ratelimit.New(store, "client_assertion_jwks_fetch", clientAssertionKeyFetchRate),
+		s.logger,
+	)
+	require.NoError(t, err)
+	guard, err := replay.NewRedisGuard(redisClient, "client_assertion_jti", privatekeyjwt.DefaultMaxReplayHold)
+	require.NoError(t, err)
+	verifier, err := privatekeyjwt.NewVerifier(keys, guard)
+	require.NoError(t, err)
+	s.clientAssertionVerifier = verifier
 }
 
 // AdmitWorkloadAssertion runs the workload grant's verification stages

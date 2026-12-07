@@ -76,8 +76,10 @@ func NewVerifier(keys *jwks.KeyResolver, guard *replay.Guard) (*Verifier, error)
 }
 
 // Verify authenticates a client from its assertion, returning what was
-// observed about an accepted one. Every failure is an *Error carrying a
-// Reason; callers must answer all of them identically on the wire.
+// observed about an accepted one. Every refusal is an *Error carrying a
+// Reason; callers must answer all of them identically on the wire. A fault
+// inside the key resolver decides nothing about the client and is returned
+// as a plain error wrapping jwks.ErrKeyResolverFault.
 //
 // An accepted assertion has its jti spent here, before the caller goes on to
 // evaluate the grant. A request that then fails on its grant (a bad code, a
@@ -105,6 +107,9 @@ func (v *Verifier) Verify(ctx context.Context, assertion Assertion, expect Expec
 	var claims jwt.Claims
 	if err := assertioncore.VerifiedClaims(ctx, v.keys, expect.KeySource, token, &claims); err != nil {
 		if verifiedErr, ok := errors.AsType[*assertioncore.VerificationError](err); ok && verifiedErr.Stage == assertioncore.VerificationKeyResolution {
+			if errors.Is(err, jwks.ErrKeyResolverFault) {
+				return nil, fmt.Errorf("resolve client assertion key: %w", err)
+			}
 			if errors.Is(err, jwks.ErrKeyNotFound) || errors.Is(err, jwks.ErrRefreshRateLimited) || errors.Is(err, jwks.ErrFetchRateLimited) {
 				return nil, rejectWith(ReasonKeyUnknown, err)
 			}

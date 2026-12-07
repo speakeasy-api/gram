@@ -26,6 +26,8 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
+	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/privatekeyjwt"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -601,4 +603,57 @@ func TestHandleToken_UnrecognizedStoredMethodFailsClosed(t *testing.T) {
 	code, verifier := seedAuthorizationCode(t, ctx, ti, toolset, client)
 	w := postForm(t, ti, toolset.McpSlug.String, "token", codeGrantForm(client, code, verifier))
 	requireInvalidClient(t, w, http.StatusBadRequest)
+}
+
+// A key resolver fault decides nothing about the client, so /token and /revoke answer server_error rather than invalid_client.
+func TestPrivateKeyJWT_KeyResolverFaultIsServerError(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPServiceWithIdentityResolver(t, &mockIdentityResolver{})
+	toolset, issuer, _ := seedPrivateToolsetWithIssuer(t, ctx, ti)
+	signer := newAssertionSigner(t)
+	client, err := usersessions_repo.New(ti.conn).CreateUserSessionClient(ctx, usersessions_repo.CreateUserSessionClientParams{
+		UserSessionIssuerID:     issuer.ID,
+		ClientID:                "client_" + uuid.NewString(),
+		ClientSecretHash:        pgtype.Text{String: "", Valid: false},
+		ClientName:              "remote key client",
+		RedirectUris:            []string{"http://127.0.0.1:51423/callback"},
+		ClientSecretExpiresAt:   pgtype.Timestamptz{},
+		TokenEndpointAuthMethod: "private_key_jwt",
+		ClientJwks:              nil,
+		ClientJwksUri:           pgtype.Text{String: "https://keys.example.test/jwks.json", Valid: true},
+	})
+	require.NoError(t, err)
+	advertisedIssuer, _ := fetchAdvertisedIssuer(t, ctx, ti, toolset.McpSlug.String)
+	refreshToken := seedUserSessionWithSelection(t, ctx, ti, issuer.ID, client.ID, nil)
+	redisClient, err := infra.NewRedisClient(t, 0)
+	require.NoError(t, err)
+
+	code, verifier := seedAuthorizationCode(t, ctx, ti, toolset, client)
+	tokenForm := withAssertion(codeGrantForm(client, code, verifier), signer.assertion(t, client.ClientID, advertisedIssuer))
+	revokeForm := url.Values{}
+	revokeForm.Set("token", refreshToken)
+	revokeForm.Set("token_type_hint", "refresh_token")
+	revokeForm.Set("client_id", client.ClientID)
+	revokeForm = withAssertion(revokeForm, signer.assertion(t, client.ClientID, advertisedIssuer))
+
+	for endpoint, tc := range map[string]struct {
+		handler func(http.ResponseWriter, *http.Request) error
+		form    url.Values
+	}{
+		"token":  {handler: ti.service.HandleToken, form: tokenForm},
+		"revoke": {handler: ti.service.HandleRevoke, form: revokeForm},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/mcp/"+toolset.McpSlug.String+"/"+endpoint, strings.NewReader(tc.form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("mcpSlug", toolset.McpSlug.String)
+		ti.service.PanicNextClientAssertionKeyCacheRead(t, redisClient)
+		w := httptest.NewRecorder()
+		oops.OAuthErrHandle(testenv.NewLogger(t), tc.handler).ServeHTTP(w, req.WithContext(context.WithValue(t.Context(), chi.RouteCtxKey, rctx)))
+
+		require.Equal(t, http.StatusInternalServerError, w.Code, "%s: %s", endpoint, w.Body.String())
+		require.JSONEq(t, `{"error":"server_error","error_description":"the request could not be completed"}`, w.Body.String(), endpoint)
+		require.Empty(t, w.Header().Get("WWW-Authenticate"), endpoint)
+	}
 }

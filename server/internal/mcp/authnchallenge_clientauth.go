@@ -72,7 +72,8 @@ func obsoleteRuntimeOAuthClient(row *usersessions_repo.UserSessionClient) bool {
 // two cannot drift, and so a jti spent at one is spent at the other. Returns
 // the failure reason for the credential event log, or "" when the client
 // authenticated; every failure is answered on the wire with
-// clientAuthFailureDescription.
+// clientAuthFailureDescription. An error means the check itself failed on
+// our side and decided nothing about the client.
 //
 // The rule is exact match in both directions. A public client presenting any
 // credential, a symmetric client presenting an assertion, and an assertion
@@ -81,9 +82,9 @@ func obsoleteRuntimeOAuthClient(row *usersessions_repo.UserSessionClient) bool {
 //
 // urls are the addressed authorization server's URLs, from which an
 // assertion's accepted audiences derive.
-func (s *Service) authenticateOAuthClient(ctx context.Context, logger *slog.Logger, issuerID uuid.UUID, urls AuthorizationServerURLs, at clientAssertionEndpoint, row *usersessions_repo.UserSessionClient, creds presentedClientCredentials) string {
+func (s *Service) authenticateOAuthClient(ctx context.Context, logger *slog.Logger, issuerID uuid.UUID, urls AuthorizationServerURLs, at clientAssertionEndpoint, row *usersessions_repo.UserSessionClient, creds presentedClientCredentials) (string, error) {
 	if obsoleteRuntimeOAuthClient(row) {
-		return "obsolete_runtime_client"
+		return "obsolete_runtime_client", nil
 	}
 	kind, err := clientcred.KindOf(row.TokenEndpointAuthMethod, row.ClientSecretHash.Valid)
 	if err != nil {
@@ -91,24 +92,24 @@ func (s *Service) authenticateOAuthClient(ctx context.Context, logger *slog.Logg
 			attr.SlogOAuthClientID(row.ClientID),
 			attr.SlogError(err),
 		)
-		return "client_method_unreadable"
+		return "client_method_unreadable", nil
 	}
 
 	switch kind {
 	case clientcred.KindPublic:
 		if creds.method != oauthwire.AuthMethodNone {
-			return "public_client_presented_credentials"
+			return "public_client_presented_credentials", nil
 		}
-		return ""
+		return "", nil
 
 	case clientcred.KindSecret:
 		if creds.assertion.Presented() {
-			return "secret_client_presented_assertion"
+			return "secret_client_presented_assertion", nil
 		}
 		if err := bcrypt.CompareHashAndPassword([]byte(row.ClientSecretHash.String), []byte(creds.secret)); err != nil {
-			return "client_secret_mismatch"
+			return "client_secret_mismatch", nil
 		}
-		return ""
+		return "", nil
 
 	case clientcred.KindKey:
 		// Anything secret-shaped alongside the assertion is refused, which
@@ -117,7 +118,7 @@ func (s *Service) authenticateOAuthClient(ctx context.Context, logger *slog.Logg
 		// extractor labels every such mix. Only a bare assertion, or
 		// nothing at all (refused as missing by the verifier), gets through.
 		if creds.method != oauthwire.AuthMethodPrivateKeyJWT && creds.method != oauthwire.AuthMethodNone {
-			return "assertion_client_presented_secret"
+			return "assertion_client_presented_secret", nil
 		}
 		return s.verifyClientAssertion(ctx, logger, issuerID, urls, at, row, creds.assertion)
 
@@ -125,22 +126,23 @@ func (s *Service) authenticateOAuthClient(ctx context.Context, logger *slog.Logg
 		logger.ErrorContext(ctx, "unhandled client credential kind, failing closed",
 			attr.SlogOAuthClientID(row.ClientID),
 		)
-		return "client_method_unreadable"
+		return "client_method_unreadable", nil
 	}
 }
 
 // verifyClientAssertion runs an assertion client through the verifier with
 // the expectation this endpoint imposes, returning the failure reason or ""
 // when the assertion verified. Every rejection reason comes from the
-// verifier's vocabulary so the logs read the same at both endpoints.
-func (s *Service) verifyClientAssertion(ctx context.Context, logger *slog.Logger, issuerID uuid.UUID, urls AuthorizationServerURLs, at clientAssertionEndpoint, row *usersessions_repo.UserSessionClient, assertion privatekeyjwt.Assertion) string {
+// verifier's vocabulary so the logs read the same at both endpoints. A
+// verification that failed on our side is returned as an error instead.
+func (s *Service) verifyClientAssertion(ctx context.Context, logger *slog.Logger, issuerID uuid.UUID, urls AuthorizationServerURLs, at clientAssertionEndpoint, row *usersessions_repo.UserSessionClient, assertion privatekeyjwt.Assertion) (string, error) {
 	if s.clientAssertionVerifier == nil {
 		// No shared store, no single-use guarantee. Refused, and loudly:
 		// this is a surface that should not be receiving these requests.
 		logger.ErrorContext(ctx, "client assertion presented on a surface with no verifier, refusing",
 			attr.SlogOAuthClientID(row.ClientID),
 		)
-		return "assertion_verifier_unavailable"
+		return "assertion_verifier_unavailable", nil
 	}
 
 	keySource, err := clientKeySource(row)
@@ -149,7 +151,7 @@ func (s *Service) verifyClientAssertion(ctx context.Context, logger *slog.Logger
 			attr.SlogOAuthClientID(row.ClientID),
 			attr.SlogError(err),
 		)
-		return "assertion_key_source_missing"
+		return "assertion_key_source_missing", nil
 	}
 
 	result, err := s.clientAssertionVerifier.Verify(ctx, assertion, privatekeyjwt.ClientExpectation(
@@ -163,6 +165,9 @@ func (s *Service) verifyClientAssertion(ctx context.Context, logger *slog.Logger
 		issuerID.String(),
 		urls.clientAssertionAudiences(at),
 	))
+	if errors.Is(err, jwks.ErrKeyResolverFault) {
+		return "", fmt.Errorf("verify client assertion: %w", err)
+	}
 	if err != nil {
 		reason := privatekeyjwt.ReasonOf(err)
 		if reason == "" {
@@ -175,7 +180,7 @@ func (s *Service) verifyClientAssertion(ctx context.Context, logger *slog.Logger
 			attr.SlogOAuthFailureReason(string(reason)),
 			attr.SlogError(err),
 		)
-		return string(reason)
+		return string(reason), nil
 	}
 
 	// Which audience form real clients send, and how long they mint
@@ -186,5 +191,5 @@ func (s *Service) verifyClientAssertion(ctx context.Context, logger *slog.Logger
 		attr.SlogOAuthAssertionAudience(string(result.Audience)),
 		attr.SlogOAuthAssertionExpiresAt(result.ExpiresAt),
 	)
-	return ""
+	return "", nil
 }

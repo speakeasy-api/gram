@@ -99,6 +99,8 @@ func (v *Validator) Validate(ctx context.Context, raw string, request Request) (
 				return nil, reject(ReasonKeyBudgetExhausted, err)
 			case errors.Is(err, jwks.ErrFetchLimiterUnavailable), errors.Is(err, jwks.ErrKeyStoreUnavailable):
 				return nil, reject(ReasonKeyStoreUnavailable, err)
+			case errors.Is(err, jwks.ErrKeyResolverFault):
+				return nil, reject(ReasonKeyResolverFault, err)
 			}
 			return nil, reject(ReasonKeyUnusable, err)
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +56,10 @@ var ErrKeyStoreUnavailable = errors.New("key set store unavailable")
 func isFetchAdmissionError(err error) bool {
 	return errors.Is(err, ErrFetchRateLimited) || errors.Is(err, ErrFetchLimiterUnavailable)
 }
+
+// ErrKeyResolverFault reports a fault inside the key resolver itself, such as
+// a panic. It says nothing about the key set, its host, or the assertion.
+var ErrKeyResolverFault = errors.New("key resolver internal fault")
 
 const transientErrorReasonPrefix = "JWKS endpoint temporarily unavailable"
 
@@ -261,13 +266,8 @@ func (k *KeyResolver) verificationKey(ctx context.Context, source Source, pick f
 // concurrent callers so a cold or expired entry costs a single upstream
 // fetch however many verifications race on it. The cache is read inside the
 // flight so every waiter shares the freshest stored state.
-//
-// singleflight runs the function under the first caller's context; a
-// coalesced waiter can therefore fail from a cancellation it did not cause.
-// fetchTimeout bounds the damage, and the next call simply starts a new
-// flight.
 func (k *KeyResolver) resolveShared(ctx context.Context, source Source) (*Result, error) {
-	result, err, _ := k.group.Do("resolve\x00"+source.CacheKey(), func() (any, error) {
+	return k.shared(ctx, "resolve\x00"+source.CacheKey(), func(ctx context.Context) (*Result, error) {
 		state, err := k.cachedState(ctx, source)
 		if err != nil {
 			return nil, err
@@ -280,7 +280,10 @@ func (k *KeyResolver) resolveShared(ctx context.Context, source Source) (*Result
 		// consult costs exactly one, whichever cache condition caused it.
 		resolved, err := k.resolver.ResolveWithFetchHook(ctx, source, state, k.fetchHook(source))
 		if err != nil {
-			if ctx.Err() == nil && !isFetchAdmissionError(err) {
+			if ctx.Err() != nil {
+				return nil, flightExpired(err)
+			}
+			if !isFetchAdmissionError(err) {
 				k.markConsultFailure(ctx, source, state, err)
 			}
 			return nil, err
@@ -288,20 +291,67 @@ func (k *KeyResolver) resolveShared(ctx context.Context, source Source) (*Result
 		k.store(ctx, source, state, resolved)
 		return resolved, nil
 	})
-	if err != nil {
-		return nil, err
+}
+
+// shared runs fn once for every concurrent caller of key. The flight is
+// detached from the callers' cancellation and bounded by sharedFlightTimeout,
+// so a caller that hangs up returns at once without failing the others.
+func (k *KeyResolver) shared(ctx context.Context, key string, fn func(context.Context) (*Result, error)) (*Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("await key set flight: %w", err)
 	}
-	resolved, ok := result.(*Result)
-	if !ok {
-		return nil, fmt.Errorf("unexpected resolve flight result type %T", result)
+	flight := k.group.DoChan(key, func() (result any, err error) {
+		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sharedFlightTimeout)
+		defer cancel()
+		// DoChan re-raises a panic on a goroutine nothing recovers, which would end the process.
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				k.logger.ErrorContext(flightCtx, "jwks key set flight panicked",
+					attr.SlogError(fmt.Errorf("panic: %v", recovered)),
+					attr.SlogErrorKind("panic"),
+					attr.SlogErrorStack(string(debug.Stack())),
+				)
+				result, err = nil, fmt.Errorf("key set flight panicked: %w", ErrKeyResolverFault)
+			}
+		}()
+		return fn(flightCtx)
+	})
+	return awaitFlight(ctx, flight)
+}
+
+// awaitFlight returns a shared flight's result to one caller, or the caller's
+// own cancellation once it has hung up.
+func awaitFlight(ctx context.Context, flight <-chan singleflight.Result) (*Result, error) {
+	select {
+	case <-ctx.Done():
+		return nil, fmt.Errorf("await key set flight: %w", ctx.Err())
+	case done := <-flight:
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("await key set flight: %w", err)
+		}
+		if done.Err != nil {
+			return nil, done.Err
+		}
+		resolved, ok := done.Val.(*Result)
+		if !ok {
+			return nil, fmt.Errorf("unexpected key set flight result type %T", done.Val)
+		}
+		return resolved, nil
 	}
-	return resolved, nil
+}
+
+// flightExpired reports a consult the shared flight's deadline ended. Only
+// our own store and limiter calls can use up that time before the fetch's own
+// timeout, so it is a key store failure, never the host's. The cause is kept
+// as text only, so no sentinel blaming the host stays in the chain.
+func flightExpired(err error) error {
+	return fmt.Errorf("key set flight ran out of time (%s): %w: %w", err.Error(), ErrKeyStoreUnavailable, context.DeadlineExceeded)
 }
 
 // refreshShared runs the forced refresh behind the unknown-kid path,
 // coalescing concurrent callers into one limiter charge and one fetch.
 func (k *KeyResolver) refreshShared(ctx context.Context, source Source) (*Result, error) {
-	result, err, _ := k.group.Do("refresh\x00"+source.CacheKey(), func() (any, error) {
+	return k.shared(ctx, "refresh\x00"+source.CacheKey(), func(ctx context.Context) (*Result, error) {
 		state, err := k.cachedState(ctx, source)
 		if err != nil {
 			return nil, err
@@ -375,9 +425,12 @@ func (k *KeyResolver) refreshShared(ctx context.Context, source Source) (*Result
 			// Persist a safe error category for an attempted consult. A
 			// transient failure then suppresses repeated probes for the short
 			// cooldown; a policy denial remains a hard failure on every call.
-			// Caller cancellation and fetch-scope admission did not attempt a
-			// consult, so neither changes the recorded state.
-			if ctx.Err() == nil && !isFetchAdmissionError(err) {
+			// An expired flight and fetch-scope admission say nothing about
+			// the host, so neither changes the recorded state.
+			if ctx.Err() != nil {
+				return nil, flightExpired(err)
+			}
+			if !isFetchAdmissionError(err) {
 				k.markConsultFailure(ctx, source, state, err)
 			}
 			return nil, err
@@ -385,14 +438,6 @@ func (k *KeyResolver) refreshShared(ctx context.Context, source Source) (*Result
 		k.store(ctx, source, state, resolved)
 		return resolved, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	resolved, ok := result.(*Result)
-	if !ok {
-		return nil, fmt.Errorf("unexpected refresh flight result type %T", result)
-	}
-	return resolved, nil
 }
 
 // cachedState reads the stored state for a source and re-screens its
@@ -496,8 +541,11 @@ func (k *KeyResolver) logCacheWriteFailure(ctx context.Context, source Source, e
 // the last successful fetch time. Only transient errors suppress another
 // consult during the cooldown. The conditional write leaves a concurrent
 // successful refresh intact; storage errors are logged rather than replacing
-// the resolution error.
+// the resolution error. The write gets its own time, so a failure that
+// arrives just before the flight's deadline is still recorded.
 func (k *KeyResolver) markConsultFailure(ctx context.Context, source Source, prior CacheState, consultErr error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), consultFailureMarkTimeout)
+	defer cancel()
 	reason := safeConsultFailureReason(consultErr)
 	if marker, ok := k.cache.(ConsultFailureMarker); ok {
 		if err := marker.MarkConsultFailure(ctx, source.CacheKey(), prior, time.Now(), reason); err != nil {

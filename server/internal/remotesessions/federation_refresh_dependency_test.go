@@ -32,6 +32,7 @@ func TestFederatedRefreshVerificationDependencies(t *testing.T) {
 		fetchError               error
 		status                   int
 		badSignature, unknownKey bool
+		keyLookupPanics          bool
 		want                     FederatedRefreshFailure
 	}{
 		{name: "JWKS timeout", fetchError: context.DeadlineExceeded, want: FederatedRefreshAmbiguous},
@@ -39,6 +40,7 @@ func TestFederatedRefreshVerificationDependencies(t *testing.T) {
 		{name: "JWKS outage", status: 503, want: FederatedRefreshAmbiguous},
 		{name: "bad signature", badSignature: true, want: FederatedRefreshInvalidIdentity},
 		{name: "unknown signing key", unknownKey: true, want: FederatedRefreshInvalidIdentity},
+		{name: "key lookup panics", keyLookupPanics: true, want: FederatedRefreshAmbiguous},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -79,6 +81,9 @@ func TestFederatedRefreshVerificationDependencies(t *testing.T) {
 					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
 				}
 				fetches++
+				if tc.keyLookupPanics {
+					panic("secret-provider-details")
+				}
 				if tc.fetchError != nil {
 					return nil, fmt.Errorf("secret-provider-details: %w", tc.fetchError)
 				}
@@ -136,4 +141,33 @@ func TestFederatedRefreshVerificationDependencies(t *testing.T) {
 			require.Equal(t, 1, posts)
 		})
 	}
+}
+
+// A fault inside our key resolver fails sign-in as ours: neither the provider being down nor its token being bad.
+func TestFederatedSignInKeyResolverFault(t *testing.T) {
+	t.Parallel()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	logger := testenv.NewLogger(t)
+	keys, err := jwks.NewKeyResolver(jwks.NewResolver(federatedPublicPolicy(t), testenv.NewMeterProvider(t), logger), jwks.NewMemoryCache(), ratelimit.New(nil, "federated-sign-in-fault-test", ratelimit.PerMinute(10)), nil, logger)
+	require.NoError(t, err)
+	m := &ChallengeManager{idTokens: NewIDTokenVerifier(keys)}
+	p := federatedFixture(t)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "example-key"))
+	require.NoError(t, err)
+	payload, err := json.Marshal(federatedClaims(t, p, time.Now()))
+	require.NoError(t, err)
+	signed, err := signer.Sign(payload)
+	require.NoError(t, err)
+	raw, err := signed.CompactSerialize()
+	require.NoError(t, err)
+	doer := federatedHTTPDoerFunc(func(*http.Request) (*http.Response, error) {
+		panic("key set transport panicked")
+	})
+
+	identity, err := m.verifyFederatedIdentity(t.Context(), p, tokenResponse{IDToken: raw}, "code", "nonce", doer)
+	require.Nil(t, identity)
+	require.ErrorIs(t, err, jwks.ErrKeyResolverFault)
+	require.NotErrorIs(t, err, ErrFederatedUnavailable)
+	require.NotErrorIs(t, err, ErrFederatedIdentity)
 }

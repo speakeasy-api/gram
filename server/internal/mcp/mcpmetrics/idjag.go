@@ -70,6 +70,7 @@ var idJAGValidatorReasons = map[idjag.Reason]struct{}{
 	idjag.ReasonKeyUnknown:             {},
 	idjag.ReasonKeyUnresolvable:        {},
 	idjag.ReasonKeyStoreUnavailable:    {},
+	idjag.ReasonKeyResolverFault:       {},
 	idjag.ReasonKeyUnusable:            {},
 	idjag.ReasonKeyBudgetExhausted:     {},
 	idjag.ReasonSignatureInvalid:       {},

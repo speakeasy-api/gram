@@ -113,7 +113,11 @@ func (s *Service) serveRevoke(w http.ResponseWriter, r *http.Request, logger *sl
 	// deliberately NOT applied here is the CIMD admission `disabled` check:
 	// revocation is a de-escalation, and a client an operator has just
 	// de-admitted should still be able to kill its own outstanding tokens.
-	if reason := s.authenticateOAuthClient(ctx, logger, issuerID, urls, clientAssertionAtRevoke, &clientRow, creds); reason != "" {
+	reason, err = s.authenticateOAuthClient(ctx, logger, issuerID, urls, clientAssertionAtRevoke, &clientRow, creds)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "authenticate revoke client").LogError(ctx, logger)
+	}
+	if reason != "" {
 		logOAuthClientCredentialEvent(ctx, logger, r, "oauth revoke client authentication rejected", clientID, presentedAuthMethod, "", reason)
 		return writeInvalidClientError(ctx, w, r, logger, clientAuthFailureDescription)
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
+	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
 
 // FederatedRefreshFailure contains only local classifications, never upstream
@@ -122,10 +123,11 @@ func (m *ChallengeManager) verifyFederatedRefresh(ctx context.Context, p *Federa
 }
 
 // A successful POST may already have spent the submitted refresh token. If
-// verification could not fetch keys, quarantine that generation rather than
-// treating an unverified assertion as a proven security violation or retrying.
+// verification could not fetch keys or failed on our side, quarantine that
+// generation rather than treating an unverified assertion as a proven
+// security violation or retrying.
 func classifyFederatedRefreshVerificationError(err error) error {
-	if errors.Is(err, ErrFederatedUnavailable) {
+	if errors.Is(err, ErrFederatedUnavailable) || errors.Is(err, jwks.ErrKeyResolverFault) {
 		return &FederatedRefreshError{Kind: FederatedRefreshAmbiguous, RetryAfter: 0}
 	}
 	return &FederatedRefreshError{Kind: FederatedRefreshInvalidIdentity, RetryAfter: 0}
