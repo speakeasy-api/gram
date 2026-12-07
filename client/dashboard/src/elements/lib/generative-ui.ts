@@ -226,7 +226,7 @@ export const GENERATIVE_UI_PROP_SCHEMAS = {
 export type GenerativeUIComponentName = keyof typeof GENERATIVE_UI_PROP_SCHEMAS;
 
 /** A node that is safe to render: a known component with checked props. */
-export interface SanitizedComponentNode {
+interface SanitizedComponentNode {
   kind: "component";
   type: GenerativeUIComponentName;
   props: Record<string, unknown>;
@@ -234,7 +234,7 @@ export interface SanitizedComponentNode {
 }
 
 /** A node whose `type` is not a registered component. It renders as a note. */
-export interface SanitizedUnknownNode {
+interface SanitizedUnknownNode {
   kind: "unknown";
   type: string;
 }
