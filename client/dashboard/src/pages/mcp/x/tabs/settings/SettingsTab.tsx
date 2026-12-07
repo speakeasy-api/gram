@@ -111,11 +111,13 @@ export function SettingsTab({
   mcpServer,
   endpoints,
   isLoadingEndpoints,
+  endpointsFailed = false,
   hostedToolset,
 }: {
   mcpServer: McpServer;
   endpoints: McpEndpoint[];
   isLoadingEndpoints: boolean;
+  endpointsFailed?: boolean;
   /** The toolset a hosted server serves; it adds the hosted-only sections. */
   hostedToolset?: Toolset;
 }): JSX.Element {
@@ -269,6 +271,7 @@ export function SettingsTab({
                   backend={{ mcpServerId: mcpServer.id }}
                   endpoints={endpoints}
                   isLoadingEndpoints={isLoadingEndpoints}
+                  endpointsFailed={endpointsFailed}
                   mcpServer={mcpServer}
                 />
                 {canonical ? (
@@ -395,6 +398,7 @@ export function SettingsTab({
                   backend={{ mcpServerId: mcpServer.id }}
                   endpoints={endpoints}
                   isLoadingEndpoints={isLoadingEndpoints}
+                  endpointsFailed={endpointsFailed}
                   mcpServer={mcpServer}
                 />
                 {/* Keyed by the source, and held until it loads, so a late
@@ -499,6 +503,7 @@ export function SettingsTab({
                 backend={{ mcpServerId: mcpServer.id }}
                 endpoints={endpoints}
                 isLoadingEndpoints={isLoadingEndpoints}
+                endpointsFailed={endpointsFailed}
                 mcpServer={mcpServer}
               />
               <NetworkAccessSection

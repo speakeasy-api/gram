@@ -105,10 +105,13 @@ export default function MCPServerDetails(): JSX.Element | null {
     refetch: refetchToolset,
   } = useHostedToolset(hosted ? mcpServer : undefined);
 
-  const { data: endpointsResult, isLoading: isLoadingEndpoints } =
-    useMcpEndpoints({ mcpServerId }, undefined, {
-      enabled: mcpServerId !== "",
-    });
+  const {
+    data: endpointsResult,
+    isLoading: isLoadingEndpoints,
+    isError: endpointsFailed,
+  } = useMcpEndpoints({ mcpServerId }, undefined, {
+    enabled: mcpServerId !== "",
+  });
   const endpoints = endpointsResult?.mcpEndpoints ?? [];
   const platformSlug = platformEndpointSlug(endpoints);
   const platformConnectUrl = supportsFirstPartyConnect({
@@ -386,6 +389,7 @@ export default function MCPServerDetails(): JSX.Element | null {
               mcpServer={mcpServer}
               endpoints={endpoints}
               isLoadingEndpoints={isLoadingEndpoints}
+              endpointsFailed={endpointsFailed}
               hostedToolset={hosted ? hostedToolset : undefined}
             />
           )

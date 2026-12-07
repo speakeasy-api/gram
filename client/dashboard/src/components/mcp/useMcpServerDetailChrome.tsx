@@ -137,10 +137,13 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
     { enabled: idOrSlug !== "", throwOnError: isNotNotFound },
   );
   const mcpServerId = mcpServer?.id ?? "";
-  const { data: endpointsResult, isLoading: isLoadingEndpoints } =
-    useMcpEndpoints({ mcpServerId }, undefined, {
-      enabled: mcpServerId !== "",
-    });
+  const {
+    data: endpointsResult,
+    isLoading: isLoadingEndpoints,
+    isError: endpointsFailed,
+  } = useMcpEndpoints({ mcpServerId }, undefined, {
+    enabled: mcpServerId !== "",
+  });
   const endpoints = endpointsResult?.mcpEndpoints ?? [];
   const {
     mcpUrl,
@@ -388,6 +391,7 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
             isResolvingUrl ||
             (publicRoutesEnabled && resolvingCustomDomain) ||
             (canReadPrivateUrls && isLoadingPrivateUrls),
+          endpointsFailed,
           serverUrlReady,
           reachability,
           settingsHref,
@@ -690,6 +694,7 @@ function serverUrlCheck({
   canReadPrivateUrls,
   privateUrlAssessable,
   loadingUrl,
+  endpointsFailed,
   serverUrlReady,
   reachability,
   settingsHref,
@@ -701,6 +706,7 @@ function serverUrlCheck({
   canReadPrivateUrls: boolean;
   privateUrlAssessable: boolean;
   loadingUrl: boolean;
+  endpointsFailed: boolean;
   serverUrlReady: boolean;
   reachability: McpServerReachability;
   settingsHref: string;
@@ -730,6 +736,14 @@ function serverUrlCheck({
         description: "Checking this server's URL.",
         ready: null,
         pending: true,
+      };
+    }
+    // A refused address list looks empty; it must not read as a missing URL.
+    if (endpointsFailed) {
+      return {
+        description:
+          "This server's addresses could not be loaded. You may not have access to view them.",
+        ready: null,
       };
     }
     if (privateOnly && !privateUrlAssessable) {
