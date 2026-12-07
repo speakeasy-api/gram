@@ -4007,6 +4007,80 @@ func BuildRunRunnerKeyOrganizationBackfillPayload(adminRunRunnerKeyOrganizationB
 	return v, nil
 }
 
+// BuildGetStaleUserSessionClientsPayload builds the payload for the admin
+// getStaleUserSessionClients endpoint from CLI flags.
+func BuildGetStaleUserSessionClientsPayload(adminGetStaleUserSessionClientsIdleDays string, adminGetStaleUserSessionClientsAdminSessionToken string) (*admin.GetStaleUserSessionClientsPayload, error) {
+	var err error
+	var idleDays int
+	{
+		if adminGetStaleUserSessionClientsIdleDays != "" {
+			var v int64
+			v, err = strconv.ParseInt(adminGetStaleUserSessionClientsIdleDays, 10, strconv.IntSize)
+			idleDays = int(v)
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for idleDays, must be INT")
+			}
+			if idleDays < 30 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("idle_days", idleDays, 30, true))
+			}
+			if idleDays > 3650 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("idle_days", idleDays, 3650, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminGetStaleUserSessionClientsAdminSessionToken != "" {
+			adminSessionToken = &adminGetStaleUserSessionClientsAdminSessionToken
+		}
+	}
+	v := &admin.GetStaleUserSessionClientsPayload{}
+	v.IdleDays = idleDays
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildRevokeStaleUserSessionClientsPayload builds the payload for the admin
+// revokeStaleUserSessionClients endpoint from CLI flags.
+func BuildRevokeStaleUserSessionClientsPayload(adminRevokeStaleUserSessionClientsBody string, adminRevokeStaleUserSessionClientsAdminSessionToken string) (*admin.RevokeStaleUserSessionClientsPayload, error) {
+	var err error
+	var body RevokeStaleUserSessionClientsRequestBody
+	{
+		err = json.Unmarshal([]byte(adminRevokeStaleUserSessionClientsBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"cutoff\": \"1970-01-01T00:00:01Z\",\n      \"expected_count\": 2,\n      \"fingerprint\": \"aa\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.cutoff", body.Cutoff, goa.FormatDateTime))
+		if body.ExpectedCount < 1 {
+			err = goa.MergeErrors(err, goa.InvalidRangeError("body.expected_count", body.ExpectedCount, 1, true))
+		}
+		if utf8.RuneCountInString(body.Fingerprint) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.fingerprint", body.Fingerprint, utf8.RuneCountInString(body.Fingerprint), 1, true))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminRevokeStaleUserSessionClientsAdminSessionToken != "" {
+			adminSessionToken = &adminRevokeStaleUserSessionClientsAdminSessionToken
+		}
+	}
+	v := &admin.RevokeStaleUserSessionClientsPayload{
+		Cutoff:        body.Cutoff,
+		ExpectedCount: body.ExpectedCount,
+		Fingerprint:   body.Fingerprint,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildGetProjectRedeployPreviewPayload builds the payload for the admin
 // getProjectRedeployPreview endpoint from CLI flags.
 func BuildGetProjectRedeployPreviewPayload(adminGetProjectRedeployPreviewOrganizationID string, adminGetProjectRedeployPreviewProjectID string, adminGetProjectRedeployPreviewAdminSessionToken string) (*admin.GetProjectRedeployPreviewPayload, error) {

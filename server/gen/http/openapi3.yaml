@@ -11460,6 +11460,168 @@ paths:
                                 $ref: '#/components/schemas/Error'
             security:
                 - admin_auth_header_Authorization: []
+    /admin/staleUserSessionClients.get:
+        get:
+            description: 'Previews revoking stale user session clients: counts the clients not used since the cutoff, and the stale ones a revoke leaves alone. Writes nothing.'
+            operationId: adminGetStaleUserSessionClients
+            parameters:
+                - allowEmptyValue: true
+                  description: A client is stale when it has not been used for this many days.
+                  in: query
+                  name: idle_days
+                  schema:
+                    default: 30
+                    description: A client is stale when it has not been used for this many days.
+                    format: int64
+                    maximum: 3650
+                    minimum: 30
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminStaleUserSessionClients'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: getStaleUserSessionClients admin
+            tags:
+                - admin
+            x-speakeasy-name-override: getStaleUserSessionClients
+    /admin/staleUserSessionClients.revoke:
+        post:
+            description: 'Revokes every stale user session client the preview counted, in one transaction: sets deleted_at on each client and soft-deletes its remaining sessions, as a single client revoke does. Unlike a single client revoke, it leaves upstream grants alone, since the person''s other clients may still use them. Writes no customer audit log entries; the run is recorded in the staff log. Refused, changing nothing, when the revocable clients are no longer the ones the preview counted, or while another run is in progress.'
+            operationId: adminRevokeStaleUserSessionClients
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/RevokeStaleUserSessionClientsRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminRevokeStaleUserSessionClientsResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: revokeStaleUserSessionClients admin
+            tags:
+                - admin
+            x-speakeasy-name-override: revokeStaleUserSessionClients
+            x-speakeasy-react-hook:
+                name: AdminRevokeStaleUserSessionClients
     /admin/supportCoverage.get:
         get:
             description: 'Observed support coverage for one organization: per-surface evidence for activity, policy enforcement, identity attribution, token usage and shadow MCP exposure, across Speakeasy''s MCP gateway and each consuming agent surface.'
@@ -107523,6 +107685,21 @@ components:
                 - slug
                 - account_type
                 - whitelisted
+        AdminRevokeStaleUserSessionClientsResult:
+            type: object
+            properties:
+                closed_sessions:
+                    type: integer
+                    description: 'Sessions of those clients that were still open, all with expired tokens, now soft-deleted as a client revoke does. Upstream grants are left alone: they belong to the person, and their other clients may still use them.'
+                    format: int64
+                revoked_clients:
+                    type: integer
+                    description: Clients revoked.
+                    format: int64
+            description: The outcome of revoking stale user session clients.
+            required:
+                - revoked_clients
+                - closed_sessions
         AdminRunnerKeyOrganizationBackfill:
             type: object
             properties:
@@ -107687,6 +107864,93 @@ components:
                 - queried_at
                 - total_cost_usd
                 - products
+        AdminStaleUserSessionClients:
+            type: object
+            properties:
+                cutoff:
+                    type: string
+                    description: Clients last used before this time are stale. Pass it back unchanged to revoke.
+                    format: date-time
+                fingerprint:
+                    type: string
+                    description: Identifies exactly which clients a revoke would remove. Pass it back to revoke.
+                idle_days:
+                    type: integer
+                    description: How many days before now the cutoff is.
+                    format: int64
+                never_used:
+                    type: integer
+                    description: Of the revocable clients, those with no session or consent at all.
+                    format: int64
+                organization_count:
+                    type: integer
+                    description: Organizations with revocable clients, not counting platform-wide clients. The organizations list shows at most 200 of them.
+                    format: int64
+                organizations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminStaleUserSessionClientsOrganization'
+                    description: Organizations with revocable clients, most first, with platform-wide clients as one row with an empty organization ID. At most 200 rows, so that row can be left out; platform_global always counts them.
+                platform_global:
+                    type: integer
+                    description: Of the revocable clients, those that belong to no organization, in total, however many rows the organizations list shows. The list includes them as one row with an empty organization ID only when that row ranks within its first 200.
+                    format: int64
+                revocable:
+                    type: integer
+                    description: Stale clients a revoke would remove. Pass it back as expected_count to revoke.
+                    format: int64
+                skipped_live_refresh:
+                    type: integer
+                    description: 'Stale clients that still have a live session: one whose refresh token or access token has not expired. Never revoked here.'
+                    format: int64
+                skipped_metadata_document:
+                    type: integer
+                    description: 'Stale clients resolved from a Client ID Metadata Document. Never revoked here: the next sign-in would resolve the document and register them again.'
+                    format: int64
+                skipped_workload:
+                    type: integer
+                    description: Stale clients bound to an assistant runtime or workload. Never revoked here.
+                    format: int64
+                used_before_cutoff:
+                    type: integer
+                    description: Of the revocable clients, those used at some point, but not since the cutoff.
+                    format: int64
+            description: 'What revoking stale user session clients would do now. A client is stale when it has not been used since the cutoff: no sign-in, refresh, token use or consent for it, and it was registered before the cutoff.'
+            required:
+                - cutoff
+                - idle_days
+                - revocable
+                - fingerprint
+                - never_used
+                - used_before_cutoff
+                - skipped_workload
+                - skipped_metadata_document
+                - skipped_live_refresh
+                - organization_count
+                - platform_global
+                - organizations
+        AdminStaleUserSessionClientsOrganization:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: The organization's name. Empty when the organization has no metadata row.
+                organization_id:
+                    type: string
+                    description: The organization ID.
+                revocable:
+                    type: integer
+                    description: Its stale clients a revoke would remove.
+                    format: int64
+                slug:
+                    type: string
+                    description: The organization's slug. Empty when the organization has no metadata row.
+            description: One organization with stale user session clients that a revoke would remove.
+            required:
+                - organization_id
+                - name
+                - slug
+                - revocable
         AdminStripeCustomer:
             type: object
             properties:
@@ -135279,6 +135543,26 @@ components:
             required:
                 - revoked_sign_ins
                 - revoked_sessions
+        RevokeStaleUserSessionClientsRequestBody:
+            type: object
+            properties:
+                cutoff:
+                    type: string
+                    description: The cutoff from the preview.
+                    format: date-time
+                expected_count:
+                    type: integer
+                    description: The revocable count from the preview.
+                    format: int64
+                    minimum: 1
+                fingerprint:
+                    type: string
+                    description: The fingerprint from the preview.
+                    minLength: 1
+            required:
+                - cutoff
+                - expected_count
+                - fingerprint
         RiskAnalysisStatusResult:
             type: object
             properties:

@@ -138,6 +138,8 @@ type Server struct {
 	GetSecretBackfills                         http.Handler
 	RunMarketplaceTokenBackfill                http.Handler
 	RunRunnerKeyOrganizationBackfill           http.Handler
+	GetStaleUserSessionClients                 http.Handler
+	RevokeStaleUserSessionClients              http.Handler
 	GetProjectRedeployPreview                  http.Handler
 	RedeployProject                            http.Handler
 	ListCustomDomains                          http.Handler
@@ -321,6 +323,8 @@ func New(
 			{"GetSecretBackfills", "GET", "/admin/secretBackfills.get"},
 			{"RunMarketplaceTokenBackfill", "POST", "/admin/secretBackfills.runMarketplaceTokens"},
 			{"RunRunnerKeyOrganizationBackfill", "POST", "/admin/secretBackfills.runRunnerKeyOrganizations"},
+			{"GetStaleUserSessionClients", "GET", "/admin/staleUserSessionClients.get"},
+			{"RevokeStaleUserSessionClients", "POST", "/admin/staleUserSessionClients.revoke"},
 			{"GetProjectRedeployPreview", "GET", "/admin/project.redeployPreview"},
 			{"RedeployProject", "POST", "/admin/project.redeploy"},
 			{"ListCustomDomains", "GET", "/admin/customDomains.list"},
@@ -476,6 +480,8 @@ func New(
 		GetSecretBackfills:                         NewGetSecretBackfillsHandler(e.GetSecretBackfills, mux, decoder, encoder, errhandler, formatter),
 		RunMarketplaceTokenBackfill:                NewRunMarketplaceTokenBackfillHandler(e.RunMarketplaceTokenBackfill, mux, decoder, encoder, errhandler, formatter),
 		RunRunnerKeyOrganizationBackfill:           NewRunRunnerKeyOrganizationBackfillHandler(e.RunRunnerKeyOrganizationBackfill, mux, decoder, encoder, errhandler, formatter),
+		GetStaleUserSessionClients:                 NewGetStaleUserSessionClientsHandler(e.GetStaleUserSessionClients, mux, decoder, encoder, errhandler, formatter),
+		RevokeStaleUserSessionClients:              NewRevokeStaleUserSessionClientsHandler(e.RevokeStaleUserSessionClients, mux, decoder, encoder, errhandler, formatter),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewHandler(e.GetProjectRedeployPreview, mux, decoder, encoder, errhandler, formatter),
 		RedeployProject:                            NewRedeployProjectHandler(e.RedeployProject, mux, decoder, encoder, errhandler, formatter),
 		ListCustomDomains:                          NewListCustomDomainsHandler(e.ListCustomDomains, mux, decoder, encoder, errhandler, formatter),
@@ -638,6 +644,8 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.GetSecretBackfills = m(s.GetSecretBackfills)
 	s.RunMarketplaceTokenBackfill = m(s.RunMarketplaceTokenBackfill)
 	s.RunRunnerKeyOrganizationBackfill = m(s.RunRunnerKeyOrganizationBackfill)
+	s.GetStaleUserSessionClients = m(s.GetStaleUserSessionClients)
+	s.RevokeStaleUserSessionClients = m(s.RevokeStaleUserSessionClients)
 	s.GetProjectRedeployPreview = m(s.GetProjectRedeployPreview)
 	s.RedeployProject = m(s.RedeployProject)
 	s.ListCustomDomains = m(s.ListCustomDomains)
@@ -799,6 +807,8 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountGetSecretBackfillsHandler(mux, h.GetSecretBackfills)
 	MountRunMarketplaceTokenBackfillHandler(mux, h.RunMarketplaceTokenBackfill)
 	MountRunRunnerKeyOrganizationBackfillHandler(mux, h.RunRunnerKeyOrganizationBackfill)
+	MountGetStaleUserSessionClientsHandler(mux, h.GetStaleUserSessionClients)
+	MountRevokeStaleUserSessionClientsHandler(mux, h.RevokeStaleUserSessionClients)
 	MountGetProjectRedeployPreviewHandler(mux, h.GetProjectRedeployPreview)
 	MountRedeployProjectHandler(mux, h.RedeployProject)
 	MountListCustomDomainsHandler(mux, h.ListCustomDomains)
@@ -7112,6 +7122,114 @@ func NewRunRunnerKeyOrganizationBackfillHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "runRunnerKeyOrganizationBackfill")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetStaleUserSessionClientsHandler configures the mux to serve the
+// "admin" service "getStaleUserSessionClients" endpoint.
+func MountGetStaleUserSessionClientsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/staleUserSessionClients.get", f)
+}
+
+// NewGetStaleUserSessionClientsHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "getStaleUserSessionClients"
+// endpoint.
+func NewGetStaleUserSessionClientsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetStaleUserSessionClientsRequest(mux, decoder)
+		encodeResponse = EncodeGetStaleUserSessionClientsResponse(encoder)
+		encodeError    = EncodeGetStaleUserSessionClientsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getStaleUserSessionClients")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRevokeStaleUserSessionClientsHandler configures the mux to serve the
+// "admin" service "revokeStaleUserSessionClients" endpoint.
+func MountRevokeStaleUserSessionClientsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/staleUserSessionClients.revoke", f)
+}
+
+// NewRevokeStaleUserSessionClientsHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "revokeStaleUserSessionClients" endpoint.
+func NewRevokeStaleUserSessionClientsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRevokeStaleUserSessionClientsRequest(mux, decoder)
+		encodeResponse = EncodeRevokeStaleUserSessionClientsResponse(encoder)
+		encodeError    = EncodeRevokeStaleUserSessionClientsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "revokeStaleUserSessionClients")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

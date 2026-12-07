@@ -134,6 +134,8 @@ type Endpoints struct {
 	GetSecretBackfills                         goa.Endpoint
 	RunMarketplaceTokenBackfill                goa.Endpoint
 	RunRunnerKeyOrganizationBackfill           goa.Endpoint
+	GetStaleUserSessionClients                 goa.Endpoint
+	RevokeStaleUserSessionClients              goa.Endpoint
 	GetProjectRedeployPreview                  goa.Endpoint
 	RedeployProject                            goa.Endpoint
 	ListCustomDomains                          goa.Endpoint
@@ -313,6 +315,8 @@ func NewEndpoints(s Service) *Endpoints {
 		GetSecretBackfills:                         NewGetSecretBackfillsEndpoint(s, a.APIKeyAuth),
 		RunMarketplaceTokenBackfill:                NewRunMarketplaceTokenBackfillEndpoint(s, a.APIKeyAuth),
 		RunRunnerKeyOrganizationBackfill:           NewRunRunnerKeyOrganizationBackfillEndpoint(s, a.APIKeyAuth),
+		GetStaleUserSessionClients:                 NewGetStaleUserSessionClientsEndpoint(s, a.APIKeyAuth),
+		RevokeStaleUserSessionClients:              NewRevokeStaleUserSessionClientsEndpoint(s, a.APIKeyAuth),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewEndpoint(s, a.APIKeyAuth),
 		RedeployProject:                            NewRedeployProjectEndpoint(s, a.APIKeyAuth),
 		ListCustomDomains:                          NewListCustomDomainsEndpoint(s, a.APIKeyAuth),
@@ -472,6 +476,8 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.GetSecretBackfills = m(e.GetSecretBackfills)
 	e.RunMarketplaceTokenBackfill = m(e.RunMarketplaceTokenBackfill)
 	e.RunRunnerKeyOrganizationBackfill = m(e.RunRunnerKeyOrganizationBackfill)
+	e.GetStaleUserSessionClients = m(e.GetStaleUserSessionClients)
+	e.RevokeStaleUserSessionClients = m(e.RevokeStaleUserSessionClients)
 	e.GetProjectRedeployPreview = m(e.GetProjectRedeployPreview)
 	e.RedeployProject = m(e.RedeployProject)
 	e.ListCustomDomains = m(e.ListCustomDomains)
@@ -3162,6 +3168,52 @@ func NewRunRunnerKeyOrganizationBackfillEndpoint(s Service, authAPIKeyFn securit
 			return nil, err
 		}
 		return s.RunRunnerKeyOrganizationBackfill(ctx, p)
+	}
+}
+
+// NewGetStaleUserSessionClientsEndpoint returns an endpoint function that
+// calls the method "getStaleUserSessionClients" of service "admin".
+func NewGetStaleUserSessionClientsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetStaleUserSessionClientsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetStaleUserSessionClients(ctx, p)
+	}
+}
+
+// NewRevokeStaleUserSessionClientsEndpoint returns an endpoint function that
+// calls the method "revokeStaleUserSessionClients" of service "admin".
+func NewRevokeStaleUserSessionClientsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RevokeStaleUserSessionClientsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RevokeStaleUserSessionClients(ctx, p)
 	}
 }
 

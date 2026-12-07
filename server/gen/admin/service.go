@@ -422,6 +422,17 @@ type Service interface {
 	// runners do not change. Safe to run again; an interrupted run continues where
 	// it stopped. Refused while another run of it is in progress.
 	RunRunnerKeyOrganizationBackfill(context.Context, *RunRunnerKeyOrganizationBackfillPayload) (res *AdminRunnerKeyOrganizationBackfill, err error)
+	// Previews revoking stale user session clients: counts the clients not used
+	// since the cutoff, and the stale ones a revoke leaves alone. Writes nothing.
+	GetStaleUserSessionClients(context.Context, *GetStaleUserSessionClientsPayload) (res *AdminStaleUserSessionClients, err error)
+	// Revokes every stale user session client the preview counted, in one
+	// transaction: sets deleted_at on each client and soft-deletes its remaining
+	// sessions, as a single client revoke does. Unlike a single client revoke, it
+	// leaves upstream grants alone, since the person's other clients may still use
+	// them. Writes no customer audit log entries; the run is recorded in the staff
+	// log. Refused, changing nothing, when the revocable clients are no longer the
+	// ones the preview counted, or while another run is in progress.
+	RevokeStaleUserSessionClients(context.Context, *RevokeStaleUserSessionClientsPayload) (res *AdminRevokeStaleUserSessionClientsResult, err error)
 	// Returns what redeploying a project would act on, for review before
 	// redeployProject.
 	GetProjectRedeployPreview(context.Context, *GetProjectRedeployPreviewPayload) (res *AdminProjectRedeployPreview, err error)
@@ -598,7 +609,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [154]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getProjectRedeployPreview", "redeployProject", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
+var MethodNames = [156]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "listUpstreamOAuthMigrationOrganizations", "getUpstreamOAuthMigrationStatus", "runUpstreamOAuthMigration", "enableUpstreamAuthEnforcement", "disableUpstreamAuthEnforcement", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getSecretBackfills", "runMarketplaceTokenBackfill", "runRunnerKeyOrganizationBackfill", "getStaleUserSessionClients", "revokeStaleUserSessionClients", "getProjectRedeployPreview", "redeployProject", "listCustomDomains", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "listTailscaleOAuthMigration", "runTailscaleOAuthMigrationStep", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -2790,6 +2801,17 @@ type AdminResolvedOrganization struct {
 	DisabledAt *string
 }
 
+// AdminRevokeStaleUserSessionClientsResult is the result type of the admin
+// service revokeStaleUserSessionClients method.
+type AdminRevokeStaleUserSessionClientsResult struct {
+	// Clients revoked.
+	RevokedClients int64
+	// Sessions of those clients that were still open, all with expired tokens, now
+	// soft-deleted as a client revoke does. Upstream grants are left alone: they
+	// belong to the person, and their other clients may still use them.
+	ClosedSessions int64
+}
+
 // AdminRunnerKeyOrganizationBackfill is the result type of the admin service
 // runRunnerKeyOrganizationBackfill method.
 type AdminRunnerKeyOrganizationBackfill struct {
@@ -2882,6 +2904,58 @@ type AdminSpendBreakdownResponse struct {
 	TotalCostUsd string
 	// The three metered products in stable display order
 	Products []*SpendProduct
+}
+
+// AdminStaleUserSessionClients is the result type of the admin service
+// getStaleUserSessionClients method.
+type AdminStaleUserSessionClients struct {
+	// Clients last used before this time are stale. Pass it back unchanged to
+	// revoke.
+	Cutoff string
+	// How many days before now the cutoff is.
+	IdleDays int
+	// Stale clients a revoke would remove. Pass it back as expected_count to
+	// revoke.
+	Revocable int64
+	// Identifies exactly which clients a revoke would remove. Pass it back to
+	// revoke.
+	Fingerprint string
+	// Of the revocable clients, those with no session or consent at all.
+	NeverUsed int64
+	// Of the revocable clients, those used at some point, but not since the cutoff.
+	UsedBeforeCutoff int64
+	// Stale clients bound to an assistant runtime or workload. Never revoked here.
+	SkippedWorkload int64
+	// Stale clients resolved from a Client ID Metadata Document. Never revoked
+	// here: the next sign-in would resolve the document and register them again.
+	SkippedMetadataDocument int64
+	// Stale clients that still have a live session: one whose refresh token or
+	// access token has not expired. Never revoked here.
+	SkippedLiveRefresh int64
+	// Organizations with revocable clients, not counting platform-wide clients.
+	// The organizations list shows at most 200 of them.
+	OrganizationCount int64
+	// Of the revocable clients, those that belong to no organization, in total,
+	// however many rows the organizations list shows. The list includes them as
+	// one row with an empty organization ID only when that row ranks within its
+	// first 200.
+	PlatformGlobal int64
+	// Organizations with revocable clients, most first, with platform-wide clients
+	// as one row with an empty organization ID. At most 200 rows, so that row can
+	// be left out; platform_global always counts them.
+	Organizations []*AdminStaleUserSessionClientsOrganization
+}
+
+// One organization with stale user session clients that a revoke would remove.
+type AdminStaleUserSessionClientsOrganization struct {
+	// The organization ID.
+	OrganizationID string
+	// The organization's name. Empty when the organization has no metadata row.
+	Name string
+	// The organization's slug. Empty when the organization has no metadata row.
+	Slug string
+	// Its stale clients a revoke would remove.
+	Revocable int64
 }
 
 // AdminStripeCustomer is the result type of the admin service
@@ -4117,6 +4191,14 @@ type GetSpendBreakdownPayload struct {
 	To *string
 }
 
+// GetStaleUserSessionClientsPayload is the payload type of the admin service
+// getStaleUserSessionClients method.
+type GetStaleUserSessionClientsPayload struct {
+	AdminSessionToken *string
+	// A client is stale when it has not been used for this many days.
+	IdleDays int
+}
+
 // GetStripeCustomerPayload is the payload type of the admin service
 // getStripeCustomer method.
 type GetStripeCustomerPayload struct {
@@ -4930,6 +5012,18 @@ type RetryRegistryPromotionDocsPayload struct {
 	PromotionID       string
 	DocsRevision      string
 	RetryKey          string
+}
+
+// RevokeStaleUserSessionClientsPayload is the payload type of the admin
+// service revokeStaleUserSessionClients method.
+type RevokeStaleUserSessionClientsPayload struct {
+	AdminSessionToken *string
+	// The cutoff from the preview.
+	Cutoff string
+	// The revocable count from the preview.
+	ExpectedCount int64
+	// The fingerprint from the preview.
+	Fingerprint string
 }
 
 // RollbackOrganizationEncryptionPayload is the payload type of the admin

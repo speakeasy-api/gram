@@ -154,6 +154,13 @@ export const ADMIN_NAV_GROUPS = [
         icon: LockKeyholeIcon,
       },
       {
+        to: "/stale-session-clients",
+        label: "Stale session clients",
+        keywords:
+          "oauth dcr dynamic client registration user session clients revoke stale unused cleanup",
+        icon: KeyRoundIcon,
+      },
+      {
         to: "/encryption-transitions",
         label: "Encryption transitions",
         keywords:

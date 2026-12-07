@@ -70,6 +70,7 @@ import { adminGetSecretBackfills } from "../funcs/adminGetSecretBackfills.js";
 import { adminGetSelfServeStatus } from "../funcs/adminGetSelfServeStatus.js";
 import { adminGetSession } from "../funcs/adminGetSession.js";
 import { adminGetSpendBreakdown } from "../funcs/adminGetSpendBreakdown.js";
+import { adminGetStaleUserSessionClients } from "../funcs/adminGetStaleUserSessionClients.js";
 import { adminGetStripeCustomer } from "../funcs/adminGetStripeCustomer.js";
 import { adminGetStripeSubscription } from "../funcs/adminGetStripeSubscription.js";
 import { adminGetStripeSubscriptionCandidate } from "../funcs/adminGetStripeSubscriptionCandidate.js";
@@ -121,6 +122,7 @@ import { adminReprovisionPluginRepository } from "../funcs/adminReprovisionPlugi
 import { adminResolveOrganizations } from "../funcs/adminResolveOrganizations.js";
 import { adminResumeStripeSubscription } from "../funcs/adminResumeStripeSubscription.js";
 import { adminRetryRegistryPromotionDocs } from "../funcs/adminRetryRegistryPromotionDocs.js";
+import { adminRevokeStaleUserSessionClients } from "../funcs/adminRevokeStaleUserSessionClients.js";
 import { adminRollbackOrganizationEncryption } from "../funcs/adminRollbackOrganizationEncryption.js";
 import { adminRunMarketplaceTokenBackfill } from "../funcs/adminRunMarketplaceTokenBackfill.js";
 import { adminRunOrganizationEncryption } from "../funcs/adminRunOrganizationEncryption.js";
@@ -220,12 +222,14 @@ import { AdminRegistryPage } from "../models/components/adminregistrypage.js";
 import { AdminRegistryPromotionCandidate } from "../models/components/adminregistrypromotioncandidate.js";
 import { AdminRegistryPromotionCandidates } from "../models/components/adminregistrypromotioncandidates.js";
 import { AdminResolveOrganizationsResult } from "../models/components/adminresolveorganizationsresult.js";
+import { AdminRevokeStaleUserSessionClientsResult } from "../models/components/adminrevokestaleusersessionclientsresult.js";
 import { AdminRunnerKeyOrganizationBackfill } from "../models/components/adminrunnerkeyorganizationbackfill.js";
 import { AdminSecretBackfills } from "../models/components/adminsecretbackfills.js";
 import { AdminSelfServeStatus } from "../models/components/adminselfservestatus.js";
 import { AdminSession } from "../models/components/adminsession.js";
 import { AdminSignupOffer } from "../models/components/adminsignupoffer.js";
 import { AdminSpendBreakdownResponse } from "../models/components/adminspendbreakdownresponse.js";
+import { AdminStaleUserSessionClients } from "../models/components/adminstaleusersessionclients.js";
 import { AdminStripeCustomer } from "../models/components/adminstripecustomer.js";
 import { AdminStripeSubscription } from "../models/components/adminstripesubscription.js";
 import { AdminStripeSubscriptionCandidate } from "../models/components/adminstripesubscriptioncandidate.js";
@@ -294,6 +298,7 @@ import { ReprovisionPluginRepositoryRequestBody } from "../models/components/rep
 import { ResolveOrganizationsRequestBody } from "../models/components/resolveorganizationsrequestbody.js";
 import { ResumeStripeSubscriptionRequestBody } from "../models/components/resumestripesubscriptionrequestbody.js";
 import { RetryRegistryPromotionDocsRequestBody } from "../models/components/retryregistrypromotiondocsrequestbody.js";
+import { RevokeStaleUserSessionClientsRequestBody } from "../models/components/revokestaleusersessionclientsrequestbody.js";
 import { RiskIDRequestBody } from "../models/components/riskidrequestbody.js";
 import { RollbackOrganizationEncryptionRequestBody } from "../models/components/rollbackorganizationencryptionrequestbody.js";
 import { RunMarketplaceTokenBackfillRequestBody } from "../models/components/runmarketplacetokenbackfillrequestbody.js";
@@ -355,6 +360,7 @@ import { AdminGetProjectRedeployPreviewRequest } from "../models/operations/admi
 import { AdminGetRegistryEntryRequest } from "../models/operations/admingetregistryentry.js";
 import { AdminGetRegistryOktaCandidatesRequest } from "../models/operations/admingetregistryoktacandidates.js";
 import { AdminGetSpendBreakdownRequest } from "../models/operations/admingetspendbreakdown.js";
+import { AdminGetStaleUserSessionClientsRequest } from "../models/operations/admingetstaleusersessionclients.js";
 import { AdminGetStripeCustomerRequest } from "../models/operations/admingetstripecustomer.js";
 import { AdminGetStripeSubscriptionRequest } from "../models/operations/admingetstripesubscription.js";
 import { AdminGetStripeSubscriptionCandidateRequest } from "../models/operations/admingetstripesubscriptioncandidate.js";
@@ -2639,6 +2645,40 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<AdminSignupOffer> {
     return unwrapAsync(adminUpdateSignupOffer(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * getStaleUserSessionClients admin
+   *
+   * @remarks
+   * Previews revoking stale user session clients: counts the clients not used since the cutoff, and the stale ones a revoke leaves alone. Writes nothing.
+   */
+  async getStaleUserSessionClients(
+    request?: AdminGetStaleUserSessionClientsRequest | undefined,
+    options?: RequestOptions,
+  ): Promise<AdminStaleUserSessionClients> {
+    return unwrapAsync(adminGetStaleUserSessionClients(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * revokeStaleUserSessionClients admin
+   *
+   * @remarks
+   * Revokes every stale user session client the preview counted, in one transaction: sets deleted_at on each client and soft-deletes its remaining sessions, as a single client revoke does. Unlike a single client revoke, it leaves upstream grants alone, since the person's other clients may still use them. Writes no customer audit log entries; the run is recorded in the staff log. Refused, changing nothing, when the revocable clients are no longer the ones the preview counted, or while another run is in progress.
+   */
+  async revokeStaleUserSessionClients(
+    request: RevokeStaleUserSessionClientsRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminRevokeStaleUserSessionClientsResult> {
+    return unwrapAsync(adminRevokeStaleUserSessionClients(
       this,
       request,
       options,

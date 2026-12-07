@@ -592,6 +592,16 @@ func RunRunnerKeyOrganizationBackfillAdminPath() string {
 	return "/admin/secretBackfills.runRunnerKeyOrganizations"
 }
 
+// GetStaleUserSessionClientsAdminPath returns the URL path to the admin service getStaleUserSessionClients HTTP endpoint.
+func GetStaleUserSessionClientsAdminPath() string {
+	return "/admin/staleUserSessionClients.get"
+}
+
+// RevokeStaleUserSessionClientsAdminPath returns the URL path to the admin service revokeStaleUserSessionClients HTTP endpoint.
+func RevokeStaleUserSessionClientsAdminPath() string {
+	return "/admin/staleUserSessionClients.revoke"
+}
+
 // GetProjectRedeployPreviewAdminPath returns the URL path to the admin service getProjectRedeployPreview HTTP endpoint.
 func GetProjectRedeployPreviewAdminPath() string {
 	return "/admin/project.redeployPreview"

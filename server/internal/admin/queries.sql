@@ -2189,3 +2189,246 @@ SET installation_id = @installation_id,
     repo_name = @repo_name,
     updated_at = clock_timestamp()
 WHERE project_id = @project_id;
+
+-- Stale user session clients. A client is stale when it was registered before
+-- the cutoff and nothing has used it since: no user_sessions row was created,
+-- refreshed or presented, and no consent was given or updated, at or after the
+-- cutoff. A stale client is revocable unless it is bound to an assistant
+-- runtime or workload, was resolved from a Client ID Metadata Document (the
+-- next sign-in would register it again), or still has a live session: one
+-- whose refresh token or access token has not expired. The revocable
+-- predicate is repeated in AdminListStaleUserSessionClientOrganizations,
+-- AdminLockStaleUserSessionClients and AdminRevokeStaleUserSessionClients;
+-- keep the four in step.
+
+-- name: AdminCountStaleUserSessionClients :one
+-- The fingerprint is the SHA-256 of the revocable clients' ids, sorted and
+-- comma-joined, so a revoke can refuse a different set of the same size.
+WITH stale AS (
+  SELECT
+    c.id,
+    (c.assistant_runtime_id IS NOT NULL OR c.assistant_trigger_workload_binding_id IS NOT NULL) AS workload,
+    (c.client_id_metadata_uri IS NOT NULL) AS metadata_document,
+    EXISTS (
+      SELECT 1 FROM user_sessions AS s
+      WHERE s.user_session_client_id = c.id AND s.deleted IS FALSE
+        AND (s.refresh_expires_at > now() OR s.expires_at > now())
+    ) AS live_session,
+    (
+      EXISTS (SELECT 1 FROM user_sessions AS s WHERE s.user_session_client_id = c.id)
+      OR EXISTS (SELECT 1 FROM user_session_consents AS k WHERE k.user_session_client_id = c.id)
+    ) AS ever_used
+  FROM user_session_clients AS c
+  WHERE c.deleted IS FALSE
+    AND c.created_at < @cutoff::timestamptz
+    AND NOT EXISTS (
+      SELECT 1 FROM user_sessions AS s
+      WHERE s.user_session_client_id = c.id
+        AND (s.created_at >= @cutoff::timestamptz OR s.updated_at >= @cutoff::timestamptz OR s.last_used_at >= @cutoff::timestamptz)
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM user_session_consents AS k
+      WHERE k.user_session_client_id = c.id
+        AND (k.consented_at >= @cutoff::timestamptz OR k.created_at >= @cutoff::timestamptz OR k.updated_at >= @cutoff::timestamptz)
+    )
+),
+classified AS (
+  SELECT *, (NOT workload AND NOT metadata_document AND NOT live_session) AS revocable
+  FROM stale
+)
+SELECT
+  (count(*) FILTER (WHERE revocable AND NOT ever_used))::bigint AS never_used,
+  (count(*) FILTER (WHERE revocable AND ever_used))::bigint AS used_before_cutoff,
+  (count(*) FILTER (WHERE workload))::bigint AS skipped_workload,
+  (count(*) FILTER (WHERE NOT workload AND metadata_document))::bigint AS skipped_metadata_document,
+  (count(*) FILTER (WHERE NOT workload AND NOT metadata_document AND live_session))::bigint AS skipped_live_refresh,
+  encode(sha256(convert_to(COALESCE(string_agg(id::text, ',' ORDER BY id) FILTER (WHERE revocable), ''), 'UTF8')), 'hex')::text AS fingerprint
+FROM classified;
+
+-- name: AdminListStaleUserSessionClientOrganizations :many
+-- Revocable stale clients per organization, most first, at most 200 rows.
+-- A client's organization is its own, else its issuer's, else its project's;
+-- platform-wide clients have none and share one row with an empty ID.
+-- organization_count counts the organizations before that limit, without that
+-- row, and platform_global is that row's count, whether or not it is shown.
+SELECT
+  COALESCE(c.organization_id, i.organization_id, p.organization_id, '')::text AS organization_id,
+  COALESCE(o.name, '')::text AS name,
+  COALESCE(o.slug, '')::text AS slug,
+  count(*)::bigint AS revocable,
+  (count(NULLIF(COALESCE(c.organization_id, i.organization_id, p.organization_id, ''), '')) OVER ())::bigint AS organization_count,
+  (COALESCE(sum(count(*)) FILTER (WHERE COALESCE(c.organization_id, i.organization_id, p.organization_id, '') = '') OVER (), 0))::bigint AS platform_global
+FROM user_session_clients AS c
+JOIN user_session_issuers AS i ON i.id = c.user_session_issuer_id
+LEFT JOIN projects AS p ON p.id = COALESCE(c.project_id, i.project_id)
+LEFT JOIN organization_metadata AS o ON o.id = COALESCE(c.organization_id, i.organization_id, p.organization_id)
+WHERE c.deleted IS FALSE
+  AND c.created_at < @cutoff::timestamptz
+  AND c.assistant_runtime_id IS NULL
+  AND c.assistant_trigger_workload_binding_id IS NULL
+  AND c.client_id_metadata_uri IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_sessions AS s
+    WHERE s.user_session_client_id = c.id
+      AND (
+        s.created_at >= @cutoff::timestamptz OR s.updated_at >= @cutoff::timestamptz OR s.last_used_at >= @cutoff::timestamptz
+        OR (s.deleted IS FALSE AND (s.refresh_expires_at > now() OR s.expires_at > now()))
+      )
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_consents AS k
+    WHERE k.user_session_client_id = c.id
+      AND (k.consented_at >= @cutoff::timestamptz OR k.created_at >= @cutoff::timestamptz OR k.updated_at >= @cutoff::timestamptz)
+  )
+GROUP BY 1, 2, 3
+ORDER BY revocable DESC, 1
+LIMIT 200;
+
+-- name: AdminTryLockStaleUserSessionClientRevoke :one
+-- Keeps two stale client revokes from overlapping, on any admin replica.
+-- Reports false, without waiting, when another run holds it. Released when
+-- the transaction ends.
+SELECT pg_try_advisory_xact_lock(hashtextextended('stale-user-session-client-revoke', 0)) AS locked;
+
+-- name: AdminLockStaleUserSessionClients :many
+-- Locks the clients that look revocable. Session issuance holds FOR SHARE on
+-- its client while it inserts the session, so this waits for any issuance in
+-- flight, and any issuance after it waits for the revoke and then finds the
+-- client deleted. AdminRevokeStaleUserSessionClients runs afterwards as a new
+-- statement, so it sees sessions those issuances committed.
+SELECT c.id
+FROM user_session_clients AS c
+WHERE c.deleted IS FALSE
+  AND c.created_at < @cutoff::timestamptz
+  AND c.assistant_runtime_id IS NULL
+  AND c.assistant_trigger_workload_binding_id IS NULL
+  AND c.client_id_metadata_uri IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_sessions AS s
+    WHERE s.user_session_client_id = c.id
+      AND (
+        s.created_at >= @cutoff::timestamptz OR s.updated_at >= @cutoff::timestamptz OR s.last_used_at >= @cutoff::timestamptz
+        OR (s.deleted IS FALSE AND (s.refresh_expires_at > now() OR s.expires_at > now()))
+      )
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_consents AS k
+    WHERE k.user_session_client_id = c.id
+      AND (k.consented_at >= @cutoff::timestamptz OR k.created_at >= @cutoff::timestamptz OR k.updated_at >= @cutoff::timestamptz)
+  )
+ORDER BY c.id
+FOR UPDATE OF c;
+
+-- name: AdminRevokeStaleUserSessionClients :many
+-- Revokes the locked clients that are still revocable, as
+-- RevokeUserSessionClient does for one: sets deleted_at. Writes no audit_logs
+-- row.
+UPDATE user_session_clients AS c
+SET deleted_at = clock_timestamp()
+WHERE c.id = ANY(@client_ids::uuid[])
+  AND c.deleted IS FALSE
+  AND c.created_at < @cutoff::timestamptz
+  AND c.assistant_runtime_id IS NULL
+  AND c.assistant_trigger_workload_binding_id IS NULL
+  AND c.client_id_metadata_uri IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_sessions AS s
+    WHERE s.user_session_client_id = c.id
+      AND (
+        s.created_at >= @cutoff::timestamptz OR s.updated_at >= @cutoff::timestamptz OR s.last_used_at >= @cutoff::timestamptz
+        OR (s.deleted IS FALSE AND (s.refresh_expires_at > now() OR s.expires_at > now()))
+      )
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_consents AS k
+    WHERE k.user_session_client_id = c.id
+      AND (k.consented_at >= @cutoff::timestamptz OR k.created_at >= @cutoff::timestamptz OR k.updated_at >= @cutoff::timestamptz)
+  )
+RETURNING c.id;
+
+-- name: AdminSoftDeleteUserSessionsOfClients :execrows
+-- The cascade a client revoke performs: soft-deletes the clients' remaining
+-- sessions. Leaves upstream grants alone: a grant belongs to the session's
+-- subject, not its client, so the person's other clients may still use it.
+-- Writes no audit_logs row.
+UPDATE user_sessions AS s
+SET deleted_at = clock_timestamp()
+WHERE s.user_session_client_id = ANY(@client_ids::uuid[])
+  AND s.deleted IS FALSE;
+
+-- name: AdminInsertUserSessionIssuerFixture :one
+-- Test fixture: an organization's user session issuer.
+INSERT INTO user_session_issuers (organization_id, slug, authn_challenge_mode, session_duration)
+VALUES (@organization_id, @slug, 'interactive', interval '24 hours')
+RETURNING id;
+
+-- name: AdminInsertUserSessionClientFixture :one
+-- Test fixture: a client registered on an issuer at a chosen time.
+INSERT INTO user_session_clients (user_session_issuer_id, organization_id, client_id, client_name, client_id_metadata_uri, created_at)
+SELECT i.id, i.organization_id, @client_id, @client_name, sqlc.narg('client_id_metadata_uri')::text, @created_at::timestamptz
+FROM user_session_issuers i
+WHERE i.id = @user_session_issuer_id
+RETURNING id;
+
+-- name: AdminInsertUserSessionFixture :one
+-- Test fixture: a client's session, last used at a chosen time, with chosen
+-- access and refresh token expiries.
+INSERT INTO user_sessions (user_session_issuer_id, organization_id, user_session_client_id, subject_urn, jti,
+                           refresh_expires_at, expires_at, last_used_at, created_at, updated_at)
+SELECT i.id, i.organization_id, @user_session_client_id, 'user:stale-test', @jti,
+       @refresh_expires_at::timestamptz, @expires_at::timestamptz, @used_at::timestamptz, @used_at::timestamptz, @used_at::timestamptz
+FROM user_session_issuers i
+WHERE i.id = @user_session_issuer_id
+RETURNING id;
+
+-- name: AdminInsertUserSessionConsentFixture :exec
+-- Test fixture: a consent to a client at a chosen time.
+INSERT INTO user_session_consents (organization_id, subject_urn, user_session_client_id, remote_set_hash, consented_at, created_at, updated_at)
+SELECT i.organization_id, 'user:stale-test', @user_session_client_id, 'hash', @consented_at::timestamptz, @consented_at::timestamptz, @consented_at::timestamptz
+FROM user_session_issuers i
+WHERE i.id = @user_session_issuer_id;
+
+-- name: AdminInsertUpstreamGrantFixture :one
+-- Test fixture: an upstream grant minted for the stale-test subject on a user
+-- session issuer, through an organization-level provider.
+WITH provider AS (
+  INSERT INTO remote_session_issuers (organization_id, slug, issuer)
+  VALUES (@organization_id, @slug, 'https://provider.example.test/' || @slug::text)
+  RETURNING id
+), registration AS (
+  INSERT INTO remote_session_clients (organization_id, remote_session_issuer_id, client_id, token_endpoint_auth_method)
+  SELECT @organization_id, provider.id, 'upstream-' || @slug::text, 'none'
+  FROM provider
+  RETURNING id, project_id, organization_id
+)
+INSERT INTO remote_sessions (organization_id, subject_urn, user_session_issuer_id, remote_session_client_id)
+SELECT COALESCE(project.organization_id, client.organization_id), 'user:stale-test', @user_session_issuer_id, client.id
+FROM registration AS client
+LEFT JOIN projects AS project ON project.id = client.project_id
+RETURNING id;
+
+-- name: AdminGetRemoteSessionDeletedAtFixture :one
+-- Test fixture: when an upstream grant was retired, if it was.
+SELECT deleted_at FROM remote_sessions WHERE id = @id;
+
+-- name: AdminGetUserSessionClientDeletedAtFixture :one
+-- Test fixture: when a client was revoked, if it was.
+SELECT deleted_at FROM user_session_clients WHERE id = @id;
+
+-- name: AdminGetUserSessionDeletedAtFixture :one
+-- Test fixture: when a session was closed, if it was.
+SELECT deleted_at FROM user_sessions WHERE id = @id;
+
+-- name: AdminCountAuditLogsFixture :one
+-- Test fixture: every audit log row.
+SELECT count(*)::bigint AS count FROM audit_logs;
+
+-- name: AdminLockUserSessionClientForShareFixture :exec
+-- Test fixture: holds the lock session issuance holds on a client.
+SELECT id FROM user_session_clients WHERE id = @id AND deleted IS FALSE FOR SHARE;
+
+-- name: AdminCountLockWaitsFixture :one
+-- Test fixture: backends of this database waiting on a lock.
+SELECT count(*)::bigint AS count
+FROM pg_catalog.pg_stat_activity
+WHERE datname = current_database() AND wait_event_type = 'Lock';

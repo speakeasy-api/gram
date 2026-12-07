@@ -187,6 +187,32 @@ func (q *Queries) AdminBulkUpdateAccountType(ctx context.Context, arg AdminBulkU
 	return items, nil
 }
 
+const adminCountAuditLogsFixture = `-- name: AdminCountAuditLogsFixture :one
+SELECT count(*)::bigint AS count FROM audit_logs
+`
+
+// Test fixture: every audit log row.
+func (q *Queries) AdminCountAuditLogsFixture(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, adminCountAuditLogsFixture)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const adminCountLockWaitsFixture = `-- name: AdminCountLockWaitsFixture :one
+SELECT count(*)::bigint AS count
+FROM pg_catalog.pg_stat_activity
+WHERE datname = current_database() AND wait_event_type = 'Lock'
+`
+
+// Test fixture: backends of this database waiting on a lock.
+func (q *Queries) AdminCountLockWaitsFixture(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, adminCountLockWaitsFixture)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const adminCountOrganizationEncryptionTransitionStates = `-- name: AdminCountOrganizationEncryptionTransitionStates :many
 SELECT
   COALESCE(t.state, 'platform_key')::text AS state,
@@ -331,6 +357,85 @@ func (q *Queries) AdminCountOrganizations(ctx context.Context, arg AdminCountOrg
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const adminCountStaleUserSessionClients = `-- name: AdminCountStaleUserSessionClients :one
+
+WITH stale AS (
+  SELECT
+    c.id,
+    (c.assistant_runtime_id IS NOT NULL OR c.assistant_trigger_workload_binding_id IS NOT NULL) AS workload,
+    (c.client_id_metadata_uri IS NOT NULL) AS metadata_document,
+    EXISTS (
+      SELECT 1 FROM user_sessions AS s
+      WHERE s.user_session_client_id = c.id AND s.deleted IS FALSE
+        AND (s.refresh_expires_at > now() OR s.expires_at > now())
+    ) AS live_session,
+    (
+      EXISTS (SELECT 1 FROM user_sessions AS s WHERE s.user_session_client_id = c.id)
+      OR EXISTS (SELECT 1 FROM user_session_consents AS k WHERE k.user_session_client_id = c.id)
+    ) AS ever_used
+  FROM user_session_clients AS c
+  WHERE c.deleted IS FALSE
+    AND c.created_at < $1::timestamptz
+    AND NOT EXISTS (
+      SELECT 1 FROM user_sessions AS s
+      WHERE s.user_session_client_id = c.id
+        AND (s.created_at >= $1::timestamptz OR s.updated_at >= $1::timestamptz OR s.last_used_at >= $1::timestamptz)
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM user_session_consents AS k
+      WHERE k.user_session_client_id = c.id
+        AND (k.consented_at >= $1::timestamptz OR k.created_at >= $1::timestamptz OR k.updated_at >= $1::timestamptz)
+    )
+),
+classified AS (
+  SELECT id, workload, metadata_document, live_session, ever_used, (NOT workload AND NOT metadata_document AND NOT live_session) AS revocable
+  FROM stale
+)
+SELECT
+  (count(*) FILTER (WHERE revocable AND NOT ever_used))::bigint AS never_used,
+  (count(*) FILTER (WHERE revocable AND ever_used))::bigint AS used_before_cutoff,
+  (count(*) FILTER (WHERE workload))::bigint AS skipped_workload,
+  (count(*) FILTER (WHERE NOT workload AND metadata_document))::bigint AS skipped_metadata_document,
+  (count(*) FILTER (WHERE NOT workload AND NOT metadata_document AND live_session))::bigint AS skipped_live_refresh,
+  encode(sha256(convert_to(COALESCE(string_agg(id::text, ',' ORDER BY id) FILTER (WHERE revocable), ''), 'UTF8')), 'hex')::text AS fingerprint
+FROM classified
+`
+
+type AdminCountStaleUserSessionClientsRow struct {
+	NeverUsed               int64
+	UsedBeforeCutoff        int64
+	SkippedWorkload         int64
+	SkippedMetadataDocument int64
+	SkippedLiveRefresh      int64
+	Fingerprint             string
+}
+
+// Stale user session clients. A client is stale when it was registered before
+// the cutoff and nothing has used it since: no user_sessions row was created,
+// refreshed or presented, and no consent was given or updated, at or after the
+// cutoff. A stale client is revocable unless it is bound to an assistant
+// runtime or workload, was resolved from a Client ID Metadata Document (the
+// next sign-in would register it again), or still has a live session: one
+// whose refresh token or access token has not expired. The revocable
+// predicate is repeated in AdminListStaleUserSessionClientOrganizations,
+// AdminLockStaleUserSessionClients and AdminRevokeStaleUserSessionClients;
+// keep the four in step.
+// The fingerprint is the SHA-256 of the revocable clients' ids, sorted and
+// comma-joined, so a revoke can refuse a different set of the same size.
+func (q *Queries) AdminCountStaleUserSessionClients(ctx context.Context, cutoff pgtype.Timestamptz) (AdminCountStaleUserSessionClientsRow, error) {
+	row := q.db.QueryRow(ctx, adminCountStaleUserSessionClients, cutoff)
+	var i AdminCountStaleUserSessionClientsRow
+	err := row.Scan(
+		&i.NeverUsed,
+		&i.UsedBeforeCutoff,
+		&i.SkippedWorkload,
+		&i.SkippedMetadataDocument,
+		&i.SkippedLiveRefresh,
+		&i.Fingerprint,
+	)
+	return i, err
 }
 
 const adminCountToolsetExternalReferences = `-- name: AdminCountToolsetExternalReferences :one
@@ -1253,6 +1358,18 @@ func (q *Queries) AdminGetProjectDetailByID(ctx context.Context, id uuid.UUID) (
 	return i, err
 }
 
+const adminGetRemoteSessionDeletedAtFixture = `-- name: AdminGetRemoteSessionDeletedAtFixture :one
+SELECT deleted_at FROM remote_sessions WHERE id = $1
+`
+
+// Test fixture: when an upstream grant was retired, if it was.
+func (q *Queries) AdminGetRemoteSessionDeletedAtFixture(ctx context.Context, id uuid.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, adminGetRemoteSessionDeletedAtFixture, id)
+	var deleted_at pgtype.Timestamptz
+	err := row.Scan(&deleted_at)
+	return deleted_at, err
+}
+
 const adminGetTailscaleOAuthMigrationOrganization = `-- name: AdminGetTailscaleOAuthMigrationOrganization :one
 SELECT o.id, o.name, o.slug
 FROM organization_metadata AS o
@@ -1271,6 +1388,30 @@ func (q *Queries) AdminGetTailscaleOAuthMigrationOrganization(ctx context.Contex
 	var i AdminGetTailscaleOAuthMigrationOrganizationRow
 	err := row.Scan(&i.ID, &i.Name, &i.Slug)
 	return i, err
+}
+
+const adminGetUserSessionClientDeletedAtFixture = `-- name: AdminGetUserSessionClientDeletedAtFixture :one
+SELECT deleted_at FROM user_session_clients WHERE id = $1
+`
+
+// Test fixture: when a client was revoked, if it was.
+func (q *Queries) AdminGetUserSessionClientDeletedAtFixture(ctx context.Context, id uuid.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, adminGetUserSessionClientDeletedAtFixture, id)
+	var deleted_at pgtype.Timestamptz
+	err := row.Scan(&deleted_at)
+	return deleted_at, err
+}
+
+const adminGetUserSessionDeletedAtFixture = `-- name: AdminGetUserSessionDeletedAtFixture :one
+SELECT deleted_at FROM user_sessions WHERE id = $1
+`
+
+// Test fixture: when a session was closed, if it was.
+func (q *Queries) AdminGetUserSessionDeletedAtFixture(ctx context.Context, id uuid.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, adminGetUserSessionDeletedAtFixture, id)
+	var deleted_at pgtype.Timestamptz
+	err := row.Scan(&deleted_at)
+	return deleted_at, err
 }
 
 const adminGetUserSessionIssuer = `-- name: AdminGetUserSessionIssuer :one
@@ -1435,6 +1576,142 @@ func (q *Queries) AdminInsertPrincipalGrantFixture(ctx context.Context, arg Admi
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const adminInsertUpstreamGrantFixture = `-- name: AdminInsertUpstreamGrantFixture :one
+WITH provider AS (
+  INSERT INTO remote_session_issuers (organization_id, slug, issuer)
+  VALUES ($2, $3, 'https://provider.example.test/' || $3::text)
+  RETURNING id
+), registration AS (
+  INSERT INTO remote_session_clients (organization_id, remote_session_issuer_id, client_id, token_endpoint_auth_method)
+  SELECT $2, provider.id, 'upstream-' || $3::text, 'none'
+  FROM provider
+  RETURNING id, project_id, organization_id
+)
+INSERT INTO remote_sessions (organization_id, subject_urn, user_session_issuer_id, remote_session_client_id)
+SELECT COALESCE(project.organization_id, client.organization_id), 'user:stale-test', $1, client.id
+FROM registration AS client
+LEFT JOIN projects AS project ON project.id = client.project_id
+RETURNING id
+`
+
+type AdminInsertUpstreamGrantFixtureParams struct {
+	UserSessionIssuerID uuid.UUID
+	OrganizationID      pgtype.Text
+	Slug                string
+}
+
+// Test fixture: an upstream grant minted for the stale-test subject on a user
+// session issuer, through an organization-level provider.
+func (q *Queries) AdminInsertUpstreamGrantFixture(ctx context.Context, arg AdminInsertUpstreamGrantFixtureParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, adminInsertUpstreamGrantFixture, arg.UserSessionIssuerID, arg.OrganizationID, arg.Slug)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const adminInsertUserSessionClientFixture = `-- name: AdminInsertUserSessionClientFixture :one
+INSERT INTO user_session_clients (user_session_issuer_id, organization_id, client_id, client_name, client_id_metadata_uri, created_at)
+SELECT i.id, i.organization_id, $1, $2, $3::text, $4::timestamptz
+FROM user_session_issuers i
+WHERE i.id = $5
+RETURNING id
+`
+
+type AdminInsertUserSessionClientFixtureParams struct {
+	ClientID            string
+	ClientName          string
+	ClientIDMetadataUri pgtype.Text
+	CreatedAt           pgtype.Timestamptz
+	UserSessionIssuerID uuid.UUID
+}
+
+// Test fixture: a client registered on an issuer at a chosen time.
+func (q *Queries) AdminInsertUserSessionClientFixture(ctx context.Context, arg AdminInsertUserSessionClientFixtureParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, adminInsertUserSessionClientFixture,
+		arg.ClientID,
+		arg.ClientName,
+		arg.ClientIDMetadataUri,
+		arg.CreatedAt,
+		arg.UserSessionIssuerID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const adminInsertUserSessionConsentFixture = `-- name: AdminInsertUserSessionConsentFixture :exec
+INSERT INTO user_session_consents (organization_id, subject_urn, user_session_client_id, remote_set_hash, consented_at, created_at, updated_at)
+SELECT i.organization_id, 'user:stale-test', $1, 'hash', $2::timestamptz, $2::timestamptz, $2::timestamptz
+FROM user_session_issuers i
+WHERE i.id = $3
+`
+
+type AdminInsertUserSessionConsentFixtureParams struct {
+	UserSessionClientID uuid.UUID
+	ConsentedAt         pgtype.Timestamptz
+	UserSessionIssuerID uuid.UUID
+}
+
+// Test fixture: a consent to a client at a chosen time.
+func (q *Queries) AdminInsertUserSessionConsentFixture(ctx context.Context, arg AdminInsertUserSessionConsentFixtureParams) error {
+	_, err := q.db.Exec(ctx, adminInsertUserSessionConsentFixture, arg.UserSessionClientID, arg.ConsentedAt, arg.UserSessionIssuerID)
+	return err
+}
+
+const adminInsertUserSessionFixture = `-- name: AdminInsertUserSessionFixture :one
+INSERT INTO user_sessions (user_session_issuer_id, organization_id, user_session_client_id, subject_urn, jti,
+                           refresh_expires_at, expires_at, last_used_at, created_at, updated_at)
+SELECT i.id, i.organization_id, $1, 'user:stale-test', $2,
+       $3::timestamptz, $4::timestamptz, $5::timestamptz, $5::timestamptz, $5::timestamptz
+FROM user_session_issuers i
+WHERE i.id = $6
+RETURNING id
+`
+
+type AdminInsertUserSessionFixtureParams struct {
+	UserSessionClientID uuid.NullUUID
+	Jti                 string
+	RefreshExpiresAt    pgtype.Timestamptz
+	ExpiresAt           pgtype.Timestamptz
+	UsedAt              pgtype.Timestamptz
+	UserSessionIssuerID uuid.UUID
+}
+
+// Test fixture: a client's session, last used at a chosen time, with chosen
+// access and refresh token expiries.
+func (q *Queries) AdminInsertUserSessionFixture(ctx context.Context, arg AdminInsertUserSessionFixtureParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, adminInsertUserSessionFixture,
+		arg.UserSessionClientID,
+		arg.Jti,
+		arg.RefreshExpiresAt,
+		arg.ExpiresAt,
+		arg.UsedAt,
+		arg.UserSessionIssuerID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const adminInsertUserSessionIssuerFixture = `-- name: AdminInsertUserSessionIssuerFixture :one
+INSERT INTO user_session_issuers (organization_id, slug, authn_challenge_mode, session_duration)
+VALUES ($1, $2, 'interactive', interval '24 hours')
+RETURNING id
+`
+
+type AdminInsertUserSessionIssuerFixtureParams struct {
+	OrganizationID pgtype.Text
+	Slug           string
+}
+
+// Test fixture: an organization's user session issuer.
+func (q *Queries) AdminInsertUserSessionIssuerFixture(ctx context.Context, arg AdminInsertUserSessionIssuerFixtureParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, adminInsertUserSessionIssuerFixture, arg.OrganizationID, arg.Slug)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const adminListAIProductDocuments = `-- name: AdminListAIProductDocuments :many
@@ -3797,6 +4074,82 @@ func (q *Queries) AdminListRegistryOktaMappings(ctx context.Context) ([]AdminLis
 	return items, nil
 }
 
+const adminListStaleUserSessionClientOrganizations = `-- name: AdminListStaleUserSessionClientOrganizations :many
+SELECT
+  COALESCE(c.organization_id, i.organization_id, p.organization_id, '')::text AS organization_id,
+  COALESCE(o.name, '')::text AS name,
+  COALESCE(o.slug, '')::text AS slug,
+  count(*)::bigint AS revocable,
+  (count(NULLIF(COALESCE(c.organization_id, i.organization_id, p.organization_id, ''), '')) OVER ())::bigint AS organization_count,
+  (COALESCE(sum(count(*)) FILTER (WHERE COALESCE(c.organization_id, i.organization_id, p.organization_id, '') = '') OVER (), 0))::bigint AS platform_global
+FROM user_session_clients AS c
+JOIN user_session_issuers AS i ON i.id = c.user_session_issuer_id
+LEFT JOIN projects AS p ON p.id = COALESCE(c.project_id, i.project_id)
+LEFT JOIN organization_metadata AS o ON o.id = COALESCE(c.organization_id, i.organization_id, p.organization_id)
+WHERE c.deleted IS FALSE
+  AND c.created_at < $1::timestamptz
+  AND c.assistant_runtime_id IS NULL
+  AND c.assistant_trigger_workload_binding_id IS NULL
+  AND c.client_id_metadata_uri IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_sessions AS s
+    WHERE s.user_session_client_id = c.id
+      AND (
+        s.created_at >= $1::timestamptz OR s.updated_at >= $1::timestamptz OR s.last_used_at >= $1::timestamptz
+        OR (s.deleted IS FALSE AND (s.refresh_expires_at > now() OR s.expires_at > now()))
+      )
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_consents AS k
+    WHERE k.user_session_client_id = c.id
+      AND (k.consented_at >= $1::timestamptz OR k.created_at >= $1::timestamptz OR k.updated_at >= $1::timestamptz)
+  )
+GROUP BY 1, 2, 3
+ORDER BY revocable DESC, 1
+LIMIT 200
+`
+
+type AdminListStaleUserSessionClientOrganizationsRow struct {
+	OrganizationID    string
+	Name              string
+	Slug              string
+	Revocable         int64
+	OrganizationCount int64
+	PlatformGlobal    int64
+}
+
+// Revocable stale clients per organization, most first, at most 200 rows.
+// A client's organization is its own, else its issuer's, else its project's;
+// platform-wide clients have none and share one row with an empty ID.
+// organization_count counts the organizations before that limit, without that
+// row, and platform_global is that row's count, whether or not it is shown.
+func (q *Queries) AdminListStaleUserSessionClientOrganizations(ctx context.Context, cutoff pgtype.Timestamptz) ([]AdminListStaleUserSessionClientOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, adminListStaleUserSessionClientOrganizations, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListStaleUserSessionClientOrganizationsRow
+	for rows.Next() {
+		var i AdminListStaleUserSessionClientOrganizationsRow
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.Name,
+			&i.Slug,
+			&i.Revocable,
+			&i.OrganizationCount,
+			&i.PlatformGlobal,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListTailscaleOAuthMigrationOrganizations = `-- name: AdminListTailscaleOAuthMigrationOrganizations :many
 SELECT DISTINCT o.id, o.name, o.slug
 FROM network_ingresses AS n
@@ -4131,6 +4484,66 @@ func (q *Queries) AdminLockPluginRepositoryMigrationConnection(ctx context.Conte
 	var project_id uuid.UUID
 	err := row.Scan(&project_id)
 	return project_id, err
+}
+
+const adminLockStaleUserSessionClients = `-- name: AdminLockStaleUserSessionClients :many
+SELECT c.id
+FROM user_session_clients AS c
+WHERE c.deleted IS FALSE
+  AND c.created_at < $1::timestamptz
+  AND c.assistant_runtime_id IS NULL
+  AND c.assistant_trigger_workload_binding_id IS NULL
+  AND c.client_id_metadata_uri IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_sessions AS s
+    WHERE s.user_session_client_id = c.id
+      AND (
+        s.created_at >= $1::timestamptz OR s.updated_at >= $1::timestamptz OR s.last_used_at >= $1::timestamptz
+        OR (s.deleted IS FALSE AND (s.refresh_expires_at > now() OR s.expires_at > now()))
+      )
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_consents AS k
+    WHERE k.user_session_client_id = c.id
+      AND (k.consented_at >= $1::timestamptz OR k.created_at >= $1::timestamptz OR k.updated_at >= $1::timestamptz)
+  )
+ORDER BY c.id
+FOR UPDATE OF c
+`
+
+// Locks the clients that look revocable. Session issuance holds FOR SHARE on
+// its client while it inserts the session, so this waits for any issuance in
+// flight, and any issuance after it waits for the revoke and then finds the
+// client deleted. AdminRevokeStaleUserSessionClients runs afterwards as a new
+// statement, so it sees sessions those issuances committed.
+func (q *Queries) AdminLockStaleUserSessionClients(ctx context.Context, cutoff pgtype.Timestamptz) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, adminLockStaleUserSessionClients, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminLockUserSessionClientForShareFixture = `-- name: AdminLockUserSessionClientForShareFixture :exec
+SELECT id FROM user_session_clients WHERE id = $1 AND deleted IS FALSE FOR SHARE
+`
+
+// Test fixture: holds the lock session issuance holds on a client.
+func (q *Queries) AdminLockUserSessionClientForShareFixture(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, adminLockUserSessionClientForShareFixture, id)
+	return err
 }
 
 const adminProjectBelongsToOrganization = `-- name: AdminProjectBelongsToOrganization :one
@@ -4612,6 +5025,59 @@ func (q *Queries) AdminRetirePluginRepositoryBinding(ctx context.Context, arg Ad
 	return result.RowsAffected(), nil
 }
 
+const adminRevokeStaleUserSessionClients = `-- name: AdminRevokeStaleUserSessionClients :many
+UPDATE user_session_clients AS c
+SET deleted_at = clock_timestamp()
+WHERE c.id = ANY($1::uuid[])
+  AND c.deleted IS FALSE
+  AND c.created_at < $2::timestamptz
+  AND c.assistant_runtime_id IS NULL
+  AND c.assistant_trigger_workload_binding_id IS NULL
+  AND c.client_id_metadata_uri IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_sessions AS s
+    WHERE s.user_session_client_id = c.id
+      AND (
+        s.created_at >= $2::timestamptz OR s.updated_at >= $2::timestamptz OR s.last_used_at >= $2::timestamptz
+        OR (s.deleted IS FALSE AND (s.refresh_expires_at > now() OR s.expires_at > now()))
+      )
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_consents AS k
+    WHERE k.user_session_client_id = c.id
+      AND (k.consented_at >= $2::timestamptz OR k.created_at >= $2::timestamptz OR k.updated_at >= $2::timestamptz)
+  )
+RETURNING c.id
+`
+
+type AdminRevokeStaleUserSessionClientsParams struct {
+	ClientIds []uuid.UUID
+	Cutoff    pgtype.Timestamptz
+}
+
+// Revokes the locked clients that are still revocable, as
+// RevokeUserSessionClient does for one: sets deleted_at. Writes no audit_logs
+// row.
+func (q *Queries) AdminRevokeStaleUserSessionClients(ctx context.Context, arg AdminRevokeStaleUserSessionClientsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, adminRevokeStaleUserSessionClients, arg.ClientIds, arg.Cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminSetOrganizationAdoptionDashboardURL = `-- name: AdminSetOrganizationAdoptionDashboardURL :one
 UPDATE organization_metadata
 SET
@@ -4707,6 +5173,25 @@ func (q *Queries) AdminSetStripeSubscription(ctx context.Context, arg AdminSetSt
 	return organization_id, err
 }
 
+const adminSoftDeleteUserSessionsOfClients = `-- name: AdminSoftDeleteUserSessionsOfClients :execrows
+UPDATE user_sessions AS s
+SET deleted_at = clock_timestamp()
+WHERE s.user_session_client_id = ANY($1::uuid[])
+  AND s.deleted IS FALSE
+`
+
+// The cascade a client revoke performs: soft-deletes the clients' remaining
+// sessions. Leaves upstream grants alone: a grant belongs to the session's
+// subject, not its client, so the person's other clients may still use it.
+// Writes no audit_logs row.
+func (q *Queries) AdminSoftDeleteUserSessionsOfClients(ctx context.Context, clientIds []uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, adminSoftDeleteUserSessionsOfClients, clientIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminTryLockSecretBackfill = `-- name: AdminTryLockSecretBackfill :one
 SELECT pg_try_advisory_xact_lock(hashtextextended('secret-backfill:' || $1::text, 0)) AS locked
 `
@@ -4716,6 +5201,20 @@ SELECT pg_try_advisory_xact_lock(hashtextextended('secret-backfill:' || $1::text
 // when another run holds it. The lock is released when the transaction ends.
 func (q *Queries) AdminTryLockSecretBackfill(ctx context.Context, backfill string) (bool, error) {
 	row := q.db.QueryRow(ctx, adminTryLockSecretBackfill, backfill)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
+const adminTryLockStaleUserSessionClientRevoke = `-- name: AdminTryLockStaleUserSessionClientRevoke :one
+SELECT pg_try_advisory_xact_lock(hashtextextended('stale-user-session-client-revoke', 0)) AS locked
+`
+
+// Keeps two stale client revokes from overlapping, on any admin replica.
+// Reports false, without waiting, when another run holds it. Released when
+// the transaction ends.
+func (q *Queries) AdminTryLockStaleUserSessionClientRevoke(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, adminTryLockStaleUserSessionClientRevoke)
 	var locked bool
 	err := row.Scan(&locked)
 	return locked, err
