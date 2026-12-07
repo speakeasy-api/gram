@@ -100,7 +100,6 @@ trackedFiles:
   src/funcs/adminGetSelfServeStatus.ts: {}
   src/funcs/adminGetSession.ts: {}
   src/funcs/adminGetSpendBreakdown.ts: {}
-  src/funcs/adminGetStaleUserSessionClients.ts: {}
   src/funcs/adminGetStripeCustomer.ts: {}
   src/funcs/adminGetStripeSubscription.ts: {}
   src/funcs/adminGetStripeSubscriptionCandidate.ts: {}
@@ -152,7 +151,6 @@ trackedFiles:
   src/funcs/adminResolveOrganizations.ts: {}
   src/funcs/adminResumeStripeSubscription.ts: {}
   src/funcs/adminRetryRegistryPromotionDocs.ts: {}
-  src/funcs/adminRevokeStaleUserSessionClients.ts: {}
   src/funcs/adminRollbackOrganizationEncryption.ts: {}
   src/funcs/adminRunMarketplaceTokenBackfill.ts: {}
   src/funcs/adminRunOrganizationEncryption.ts: {}
@@ -344,7 +342,6 @@ trackedFiles:
   src/models/components/adminregistrysummary.ts: {}
   src/models/components/adminresolvedorganization.ts: {}
   src/models/components/adminresolveorganizationsresult.ts: {}
-  src/models/components/adminrevokestaleusersessionclientsresult.ts: {}
   src/models/components/adminrunnerkeyorganizationbackfill.ts: {}
   src/models/components/adminsecretbackfillorganization.ts: {}
   src/models/components/adminsecretbackfills.ts: {}
@@ -352,8 +349,6 @@ trackedFiles:
   src/models/components/adminsession.ts: {}
   src/models/components/adminsignupoffer.ts: {}
   src/models/components/adminspendbreakdownresponse.ts: {}
-  src/models/components/adminstaleusersessionclients.ts: {}
-  src/models/components/adminstaleusersessionclientsorganization.ts: {}
   src/models/components/adminstripecustomer.ts: {}
   src/models/components/adminstripesubscription.ts: {}
   src/models/components/adminstripesubscriptioncandidate.ts: {}
@@ -446,7 +441,6 @@ trackedFiles:
   src/models/components/resolveorganizationsrequestbody.ts: {}
   src/models/components/resumestripesubscriptionrequestbody.ts: {}
   src/models/components/retryregistrypromotiondocsrequestbody.ts: {}
-  src/models/components/revokestaleusersessionclientsrequestbody.ts: {}
   src/models/components/riskidrequestbody.ts: {}
   src/models/components/rollbackorganizationencryptionrequestbody.ts: {}
   src/models/components/runmarketplacetokenbackfillrequestbody.ts: {}
@@ -524,7 +518,6 @@ trackedFiles:
   src/models/operations/admingetregistryentry.ts: {}
   src/models/operations/admingetregistryoktacandidates.ts: {}
   src/models/operations/admingetspendbreakdown.ts: {}
-  src/models/operations/admingetstaleusersessionclients.ts: {}
   src/models/operations/admingetstripecustomer.ts: {}
   src/models/operations/admingetstripesubscription.ts: {}
   src/models/operations/admingetstripesubscriptioncandidate.ts: {}
@@ -644,8 +637,6 @@ trackedFiles:
   src/react-query/adminGetSession.ts: {}
   src/react-query/adminGetSpendBreakdown.core.ts: {}
   src/react-query/adminGetSpendBreakdown.ts: {}
-  src/react-query/adminGetStaleUserSessionClients.core.ts: {}
-  src/react-query/adminGetStaleUserSessionClients.ts: {}
   src/react-query/adminGetStripeCustomer.core.ts: {}
   src/react-query/adminGetStripeCustomer.ts: {}
   src/react-query/adminGetStripeSubscription.core.ts: {}
@@ -740,7 +731,6 @@ trackedFiles:
   src/react-query/adminResolveOrganizations.ts: {}
   src/react-query/adminResumeStripeSubscription.ts: {}
   src/react-query/adminRetryRegistryPromotionDocs.ts: {}
-  src/react-query/adminRevokeStaleUserSessionClients.ts: {}
   src/react-query/adminRollbackOrganizationEncryption.ts: {}
   src/react-query/adminRunMarketplaceTokenBackfill.ts: {}
   src/react-query/adminRunOrganizationEncryption.ts: {}
@@ -1653,18 +1643,6 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
-  adminGetStaleUserSessionClients:
-    speakeasy-default-admin-get-stale-user-session-clients:
-      parameters:
-        query:
-          idle_days: 30
-      responses:
-        "200":
-          application/json: {"cutoff": "2025-08-24T12:22:39.822Z", "fingerprint": "<value>", "idle_days": 927776, "never_used": 999600, "organization_count": 548828, "organizations": [{"name": "<value>", "organization_id": "<id>", "revocable": 241381, "slug": "<value>"}], "platform_global": 548828, "revocable": 513126, "skipped_live_refresh": 109832, "skipped_metadata_document": 558278, "skipped_workload": 47166, "used_before_cutoff": 427567}
-        "400":
-          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
-        "500":
-          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   adminGetStripeCustomer:
     speakeasy-default-admin-get-stripe-customer:
       parameters:
@@ -2291,17 +2269,6 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
-  adminRevokeStaleUserSessionClients:
-    speakeasy-default-admin-revoke-stale-user-session-clients:
-      requestBody:
-        application/json: {"cutoff": "2024-07-26T09:36:59.965Z", "expected_count": 852163, "fingerprint": "<value>"}
-      responses:
-        "200":
-          application/json: {"closed_sessions": 864251, "revoked_clients": 122244}
-        "400":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
-        "500":
-          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   adminRollbackOrganizationEncryption:
     speakeasy-default-admin-rollback-organization-encryption:
       requestBody:

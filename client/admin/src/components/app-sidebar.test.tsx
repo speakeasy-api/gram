@@ -242,10 +242,6 @@ describe("AppSidebar", () => {
           },
           { label: "Secret backfills", href: "/secret-backfills" },
           {
-            label: "Stale session clients",
-            href: "/stale-session-clients",
-          },
-          {
             label: "Encryption transitions",
             href: "/encryption-transitions",
           },

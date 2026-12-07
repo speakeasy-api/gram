@@ -46,15 +46,11 @@ import type { AdminTailscaleOAuthMigrationOrganization } from "@gram/admin-clien
 import type { AdminTailscaleOAuthMigrationOrganizations } from "@gram/admin-client/models/components/admintailscaleoauthmigrationorganizations";
 import type { Step as TailscaleOAuthMigrationStep } from "@gram/admin-client/models/components/runtailscaleoauthmigrationsteprequestbody";
 import { buildAdminGetSecretBackfillsQuery } from "@gram/admin-client/react-query/adminGetSecretBackfills.core";
-import { buildAdminGetStaleUserSessionClientsQuery } from "@gram/admin-client/react-query/adminGetStaleUserSessionClients.core";
-import { buildAdminRevokeStaleUserSessionClientsMutation } from "@gram/admin-client/react-query/adminRevokeStaleUserSessionClients";
 import { buildAdminRunMarketplaceTokenBackfillMutation } from "@gram/admin-client/react-query/adminRunMarketplaceTokenBackfill";
 import { buildAdminRunRunnerKeyOrganizationBackfillMutation } from "@gram/admin-client/react-query/adminRunRunnerKeyOrganizationBackfill";
 import type { AdminMarketplaceTokenBackfill } from "@gram/admin-client/models/components/adminmarketplacetokenbackfill";
 import type { AdminRunnerKeyOrganizationBackfill } from "@gram/admin-client/models/components/adminrunnerkeyorganizationbackfill";
 import type { AdminSecretBackfills } from "@gram/admin-client/models/components/adminsecretbackfills";
-import type { AdminRevokeStaleUserSessionClientsResult } from "@gram/admin-client/models/components/adminrevokestaleusersessionclientsresult";
-import type { AdminStaleUserSessionClients } from "@gram/admin-client/models/components/adminstaleusersessionclients";
 import { buildAdminGetOrganizationEncryptionQuery } from "@gram/admin-client/react-query/adminGetOrganizationEncryption.core";
 import { buildAdminListOrganizationEncryptionTransitionsQuery } from "@gram/admin-client/react-query/adminListOrganizationEncryptionTransitions.core";
 import { buildAdminEnrollOrganizationEncryptionMutation } from "@gram/admin-client/react-query/adminEnrollOrganizationEncryption";
@@ -1223,40 +1219,6 @@ export function runRunnerKeyOrganizationBackfill(
   return redirecting(
     generatedRunRunnerKeyOrganizationBackfillMutation.mutationFn({
       request: { organizationId },
-    }),
-  );
-}
-
-export function staleUserSessionClientsQuery(
-  idleDays: number,
-): UseQueryOptions<AdminStaleUserSessionClients> {
-  const generated = buildAdminGetStaleUserSessionClientsQuery(
-    redirectingClient,
-    { idleDays },
-    { retries: { strategy: "none" } },
-  );
-  return queryOptions({
-    ...generated,
-    queryFn: (context) => redirecting(generated.queryFn(context)),
-    retry: false,
-  });
-}
-
-const generatedRevokeStaleUserSessionClientsMutation =
-  buildAdminRevokeStaleUserSessionClientsMutation(redirectingClient, {
-    retries: { strategy: "none" },
-  });
-
-// The server refuses, revoking nothing, when the clients revocable at cutoff
-// are no longer the ones the preview counted.
-export function revokeStaleUserSessionClients(
-  cutoff: Date,
-  expectedCount: number,
-  fingerprint: string,
-): Promise<AdminRevokeStaleUserSessionClientsResult> {
-  return redirecting(
-    generatedRevokeStaleUserSessionClientsMutation.mutationFn({
-      request: { cutoff, expectedCount, fingerprint },
     }),
   );
 }

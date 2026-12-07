@@ -484,14 +484,6 @@ type Client struct {
 	// requests to the runRunnerKeyOrganizationBackfill endpoint.
 	RunRunnerKeyOrganizationBackfillDoer goahttp.Doer
 
-	// GetStaleUserSessionClients Doer is the HTTP client used to make requests to
-	// the getStaleUserSessionClients endpoint.
-	GetStaleUserSessionClientsDoer goahttp.Doer
-
-	// RevokeStaleUserSessionClients Doer is the HTTP client used to make requests
-	// to the revokeStaleUserSessionClients endpoint.
-	RevokeStaleUserSessionClientsDoer goahttp.Doer
-
 	// GetProjectRedeployPreview Doer is the HTTP client used to make requests to
 	// the getProjectRedeployPreview endpoint.
 	GetProjectRedeployPreviewDoer goahttp.Doer
@@ -777,8 +769,6 @@ func NewClient(
 		GetSecretBackfillsDoer:                         doer,
 		RunMarketplaceTokenBackfillDoer:                doer,
 		RunRunnerKeyOrganizationBackfillDoer:           doer,
-		GetStaleUserSessionClientsDoer:                 doer,
-		RevokeStaleUserSessionClientsDoer:              doer,
 		GetProjectRedeployPreviewDoer:                  doer,
 		RedeployProjectDoer:                            doer,
 		ListCustomDomainsDoer:                          doer,
@@ -3632,54 +3622,6 @@ func (c *Client) RunRunnerKeyOrganizationBackfill() goa.Endpoint {
 		resp, err := c.RunRunnerKeyOrganizationBackfillDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "runRunnerKeyOrganizationBackfill", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// GetStaleUserSessionClients returns an endpoint that makes HTTP requests to
-// the admin service getStaleUserSessionClients server.
-func (c *Client) GetStaleUserSessionClients() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeGetStaleUserSessionClientsRequest(c.encoder)
-		decodeResponse = DecodeGetStaleUserSessionClientsResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildGetStaleUserSessionClientsRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.GetStaleUserSessionClientsDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "getStaleUserSessionClients", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// RevokeStaleUserSessionClients returns an endpoint that makes HTTP requests
-// to the admin service revokeStaleUserSessionClients server.
-func (c *Client) RevokeStaleUserSessionClients() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeRevokeStaleUserSessionClientsRequest(c.encoder)
-		decodeResponse = DecodeRevokeStaleUserSessionClientsResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildRevokeStaleUserSessionClientsRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.RevokeStaleUserSessionClientsDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("admin", "revokeStaleUserSessionClients", err)
 		}
 		return decodeResponse(resp)
 	}

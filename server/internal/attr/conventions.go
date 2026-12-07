@@ -529,10 +529,6 @@ const (
 	NetworkIngressReasonKey             = attribute.Key("gram.network_ingress.reason")
 	NetworkIngressErrorCodeKey          = attribute.Key("gram.network_ingress.error_code")
 
-	StaleClientsCutoffKey              = attribute.Key("gram.admin.stale_clients.cutoff")
-	StaleClientsRevokedCountKey        = attribute.Key("gram.admin.stale_clients.revoked_count")
-	StaleClientsClosedSessionsCountKey = attribute.Key("gram.admin.stale_clients.closed_sessions_count")
-
 	TailnetGatewaySlotKey         = attribute.Key("gram.tailnet_gateway.slot")
 	TailnetGatewayTsnetPortKey    = attribute.Key("gram.tailnet_gateway.tsnet_port")
 	TailnetGatewayNodeStatusKey   = attribute.Key("gram.tailnet_gateway.node_status")
@@ -2482,15 +2478,6 @@ func SlogComponent(v string) slog.Attr      { return slog.String(string(Componen
 
 func DBDeletedRowsCount(v int64) attribute.KeyValue { return DBDeletedRowsCountKey.Int64(v) }
 func SlogDBDeletedRowsCount(v int64) slog.Attr      { return slog.Int64(string(DBDeletedRowsCountKey), v) }
-func SlogStaleClientsCutoff(v string) slog.Attr {
-	return slog.String(string(StaleClientsCutoffKey), v)
-}
-func SlogStaleClientsRevokedCount(v int64) slog.Attr {
-	return slog.Int64(string(StaleClientsRevokedCountKey), v)
-}
-func SlogStaleClientsClosedSessionsCount(v int64) slog.Attr {
-	return slog.Int64(string(StaleClientsClosedSessionsCountKey), v)
-}
 func DBUpdatedRowsCount(v int64) attribute.KeyValue { return DBUpdatedRowsCountKey.Int64(v) }
 func SlogDBUpdatedRowsCount(v int64) slog.Attr      { return slog.Int64(string(DBUpdatedRowsCountKey), v) }
 

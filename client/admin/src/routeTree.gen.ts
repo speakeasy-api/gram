@@ -32,7 +32,6 @@ import { Route as RemoteSessionIssuersRouteImport } from './routes/remote-sessio
 import { Route as SecretBackfillsRouteImport } from './routes/secret-backfills'
 import { Route as SelfServeRouteImport } from './routes/self-serve'
 import { Route as SignupOffersRouteImport } from './routes/signup-offers'
-import { Route as StaleSessionClientsRouteImport } from './routes/stale-session-clients'
 import { Route as StokenCalculatorRouteImport } from './routes/stoken-calculator'
 import { Route as TailscaleOauthMigrationRouteImport } from './routes/tailscale-oauth-migration'
 import { Route as UpstreamOauthMigrationRouteImport } from './routes/upstream-oauth-migration'
@@ -190,11 +189,6 @@ const SelfServeRoute = SelfServeRouteImport.update({
 const SignupOffersRoute = SignupOffersRouteImport.update({
   id: '/signup-offers',
   path: '/signup-offers',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const StaleSessionClientsRoute = StaleSessionClientsRouteImport.update({
-  id: '/stale-session-clients',
-  path: '/stale-session-clients',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StokenCalculatorRoute = StokenCalculatorRouteImport.update({
@@ -457,7 +451,6 @@ export interface FileRoutesByFullPath {
   '/secret-backfills': typeof SecretBackfillsRoute
   '/self-serve': typeof SelfServeRoute
   '/signup-offers': typeof SignupOffersRoute
-  '/stale-session-clients': typeof StaleSessionClientsRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
   '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
   '/upstream-oauth-migration': typeof UpstreamOauthMigrationRoute
@@ -519,7 +512,6 @@ export interface FileRoutesByTo {
   '/secret-backfills': typeof SecretBackfillsRoute
   '/self-serve': typeof SelfServeRoute
   '/signup-offers': typeof SignupOffersRoute
-  '/stale-session-clients': typeof StaleSessionClientsRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
   '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
   '/upstream-oauth-migration': typeof UpstreamOauthMigrationRoute
@@ -582,7 +574,6 @@ export interface FileRoutesById {
   '/secret-backfills': typeof SecretBackfillsRoute
   '/self-serve': typeof SelfServeRoute
   '/signup-offers': typeof SignupOffersRoute
-  '/stale-session-clients': typeof StaleSessionClientsRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
   '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
   '/upstream-oauth-migration': typeof UpstreamOauthMigrationRoute
@@ -652,7 +643,6 @@ export interface FileRouteTypes {
     | '/secret-backfills'
     | '/self-serve'
     | '/signup-offers'
-    | '/stale-session-clients'
     | '/stoken-calculator'
     | '/tailscale-oauth-migration'
     | '/upstream-oauth-migration'
@@ -714,7 +704,6 @@ export interface FileRouteTypes {
     | '/secret-backfills'
     | '/self-serve'
     | '/signup-offers'
-    | '/stale-session-clients'
     | '/stoken-calculator'
     | '/tailscale-oauth-migration'
     | '/upstream-oauth-migration'
@@ -776,7 +765,6 @@ export interface FileRouteTypes {
     | '/secret-backfills'
     | '/self-serve'
     | '/signup-offers'
-    | '/stale-session-clients'
     | '/stoken-calculator'
     | '/tailscale-oauth-migration'
     | '/upstream-oauth-migration'
@@ -845,7 +833,6 @@ export interface RootRouteChildren {
   SecretBackfillsRoute: typeof SecretBackfillsRoute
   SelfServeRoute: typeof SelfServeRoute
   SignupOffersRoute: typeof SignupOffersRoute
-  StaleSessionClientsRoute: typeof StaleSessionClientsRoute
   StokenCalculatorRoute: typeof StokenCalculatorRoute
   TailscaleOauthMigrationRoute: typeof TailscaleOauthMigrationRoute
   UpstreamOauthMigrationRoute: typeof UpstreamOauthMigrationRoute
@@ -1013,13 +1000,6 @@ declare module '@tanstack/react-router' {
       path: '/signup-offers'
       fullPath: '/signup-offers'
       preLoaderRoute: typeof SignupOffersRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/stale-session-clients': {
-      id: '/stale-session-clients'
-      path: '/stale-session-clients'
-      fullPath: '/stale-session-clients'
-      preLoaderRoute: typeof StaleSessionClientsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/stoken-calculator': {
@@ -1549,7 +1529,6 @@ const rootRouteChildren: RootRouteChildren = {
   SecretBackfillsRoute: SecretBackfillsRoute,
   SelfServeRoute: SelfServeRoute,
   SignupOffersRoute: SignupOffersRoute,
-  StaleSessionClientsRoute: StaleSessionClientsRoute,
   StokenCalculatorRoute: StokenCalculatorRoute,
   TailscaleOauthMigrationRoute: TailscaleOauthMigrationRoute,
   UpstreamOauthMigrationRoute: UpstreamOauthMigrationRoute,
