@@ -863,6 +863,12 @@ WHERE api_keys.organization_id = $1
   AND api_keys.subject_urn IS NULL
   AND (api_keys.created_at, api_keys.id) < ($2::timestamptz, $3::uuid)
   AND ($4::text IS NULL OR api_keys.name ILIKE $4::text ESCAPE '\')
+  AND ($5::uuid IS NULL OR api_keys.project_id = $5::uuid)
+  AND ($6::boolean IS FALSE OR api_keys.project_id IS NULL)
+  AND ($7::text IS NULL OR $7::text = ANY (api_keys.scopes))
+  AND ($8::boolean IS FALSE OR api_keys.last_accessed_at IS NULL)
+  AND ($9::timestamptz IS NULL OR api_keys.last_accessed_at >= $9::timestamptz)
+  AND ($10::timestamptz IS NULL OR api_keys.last_accessed_at < $10::timestamptz)
   AND NOT EXISTS (
     SELECT 1
     FROM litellm_instances li
@@ -872,15 +878,21 @@ WHERE api_keys.organization_id = $1
       AND li.deleted IS FALSE
   )
 ORDER BY api_keys.created_at DESC, api_keys.id DESC
-LIMIT $5::int
+LIMIT $11::int
 `
 
 type ListAPIKeysByOrganizationPageParams struct {
-	OrganizationID  string
-	CursorCreatedAt pgtype.Timestamptz
-	CursorID        uuid.UUID
-	NamePattern     pgtype.Text
-	PageLimit       pgtype.Int4
+	OrganizationID   string
+	CursorCreatedAt  pgtype.Timestamptz
+	CursorID         uuid.UUID
+	NamePattern      pgtype.Text
+	BoundProjectID   uuid.NullUUID
+	OrganizationWide bool
+	Scope            pgtype.Text
+	NeverUsed        bool
+	LastUsedAfter    pgtype.Timestamptz
+	LastUsedBefore   pgtype.Timestamptz
+	PageLimit        pgtype.Int4
 }
 
 // The keys.list page read: the same rows as ListAPIKeysByOrganization (and,
@@ -888,13 +900,22 @@ type ListAPIKeysByOrganizationPageParams struct {
 // The page starts after (cursor_created_at, cursor_id). The first page passes
 // 'infinity' and the largest UUID, so the comparison is always present and
 // api_keys_organization_id_created_at_id_idx serves every page. A NULL
-// page_limit means LIMIT ALL; a NULL name_pattern matches every name.
+// page_limit means LIMIT ALL; a NULL name_pattern matches every name. Every
+// other filter is likewise off when NULL (or FALSE for the two flags).
+// last_used_after and last_used_before bound last_accessed_at, so neither
+// matches a key that was never used; never_used matches only those.
 func (q *Queries) ListAPIKeysByOrganizationPage(ctx context.Context, arg ListAPIKeysByOrganizationPageParams) ([]ApiKey, error) {
 	rows, err := q.db.Query(ctx, listAPIKeysByOrganizationPage,
 		arg.OrganizationID,
 		arg.CursorCreatedAt,
 		arg.CursorID,
 		arg.NamePattern,
+		arg.BoundProjectID,
+		arg.OrganizationWide,
+		arg.Scope,
+		arg.NeverUsed,
+		arg.LastUsedAfter,
+		arg.LastUsedBefore,
 		arg.PageLimit,
 	)
 	if err != nil {

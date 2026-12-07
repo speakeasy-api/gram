@@ -1210,6 +1210,14 @@ SET created_at = @created_at
 WHERE organization_id = @organization_id
   AND id = ANY(@ids::uuid[]);
 
+-- name: SetAPIKeysLastAccessedAtFixture :exec
+-- Pins last_accessed_at on an organization's keys so keys.list tests can
+-- place keys on either side of its last_used windows.
+UPDATE api_keys
+SET last_accessed_at = @last_accessed_at
+WHERE organization_id = @organization_id
+  AND id = ANY(@ids::uuid[]);
+
 -- name: CountAssistantAttachments :one
 -- Count stored attachments, including those whose targets are soft-deleted.
 SELECT count(*) AS mcp_servers FROM assistant_mcp_servers ams

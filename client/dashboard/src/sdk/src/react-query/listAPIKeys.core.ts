@@ -13,8 +13,10 @@ import { combineSignals } from "../lib/primitives.js";
 import { RequestOptions } from "../lib/sdks.js";
 import { ListKeysResult } from "../models/components/listkeysresult.js";
 import {
+  LastUsed,
   ListAPIKeysRequest,
   ListAPIKeysSecurity,
+  Scope,
 } from "../models/operations/listapikeys.js";
 import { unwrapAsync } from "../types/fp.js";
 export type ListAPIKeysQueryData = ListKeysResult;
@@ -51,6 +53,10 @@ export function buildListAPIKeysQuery(
       cursor: request?.cursor,
       limit: request?.limit,
       search: request?.search,
+      projectId: request?.projectId,
+      organizationWide: request?.organizationWide,
+      scope: request?.scope,
+      lastUsed: request?.lastUsed,
       gramSession: request?.gramSession,
     }),
     queryFn: async function listAPIKeysQueryFn(
@@ -83,6 +89,10 @@ export function queryKeyListAPIKeys(
     cursor?: string | undefined;
     limit?: number | undefined;
     search?: string | undefined;
+    projectId?: string | undefined;
+    organizationWide?: boolean | undefined;
+    scope?: Scope | undefined;
+    lastUsed?: LastUsed | undefined;
     gramSession?: string | undefined;
   },
 ): QueryKey {

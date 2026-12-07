@@ -109,7 +109,11 @@ async function $do(
   const query = encodeFormQuery({
     "agent_id": payload?.agent_id,
     "cursor": payload?.cursor,
+    "last_used": payload?.last_used,
     "limit": payload?.limit,
+    "organization_wide": payload?.organization_wide,
+    "project_id": payload?.project_id,
+    "scope": payload?.scope,
     "search": payload?.search,
   });
 

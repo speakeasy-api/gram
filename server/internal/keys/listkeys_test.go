@@ -16,6 +16,7 @@ import (
 	httpkeys "github.com/speakeasy-api/gram/server/gen/http/keys/server"
 	gen "github.com/speakeasy-api/gram/server/gen/keys"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
 	keysrepo "github.com/speakeasy-api/gram/server/internal/keys/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -229,6 +230,20 @@ func setKeysCreatedAt(t *testing.T, ctx context.Context, ti *testInstance, at ti
 	}
 	err := testrepo.New(ti.conn).SetAPIKeysCreatedAtFixture(ctx, testrepo.SetAPIKeysCreatedAtFixtureParams{
 		CreatedAt:      pgtype.Timestamptz{Time: at, InfinityModifier: pgtype.Finite, Valid: true},
+		OrganizationID: testAuthContext(t, ctx).ActiveOrganizationID,
+		Ids:            parsed,
+	})
+	require.NoError(t, err)
+}
+
+func setKeysLastAccessedAt(t *testing.T, ctx context.Context, ti *testInstance, at time.Time, ids ...string) {
+	t.Helper()
+	parsed := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		parsed = append(parsed, uuid.MustParse(id))
+	}
+	err := testrepo.New(ti.conn).SetAPIKeysLastAccessedAtFixture(ctx, testrepo.SetAPIKeysLastAccessedAtFixtureParams{
+		LastAccessedAt: pgtype.Timestamptz{Time: at, InfinityModifier: pgtype.Finite, Valid: true},
 		OrganizationID: testAuthContext(t, ctx).ActiveOrganizationID,
 		Ids:            parsed,
 	})
@@ -518,5 +533,153 @@ func TestKeysService_ListKeys_Pagination(t *testing.T) {
 		decoded, err = decode(httptest.NewRequest("GET", "/rpc/keys.list", nil))
 		require.NoError(t, err)
 		require.Nil(t, decoded.Limit, "no limit stays unset so the legacy full list is returned")
+	})
+}
+
+func TestKeysService_ListKeys_Filters(t *testing.T) {
+	t.Parallel()
+
+	t.Run("project binding", func(t *testing.T) {
+		t.Parallel()
+		ctx, ti := newTestKeysService(t)
+		authCtx := testAuthContext(t, ctx)
+		require.NotNil(t, authCtx.ProjectID)
+		projectID := authCtx.ProjectID.String()
+
+		unbound := createListedKeys(t, ctx, ti, "org-wide-1", "org-wide-2")
+		// Binding a key to a project needs read access to that project.
+		ctx = authztest.WithExactGrants(t, ctx,
+			authz.NewGrant(authz.ScopeOrgAdmin, authCtx.ActiveOrganizationID),
+			authz.NewGrant(authz.ScopeProjectRead, projectID),
+		)
+		bound, err := ti.service.CreateKey(ctx, &gen.CreateKeyPayload{Name: "bound", Scopes: []string{"consumer"}, ProjectID: &projectID})
+		require.NoError(t, err)
+
+		result, err := ti.service.ListKeys(ctx, &gen.ListKeysPayload{ProjectID: &projectID})
+		require.NoError(t, err)
+		require.Equal(t, []string{bound.ID}, keyIDs(result.Keys))
+
+		organizationWide := true
+		result, err = ti.service.ListKeys(ctx, &gen.ListKeysPayload{OrganizationWide: &organizationWide})
+		require.NoError(t, err)
+		require.ElementsMatch(t, unbound, keyIDs(result.Keys))
+
+		otherProject := uuid.NewString()
+		result, err = ti.service.ListKeys(ctx, &gen.ListKeysPayload{ProjectID: &otherProject})
+		require.NoError(t, err)
+		require.Empty(t, result.Keys)
+
+		_, err = ti.service.ListKeys(ctx, &gen.ListKeysPayload{ProjectID: &projectID, OrganizationWide: &organizationWide})
+		requireCode(t, err, oops.CodeBadRequest)
+	})
+
+	t.Run("scope", func(t *testing.T) {
+		t.Parallel()
+		ctx, ti := newTestKeysService(t)
+		consumers := createListedKeys(t, ctx, ti, "consumer-1", "consumer-2")
+		producer, err := ti.service.CreateKey(ctx, &gen.CreateKeyPayload{Name: "producer", Scopes: []string{"producer"}})
+		require.NoError(t, err)
+
+		scope := "producer"
+		result, err := ti.service.ListKeys(ctx, &gen.ListKeysPayload{Scope: &scope})
+		require.NoError(t, err)
+		require.Equal(t, []string{producer.ID}, keyIDs(result.Keys))
+
+		scope = "consumer"
+		result, err = ti.service.ListKeys(ctx, &gen.ListKeysPayload{Scope: &scope})
+		require.NoError(t, err)
+		require.ElementsMatch(t, consumers, keyIDs(result.Keys))
+
+		scope = "invalid"
+		_, err = ti.service.ListKeys(ctx, &gen.ListKeysPayload{Scope: &scope})
+		requireCode(t, err, oops.CodeBadRequest)
+	})
+
+	t.Run("last used", func(t *testing.T) {
+		t.Parallel()
+		ctx, ti := newTestKeysService(t)
+		created := createListedKeys(t, ctx, ti, "never", "recent", "stale", "ancient")
+		never, recent, stale, ancient := created[0], created[1], created[2], created[3]
+		now := time.Now()
+		setKeysLastAccessedAt(t, ctx, ti, now.AddDate(0, 0, -2), recent)
+		setKeysLastAccessedAt(t, ctx, ti, now.AddDate(0, 0, -45), stale)
+		setKeysLastAccessedAt(t, ctx, ti, now.AddDate(0, 0, -120), ancient)
+
+		for lastUsed, want := range map[string][]string{
+			"never":          {never},
+			"within_30_days": {recent},
+			"over_30_days":   {stale, ancient},
+			"over_90_days":   {ancient},
+		} {
+			result, err := ti.service.ListKeys(ctx, &gen.ListKeysPayload{LastUsed: &lastUsed})
+			require.NoError(t, err, lastUsed)
+			require.ElementsMatch(t, want, keyIDs(result.Keys), lastUsed)
+		}
+
+		unknown := "yesterday"
+		_, err := ti.service.ListKeys(ctx, &gen.ListKeysPayload{LastUsed: &unknown})
+		requireCode(t, err, oops.CodeBadRequest)
+	})
+
+	t.Run("filters combine with search and paging, and bind the cursor", func(t *testing.T) {
+		t.Parallel()
+		ctx, ti := newTestKeysService(t)
+		created := createListedKeys(t, ctx, ti, "deploy-1", "deploy-2", "deploy-3", "other-1", "deploy-used")
+		setKeysLastAccessedAt(t, ctx, ti, time.Now().AddDate(0, 0, -1), created[4])
+
+		limit := 2
+		search := "deploy"
+		lastUsed := "never"
+		first, err := ti.service.ListKeys(ctx, &gen.ListKeysPayload{Limit: &limit, Search: &search, LastUsed: &lastUsed})
+		require.NoError(t, err)
+		require.Equal(t, []string{created[2], created[1]}, keyIDs(first.Keys))
+		require.NotNil(t, first.NextCursor)
+
+		second, err := ti.service.ListKeys(ctx, &gen.ListKeysPayload{Limit: &limit, Search: &search, LastUsed: &lastUsed, Cursor: first.NextCursor})
+		require.NoError(t, err)
+		require.Equal(t, []string{created[0]}, keyIDs(second.Keys))
+		require.Nil(t, second.NextCursor)
+
+		// A cursor from one filter is not a position in another filter's list.
+		_, err = ti.service.ListKeys(ctx, &gen.ListKeysPayload{Limit: &limit, Search: &search, Cursor: first.NextCursor})
+		requireCode(t, err, oops.CodeBadRequest)
+	})
+
+	t.Run("filters cannot be combined with agent_id", func(t *testing.T) {
+		t.Parallel()
+		ctx, ti := newTestKeysService(t)
+		agentID := uuid.NewString()
+		lastUsed := "never"
+		_, err := ti.service.ListKeys(ctx, &gen.ListKeysPayload{AgentID: &agentID, LastUsed: &lastUsed})
+		requireCode(t, err, oops.CodeBadRequest)
+	})
+
+	t.Run("the HTTP decoder reads the filters and rejects unknown values", func(t *testing.T) {
+		t.Parallel()
+		decode := httpkeys.DecodeListKeysRequest(goahttp.NewMuxer(), goahttp.RequestDecoder)
+		projectID := uuid.NewString()
+
+		decoded, err := decode(httptest.NewRequest("GET", "/rpc/keys.list?project_id="+projectID+"&scope=hooks&last_used=over_90_days", nil))
+		require.NoError(t, err)
+		require.Equal(t, projectID, *decoded.ProjectID)
+		require.Equal(t, "hooks", *decoded.Scope)
+		require.Equal(t, "over_90_days", *decoded.LastUsed)
+
+		decoded, err = decode(httptest.NewRequest("GET", "/rpc/keys.list?organization_wide=true", nil))
+		require.NoError(t, err)
+		require.True(t, *decoded.OrganizationWide)
+
+		// Device credentials are listed with these scopes, so the filter has
+		// to accept them.
+		for _, scope := range []string{"agent", "agent_user"} {
+			decoded, err = decode(httptest.NewRequest("GET", "/rpc/keys.list?scope="+scope, nil))
+			require.NoError(t, err, scope)
+			require.Equal(t, scope, *decoded.Scope)
+		}
+
+		for _, query := range []string{"project_id=nope", "scope=admin", "last_used=yesterday"} {
+			_, err := decode(httptest.NewRequest("GET", "/rpc/keys.list?"+query, nil))
+			require.Error(t, err, query)
+		}
 	})
 }

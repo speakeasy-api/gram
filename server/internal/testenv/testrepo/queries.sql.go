@@ -7237,6 +7237,26 @@ func (q *Queries) SetAPIKeysCreatedAtFixture(ctx context.Context, arg SetAPIKeys
 	return err
 }
 
+const setAPIKeysLastAccessedAtFixture = `-- name: SetAPIKeysLastAccessedAtFixture :exec
+UPDATE api_keys
+SET last_accessed_at = $1
+WHERE organization_id = $2
+  AND id = ANY($3::uuid[])
+`
+
+type SetAPIKeysLastAccessedAtFixtureParams struct {
+	LastAccessedAt pgtype.Timestamptz
+	OrganizationID string
+	Ids            []uuid.UUID
+}
+
+// Pins last_accessed_at on an organization's keys so keys.list tests can
+// place keys on either side of its last_used windows.
+func (q *Queries) SetAPIKeysLastAccessedAtFixture(ctx context.Context, arg SetAPIKeysLastAccessedAtFixtureParams) error {
+	_, err := q.db.Exec(ctx, setAPIKeysLastAccessedAtFixture, arg.LastAccessedAt, arg.OrganizationID, arg.Ids)
+	return err
+}
+
 const setAgentInvalidLifecycleFixture = `-- name: SetAgentInvalidLifecycleFixture :exec
 UPDATE agents
 SET suspended_at = clock_timestamp(), revoked_at = clock_timestamp()

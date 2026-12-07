@@ -264,7 +264,10 @@ ORDER BY api_keys.created_at DESC;
 -- The page starts after (cursor_created_at, cursor_id). The first page passes
 -- 'infinity' and the largest UUID, so the comparison is always present and
 -- api_keys_organization_id_created_at_id_idx serves every page. A NULL
--- page_limit means LIMIT ALL; a NULL name_pattern matches every name.
+-- page_limit means LIMIT ALL; a NULL name_pattern matches every name. Every
+-- other filter is likewise off when NULL (or FALSE for the two flags).
+-- last_used_after and last_used_before bound last_accessed_at, so neither
+-- matches a key that was never used; never_used matches only those.
 SELECT api_keys.*
 FROM api_keys
 WHERE api_keys.organization_id = @organization_id
@@ -272,6 +275,12 @@ WHERE api_keys.organization_id = @organization_id
   AND api_keys.subject_urn IS NULL
   AND (api_keys.created_at, api_keys.id) < (@cursor_created_at::timestamptz, @cursor_id::uuid)
   AND (sqlc.narg(name_pattern)::text IS NULL OR api_keys.name ILIKE sqlc.narg(name_pattern)::text ESCAPE '\')
+  AND (sqlc.narg(bound_project_id)::uuid IS NULL OR api_keys.project_id = sqlc.narg(bound_project_id)::uuid)
+  AND (@organization_wide::boolean IS FALSE OR api_keys.project_id IS NULL)
+  AND (sqlc.narg(scope)::text IS NULL OR sqlc.narg(scope)::text = ANY (api_keys.scopes))
+  AND (@never_used::boolean IS FALSE OR api_keys.last_accessed_at IS NULL)
+  AND (sqlc.narg(last_used_after)::timestamptz IS NULL OR api_keys.last_accessed_at >= sqlc.narg(last_used_after)::timestamptz)
+  AND (sqlc.narg(last_used_before)::timestamptz IS NULL OR api_keys.last_accessed_at < sqlc.narg(last_used_before)::timestamptz)
   AND NOT EXISTS (
     SELECT 1
     FROM litellm_instances li
