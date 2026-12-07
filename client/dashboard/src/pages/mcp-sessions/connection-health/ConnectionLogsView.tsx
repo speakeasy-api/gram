@@ -59,6 +59,7 @@ import {
   OUTCOME_LABELS,
   plural,
   STEP_LABELS,
+  type ServerNoun,
 } from "./format";
 import {
   ATTEMPT_OUTCOMES,
@@ -198,10 +199,12 @@ function rangePhrase(values: LogFilterValues, options: OptionsById): string {
 export function ConnectionLogsView({
   providerId,
   serverId,
+  serverNoun = "server",
 }: {
   providerId: string;
-  /** Scopes the view to one server (a server's own tab), with no chip for it. */
+  /** Scopes the view to one server or gateway (its own tab), with no chip for it. */
   serverId?: string;
+  serverNoun?: ServerNoun;
 }): JSX.Element {
   const routes = useRoutes();
   const { providers } = useProjectProviders();
@@ -542,7 +545,7 @@ export function ConnectionLogsView({
         heading="No attempt with this reference"
         description={
           serverId
-            ? "Reference search covers the last 30 days of this server."
+            ? `Reference search covers the last 30 days of this ${serverNoun}.`
             : "Reference search covers the last 30 days of this MCP sign-in."
         }
       />
@@ -640,7 +643,7 @@ export function ConnectionLogsView({
                     to={`${routes.mcpSessions.provider.connectionLogs.href(providerId)}?${withServer(searchParams, serverId)}`}
                     className="text-foreground inline-flex items-center gap-1 hover:underline"
                   >
-                    Open in MCP Sign-in with this server
+                    Open in MCP Sign-in with this {serverNoun}
                     <ArrowRight className="size-3.5" aria-hidden />
                   </Link>
                 ) : null}
@@ -699,6 +702,7 @@ export function ConnectionLogsView({
         reference={openReference}
         providerId={providerId}
         lockedServerId={serverId}
+        serverNoun={serverNoun}
         providerName={providers.find((p) => p.id === providerId)?.slug}
         onClose={() => setParam(ATTEMPT_PARAM, null)}
       />

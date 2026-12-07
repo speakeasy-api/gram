@@ -13,6 +13,7 @@ import {
   useFilterState,
   type FilterValue,
 } from "@/components/filters";
+import { DATE_RANGE_PARAMS } from "@/components/filters/useFilterState";
 import { Page } from "@/components/page-layout";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
@@ -37,6 +38,15 @@ const GATEWAY_SESSION_FILTERS = defineFilters([
   },
   { id: "date", label: "Created", kind: "daterange" },
 ]);
+
+/** Every URL parameter the listing reads. */
+export const GATEWAY_SESSION_PARAMS: readonly string[] = [
+  "q",
+  ...DATE_RANGE_PARAMS,
+  ...GATEWAY_SESSION_FILTERS.filter((d) => d.kind !== "daterange").map(
+    (d) => d.id,
+  ),
+];
 
 const STATUS_OPTIONS = [
   { value: "all", label: "All statuses" },

@@ -39,6 +39,7 @@ import {
   SOURCE_LABELS,
   STEP_LABELS,
   stepResultLabel,
+  type ServerNoun,
 } from "./format";
 import type { AttemptDetail } from "./types";
 
@@ -48,13 +49,15 @@ export function AttemptDetailSheet({
   providerId,
   providerName,
   lockedServerId,
+  serverNoun = "server",
   onClose,
 }: {
   reference: string | null;
   providerId: string;
   providerName?: string;
-  /** On a server's tab, only that server's attempts open. */
+  /** On a server's or gateway's tab, only its attempts open. */
   lockedServerId?: string;
+  serverNoun?: ServerNoun;
   onClose: () => void;
 }): JSX.Element {
   const { query, attempt, elsewhere, failed, isPending, retry } =
@@ -97,7 +100,7 @@ export function AttemptDetailSheet({
                       ? "Couldn't load this attempt"
                       : elsewhere
                         ? lockedServerId
-                          ? "This attempt is on another server"
+                          ? `This attempt is not on this ${serverNoun}`
                           : "This attempt used another MCP sign-in"
                         : query.data?.loggingEnabled === false
                           ? "Logging is off"

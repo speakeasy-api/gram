@@ -23,7 +23,10 @@ import { Stack } from "@/components/ui/Stack";
 import { Text } from "@/components/ui/Text";
 import { ClientDetailSheet } from "./ClientDetailSheet";
 import { useDrainedPages, PAGE_FETCH_LIMIT } from "./useDrainedPages";
-import { useGatewaySessionListing } from "./useGatewaySessionListing";
+import {
+  GATEWAY_SESSION_PARAMS,
+  useGatewaySessionListing,
+} from "./useGatewaySessionListing";
 import { ViewOrgSessionsButton } from "./ViewOrgSessionsButton";
 import { ConnectionsListSection } from "@/components/connections/ConnectionsListSection";
 import {
@@ -57,8 +60,8 @@ type ClientsAndSessionsTabProps = {
 };
 
 /**
- * Body of the Clients and Sessions tab, shared verbatim by the MCP server and
- * gateway detail pages and the Organization Gateway so they cannot drift.
+ * Shared by the MCP server and gateway pages and the Organization Gateway;
+ * servers and stored gateways with an issuer add connection health.
  *
  * MCP servers list everything their single user_session_issuer issued, pulled
  * in full rather than page by page: the counts and grouping below operate over
@@ -234,16 +237,40 @@ function IssuerSessionsList({
   );
 }
 
-function GatewayClientsAndSessions({
+function GatewayClientsAndSessions(
+  props: GatewaySessionsListProps,
+): JSX.Element {
+  const health = useConnectionHealthFlag();
+  const { issuerId, gatewayId } = props;
+  return issuerId && health === "on" && gatewayId ? (
+    <ServerConnectionHealth
+      key={`${issuerId}:${gatewayId}`}
+      providerId={issuerId}
+      serverId={gatewayId}
+      serverNoun="gateway"
+      sessions={<GatewaySessionsList {...props} />}
+      sessionParams={GATEWAY_SESSION_PARAMS}
+    />
+  ) : (
+    <GatewaySessionsList {...props} />
+  );
+}
+
+type GatewaySessionsListProps = Omit<
+  ClientsAndSessionsTabProps,
+  "gateway" | "originatingMcpServerId"
+> & {
+  gatewayId: string | undefined;
+  projectId: string | undefined;
+};
+
+function GatewaySessionsList({
   gatewayId,
   projectId,
   issuerId,
   authTabPath = "settings",
   attachedSessions,
-}: Omit<ClientsAndSessionsTabProps, "gateway" | "originatingMcpServerId"> & {
-  gatewayId: string | undefined;
-  projectId: string | undefined;
-}): JSX.Element {
+}: GatewaySessionsListProps): JSX.Element {
   const queryClient = useQueryClient();
   // One stored gateway's registrations belong to its issuer in its project;
   // the Organization and Project Gateways share the organization's issuer, so

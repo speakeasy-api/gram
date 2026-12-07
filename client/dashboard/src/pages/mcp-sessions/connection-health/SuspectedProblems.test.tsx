@@ -212,6 +212,18 @@ describe("SuspectedProblems", () => {
     expect(screen.getByText(/1 on this server · 2 in all/)).toBeTruthy();
   });
 
+  it("calls a gateway a gateway", () => {
+    render(
+      <SuspectedProblems
+        query={listed([{ ...PROBLEM, peopleOnServerCount: 1 }])}
+        now={NOW}
+        onOpen={noop}
+        serverNoun="gateway"
+      />,
+    );
+    expect(screen.getByText(/1 on this gateway · 2 in all/)).toBeTruthy();
+  });
+
   it("renders nothing, not even the note, when there are no problems", () => {
     const { container } = render(
       <MemoryRouter>

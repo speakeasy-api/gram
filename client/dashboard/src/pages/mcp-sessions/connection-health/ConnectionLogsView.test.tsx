@@ -101,10 +101,18 @@ vi.mock("@/routes", () => ({
   }),
 }));
 
-function renderLogs(url: string, serverId?: string) {
+function renderLogs(
+  url: string,
+  serverId?: string,
+  serverNoun?: "server" | "gateway",
+) {
   render(
     <MemoryRouter initialEntries={[url]}>
-      <ConnectionLogsView providerId="provider_1" serverId={serverId} />
+      <ConnectionLogsView
+        providerId="provider_1"
+        serverId={serverId}
+        serverNoun={serverNoun}
+      />
     </MemoryRouter>,
   );
 }
@@ -126,6 +134,26 @@ describe("ConnectionLogsView on a server's tab", () => {
     });
     expect(open.getAttribute("href")).toBe(
       "/p/provider_1/connection-logs?server=srv_1",
+    );
+  });
+
+  it("calls a gateway a gateway and links to its logs in MCP Sign-in", () => {
+    renderLogs(
+      "/?q=00000000-0000-4000-8000-000000000001",
+      "gateway_1",
+      "gateway",
+    );
+    expect(
+      screen.getByText(
+        "Reference search covers the last 30 days of this gateway.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/this server/)).toBeNull();
+    const open = screen.getByRole("link", {
+      name: /Open in MCP Sign-in with this gateway/,
+    });
+    expect(open.getAttribute("href")).toBe(
+      "/p/provider_1/connection-logs?q=00000000-0000-4000-8000-000000000001&server=gateway_1",
     );
   });
 

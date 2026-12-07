@@ -1,34 +1,52 @@
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { connectionHealthNow, useSuspectedProblems } from "./api";
 import { ConnectionLogsView } from "./ConnectionLogsView";
-import { PROBLEM_PARAM, useSetSearchParam } from "./filters";
-import { SERVICE_DEFINITION } from "./format";
+import { LOG_PARAMS, PROBLEM_PARAM, useSetSearchParam } from "./filters";
+import { serviceDefinition, type ServerNoun } from "./format";
 import { ProblemDetailSheet } from "./ProblemDetailSheet";
 import { SuspectedProblems } from "./SuspectedProblems";
 
 const VIEW_PARAM = "view";
 const SHEET_PARAMS = [PROBLEM_PARAM];
 
-/** A server's suspected problems, then Active Sessions or its locked Connection Logs. */
+/** A server's or gateway's suspected problems, then Active Sessions or its locked Connection Logs. */
 export function ServerConnectionHealth({
   providerId,
   serverId,
+  serverNoun = "server",
   sessions,
+  sessionParams = [],
 }: {
   providerId: string;
   serverId: string;
+  serverNoun?: ServerNoun;
   sessions: ReactNode;
+  /** URL parameters the sessions view reads; those the logs also read are cleared on switching. */
+  sessionParams?: readonly string[];
 }): JSX.Element {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [now] = useState(connectionHealthNow);
-  // A registration link opens its sheet, which lives in Active Sessions.
+  // A registration sheet lives in Active Sessions, so its link pins that view.
+  const registrationLink =
+    Boolean(searchParams.get("registration")) &&
+    searchParams.get(VIEW_PARAM) !== "sessions";
   const view =
-    searchParams.get(VIEW_PARAM) === "sessions" ||
-    searchParams.has("registration")
+    registrationLink || searchParams.get(VIEW_PARAM) === "sessions"
       ? "sessions"
       : "logs";
+  useEffect(() => {
+    if (!registrationLink) return;
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        params.set(VIEW_PARAM, "sessions");
+        return params;
+      },
+      { replace: true },
+    );
+  }, [registrationLink, setSearchParams]);
   const scope = useMemo(
     () => ({ providerId, serverId }),
     [providerId, serverId],
@@ -38,6 +56,20 @@ export function ServerConnectionHealth({
     problems.data?.viewerScope === "all" ? problems.data.problems : [];
 
   const setParam = useSetSearchParam(SHEET_PARAMS);
+  const switchView = (next: string) => {
+    if (next === view) return;
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        for (const key of sessionParams)
+          if (LOG_PARAMS.includes(key)) params.delete(key);
+        if (next === "sessions") params.set(VIEW_PARAM, "sessions");
+        else params.delete(VIEW_PARAM);
+        return params;
+      },
+      { replace: true },
+    );
+  };
 
   return (
     <div className="space-y-8">
@@ -45,10 +77,11 @@ export function ServerConnectionHealth({
         query={problems}
         now={now}
         onOpen={(problem) => setParam(PROBLEM_PARAM, problem.id)}
+        serverNoun={serverNoun}
         note={
           shownProblems.some((p) => p.part === "service") ? (
             <p className="text-muted-foreground text-sm">
-              {SERVICE_DEFINITION}
+              {serviceDefinition(serverNoun)}
             </p>
           ) : null
         }
@@ -59,9 +92,7 @@ export function ServerConnectionHealth({
             ariaLabel="Connections view"
             variant="view"
             value={view}
-            onChange={(next) =>
-              setParam(VIEW_PARAM, next === "sessions" ? "sessions" : null)
-            }
+            onChange={switchView}
             options={[
               { value: "sessions", label: "Active Sessions" },
               { value: "logs", label: "Connection Logs" },
@@ -69,7 +100,11 @@ export function ServerConnectionHealth({
           />
         </div>
         {view === "logs" ? (
-          <ConnectionLogsView providerId={providerId} serverId={serverId} />
+          <ConnectionLogsView
+            providerId={providerId}
+            serverId={serverId}
+            serverNoun={serverNoun}
+          />
         ) : (
           sessions
         )}
