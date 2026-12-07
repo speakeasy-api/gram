@@ -405,6 +405,7 @@ export const AUDIT_ACTIONS = [
   "workload-issuer:create",
   "workload-issuer:delete",
   "workload-issuer:update",
+  "workload:sign_in",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -1252,6 +1253,10 @@ export function staticActionPhrase(action: AuditAction): string {
       return "created a device join token for";
     case "workload-device-join-token:redeem":
       return "enrolled a device with a join token for";
+    // The actor is the agent the workload acts for; the subject is the
+    // workload's asserted subject, such as a CI job's repository and ref.
+    case "workload:sign_in":
+      return "signed in as workload";
 
     case "data_encryption_key:create":
       return "created a data encryption key for";
@@ -1285,4 +1290,18 @@ export function staticActionPhrase(action: AuditAction): string {
     default:
       return assertNever(action);
   }
+}
+
+/**
+ * The issuer that vouched for a workload sign-in, or null for any other entry.
+ * Two issuers can assert the same subject, so the subject alone does not say
+ * which one signed the workload in.
+ */
+export function workloadSignInIssuer(log: {
+  action: string;
+  metadata?: { [k: string]: unknown } | undefined;
+}): string | null {
+  if (log.action !== "workload:sign_in") return null;
+  const issuer = log.metadata?.["issuer"];
+  return typeof issuer === "string" && issuer !== "" ? issuer : null;
 }

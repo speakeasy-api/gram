@@ -28,6 +28,7 @@ import { useRBAC } from "@/hooks/useRBAC";
 import { useSessionDateRange } from "@/hooks/useSessionDateRange";
 import { internalMcpUrl } from "@/hooks/useToolsetUrl";
 import { subjectHref } from "@/components/auditlogs/subject-href";
+import { workloadSignInIssuer } from "@/lib/audit-actions";
 import {
   formatActingSurfaceLabel,
   isNotableActingSurface,
@@ -192,6 +193,16 @@ function renderSubject(
     );
   }
   const monoClass = SUBJECT_MONO_CLASS;
+
+  const issuer = workloadSignInIssuer(log);
+  if (issuer) {
+    return (
+      <span className={monoClass}>
+        {getSubjectLabel(log)}{" "}
+        <span title={issuer}>from {truncateMiddle(issuer, 28, 16)}</span>
+      </span>
+    );
+  }
 
   const href = subjectHref(log, orgSlug);
   if (href) {
@@ -824,7 +835,10 @@ function OrgAuditLogsInner() {
         log.subjectType === "organization_invitation"
           ? inviteSubjectText(log)
           : getSubjectLabel(log);
-      return `${actor} ${action} ${verb} ${subject}`;
+      // A sign-in's issuer is on the row, and the only thing telling two
+      // sign-ins with the same subject apart, so it is searchable too.
+      const issuer = workloadSignInIssuer(log) ?? "";
+      return `${actor} ${action} ${verb} ${subject} ${issuer}`;
     },
     [identities],
   );

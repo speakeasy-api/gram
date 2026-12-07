@@ -660,3 +660,59 @@ func (q *Queries) MoveKitRuntimeAuditLogs(ctx context.Context, arg MoveKitRuntim
 	}
 	return result.RowsAffected(), nil
 }
+
+const securityAuditLogRecordedSince = `-- name: SecurityAuditLogRecordedSince :one
+WITH latest AS (
+  SELECT s.seq, s.project_id, s.actor_id, s.created_at
+  FROM security_audit_logs s
+  WHERE s.organization_id = $4
+    AND s.subject_type = $5
+    AND s.subject_id = $6
+    AND s.action = $7
+  ORDER BY s.seq DESC
+  LIMIT 32
+)
+SELECT COALESCE(
+  (array_agg(
+    latest.actor_id = $1::text AND latest.created_at >= $2::timestamptz
+    ORDER BY latest.seq DESC
+  ))[1],
+  false
+)::boolean AS recorded
+FROM latest
+WHERE latest.project_id IS NOT DISTINCT FROM $3::uuid
+`
+
+type SecurityAuditLogRecordedSinceParams struct {
+	ActorID        string
+	Since          pgtype.Timestamptz
+	ProjectID      uuid.NullUUID
+	OrganizationID string
+	SubjectType    string
+	SubjectID      string
+	Action         string
+}
+
+// Reports whether the latest entry for a subject and action in one project
+// scope (NULL for the organization) was recorded by the given actor at or
+// after @since. The scope matters because a project's audit view and webhooks
+// see only its own entries: an organization-wide entry must not stand in for a
+// project's. Only the subject's newest entries are read, which
+// security_audit_logs_organization_subject_action_seq_idx returns directly,
+// so the check stays a short index read however long the history grows. A
+// scope whose latest entry is older than those is simply recorded again.
+// Aggregated, so a scope with no entry among them still returns a row.
+func (q *Queries) SecurityAuditLogRecordedSince(ctx context.Context, arg SecurityAuditLogRecordedSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, securityAuditLogRecordedSince,
+		arg.ActorID,
+		arg.Since,
+		arg.ProjectID,
+		arg.OrganizationID,
+		arg.SubjectType,
+		arg.SubjectID,
+		arg.Action,
+	)
+	var recorded bool
+	err := row.Scan(&recorded)
+	return recorded, err
+}

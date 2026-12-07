@@ -27,6 +27,8 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/audit"
+	"github.com/speakeasy-api/gram/server/internal/audit/securityevent"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -550,6 +552,7 @@ func (s *Service) handleWorkloadAssertionGrant(
 		credential:           credential,
 		projectID:            &projectID,
 		endpoint:             endpoint,
+		recordsSignIn:        true,
 		choosesUpstream:      true,
 		requestedAuthClients: requested,
 		session: workloadSessionIssuance(workloadSessionTarget{
@@ -640,6 +643,13 @@ type workloadGrantIssuance struct {
 
 	// requestedAuthClients are the token request's per-server choices.
 	requestedAuthClients map[uuid.UUID]headlessChoice
+
+	// recordsSignIn records the grant as a workload sign-in in the security
+	// log. Only the grant for one MCP server sets it: a session for all of an
+	// issuer's servers, and the platform and inference grants, are also what
+	// assistant runtimes exchange on every start, which the security log does
+	// not follow.
+	recordsSignIn bool
 }
 
 // workloadSessionTarget is where a workload session is minted.
@@ -871,6 +881,15 @@ func (s *Service) mintWorkloadGrantSession(ctx context.Context, logger *slog.Log
 	if err != nil {
 		return nil, err
 	}
+	if grant.recordsSignIn {
+		projectID := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
+		if grant.projectID != nil {
+			projectID = uuid.NullUUID{UUID: *grant.projectID, Valid: true}
+		}
+		if err := recordWorkloadSignIn(authorizationCtx, dbtx, time.Now(), organizationID, projectID, grant.presented); err != nil {
+			return nil, workloadGrantStageUnavailable("sign_in_audit_unavailable", err)
+		}
+	}
 	if grant.beforeCommit != nil {
 		if err := grant.beforeCommit(authorizationCtx, dbtx, minted); err != nil {
 			return nil, err
@@ -882,6 +901,37 @@ func (s *Service) mintWorkloadGrantSession(ctx context.Context, logger *slog.Log
 	}
 
 	return minted, nil
+}
+
+// recordWorkloadSignIn records an admitted workload's sign-in in the security
+// log, attributed to the agent admission found it acts for, in the transaction
+// that issues its credential. admitted must be the context workload admission
+// returned.
+func recordWorkloadSignIn(admitted context.Context, dbtx pgx.Tx, now time.Time, organizationID string, projectID uuid.NullUUID, presented presentedWorkload) error {
+	workloadPrincipal := urn.NewWorkloadPrincipal(presented.issuerID, presented.subject)
+	// Admission requires a live assigned agent, so the workload stands in only
+	// if that contract changes.
+	actor, ok := contextvalues.EffectiveAgent(admitted)
+	if !ok {
+		actor = workloadPrincipal
+	}
+	_, err := securityevent.LogWorkloadSignIn(admitted, dbtx, now, audit.LogWorkloadSignInEvent{
+		OrganizationID:   organizationID,
+		ProjectID:        projectID,
+		Actor:            actor,
+		ActorDisplayName: nil,
+		ActorSlug:        nil,
+		WorkloadURN:      workloadPrincipal,
+		Metadata: audit.WorkloadSignInMetadata{
+			Issuer:           presented.issuerURL,
+			WorkloadIssuerID: presented.issuerID.String(),
+			Subject:          presented.subject,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("record workload sign-in: %w", err)
+	}
+	return nil
 }
 
 // writeWorkloadGrantRefusal logs a refused grant with its reason and the

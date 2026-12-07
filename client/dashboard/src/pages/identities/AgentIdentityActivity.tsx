@@ -9,7 +9,8 @@ import { useAuditLogs } from "@gram/client/react-query/auditLogs.js";
 import { useChallenges } from "@gram/client/react-query/challenges.js";
 import type { JSX, ReactNode } from "react";
 import { SimpleTooltip, TooltipProvider } from "@/components/ui/Tooltip";
-import { isAuditAction } from "@/lib/audit-actions";
+import { isAuditAction, workloadSignInIssuer } from "@/lib/audit-actions";
+import { mergeTimelines } from "./mergeTimelines";
 import { formatAuditActionLabel } from "@/lib/audit-log-format";
 import { HumanizeDateTime } from "@/lib/dates";
 import { useOrgRoutes } from "@/routes";
@@ -57,6 +58,54 @@ function ChangeLabel({ action }: { action: string }): JSX.Element {
   );
 }
 
+/**
+ * What an action was taken on. A sign-in also names the issuer that vouched
+ * for it and where it signed in: one workload can sign in for the whole
+ * organization and for a project, and the two rows read alike otherwise.
+ *
+ * The row's detail is one line, so the scope sits apart and never shrinks;
+ * only a long subject and issuer are cut short, with the whole on hover.
+ */
+function SubjectDetail({ log }: { log: AuditLog }): JSX.Element {
+  const subject = log.subjectDisplayName || log.subjectType;
+  const issuer = workloadSignInIssuer(log);
+  if (!issuer) return <>{subject}</>;
+  const project = log.projectSlug || log.projectId;
+  const source = `${subject} from ${issuer}`;
+  return (
+    <span className="flex min-w-0 gap-1">
+      <span className="min-w-0 truncate" title={source}>
+        {source}
+      </span>
+      <span className="shrink-0" data-testid="sign-in-scope">
+        · {project ? `project ${project}` : "organization-wide"}
+      </span>
+    </span>
+  );
+}
+
+/** One audit feed that never loaded, beside the rows of one that did. */
+function FeedUnavailable({
+  children,
+  onRetry,
+}: {
+  children: ReactNode;
+  onRetry: () => void;
+}): JSX.Element {
+  return (
+    <IdentityPanelEmpty>
+      {children}{" "}
+      <button
+        type="button"
+        onClick={onRetry}
+        className="hover:text-foreground focus-visible:ring-ring underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
+      >
+        Try again
+      </button>
+    </IdentityPanelEmpty>
+  );
+}
+
 /** Shared so the "no principals to resolve" case is a stable reference. */
 const NO_LOGS: AuditLog[] = [];
 
@@ -79,7 +128,32 @@ export function AgentIdentityAudit({
     undefined,
     { throwOnError: false },
   );
-  const rows = query.data?.result.logs ?? [];
+  // What the agent did includes the security log, where its workloads'
+  // sign-ins are recorded; changes to the agent are configuration only.
+  const securityQuery = useAuditLogs(
+    { actorId: agent.id, category: "security", from, to },
+    undefined,
+    { throwOnError: false, enabled: !subject },
+  );
+  const configurationRows = query.data?.result.logs ?? NO_LOGS;
+  const timeline = subject
+    ? { rows: configurationRows, truncated: false }
+    : mergeTimelines([
+        { logs: configurationRows, nextCursor: query.data?.result.nextCursor },
+        {
+          logs: securityQuery.data?.result.logs ?? NO_LOGS,
+          nextCursor: securityQuery.data?.result.nextCursor,
+        },
+      ]);
+  const rows = timeline.rows;
+  const loading = query.isLoading || (!subject && securityQuery.isLoading);
+  // As in the checks panel, a feed that never loaded says so on its own, with
+  // its own retry, and only one with an earlier result to show is stale.
+  const feeds = subject ? [query] : [query, securityQuery];
+  const neverLoaded = feeds.filter((feed) => feed.isError && !feed.data);
+  const securityUnavailable =
+    !subject && securityQuery.isError && !securityQuery.data;
+  const configurationUnavailable = query.isError && !query.data;
   // The server nulls the display name for an agent actor, so a change one
   // agent made to another showed as a bare uuid. The audit log's own renderer
   // resolves the name and draws the agent's face.
@@ -110,46 +184,63 @@ export function AgentIdentityAudit({
           ? "Recent changes to this agent"
           : "Recent actions by this agent"
       }
-      loading={query.isLoading}
-      error={query.isError && rows.length === 0}
-      refreshFailed={query.isError && rows.length > 0}
-      onRetry={() => void query.refetch()}
+      loading={loading}
+      error={neverLoaded.length === feeds.length}
+      refreshFailed={feeds.some((feed) => feed.isError && !!feed.data)}
+      onRetry={() => {
+        void query.refetch();
+        if (!subject) void securityQuery.refetch();
+      }}
       footer={
         subject
           ? "Identity and permission changes in the selected period, including changes made by human administrators."
-          : "Audit events attributed to this agent in the selected period."
+          : timeline.truncated
+            ? // Each feed pages in the order events were recorded, which a
+              // clock can disagree with, so this cannot promise the newest.
+              "Some audit events attributed to this agent in the selected period, including sign-ins by its workloads. The audit log lists them all."
+            : "Audit events attributed to this agent in the selected period, including sign-ins by its workloads."
       }
     >
-      {rows.length === 0 ? (
-        <IdentityPanelEmpty>
-          No recorded events in this period.
-        </IdentityPanelEmpty>
-      ) : (
-        rows.map((log) => {
-          const summary = agentChangeSummary(log, names);
-          return (
-            <IdentityPanelRow
-              key={log.id}
-              title={<ChangeLabel action={log.action} />}
-              detail={
-                subject ? (
-                  <>
-                    <AuditPrincipalLink
-                      principal={auditActorPrincipal(log)}
-                      identities={identities}
-                      fallback={log.actorDisplayName || log.actorId}
-                    />
-                    {summary && <> · {summary}</>}
-                  </>
-                ) : (
-                  log.subjectDisplayName || log.subjectType
-                )
-              }
-              trailing={<HumanizeDateTime date={log.createdAt} />}
-            />
-          );
-        })
+      {configurationUnavailable && (
+        <FeedUnavailable onRetry={() => void query.refetch()}>
+          Changes made by this agent could not be loaded.
+        </FeedUnavailable>
       )}
+      {securityUnavailable && (
+        <FeedUnavailable onRetry={() => void securityQuery.refetch()}>
+          Sign-ins and other security events could not be loaded.
+        </FeedUnavailable>
+      )}
+      {rows.length === 0
+        ? neverLoaded.length === 0 && (
+            <IdentityPanelEmpty>
+              No recorded events in this period.
+            </IdentityPanelEmpty>
+          )
+        : rows.map((log) => {
+            const summary = agentChangeSummary(log, names);
+            return (
+              <IdentityPanelRow
+                key={log.id}
+                title={<ChangeLabel action={log.action} />}
+                detail={
+                  subject ? (
+                    <>
+                      <AuditPrincipalLink
+                        principal={auditActorPrincipal(log)}
+                        identities={identities}
+                        fallback={log.actorDisplayName || log.actorId}
+                      />
+                      {summary && <> · {summary}</>}
+                    </>
+                  ) : (
+                    <SubjectDetail log={log} />
+                  )
+                }
+                trailing={<HumanizeDateTime date={log.createdAt} />}
+              />
+            );
+          })}
     </IdentityPanel>
   );
 }

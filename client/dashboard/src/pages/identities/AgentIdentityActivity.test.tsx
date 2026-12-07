@@ -2,10 +2,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import type { ManagedAgent } from "@gram/client/models/components/managedagent.js";
+import type { AuditLog } from "@gram/client/models/components/auditlog.js";
 import {
   AgentIdentityAudit,
   AgentIdentityChallenges,
 } from "./AgentIdentityActivity";
+import { mergeTimelines } from "./mergeTimelines";
 
 const mocks = vi.hoisted(() => ({
   audit: vi.fn(),
@@ -196,6 +198,241 @@ it("queries agent actions without using its owner's identity", () => {
     undefined,
     { throwOnError: false },
   );
+  expect(mocks.audit).toHaveBeenCalledWith(
+    { actorId: agent.id, category: "security", from, to },
+    undefined,
+    { throwOnError: false, enabled: true },
+  );
+});
+it("leaves the security log out of changes to the agent", () => {
+  render(<AgentIdentityAudit agent={agent} subject />);
+  expect(mocks.audit).toHaveBeenCalledWith(
+    { actorId: agent.id, category: "security", from, to },
+    undefined,
+    { throwOnError: false, enabled: false },
+  );
+});
+it("lists its workloads' sign-ins among the agent's actions, newest first", () => {
+  mocks.audit.mockImplementation((request: { category?: string }) => ({
+    data: {
+      result: {
+        logs:
+          request.category === "security"
+            ? [
+                {
+                  id: "log_sign_in",
+                  action: "workload:sign_in",
+                  actorId: agent.id,
+                  subjectType: "workload",
+                  subjectDisplayName: "repo:acme/app:ref:refs/heads/main",
+                  createdAt: to,
+                },
+              ]
+            : [
+                {
+                  id: "log_rename",
+                  action: "agent:rename",
+                  actorId: agent.id,
+                  subjectType: "agent",
+                  subjectDisplayName: "Other agent",
+                  createdAt: from,
+                },
+              ],
+      },
+    },
+  }));
+  render(<AgentIdentityAudit agent={agent} />);
+  const signIn = screen.getByText("repo:acme/app:ref:refs/heads/main");
+  const rename = screen.getByText("Other agent");
+  expect(
+    signIn.compareDocumentPosition(rename) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+// Two issuers can assert the same subject, so the row names the one that
+// vouched for the sign-in.
+it("says which issuer signed a workload in", () => {
+  mocks.audit.mockImplementation((request: { category?: string }) => ({
+    data: {
+      result: {
+        logs:
+          request.category === "security"
+            ? [
+                {
+                  id: "log_sign_in",
+                  action: "workload:sign_in",
+                  actorId: agent.id,
+                  subjectType: "workload",
+                  subjectDisplayName: "deploy",
+                  metadata: { issuer: "https://ci.example", subject: "deploy" },
+                  createdAt: to,
+                },
+              ]
+            : [],
+      },
+    },
+  }));
+  render(<AgentIdentityAudit agent={agent} />);
+  expect(screen.getByText(/from https:\/\/ci\.example/)).toBeTruthy();
+});
+// One workload can sign in for the whole organization and for a project, so
+// each row says which.
+it("says where each workload sign-in was for", () => {
+  const signIn = (id: string, project?: { id: string; slug: string }) => ({
+    id,
+    action: "workload:sign_in",
+    actorId: agent.id,
+    subjectType: "workload",
+    subjectDisplayName: "deploy",
+    metadata: { issuer: "https://ci.example" },
+    projectId: project?.id,
+    projectSlug: project?.slug,
+    createdAt: to,
+  });
+  mocks.audit.mockImplementation((request: { category?: string }) => ({
+    data: {
+      result: {
+        logs:
+          request.category === "security"
+            ? [
+                signIn("log_org"),
+                signIn("log_project", { id: "project_build", slug: "build" }),
+              ]
+            : [],
+      },
+    },
+  }));
+  render(<AgentIdentityAudit agent={agent} />);
+  const scopes = screen
+    .getAllByTestId("sign-in-scope")
+    .map((scope) => scope.textContent);
+  expect(scopes).toEqual(["· organization-wide", "· project build"]);
+});
+// The row's detail is a single line. A long subject and issuer are cut short
+// on their own, so the scope after them stays in view.
+it("keeps a sign-in's scope apart from the text that may be cut short", () => {
+  const subject =
+    "repo:acme/a-very-long-repository-name:environment:production-deployment";
+  mocks.audit.mockImplementation((request: { category?: string }) => ({
+    data: {
+      result: {
+        logs:
+          request.category === "security"
+            ? [
+                {
+                  id: "log_sign_in",
+                  action: "workload:sign_in",
+                  actorId: agent.id,
+                  subjectType: "workload",
+                  subjectDisplayName: subject,
+                  metadata: { issuer: "https://ci.example" },
+                  projectId: "project_build",
+                  projectSlug: "build",
+                  createdAt: to,
+                },
+              ]
+            : [],
+      },
+    },
+  }));
+  render(<AgentIdentityAudit agent={agent} />);
+  const scope = screen.getByTestId("sign-in-scope");
+  const source = screen.getByTitle(`${subject} from https://ci.example`);
+  expect(source.className).toContain("truncate");
+  expect(source.contains(scope)).toBe(false);
+  expect(scope.className).toContain("shrink-0");
+  expect(scope.className).not.toContain("truncate");
+});
+// A security feed that never loaded has no earlier result to be stale, so the
+// panel keeps the changes it has and names the missing feed.
+it("names a security feed that never loaded rather than calling it stale", () => {
+  const refetch = vi.fn();
+  mocks.audit.mockImplementation((request: { category?: string }) =>
+    request.category === "security"
+      ? { isError: true, data: undefined, refetch }
+      : {
+          data: {
+            result: {
+              logs: [
+                {
+                  id: "log_rename",
+                  action: "agent:rename",
+                  actorId: agent.id,
+                  subjectType: "agent",
+                  subjectDisplayName: "Other agent",
+                  createdAt: from,
+                },
+              ],
+            },
+          },
+        },
+  );
+  render(<AgentIdentityAudit agent={agent} />);
+  expect(screen.getByText("Other agent")).toBeTruthy();
+  expect(
+    screen.getByText(/Sign-ins and other security events could not be loaded/),
+  ).toBeTruthy();
+  expect(screen.queryByText(/refresh failed/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(refetch).toHaveBeenCalled();
+});
+it("does not call a period empty when one of its feeds never loaded", () => {
+  mocks.audit.mockImplementation((request: { category?: string }) =>
+    request.category === "security"
+      ? { isError: true, data: undefined, refetch: vi.fn() }
+      : { data: { result: { logs: [] } } },
+  );
+  render(<AgentIdentityAudit agent={agent} />);
+  expect(screen.queryByText("No recorded events in this period.")).toBeNull();
+  expect(
+    screen.getByText(/Sign-ins and other security events could not be loaded/),
+  ).toBeTruthy();
+});
+const logAt = (id: string, minute: number): AuditLog =>
+  ({
+    id,
+    action: "agent:rename",
+    createdAt: new Date(`2026-01-07T10:${String(minute).padStart(2, "0")}:00Z`),
+  }) as AuditLog;
+// A feed with more pages says nothing about the time below its oldest row,
+// so an older row from the other feed must not appear ahead of rows the
+// first one has not sent yet.
+it("stops the merged timeline where a feed with more pages ends", () => {
+  const signIns = {
+    logs: [logAt("s1", 50), logAt("s2", 40)],
+    nextCursor: "more",
+  };
+  const changes = { logs: [logAt("c1", 45), logAt("c2", 10)] };
+  const merged = mergeTimelines([changes, signIns]);
+  expect(merged.rows.map((log) => log.id)).toEqual(["s1", "c1", "s2"]);
+  expect(merged.truncated).toBe(true);
+});
+// The API keeps milliseconds, so two events in the same second, one from each
+// feed, keep their order rather than the order the feeds came in.
+it("orders events from both feeds within the same second", () => {
+  const at = (id: string, time: string): AuditLog =>
+    ({ id, action: "agent:rename", createdAt: new Date(time) }) as AuditLog;
+  const configuration = { logs: [at("change", "2026-01-07T10:29:00.100Z")] };
+  const security = { logs: [at("sign-in", "2026-01-07T10:29:00.900Z")] };
+  const merged = mergeTimelines([configuration, security]);
+  expect(merged.rows.map((log) => log.id)).toEqual(["sign-in", "change"]);
+});
+// A page is in sequence order, which a clock can disagree with. Its own rows
+// are all kept even when the last is not the oldest.
+it("keeps every row a feed returned, whatever their order", () => {
+  const signIns = {
+    logs: [logAt("s1", 50), logAt("s2", 29), logAt("s3", 30)],
+    nextCursor: "more",
+  };
+  const merged = mergeTimelines([{ logs: [] }, signIns]);
+  expect(merged.rows.map((log) => log.id)).toEqual(["s1", "s3", "s2"]);
+});
+it("merges complete feeds whole, newest first", () => {
+  const merged = mergeTimelines([
+    { logs: [logAt("c1", 45), logAt("c2", 10)] },
+    { logs: [logAt("s1", 50)] },
+  ]);
+  expect(merged.rows.map((log) => log.id)).toEqual(["s1", "c1", "c2"]);
+  expect(merged.truncated).toBe(false);
 });
 function renderChecks() {
   render(

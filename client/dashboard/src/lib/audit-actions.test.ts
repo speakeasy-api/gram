@@ -6,6 +6,7 @@ import {
   AUDIT_ACTIONS,
   isAuditAction,
   staticActionPhrase,
+  workloadSignInIssuer,
 } from "./audit-actions";
 
 // Walk up from the working directory to the repo root, so the guard resolves
@@ -235,5 +236,26 @@ describe("AUDIT_ACTIONS", () => {
   it("rejects actions it doesn't know", () => {
     expect(isAuditAction("risk_policy:delete")).toBe(true);
     expect(isAuditAction("not_a_resource:not_a_verb")).toBe(false);
+  });
+});
+
+describe("workloadSignInIssuer", () => {
+  it("names the issuer of a workload sign-in", () => {
+    expect(
+      workloadSignInIssuer({
+        action: "workload:sign_in",
+        metadata: { issuer: "https://ci.example" },
+      }),
+    ).toBe("https://ci.example");
+  });
+  it.each([
+    { action: "workload:sign_in", metadata: {} },
+    { action: "workload:sign_in", metadata: { issuer: 7 } },
+    {
+      action: "workload-admission:admit",
+      metadata: { issuer: "https://ci.example" },
+    },
+  ])("names none for %j", (log) => {
+    expect(workloadSignInIssuer(log)).toBeNull();
   });
 });

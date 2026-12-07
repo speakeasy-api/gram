@@ -318,3 +318,33 @@ SELECT
   is_internal,
   created_at
 FROM moved;
+
+-- name: SecurityAuditLogRecordedSince :one
+-- Reports whether the latest entry for a subject and action in one project
+-- scope (NULL for the organization) was recorded by the given actor at or
+-- after @since. The scope matters because a project's audit view and webhooks
+-- see only its own entries: an organization-wide entry must not stand in for a
+-- project's. Only the subject's newest entries are read, which
+-- security_audit_logs_organization_subject_action_seq_idx returns directly,
+-- so the check stays a short index read however long the history grows. A
+-- scope whose latest entry is older than those is simply recorded again.
+WITH latest AS (
+  SELECT s.seq, s.project_id, s.actor_id, s.created_at
+  FROM security_audit_logs s
+  WHERE s.organization_id = @organization_id
+    AND s.subject_type = @subject_type
+    AND s.subject_id = @subject_id
+    AND s.action = @action
+  ORDER BY s.seq DESC
+  LIMIT 32
+)
+-- Aggregated, so a scope with no entry among them still returns a row.
+SELECT COALESCE(
+  (array_agg(
+    latest.actor_id = @actor_id::text AND latest.created_at >= @since::timestamptz
+    ORDER BY latest.seq DESC
+  ))[1],
+  false
+)::boolean AS recorded
+FROM latest
+WHERE latest.project_id IS NOT DISTINCT FROM sqlc.narg(project_id)::uuid;

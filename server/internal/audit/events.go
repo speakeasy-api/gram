@@ -98,6 +98,9 @@ const (
 	subjectTypeUserSessionIssuer                subjectType = "user_session_issuer"
 	subjectTypeUserSessionIssuerCimdClient      subjectType = "user_session_issuer_cimd_client"
 	subjectTypeVariation                        subjectType = "variation"
+	// A machine an external issuer vouched for, named by that issuer and the
+	// subject it asserted.
+	subjectTypeWorkload subjectType = "workload"
 	// The admitted subject, not the machine it admits: the row is the grant, so
 	// it is audited under its own subject rather than under the issuer's.
 	subjectTypeWorkloadAdmission       subjectType = "workload_admission"
@@ -108,6 +111,10 @@ const (
 // SubjectTypeWorkloadAdmission is the workload admission subject type, for the
 // security log, which records these entries outside this package.
 const SubjectTypeWorkloadAdmission = string(subjectTypeWorkloadAdmission)
+
+// SubjectTypeWorkload is the workload subject type, for the security log,
+// which records workload sign-ins outside this package.
+const SubjectTypeWorkload = string(subjectTypeWorkload)
 
 type Action string
 

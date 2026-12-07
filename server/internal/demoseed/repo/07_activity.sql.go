@@ -805,6 +805,52 @@ func (q *Queries) ActivityInsertWidgets(ctx context.Context, arg ActivityInsertW
 	return err
 }
 
+const activityInsertWorkloadSignInAuditLog = `-- name: ActivityInsertWorkloadSignInAuditLog :exec
+INSERT INTO security_audit_logs (id, organization_id, project_id, actor_id, actor_type,
+                                 actor_display_name, action, subject_id, subject_type,
+                                 subject_display_name, metadata, created_at)
+VALUES ($1, $2, $3::uuid, $4, 'agent',
+        (SELECT agents.name FROM agents
+         WHERE agents.organization_id = $2 AND agents.id::text = $4),
+        'workload:sign_in', $5, 'workload', $6::text,
+        jsonb_build_object(
+          'issuer', $7::text,
+          'workload_issuer_id', $8::text,
+          'subject', $6::text
+        ),
+        now() - $9::interval)
+`
+
+type ActivityInsertWorkloadSignInAuditLogParams struct {
+	ID               uuid.UUID
+	OrganizationID   string
+	ProjectID        uuid.UUID
+	ActorID          string
+	SubjectID        string
+	Subject          string
+	Issuer           string
+	WorkloadIssuerID string
+	Age              pgtype.Interval
+}
+
+// A CI workload signing in as the agent it acts for, recorded in the security
+// log the way the token endpoint records it: the agent is the actor, the
+// workload the subject, and the issuer that vouched for it is in metadata.
+func (q *Queries) ActivityInsertWorkloadSignInAuditLog(ctx context.Context, arg ActivityInsertWorkloadSignInAuditLogParams) error {
+	_, err := q.db.Exec(ctx, activityInsertWorkloadSignInAuditLog,
+		arg.ID,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.ActorID,
+		arg.SubjectID,
+		arg.Subject,
+		arg.Issuer,
+		arg.WorkloadIssuerID,
+		arg.Age,
+	)
+	return err
+}
+
 const activitySetClaudeTagChatSlack = `-- name: ActivitySetClaudeTagChatSlack :exec
 UPDATE chats SET session_surface = 'claude-tag', slack_team_id = 'T0DEMO0001', slack_channel_id = 'DEMO_CHANNEL', slack_channel_name = 'demo-releases'
 WHERE id = $1 AND project_id = $2

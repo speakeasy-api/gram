@@ -258,11 +258,15 @@ func (s *Service) HandleDeviceAgentToken(w http.ResponseWriter, r *http.Request)
 	if err := lockWorkloadAssertionPolicy(ctx, tx, organizationID, projectID, presented); err != nil {
 		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, err)
 	}
-	if _, err := s.admitWorkloadGrantInTx(authorizationCtx, tx, organizationID, subject, workloadSessionCredential{DerivesPolicyAtAdmission: false, DelegatedGrants: ceiling, DelegatedGrantsVersion: version}); err != nil {
+	admitted, err := s.admitWorkloadGrantInTx(authorizationCtx, tx, organizationID, subject, workloadSessionCredential{DerivesPolicyAtAdmission: false, DelegatedGrants: ceiling, DelegatedGrantsVersion: version})
+	if err != nil {
 		if isCredentialDenial(err) {
 			return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refuseWorkloadGrant("agent_admission_denied", err))
 		}
 		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, workloadGrantStageUnavailable("agent_admission_unavailable", err))
+	}
+	if err := recordWorkloadSignIn(admitted, tx, time.Now(), organizationID, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, presented); err != nil {
+		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, workloadGrantStageUnavailable("sign_in_audit_unavailable", err))
 	}
 
 	// The token binds the verified workload, never its currently assigned agent.

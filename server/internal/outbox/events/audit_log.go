@@ -121,6 +121,7 @@ var (
 	UserSessionIssuerV1                    = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.user_session_issuer_event_v1", "Emitted when changes to user session issuers are made")
 	UserSessionIssuerCimdClientV1          = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.user_session_issuer_cimd_client_event_v1", "Emitted when the CIMD client URLs a user session issuer admits are changed")
 	VariationV1                            = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.variation_event_v1", "Emitted when changes to tool names and other properties are made")
+	WorkloadV1                             = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.workload_event_v1", "Emitted when an admitted workload signs in to act for its assigned agent")
 	WorkloadAdmissionV1                    = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.workload_admission_event_v1", "Emitted when a workload subject is admitted or withdrawn, which grants or revokes machine access")
 	WorkloadIssuerV1                       = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.workload_issuer_event_v1", "Emitted when the external issuers an organization trusts to vouch for its workloads are changed")
 	WorkloadDeviceJoinTokenV1              = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.workload_device_join_token_event_v1", "Emitted when a device join token is created or redeemed to enroll a device as a workload")

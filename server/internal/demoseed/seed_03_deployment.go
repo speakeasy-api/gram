@@ -354,6 +354,13 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 // the roles, one active and one suspended, so both agent states render. The
 // payments workload is admitted at both tiers, so its row shows that
 // withdrawing one admission still leaves it able to reconnect.
+// The Acme CI issuer and its payments pipeline's subject, shared with the
+// activity phase, which seeds that pipeline's sign-ins.
+const (
+	demoCIIssuer        = "https://ci-identity.example.com"
+	demoPaymentsSubject = "repo:acme/payments-api:ref:refs/heads/main"
+)
+
 func (s *seeder) seedDeploymentWorkloads(ctx context.Context) error {
 	proj := s.projectID()
 	org := s.orgID()
@@ -361,7 +368,7 @@ func (s *seeder) seedDeploymentWorkloads(ctx context.Context) error {
 	agentIssuer := s.det("workload-issuer-2")
 
 	const (
-		paymentsSubject = "repo:acme/payments-api:ref:refs/heads/main"
+		paymentsSubject = demoPaymentsSubject
 		docsSubject     = "repo:acme/docs-site:environment:production"
 		fleetSubject    = "wimse://agents.example.com/org/acme/agent/*"
 	)
@@ -387,7 +394,7 @@ func (s *seeder) seedDeploymentWorkloads(ctx context.Context) error {
 			Name:                   "Acme CI",
 			Description:            "Build and deploy pipelines for Acme services, signing in as the repository and branch they run for.",
 			Tags:                   []string{"ci", "build"},
-			Issuer:                 "https://ci-identity.example.com",
+			Issuer:                 demoCIIssuer,
 			JwksUri:                "https://ci-identity.example.com/.well-known/jwks.json",
 			AllowWildcardAdmission: false,
 			AllowAssertionReuse:    false,
