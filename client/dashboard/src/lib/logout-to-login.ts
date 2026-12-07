@@ -16,7 +16,11 @@ export const LOGOUT_WAIT_MS = 8_000;
  * that includes Clear-Site-Data: "cache", so that directive must stay off
  * the logout XHR — the timeout is a backstop, not a reason to put it back.
  */
-export async function logoutToLogin(client: LogoutClient): Promise<void> {
+export async function logoutToLogin(
+  client: LogoutClient,
+  /** Same-origin path to land on; carries login query params such as redirect. */
+  destination = "/login",
+): Promise<void> {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -35,5 +39,5 @@ export async function logoutToLogin(client: LogoutClient): Promise<void> {
   } finally {
     clearTimeout(timeout);
   }
-  window.location.replace("/login");
+  window.location.replace(destination);
 }

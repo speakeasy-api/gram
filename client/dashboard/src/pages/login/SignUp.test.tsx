@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +7,13 @@ import SignUp from "./SignUp";
 const mocks = vi.hoisted(() => ({
   useSearchParams: vi.fn(),
   useSession: vi.fn(),
+  logoutToLogin: vi.fn(),
+}));
+
+const sdkClient = { auth: { logout: vi.fn() } };
+vi.mock("@/contexts/Sdk", () => ({ useSdkClient: () => sdkClient }));
+vi.mock("@/lib/logout-to-login", () => ({
+  logoutToLogin: mocks.logoutToLogin,
 }));
 
 vi.mock("@/contexts/Auth", () => ({ useSession: mocks.useSession }));
@@ -17,7 +24,23 @@ vi.mock("react-router", () => ({
   useSearchParams: mocks.useSearchParams,
 }));
 vi.mock("./components/auth-shell", () => ({
-  AuthShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AuthShell: ({
+    page,
+    headerAction,
+    children,
+  }: {
+    page?: string;
+    headerAction?: ReactNode;
+    children: ReactNode;
+  }) => (
+    <div>
+      <header data-testid="header">
+        {page}
+        {headerAction}
+      </header>
+      {children}
+    </div>
+  ),
 }));
 vi.mock("./components/signup-panel", () => ({
   SignUpPanel: ({
@@ -113,6 +136,66 @@ describe("SignUp", () => {
     expect(
       screen.getByTestId("register-panel").getAttribute("data-redirect-to"),
     ).toBe("https://app.example/cli/callback");
+  });
+
+  it("shows the Sign up label and no Log out when logged out", () => {
+    mocks.useSession.mockReturnValue({ session: "", activeOrganizationId: "" });
+
+    render(<SignUp />);
+
+    expect(screen.getByTestId("header").textContent).toBe("Sign up");
+    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+  });
+
+  it("replaces the Sign up label with Log out for an authenticated zero-org session", () => {
+    mocks.useSession.mockReturnValue({
+      session: "<SESSION>",
+      activeOrganizationId: "",
+    });
+
+    render(<SignUp />);
+
+    expect(screen.getByTestId("header").textContent).toBe("Log out");
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    expect(mocks.logoutToLogin).toHaveBeenCalledWith(sdkClient, "/login");
+  });
+
+  it("drops an oversized partner code from the Log out destination", () => {
+    mocks.useSession.mockReturnValue({
+      session: "<SESSION>",
+      activeOrganizationId: "",
+    });
+    mocks.useSearchParams.mockReturnValue([
+      new URLSearchParams(
+        `redirect=%2Fcli%2Fcallback&partner_code=${"x".repeat(81)}`,
+      ),
+    ]);
+
+    render(<SignUp />);
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+
+    expect(mocks.logoutToLogin).toHaveBeenCalledWith(
+      sdkClient,
+      "/login?redirect=%2Fcli%2Fcallback",
+    );
+  });
+
+  it("keeps the requested destination and partner code across Log out", () => {
+    mocks.useSession.mockReturnValue({
+      session: "<SESSION>",
+      activeOrganizationId: "",
+    });
+    mocks.useSearchParams.mockReturnValue([
+      new URLSearchParams("redirect=%2Fcli%2Fcallback&partner_code=partner"),
+    ]);
+
+    render(<SignUp />);
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+
+    expect(mocks.logoutToLogin).toHaveBeenCalledWith(
+      sdkClient,
+      "/login?redirect=%2Fcli%2Fcallback&partner_code=partner",
+    );
   });
 
   it("redirects an authenticated session with an organization to the requested destination", () => {

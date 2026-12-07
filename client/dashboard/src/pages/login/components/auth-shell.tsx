@@ -82,7 +82,8 @@ export function AuthShell({
   singleColumn = false,
   children,
 }: {
-  page: string;
+  /** Header label on the right. Omit to show only `headerAction`. */
+  page?: string;
   /** Extra control on the right of the header, e.g. a Log out link. */
   headerAction?: React.ReactNode;
   /** Overrides the right-pane column width (default max-w-[380px]). */
@@ -111,15 +112,15 @@ export function AuthShell({
         {/* leading-none on both sides so the label and the action sit on the
             same optical line — a button inherits its own line box otherwise. */}
         <span className="flex items-center gap-4">
-          <span className="auth-mono text-[13px] leading-none text-(--muted)">
-            {page}
-          </span>
-          {headerAction && (
-            <>
-              <span aria-hidden="true" className="h-3 w-px bg-(--edge)" />
-              {headerAction}
-            </>
+          {page && (
+            <span className="auth-mono text-[13px] leading-none text-(--muted)">
+              {page}
+            </span>
           )}
+          {page && headerAction && (
+            <span aria-hidden="true" className="h-3 w-px bg-(--edge)" />
+          )}
+          {headerAction}
         </span>
       </header>
 
