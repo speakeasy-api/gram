@@ -11,6 +11,23 @@ concurrency:
 
 permissions: {}
 
+# This workflow runs in two repositories. speakeasy-api/aicp is where
+# development happens; .github/scripts/mirror-gram.sh mirrors its main branch,
+# including this file (the only workflow it keeps), to the public
+# speakeasy-api/gram.
+#
+# - aicp opens and updates the changesets "chore: version packages" PR. It
+#   never publishes: npm trusted publishing is bound to gram, and release
+#   assets in a private repository can't be downloaded by users.
+# - gram publishes whatever version the mirrored main carries that isn't
+#   released yet, and never opens version PRs. Keep this file's name: npm
+#   trusted publishing for gram is bound to it.
+#
+# A mirror push can carry several commits, so gram builds and publishes from
+# the newest "chore: version packages" commit, not the tip: later commits may
+# hold code that isn't in that version yet. Keep the version PR's title, which
+# becomes the squash commit's subject.
+
 jobs:
   release:
     name: Release
@@ -25,10 +42,10 @@ jobs:
       issues: read # changesets resolves issue references in changelog entries
       id-token: write # to publish to NPM
     outputs:
-      published: ${{ steps.changesets.outputs.published }}
-      publishedPackages: ${{ steps.changesets.outputs.published-packages }}
+      published: ${{ steps.publish.outputs.published }}
+      publishedPackages: ${{ steps.publish.outputs.published-packages }}
+      versionSha: ${{ steps.version-commit.outputs.sha }}
     env:
-      GRAM_GIT_SHA: "${{ github.sha }}"
       # npm trusted publishing requires this GitHub-hosted job, so keep its
       # cache keys separate from the Blacksmith-backed CI namespace.
       CACHE_NAMESPACE: github-v1
@@ -41,6 +58,31 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Everything after this builds from the version commit, so the published
+      # packages contain exactly what their version describes. Re-running
+      # publish for a version that's already out is a no-op.
+      #
+      # Known limit: npm's provenance names the commit this run was triggered
+      # for (GITHUB_SHA), not the checkout. When one mirror push carries the
+      # version commit and later commits, the package is built from the
+      # version commit but its provenance points at the newer one. The mirror
+      # runs on every aicp main push, so that needs runs to have been batched.
+      - name: Check out the version commit
+        if: github.repository == 'speakeasy-api/gram'
+        id: version-commit
+        run: |
+          set -euo pipefail
+          log=$(git log --first-parent --format='%H%x09%s' HEAD)
+          sha=$(awk -F'\t' '$2 ~ /^chore: version packages( \(#[0-9]+\))?$/ { print $1; exit }' <<<"$log")
+          if [[ -z $sha ]]; then
+            echo "error: no 'chore: version packages' commit on main" >&2
+            exit 1
+          fi
+          git checkout --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "GRAM_GIT_SHA=$sha" >> "$GITHUB_ENV"
+          echo "Publishing from $sha (main is at $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
 
       # No caches in this job: it publishes to npm, so nothing it installs
       # may come from a restored cache.
@@ -60,6 +102,7 @@ jobs:
         run: aube install --frozen-lockfile
 
       - name: Generate a token
+        if: github.repository == 'speakeasy-api/aicp'
         id: generate-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
@@ -73,26 +116,56 @@ jobs:
       # Configure git to commit as the GitHub App so commits trigger workflows.
       # Commits from github-actions[bot] don't trigger workflows by design.
       - name: Configure git for GitHub App
+        if: github.repository == 'speakeasy-api/aicp'
         run: |
           git config user.name "gram-bot[bot]"
           git config user.email "gram-bot[bot]@users.noreply.github.com"
 
-      - name: Create Release Pull Request or Publish to npm
-        id: changesets
+      # Without a publish-script, changesets only opens or updates the version
+      # PR, and does nothing when there are no pending changesets.
+      - name: Create or update the version PR
+        if: github.repository == 'speakeasy-api/aicp'
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           github-token: ${{ steps.generate-token.outputs.token }}
           pr-title: "chore: version packages"
           version-script: mise exec -- aube exec changeset -- version
+
+      # A changeset left in the version commit came from a PR that merged after
+      # the version PR was last updated. Its code is in this checkout but not
+      # in the versions being published, and a published version can't be
+      # fixed later, so stop. aicp's next version PR picks the changeset up and
+      # releases it; this version is skipped. This also means changesets can
+      # only publish here, never open a version PR.
+      - name: Refuse unversioned changesets
+        if: github.repository == 'speakeasy-api/gram'
+        run: |
+          set -euo pipefail
+          pending=$(find .changeset -maxdepth 1 -type f -name '*.md' ! -name README.md)
+          if [[ -n $pending ]]; then
+            echo "::error::The version commit still has changesets, so it contains code its versions don't cover. Not publishing; the next version PR releases them:"
+            echo "$pending"
+            exit 1
+          fi
+
+      - name: Publish
+        if: github.repository == 'speakeasy-api/gram'
+        id: publish
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          # Pushes the release tags and creates the GitHub releases on gram.
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           publish-script: mise exec --env viteprod -- aube exec changeset -- publish
 
   release-cli:
     needs: [release]
-    if: needs.release.outputs.published == 'true' && contains(fromJSON(needs.release.outputs.publishedPackages).*.name, 'cli')
+    if: github.repository == 'speakeasy-api/gram' && needs.release.outputs.published == 'true' && contains(fromJSON(needs.release.outputs.publishedPackages).*.name, 'cli')
     name: Release speakeasy CLI
     # npm trusted publishing for @speakeasy-api/cli requires a GitHub-hosted
     # runner.
     runs-on: ubuntu-latest
+    # Holds the gram-release App key and the GoReleaser license.
+    environment: gram-release
     permissions:
       contents: write # to push tags
       id-token: write # for cosign keyless signing and npm trusted publishing
@@ -100,6 +173,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.release.outputs.versionSha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -120,14 +194,14 @@ jobs:
           cache: false
           cache_key_prefix: mise-github-v1
           env: false
-      - name: Generate GitHub App Token for Speakeasy Bot
+      - name: Generate GitHub App token for the release
         id: bot-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          client-id: ${{ vars.GRAM_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.GRAM_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.GRAM_RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.GRAM_RELEASE_PRIVATE_KEY }}
           owner: speakeasy-api
-          repositories: aicp,homebrew-tap
+          repositories: gram,homebrew-tap
           # goreleaser publishes the release and pushes the Homebrew formula.
           permission-contents: write
       - name: Create release tag
@@ -151,7 +225,7 @@ jobs:
 
   release-tunnel-agent:
     needs: [release]
-    if: needs.release.outputs.published == 'true' && contains(fromJSON(needs.release.outputs.publishedPackages).*.name, 'tunnel')
+    if: github.repository == 'speakeasy-api/gram' && needs.release.outputs.published == 'true' && contains(fromJSON(needs.release.outputs.publishedPackages).*.name, 'tunnel')
     name: Release Speakeasy Tunnel Agent image
     runs-on: ubuntu-latest
     env:
@@ -164,6 +238,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.release.outputs.versionSha }}
           persist-credentials: false
       - name: Install cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
@@ -195,7 +270,7 @@ jobs:
             org.opencontainers.image.source=https://github.com/speakeasy-api/gram
             org.opencontainers.image.description=Speakeasy tunnel agent: connects a local MCP server to the Speakeasy tunnel gateway
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ needs.release.outputs.versionSha }}
             org.opencontainers.image.licenses=AGPL-3.0
       - name: Sign image
         run: cosign sign --yes "${IMAGE}@${STEPS_BUILD_OUTPUTS_DIGEST}"
