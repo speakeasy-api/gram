@@ -474,25 +474,13 @@ const agentEventInsert = `INSERT INTO agent_events
    external_user_id, agent_id, account_type, billing_mode, external_org_id, device_id,
    department_name, division_name, job_title, employee_type, cost_center_name,
    roles, groups, model, query_source, skill_name, agent_name,
-   mcp_server_name, mcp_tool_name, tool_name, text, outcome, outcome_message,
-   duration_nano, input_content, output_content,
+   mcp_server_name, mcp_tool_name, tool_name, outcome, duration_nano,
    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
-   attributes, resource_attributes, scope_attributes)`
+   resource_attributes, scope_attributes)`
 
 // agentEventRoles are the directory roles per demoUsers index. Directory
 // attributes mirror the Postgres roster so dimensions agree across stores.
 var agentEventRoles = []string{"support", "support", "engineering", "engineering", "billing", "engineering"}
-
-var agentEventPrompts = []string{
-	"Why is the refund job retrying every five minutes",
-	"List the open incidents for the billing service and summarise each one",
-	"Find every place the invoice total is rounded and check the currency",
-	"Draft a runbook step for rotating the payments webhook secret",
-	"Which customers hit the rate limit on the export endpoint this week",
-	"Explain what the support-refunds skill does before I run it",
-	"Check whether the nightly reconciliation finished and how long it took",
-	"Summarise the last three deploys of the gateway and any rollbacks",
-}
 
 // agentSession is the per-session shape both agent_events inserts share.
 type agentSession struct {
@@ -563,25 +551,23 @@ func (s *seeder) agentSession(i int) agentSession {
 // agentEventFields are the columns that vary per agent_events row; the rest
 // are fixed by the session or empty.
 type agentEventFields struct {
-	occurred       int64
-	recordID       string
-	turnID         string
-	eventID        string
-	eventType      string
-	rawEventName   string
-	skillName      string
-	mcpServerName  string
-	mcpToolName    string
-	toolName       string
-	text           string
-	outcome        string
-	outcomeMessage string
-	durationNano   int64
-	inputTokens    int64
-	outputTokens   int64
-	cacheRead      int64
-	cacheWrite     int64
-	costUSD        float64
+	occurred      int64
+	recordID      string
+	turnID        string
+	eventID       string
+	eventType     string
+	rawEventName  string
+	skillName     string
+	mcpServerName string
+	mcpToolName   string
+	toolName      string
+	outcome       string
+	durationNano  int64
+	inputTokens   int64
+	outputTokens  int64
+	cacheRead     int64
+	cacheWrite    int64
+	costUSD       float64
 }
 
 func (s *seeder) appendAgentEvent(batch driver.Batch, sess agentSession, f agentEventFields) error {
@@ -627,18 +613,13 @@ func (s *seeder) appendAgentEvent(batch driver.Batch, sess agentSession, f agent
 		f.mcpServerName,
 		f.mcpToolName,
 		f.toolName,
-		f.text,
 		f.outcome,
-		f.outcomeMessage,
 		f.durationNano,
-		"", // input_content
-		"", // output_content
 		f.inputTokens,
 		f.outputTokens,
 		f.cacheRead,
 		f.cacheWrite,
 		f.costUSD,
-		"{}",
 		"{}",
 		"{}",
 	); err != nil {
@@ -673,10 +654,9 @@ func (s *seeder) chInsertAgentTurnEvents(ctx context.Context, ch driver.Conn) er
 			turnID := "prompt_demo_" + strconv.Itoa(i) + "_" + strconv.Itoa(t)
 			reqID := "req_demo_" + strconv.Itoa(i) + "_" + strconv.Itoa(t)
 
-			responseType, outcome, outcomeMessage := "api_response", "ok", ""
+			responseType, outcome := "api_response", "ok"
 			if failed {
 				responseType, outcome = "api_error", "error"
-				outcomeMessage = "overloaded_error: the model is busy, retry later"
 			}
 
 			var cost float64
@@ -694,67 +674,61 @@ func (s *seeder) chInsertAgentTurnEvents(ctx context.Context, ch driver.Conn) er
 
 			rows := []agentEventFields{
 				{
-					occurred:       turnStart,
-					recordID:       s.name("agent-prompt-" + suffix),
-					turnID:         turnID,
-					eventID:        s.name("agent-prompt-" + suffix),
-					eventType:      "prompt",
-					rawEventName:   "user_prompt",
-					skillName:      "",
-					mcpServerName:  "",
-					mcpToolName:    "",
-					toolName:       "",
-					text:           agentEventPrompts[(i+t)%8],
-					outcome:        "",
-					outcomeMessage: "",
-					durationNano:   0,
-					inputTokens:    0,
-					outputTokens:   0,
-					cacheRead:      0,
-					cacheWrite:     0,
-					costUSD:        0,
+					occurred:      turnStart,
+					recordID:      s.name("agent-prompt-" + suffix),
+					turnID:        turnID,
+					eventID:       s.name("agent-prompt-" + suffix),
+					eventType:     "prompt",
+					rawEventName:  "user_prompt",
+					skillName:     "",
+					mcpServerName: "",
+					mcpToolName:   "",
+					toolName:      "",
+					outcome:       "",
+					durationNano:  0,
+					inputTokens:   0,
+					outputTokens:  0,
+					cacheRead:     0,
+					cacheWrite:    0,
+					costUSD:       0,
 				},
 				{
-					occurred:       turnStart + 2*nanosPerSecond,
-					recordID:       s.name("agent-request-" + suffix),
-					turnID:         turnID,
-					eventID:        reqID,
-					eventType:      "api_request",
-					rawEventName:   "api_request",
-					skillName:      "",
-					mcpServerName:  "",
-					mcpToolName:    "",
-					toolName:       "",
-					text:           "",
-					outcome:        "",
-					outcomeMessage: "",
-					durationNano:   0,
-					inputTokens:    inTokens,
-					outputTokens:   outTokens,
-					cacheRead:      reqCacheRead,
-					cacheWrite:     reqCacheWrite,
-					costUSD:        cost,
+					occurred:      turnStart + 2*nanosPerSecond,
+					recordID:      s.name("agent-request-" + suffix),
+					turnID:        turnID,
+					eventID:       reqID,
+					eventType:     "api_request",
+					rawEventName:  "api_request",
+					skillName:     "",
+					mcpServerName: "",
+					mcpToolName:   "",
+					toolName:      "",
+					outcome:       "",
+					durationNano:  0,
+					inputTokens:   inTokens,
+					outputTokens:  outTokens,
+					cacheRead:     reqCacheRead,
+					cacheWrite:    reqCacheWrite,
+					costUSD:       cost,
 				},
 				{
-					occurred:       turnStart + 2*nanosPerSecond + responseNano,
-					recordID:       s.name("agent-response-" + suffix),
-					turnID:         turnID,
-					eventID:        reqID,
-					eventType:      responseType,
-					rawEventName:   responseType,
-					skillName:      "",
-					mcpServerName:  "",
-					mcpToolName:    "",
-					toolName:       "",
-					text:           "",
-					outcome:        outcome,
-					outcomeMessage: outcomeMessage,
-					durationNano:   responseNano,
-					inputTokens:    0,
-					outputTokens:   0,
-					cacheRead:      0,
-					cacheWrite:     0,
-					costUSD:        0,
+					occurred:      turnStart + 2*nanosPerSecond + responseNano,
+					recordID:      s.name("agent-response-" + suffix),
+					turnID:        turnID,
+					eventID:       reqID,
+					eventType:     responseType,
+					rawEventName:  responseType,
+					skillName:     "",
+					mcpServerName: "",
+					mcpToolName:   "",
+					toolName:      "",
+					outcome:       outcome,
+					durationNano:  responseNano,
+					inputTokens:   0,
+					outputTokens:  0,
+					cacheRead:     0,
+					cacheWrite:    0,
+					costUSD:       0,
 				},
 			}
 			for _, f := range rows {
@@ -818,30 +792,28 @@ func (s *seeder) chInsertAgentToolEvents(ctx context.Context, ch driver.Conn) er
 				// Codex has no decision events, and a rejected Claude call has
 				// no result.
 				if sess.onClaude {
-					outcome, outcomeMessage := "ok", ""
+					outcome := "ok"
 					if rejected {
-						outcome, outcomeMessage = "rejected", "blocked by policy: write outside the checkout"
+						outcome = "rejected"
 					}
 					if err := s.appendAgentEvent(batch, sess, agentEventFields{
-						occurred:       callStart,
-						recordID:       s.name("agent-decision-" + suffix),
-						turnID:         turnID,
-						eventID:        eventID,
-						eventType:      "tool_decision",
-						rawEventName:   "tool_decision",
-						skillName:      skill,
-						mcpServerName:  mcpServer,
-						mcpToolName:    mcpTool,
-						toolName:       tool,
-						text:           "",
-						outcome:        outcome,
-						outcomeMessage: outcomeMessage,
-						durationNano:   0,
-						inputTokens:    0,
-						outputTokens:   0,
-						cacheRead:      0,
-						cacheWrite:     0,
-						costUSD:        0,
+						occurred:      callStart,
+						recordID:      s.name("agent-decision-" + suffix),
+						turnID:        turnID,
+						eventID:       eventID,
+						eventType:     "tool_decision",
+						rawEventName:  "tool_decision",
+						skillName:     skill,
+						mcpServerName: mcpServer,
+						mcpToolName:   mcpTool,
+						toolName:      tool,
+						outcome:       outcome,
+						durationNano:  0,
+						inputTokens:   0,
+						outputTokens:  0,
+						cacheRead:     0,
+						cacheWrite:    0,
+						costUSD:       0,
 					}); err != nil {
 						return err
 					}
@@ -849,30 +821,28 @@ func (s *seeder) chInsertAgentToolEvents(ctx context.Context, ch driver.Conn) er
 				if sess.onClaude && rejected {
 					continue
 				}
-				outcome, outcomeMessage := "ok", ""
+				outcome := "ok"
 				if errored {
-					outcome, outcomeMessage = "error", "exit status 1"
+					outcome = "error"
 				}
 				if err := s.appendAgentEvent(batch, sess, agentEventFields{
-					occurred:       callStart + toolNano,
-					recordID:       s.name("agent-result-" + suffix),
-					turnID:         turnID,
-					eventID:        eventID,
-					eventType:      "tool_call_result",
-					rawEventName:   "tool_result",
-					skillName:      skill,
-					mcpServerName:  mcpServer,
-					mcpToolName:    mcpTool,
-					toolName:       tool,
-					text:           "",
-					outcome:        outcome,
-					outcomeMessage: outcomeMessage,
-					durationNano:   toolNano,
-					inputTokens:    0,
-					outputTokens:   0,
-					cacheRead:      0,
-					cacheWrite:     0,
-					costUSD:        0,
+					occurred:      callStart + toolNano,
+					recordID:      s.name("agent-result-" + suffix),
+					turnID:        turnID,
+					eventID:       eventID,
+					eventType:     "tool_call_result",
+					rawEventName:  "tool_result",
+					skillName:     skill,
+					mcpServerName: mcpServer,
+					mcpToolName:   mcpTool,
+					toolName:      tool,
+					outcome:       outcome,
+					durationNano:  toolNano,
+					inputTokens:   0,
+					outputTokens:  0,
+					cacheRead:     0,
+					cacheWrite:    0,
+					costUSD:       0,
 				}); err != nil {
 					return err
 				}

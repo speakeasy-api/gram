@@ -9,7 +9,6 @@ import (
 	otelv1 "github.com/speakeasy-api/gram/infra/gen/gram/otel/v1"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/otel/chrepo"
-	"github.com/speakeasy-api/gram/server/internal/otel/dialect"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -64,10 +63,6 @@ func agentEventRowFromLog(record *otelv1.LogRecord, observedAtUnixNano int64) (c
 		recordID = minted
 	}
 
-	attributes, err := logEventAttributesJSON(record.GetAttributes())
-	if err != nil {
-		return zero, "encode_log_attributes"
-	}
 	resourceAttributes, err := logEventAttributesJSON(record.GetResource().GetAttributes())
 	if err != nil {
 		return zero, "encode_resource_attributes"
@@ -92,18 +87,8 @@ func agentEventRowFromLog(record *otelv1.LogRecord, observedAtUnixNano int64) (c
 	row.ObservedAtUnixNano = observedNano
 	row.RecordID = recordID
 	row.EventID = subjectOrRecordID(row.EventID, recordID)
-	row.Attributes = attributes
 	row.ResourceAttributes = resourceAttributes
 	row.ScopeAttributes = scopeAttributes
-
-	// Text is the record in words. When the transform found none and could
-	// not classify the record, a string body is the closest thing the producer
-	// offered, unless the body is just the event name again.
-	if row.Text == "" && row.EventType == dialect.EventTypeUnclassified {
-		if body := record.GetBody(); body.HasStringValue() && !dialect.BodyRepeatsEventName(body.GetStringValue(), row.RawEventName) {
-			row.Text = body.GetStringValue()
-		}
-	}
 	return row, ""
 }
 
@@ -141,10 +126,6 @@ func agentEventRowFromSpan(span *otelv1.Span, observedAtUnixNano int64) (chrepo.
 		return zero, "missing_observed_time"
 	}
 
-	attributes, err := spanEventAttributesJSON(span.GetAttributes())
-	if err != nil {
-		return zero, "encode_span_attributes"
-	}
 	resourceAttributes, err := spanEventAttributesJSON(span.GetResource().GetAttributes())
 	if err != nil {
 		return zero, "encode_resource_attributes"
@@ -170,7 +151,6 @@ func agentEventRowFromSpan(span *otelv1.Span, observedAtUnixNano int64) (chrepo.
 	row.ObservedAtUnixNano = observedNano
 	row.RecordID = recordID
 	row.EventID = subjectOrRecordID(row.EventID, recordID)
-	row.Attributes = attributes
 	row.ResourceAttributes = resourceAttributes
 	row.ScopeAttributes = scopeAttributes
 	return row, ""
@@ -179,8 +159,8 @@ func agentEventRowFromSpan(span *otelv1.Span, observedAtUnixNano int64) (chrepo.
 // agentEventRow lays down the parts of a row that come from the canonical
 // columns the transform wrote and what the pipeline stamped, leaving
 // tenancy, timing and delivery identity to the caller. Each column has
-// exactly one source. The deprecated content columns are written empty on
-// purpose: text carries the words and the attributes carry the structure.
+// exactly one source. Conversation content (the record's words, its error
+// message and its attributes) is not copied into the row at all.
 func agentEventRow(columns canonicalColumns, enrichment rowEnrichment) chrepo.AgentEventRow {
 	return chrepo.AgentEventRow{
 		OrganizationID:     "",
@@ -221,18 +201,13 @@ func agentEventRow(columns canonicalColumns, enrichment rowEnrichment) chrepo.Ag
 		MCPServerName:      columns.mcpServerName,
 		MCPToolName:        columns.mcpToolName,
 		ToolName:           columns.toolName,
-		Text:               columns.text,
 		Outcome:            columns.outcome,
-		OutcomeMessage:     columns.outcomeMessage,
 		DurationNano:       columns.durationNano,
-		InputContent:       "",
-		OutputContent:      "",
 		InputTokens:        columns.inputTokens,
 		OutputTokens:       columns.outputTokens,
 		CacheReadTokens:    columns.cacheReadTokens,
 		CacheWriteTokens:   columns.cacheWriteTokens,
 		CostUSD:            columns.costUSD,
-		Attributes:         "",
 		ResourceAttributes: "",
 		ScopeAttributes:    "",
 	}
@@ -283,18 +258,16 @@ type canonicalColumns struct {
 	externalOrgID  string
 	agentID        string
 
-	model          string
-	querySource    string
-	skillName      string
-	agentName      string
-	mcpServerName  string
-	mcpToolName    string
-	name           string
-	toolName       string
-	text           string
-	outcome        string
-	outcomeMessage string
-	durationNano   int64
+	model         string
+	querySource   string
+	skillName     string
+	agentName     string
+	mcpServerName string
+	mcpToolName   string
+	name          string
+	toolName      string
+	outcome       string
+	durationNano  int64
 
 	inputTokens      int64
 	outputTokens     int64
@@ -349,12 +322,8 @@ func (c *canonicalColumns) read(key string, value any) {
 		c.name = enrichmentString(value)
 	case string(enrich.AgentToolNameKey):
 		c.toolName = enrichmentString(value)
-	case string(enrich.AgentTextKey):
-		c.text = enrichmentString(value)
 	case string(enrich.AgentOutcomeKey):
 		c.outcome = enrichmentString(value)
-	case string(enrich.AgentOutcomeMessageKey):
-		c.outcomeMessage = enrichmentString(value)
 	case string(enrich.AgentDurationNanoKey):
 		c.durationNano = enrichmentInt64(value)
 	case string(enrich.AgentInputTokensKey):

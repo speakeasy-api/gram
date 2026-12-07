@@ -108,7 +108,7 @@ func (h *SessionObservedHandler) HandleBatch(ctx context.Context, messages []*te
 			event.JobTitle = hydrated.userSnapshot.Attributes.JobTitle
 			event.EmployeeType = hydrated.userSnapshot.Attributes.EmployeeType
 			event.CostCenterName = hydrated.userSnapshot.Attributes.CostCenterName
-			event.Attributes, event.ResourceAttributes, event.ScopeAttributes = "{}", "{}", "{}"
+			event.ResourceAttributes, event.ScopeAttributes = "{}", "{}"
 			events = append(events, event)
 		}
 	}

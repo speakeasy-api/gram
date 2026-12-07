@@ -49,18 +49,13 @@ func agentEventFixture(orgID string, recordID, sessionID, turnID, eventID, event
 		MCPServerName:      "",
 		MCPToolName:        "",
 		ToolName:           "",
-		Text:               "",
 		Outcome:            "",
-		OutcomeMessage:     "",
 		DurationNano:       0,
-		InputContent:       "",
-		OutputContent:      "",
 		InputTokens:        0,
 		OutputTokens:       0,
 		CacheReadTokens:    0,
 		CacheWriteTokens:   0,
 		CostUSD:            0,
-		Attributes:         "{}",
 		ResourceAttributes: "{}",
 		ScopeAttributes:    "{}",
 	}
@@ -89,7 +84,7 @@ func TestSourceQueriesAgainstClickHouse(t *testing.T) {
 	// the newer copy may survive the collapse.
 	reemitted := agentEventFixture(orgID, "r1", "s1", "t1", "r1", "api_request", base)
 	reemitted.ObservedAtUnixNano = base + 100
-	reemitted.Text = "re-emitted"
+	reemitted.QuerySource = "re-emitted"
 	// A call that was blocked: the decision is its only observation.
 	blocked := agentEventFixture(orgID, "r9", "s1", "t1", "tc2", "tool_decision", base+3)
 	blocked.ToolName = "Write"
