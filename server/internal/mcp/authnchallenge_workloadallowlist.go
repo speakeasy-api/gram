@@ -155,6 +155,23 @@ type workloadIssuerResolution struct {
 // Nothing here fetches, so an unrecognised iss cannot become an outbound
 // request. A rejection costs one indexed SELECT, bounded anyway because this
 // grant is reachable without credentials.
+// chargeLookup spends one lookup from tenancy's budget without resolving anything,
+// for a request refused before issuer resolution that must still cost, and
+// answer under an exhausted budget, as one that resolved.
+func (a *workloadIssuerAdmission) chargeLookup(ctx context.Context, tenancy workloadTenancy) error {
+	if a.charge == nil {
+		return errWorkloadIssuerLimiterUnavailable
+	}
+	charged, err := a.charge(ctx, workloadIssuerLookupScope(tenancy))
+	if err != nil {
+		return fmt.Errorf("%w: %w", errWorkloadIssuerLimiterUnavailable, err)
+	}
+	if !charged.Allowed {
+		return &workloadIssuerRateLimitedError{retryAfter: charged.RetryAfter}
+	}
+	return nil
+}
+
 func (a *workloadIssuerAdmission) admit(ctx context.Context, tenancy workloadTenancy, issuerURL string) (workloadidentity_repo.WorkloadIssuer, error) {
 	switch {
 	// An unwired lookup reads as "no issuer registered" and a missing

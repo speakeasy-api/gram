@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -26,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orgserving"
+	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	assertioncore "github.com/speakeasy-api/gram/server/internal/usersessions/assertion"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/workload"
@@ -50,6 +52,22 @@ const maxPathOrganizationIDLength = 128
 // non-empty, bounded, and a single path segment.
 func validPathOrganizationID(id string) bool {
 	return id != "" && len(id) <= maxPathOrganizationIDLength && !strings.ContainsAny(id, "/?#%")
+}
+
+// deviceAgentTokenProjectParam is the optional form parameter naming the
+// project, by slug, whose own workload trust is checked before the
+// organization's. Without it only organization-tier trust is read.
+const deviceAgentTokenProjectParam = "project"
+
+// maxProjectSlugLength bounds the project slug a token request may name
+// before anything is looked up.
+const maxProjectSlugLength = 128
+
+// validProjectSlug reports whether slug can name a project at all. Text
+// PostgreSQL cannot hold is refused here, so it fails as a bad request rather
+// than as a database error.
+func validProjectSlug(slug string) bool {
+	return slug != "" && len(slug) <= maxProjectSlugLength && utf8.ValidString(slug) && !strings.ContainsAny(slug, "/?#% \x00")
 }
 
 // deviceAgentTokenResponse is the RFC 6749 §5.1 success body.
@@ -142,10 +160,50 @@ func (s *Service) HandleDeviceAgentToken(w http.ResponseWriter, r *http.Request)
 		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refuseWorkloadGrant("organization_unknown", fmt.Errorf("the organization is not served: %s", refusal)))
 	}
 
+	// A request that names a project is checked against that project's own
+	// trust, then the organization's, as its MCP servers check it. The token
+	// stays the organization's: what it reaches is the assigned agent's grants
+	// under the organization's ceiling, whichever tier admitted the workload.
+	// A project that does not exist reads like any other refusal. It spends
+	// one lookup from the same budget an issuer resolution would, so an
+	// exhausted budget answers alike whether or not the project exists, but it
+	// is refused before the assertion is verified, so a single-use assertion
+	// sent with a mistyped project can still be exchanged without it.
+	var projectID *uuid.UUID
+	var projectUnknown error
+	if slug := r.PostForm.Get(deviceAgentTokenProjectParam); slug != "" {
+		if !validProjectSlug(slug) {
+			return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refuseWorkloadGrant("project_unknown", errors.New("the request names no project")))
+		}
+		project, err := projectsrepo.New(s.db).GetProjectBySlug(ctx, projectsrepo.GetProjectBySlugParams{Slug: slug, OrganizationID: organizationID})
+		if err != nil {
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, workloadGrantStageUnavailable("project_unavailable", err))
+			}
+			projectUnknown = err
+		} else {
+			projectID = &project.ID
+		}
+	}
+
 	tenancy := workloadTenancy{
 		OrganizationID:      organizationID,
 		ProjectID:           uuid.Nil,
 		UserSessionIssuerID: deviceAgentAuthorizationServerID(organizationID),
+	}
+	if projectID != nil {
+		tenancy.ProjectID = *projectID
+	}
+	if projectUnknown != nil {
+		// The same checks a live project's exchange makes before spending the
+		// budget, so both answer an invalid assertion alike.
+		if err := precheckWorkloadClaims(unverified); err != nil {
+			return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, err)
+		}
+		if err := s.workloadGrant.issuers.chargeLookup(ctx, tenancy); err != nil {
+			return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, issuerAdmissionRefusal(err))
+		}
+		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refuseWorkloadGrant("project_unknown", projectUnknown))
 	}
 	presented, err = admitWorkloadAssertion(ctx, s.workloadGrant, tenancy, []string{deviceagenttoken.TokenURL(serverURL, organizationID)}, assertion)
 	if err != nil {
@@ -184,7 +242,20 @@ func (s *Service) HandleDeviceAgentToken(w http.ResponseWriter, r *http.Request)
 		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, workloadGrantStageUnavailable("agent_admission_unavailable", err))
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-	if err := lockWorkloadAssertionPolicy(ctx, tx, organizationID, nil, presented); err != nil {
+	// Held through commit, so a project deleted after the slug was read is
+	// never the one a token is minted against.
+	if projectID != nil {
+		if _, err := projectsrepo.New(tx).LockLiveProjectForWorkloadGrant(ctx, projectsrepo.LockLiveProjectForWorkloadGrantParams{ProjectID: *projectID, OrganizationID: organizationID}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, refuseWorkloadGrant("project_unknown", err))
+			}
+			// A serialization failure means the project row changed (a rename,
+			// or a delete) after this snapshot. Either way the client may retry:
+			// a deleted project then reads as missing, a renamed one succeeds.
+			return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, workloadGrantStageUnavailable("project_unavailable", err))
+		}
+	}
+	if err := lockWorkloadAssertionPolicy(ctx, tx, organizationID, projectID, presented); err != nil {
 		return s.writeWorkloadGrantRefusal(ctx, w, logger, presented, err)
 	}
 	if _, err := s.admitWorkloadGrantInTx(authorizationCtx, tx, organizationID, subject, workloadSessionCredential{DerivesPolicyAtAdmission: false, DelegatedGrants: ceiling, DelegatedGrantsVersion: version}); err != nil {

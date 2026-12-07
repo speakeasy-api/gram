@@ -176,3 +176,13 @@ WHERE organization_id = @organization_id
   AND id <> @project_id
 LIMIT 1
 FOR SHARE;
+
+-- name: LockLiveProjectForWorkloadGrant :one
+-- FOR SHARE orders a device-agent token exchange against a concurrent project
+-- delete: the exchange waits for it, then sees the project gone.
+SELECT id
+FROM projects
+WHERE id = @project_id
+  AND organization_id = @organization_id
+  AND deleted IS FALSE
+FOR SHARE;

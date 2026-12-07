@@ -582,6 +582,29 @@ func (q *Queries) ListProjectsByOrganizationPage(ctx context.Context, arg ListPr
 	return items, nil
 }
 
+const lockLiveProjectForWorkloadGrant = `-- name: LockLiveProjectForWorkloadGrant :one
+SELECT id
+FROM projects
+WHERE id = $1
+  AND organization_id = $2
+  AND deleted IS FALSE
+FOR SHARE
+`
+
+type LockLiveProjectForWorkloadGrantParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+// FOR SHARE orders a device-agent token exchange against a concurrent project
+// delete: the exchange waits for it, then sees the project gone.
+func (q *Queries) LockLiveProjectForWorkloadGrant(ctx context.Context, arg LockLiveProjectForWorkloadGrantParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockLiveProjectForWorkloadGrant, arg.ProjectID, arg.OrganizationID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockOtherActiveProject = `-- name: LockOtherActiveProject :one
 SELECT id
 FROM projects

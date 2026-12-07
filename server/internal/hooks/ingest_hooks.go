@@ -312,8 +312,7 @@ func (s *Service) requireIngestCredential(next http.Handler) http.Handler {
 				outcome = hookMetricOutcomeUnauthenticated
 			}
 			s.metrics.RecordHookEventDuration(ctx, "", "", outcome, hookMetricDecisionNone, "", false, time.Since(start))
-			var se *oops.ShareableError
-			if errors.As(err, &se) {
+			if se, ok := errors.AsType[*oops.ShareableError](err); ok {
 				err = se.AsGoa(ctx)
 			}
 			if encodeErr := encodeError(ctx, w, err); encodeErr != nil {
