@@ -233,7 +233,7 @@ type Key struct {
 // ListKeysPayload is the payload type of the keys service listKeys method.
 type ListKeysPayload struct {
 	// When set, list keys for this first-class agent. Cannot be combined with
-	// cursor, limit or search.
+	// cursor, limit, search or the filters.
 	AgentID *string
 	// Opaque cursor from a previous response's next_cursor. Returns the keys after
 	// that page.
@@ -242,7 +242,19 @@ type ListKeysPayload struct {
 	// never set.
 	Limit *int
 	// Only return keys whose name contains this text, ignoring case.
-	Search       *string
+	Search *string
+	// Only return keys bound to this project. Cannot be combined with
+	// organization_wide.
+	ProjectID *string
+	// When true, only return keys with no project binding. Cannot be combined with
+	// project_id.
+	OrganizationWide *bool
+	// Only return keys that carry this scope.
+	Scope *string
+	// Only return keys by when they were last used: never, within the last 30
+	// days, or more than 30 or 90 days ago. Keys that were never used only match
+	// never.
+	LastUsed     *string
 	SessionToken *string
 }
 

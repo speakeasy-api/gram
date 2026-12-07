@@ -277,7 +277,7 @@ func BuildExtendAgentKeysPayload(keysExtendAgentKeysBody string, keysExtendAgent
 
 // BuildListKeysPayload builds the payload for the keys listKeys endpoint from
 // CLI flags.
-func BuildListKeysPayload(keysListKeysAgentID string, keysListKeysCursor string, keysListKeysLimit string, keysListKeysSearch string, keysListKeysSessionToken string) (*keys.ListKeysPayload, error) {
+func BuildListKeysPayload(keysListKeysAgentID string, keysListKeysCursor string, keysListKeysLimit string, keysListKeysSearch string, keysListKeysProjectID string, keysListKeysOrganizationWide string, keysListKeysScope string, keysListKeysLastUsed string, keysListKeysSessionToken string) (*keys.ListKeysPayload, error) {
 	var err error
 	var agentID *string
 	{
@@ -334,6 +334,51 @@ func BuildListKeysPayload(keysListKeysAgentID string, keysListKeysCursor string,
 			}
 		}
 	}
+	var projectID *string
+	{
+		if keysListKeysProjectID != "" {
+			projectID = &keysListKeysProjectID
+			err = goa.MergeErrors(err, goa.ValidateFormat("project_id", *projectID, goa.FormatUUID))
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var organizationWide *bool
+	{
+		if keysListKeysOrganizationWide != "" {
+			var val bool
+			val, err = strconv.ParseBool(keysListKeysOrganizationWide)
+			organizationWide = &val
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for organizationWide, must be BOOL")
+			}
+		}
+	}
+	var scope *string
+	{
+		if keysListKeysScope != "" {
+			scope = &keysListKeysScope
+			if !(*scope == "consumer" || *scope == "producer" || *scope == "chat" || *scope == "hooks") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("scope", *scope, []any{"consumer", "producer", "chat", "hooks"}))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var lastUsed *string
+	{
+		if keysListKeysLastUsed != "" {
+			lastUsed = &keysListKeysLastUsed
+			if !(*lastUsed == "never" || *lastUsed == "within_30_days" || *lastUsed == "over_30_days" || *lastUsed == "over_90_days") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("last_used", *lastUsed, []any{"never", "within_30_days", "over_30_days", "over_90_days"}))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	var sessionToken *string
 	{
 		if keysListKeysSessionToken != "" {
@@ -345,6 +390,10 @@ func BuildListKeysPayload(keysListKeysAgentID string, keysListKeysCursor string,
 	v.Cursor = cursor
 	v.Limit = limit
 	v.Search = search
+	v.ProjectID = projectID
+	v.OrganizationWide = organizationWide
+	v.Scope = scope
+	v.LastUsed = lastUsed
 	v.SessionToken = sessionToken
 
 	return v, nil

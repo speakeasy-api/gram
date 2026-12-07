@@ -761,6 +761,18 @@ func EncodeListKeysRequest(encoder func(*http.Request) goahttp.Encoder) func(*ht
 		if p.Search != nil {
 			values.Add("search", *p.Search)
 		}
+		if p.ProjectID != nil {
+			values.Add("project_id", *p.ProjectID)
+		}
+		if p.OrganizationWide != nil {
+			values.Add("organization_wide", fmt.Sprintf("%v", *p.OrganizationWide))
+		}
+		if p.Scope != nil {
+			values.Add("scope", *p.Scope)
+		}
+		if p.LastUsed != nil {
+			values.Add("last_used", *p.LastUsed)
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}

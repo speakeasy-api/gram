@@ -22,8 +22,10 @@ import { ResponseValidationError } from "../models/errors/responsevalidationerro
 import { SDKValidationError } from "../models/errors/sdkvalidationerror.js";
 import { ServiceError } from "../models/errors/serviceerror.js";
 import {
+  LastUsed,
   ListAPIKeysRequest,
   ListAPIKeysSecurity,
+  Scope,
 } from "../models/operations/listapikeys.js";
 import { useGramContext } from "./_context.js";
 import {
@@ -112,6 +114,10 @@ export function setListAPIKeysData(
       cursor?: string | undefined;
       limit?: number | undefined;
       search?: string | undefined;
+      projectId?: string | undefined;
+      organizationWide?: boolean | undefined;
+      scope?: Scope | undefined;
+      lastUsed?: LastUsed | undefined;
       gramSession?: string | undefined;
     },
   ],
@@ -130,6 +136,10 @@ export function invalidateListAPIKeys(
       cursor?: string | undefined;
       limit?: number | undefined;
       search?: string | undefined;
+      projectId?: string | undefined;
+      organizationWide?: boolean | undefined;
+      scope?: Scope | undefined;
+      lastUsed?: LastUsed | undefined;
       gramSession?: string | undefined;
     }]
   >,

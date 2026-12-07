@@ -1800,12 +1800,16 @@ func ParseEndpoint(
 		keysExtendAgentKeysBodyFlag         = keysExtendAgentKeysFlags.String("body", "REQUIRED", "")
 		keysExtendAgentKeysSessionTokenFlag = keysExtendAgentKeysFlags.String("session-token", "", "")
 
-		keysListKeysFlags            = flag.NewFlagSet("list-keys", flag.ExitOnError)
-		keysListKeysAgentIDFlag      = keysListKeysFlags.String("agent-id", "", "")
-		keysListKeysCursorFlag       = keysListKeysFlags.String("cursor", "", "")
-		keysListKeysLimitFlag        = keysListKeysFlags.String("limit", "", "")
-		keysListKeysSearchFlag       = keysListKeysFlags.String("search", "", "")
-		keysListKeysSessionTokenFlag = keysListKeysFlags.String("session-token", "", "")
+		keysListKeysFlags                = flag.NewFlagSet("list-keys", flag.ExitOnError)
+		keysListKeysAgentIDFlag          = keysListKeysFlags.String("agent-id", "", "")
+		keysListKeysCursorFlag           = keysListKeysFlags.String("cursor", "", "")
+		keysListKeysLimitFlag            = keysListKeysFlags.String("limit", "", "")
+		keysListKeysSearchFlag           = keysListKeysFlags.String("search", "", "")
+		keysListKeysProjectIDFlag        = keysListKeysFlags.String("project-id", "", "")
+		keysListKeysOrganizationWideFlag = keysListKeysFlags.String("organization-wide", "", "")
+		keysListKeysScopeFlag            = keysListKeysFlags.String("scope", "", "")
+		keysListKeysLastUsedFlag         = keysListKeysFlags.String("last-used", "", "")
+		keysListKeysSessionTokenFlag     = keysListKeysFlags.String("session-token", "", "")
 
 		keysRevokeKeyFlags            = flag.NewFlagSet("revoke-key", flag.ExitOnError)
 		keysRevokeKeyIDFlag           = keysRevokeKeyFlags.String("id", "REQUIRED", "")
@@ -11974,7 +11978,7 @@ func ParseEndpoint(
 				data, err = keysc.BuildExtendAgentKeysPayload(*keysExtendAgentKeysBodyFlag, *keysExtendAgentKeysSessionTokenFlag)
 			case "list-keys":
 				endpoint = c.ListKeys()
-				data, err = keysc.BuildListKeysPayload(*keysListKeysAgentIDFlag, *keysListKeysCursorFlag, *keysListKeysLimitFlag, *keysListKeysSearchFlag, *keysListKeysSessionTokenFlag)
+				data, err = keysc.BuildListKeysPayload(*keysListKeysAgentIDFlag, *keysListKeysCursorFlag, *keysListKeysLimitFlag, *keysListKeysSearchFlag, *keysListKeysProjectIDFlag, *keysListKeysOrganizationWideFlag, *keysListKeysScopeFlag, *keysListKeysLastUsedFlag, *keysListKeysSessionTokenFlag)
 			case "revoke-key":
 				endpoint = c.RevokeKey()
 				data, err = keysc.BuildRevokeKeyPayload(*keysRevokeKeyIDFlag, *keysRevokeKeySessionTokenFlag)
@@ -21628,6 +21632,10 @@ func keysListKeysUsage() {
 	fmt.Fprint(os.Stderr, " -cursor STRING")
 	fmt.Fprint(os.Stderr, " -limit INT")
 	fmt.Fprint(os.Stderr, " -search STRING")
+	fmt.Fprint(os.Stderr, " -project-id STRING")
+	fmt.Fprint(os.Stderr, " -organization-wide BOOL")
+	fmt.Fprint(os.Stderr, " -scope STRING")
+	fmt.Fprint(os.Stderr, " -last-used STRING")
 	fmt.Fprint(os.Stderr, " -session-token STRING")
 	fmt.Fprintln(os.Stderr)
 
@@ -21640,11 +21648,15 @@ func keysListKeysUsage() {
 	fmt.Fprintln(os.Stderr, `    -cursor STRING: `)
 	fmt.Fprintln(os.Stderr, `    -limit INT: `)
 	fmt.Fprintln(os.Stderr, `    -search STRING: `)
+	fmt.Fprintln(os.Stderr, `    -project-id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -organization-wide BOOL: `)
+	fmt.Fprintln(os.Stderr, `    -scope STRING: `)
+	fmt.Fprintln(os.Stderr, `    -last-used STRING: `)
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "keys list-keys --agent-id \"550e8400-e29b-41d4-a716-446655440000\" --cursor \"aaa\" --limit 2 --search \"aaa\" --session-token \"abc123\"")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "keys list-keys --agent-id \"550e8400-e29b-41d4-a716-446655440000\" --cursor \"aaa\" --limit 2 --search \"aaa\" --project-id \"550e8400-e29b-41d4-a716-446655440000\" --organization-wide false --scope \"producer\" --last-used \"within_30_days\" --session-token \"abc123\"")
 }
 
 func keysRevokeKeyUsage() {

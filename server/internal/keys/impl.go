@@ -262,8 +262,9 @@ func (s *Service) ListKeys(ctx context.Context, payload *gen.ListKeysPayload) (*
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 	if payload.AgentID != nil {
-		if payload.Cursor != nil || payload.Limit != nil || payload.Search != nil {
-			return nil, oops.E(oops.CodeBadRequest, nil, "cursor, limit and search cannot be combined with agent_id")
+		if payload.Cursor != nil || payload.Limit != nil || payload.Search != nil ||
+			payload.ProjectID != nil || payload.OrganizationWide != nil || payload.Scope != nil || payload.LastUsed != nil {
+			return nil, oops.E(oops.CodeBadRequest, nil, "cursor, limit, search and filters cannot be combined with agent_id")
 		}
 		return s.listAgentKeys(ctx, *payload.AgentID)
 	}
@@ -274,12 +275,50 @@ func (s *Service) ListKeys(ctx context.Context, payload *gen.ListKeysPayload) (*
 	// Without a cursor the walk starts above every real row, so the keyset
 	// comparison stays in the query and the index serves every page.
 	params := repo.ListAPIKeysByOrganizationPageParams{
-		OrganizationID:  authCtx.ActiveOrganizationID,
-		CursorCreatedAt: pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Infinity, Valid: true},
-		CursorID:        uuid.Max,
-		NamePattern:     pgtype.Text{String: "", Valid: false},
-		PageLimit:       pgtype.Int4{Int32: 0, Valid: false},
+		OrganizationID:   authCtx.ActiveOrganizationID,
+		CursorCreatedAt:  pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Infinity, Valid: true},
+		CursorID:         uuid.Max,
+		NamePattern:      pgtype.Text{String: "", Valid: false},
+		BoundProjectID:   uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		OrganizationWide: false,
+		Scope:            pgtype.Text{String: "", Valid: false},
+		NeverUsed:        false,
+		LastUsedAfter:    pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+		LastUsedBefore:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+		PageLimit:        pgtype.Int4{Int32: 0, Valid: false},
 	}
+	filters := keyListFilters{
+		projectID:        conv.PtrValOr(payload.ProjectID, ""),
+		organizationWide: conv.PtrValOr(payload.OrganizationWide, false),
+		scope:            conv.PtrValOr(payload.Scope, ""),
+		lastUsed:         conv.PtrValOr(payload.LastUsed, ""),
+	}
+	if filters.projectID != "" {
+		if filters.organizationWide {
+			return nil, oops.E(oops.CodeBadRequest, nil, "project_id cannot be combined with organization_wide")
+		}
+		projectID, err := uuid.Parse(filters.projectID)
+		if err != nil {
+			return nil, oops.E(oops.CodeBadRequest, err, "invalid project_id")
+		}
+		// The digest in the cursor is taken over the canonical form.
+		filters.projectID = projectID.String()
+		params.BoundProjectID = uuid.NullUUID{UUID: projectID, Valid: true}
+	}
+	params.OrganizationWide = filters.organizationWide
+	if filters.scope != "" {
+		if scope, ok := auth.APIKeyScopes[filters.scope]; !ok || scope == auth.APIKeyScopeInvalid {
+			return nil, oops.E(oops.CodeBadRequest, nil, "invalid api key scope: %s", filters.scope)
+		}
+		params.Scope = pgtype.Text{String: filters.scope, Valid: true}
+	}
+	neverUsed, lastUsedAfter, lastUsedBefore, ok := lastUsedBounds(filters.lastUsed, time.Now())
+	if !ok {
+		return nil, oops.E(oops.CodeBadRequest, nil, "invalid last_used: %s", filters.lastUsed)
+	}
+	params.NeverUsed = neverUsed
+	params.LastUsedAfter = lastUsedAfter
+	params.LastUsedBefore = lastUsedBefore
 	search := ""
 	if payload.Search != nil {
 		search = strings.TrimSpace(*payload.Search)
@@ -287,7 +326,7 @@ func (s *Service) ListKeys(ctx context.Context, payload *gen.ListKeysPayload) (*
 	if search != "" {
 		params.NamePattern = pgtype.Text{String: keyNameContainsPattern(search), Valid: true}
 	}
-	cursorScope := keyListCursorScope(authCtx.ActiveOrganizationID, search)
+	cursorScope := keyListCursorScope(authCtx.ActiveOrganizationID, search, filters)
 	if payload.Cursor != nil {
 		createdAt, id, err := decodeKeyListCursor(*payload.Cursor, cursorScope)
 		if err != nil {

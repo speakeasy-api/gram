@@ -2977,12 +2977,16 @@ func NewExtendAgentKeysPayload(body *ExtendAgentKeysRequestBody, sessionToken *s
 }
 
 // NewListKeysPayload builds a keys service listKeys endpoint payload.
-func NewListKeysPayload(agentID *string, cursor *string, limit *int, search *string, sessionToken *string) *keys.ListKeysPayload {
+func NewListKeysPayload(agentID *string, cursor *string, limit *int, search *string, projectID *string, organizationWide *bool, scope *string, lastUsed *string, sessionToken *string) *keys.ListKeysPayload {
 	v := &keys.ListKeysPayload{}
 	v.AgentID = agentID
 	v.Cursor = cursor
 	v.Limit = limit
 	v.Search = search
+	v.ProjectID = projectID
+	v.OrganizationWide = organizationWide
+	v.Scope = scope
+	v.LastUsed = lastUsed
 	v.SessionToken = sessionToken
 
 	return v

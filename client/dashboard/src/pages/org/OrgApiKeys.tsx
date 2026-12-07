@@ -1,3 +1,8 @@
+import {
+  defineFilters,
+  useFilterState,
+  type FilterValue,
+} from "@/components/filters";
 import { ResourceListPage } from "@/components/page-templates";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -5,6 +10,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Text } from "@/components/ui/Text";
 import { HumanizeDateTime } from "@/lib/dates";
 import type { Key } from "@gram/client/models/components/key.js";
+import { LastUsed, Scope } from "@gram/client/models/operations/listapikeys.js";
 import { invalidateAllListAPIKeys } from "@gram/client/react-query/listAPIKeys";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -25,7 +31,10 @@ import { useSdkClient } from "@/contexts/Sdk";
 import { cn } from "@/lib/utils";
 import { RequireScope } from "@/components/require-scope";
 import { CreateApiKeySheet } from "./CreateApiKeySheet";
-import { projectBindingLabel } from "./api-key-project-binding";
+import {
+  ORGANIZATION_WIDE,
+  projectBindingLabel,
+} from "./api-key-project-binding";
 import { KeyPolicySheet } from "./KeyPolicySheet";
 import { keyPolicySummary } from "./key-policy";
 
@@ -47,6 +56,59 @@ const HEADER_ROW_HEIGHT_PX = 41;
 // a few at a time.
 const REVOKE_CONCURRENCY = 5;
 
+// The server applies these, like the search, so they cover every key in the
+// organization and not only the pages loaded so far.
+const API_KEY_FILTERS = defineFilters([
+  {
+    id: "project",
+    label: "Project binding",
+    kind: "select",
+    pinned: true,
+    allLabel: "Any project binding",
+    chipPrefix: true,
+  },
+  {
+    id: "scope",
+    label: "Scope",
+    kind: "select",
+    pinned: true,
+    allLabel: "Any scope",
+    chipPrefix: true,
+  },
+  {
+    id: "last_used",
+    label: "Last used",
+    kind: "select",
+    pinned: true,
+    allLabel: "Used any time",
+  },
+]);
+
+const SCOPE_OPTIONS: { label: string; value: Scope }[] = [
+  { label: "Consumer", value: Scope.Consumer },
+  { label: "Producer", value: Scope.Producer },
+  { label: "Chat", value: Scope.Chat },
+  { label: "Hooks", value: Scope.Hooks },
+];
+
+const LAST_USED_OPTIONS: { label: string; value: LastUsed }[] = [
+  { label: "Never used", value: LastUsed.Never },
+  { label: "Used in the last 30 days", value: LastUsed.Within30Days },
+  { label: "Not used for 30 days", value: LastUsed.Over30Days },
+  { label: "Not used for 90 days", value: LastUsed.Over90Days },
+];
+
+// What keys.list is asked for besides the page. A filter value comes from the
+// URL, so anything that is not one of the offered options is dropped rather
+// than sent.
+type KeyListFilters = {
+  search?: string;
+  projectId?: string;
+  organizationWide?: boolean;
+  scope?: Scope;
+  lastUsed?: LastUsed;
+};
+
 function keyId(key: Key): string {
   return key.id;
 }
@@ -56,13 +118,13 @@ function keyId(key: Key): string {
 // list. "infinite" keeps it apart from the SDK's single-page cache entries,
 // which hold a different data shape. The organization is part of the key so
 // switching organizations never shows the previous one's cached pages.
-function orgApiKeysQueryKey(organizationId: string, search: string) {
+function orgApiKeysQueryKey(organizationId: string, filters: KeyListFilters) {
   return [
     "@gram/client",
     "keys",
     "list",
     "infinite",
-    { organizationId, limit: API_KEYS_PAGE_SIZE, search },
+    { organizationId, limit: API_KEYS_PAGE_SIZE, ...filters },
   ] as const;
 }
 
@@ -90,23 +152,46 @@ function OrgApiKeysInner() {
   const sdk = useSdkClient();
   const [apiKeySearch, setApiKeySearch] = useState("");
   const search = apiKeySearch.trim();
+  const {
+    values: filterValues,
+    setValue: setFilter,
+    clearValue: clearFilter,
+    clearAll: clearAllFilters,
+  } = useFilterState(API_KEY_FILTERS);
+
+  const projectFilter = filterValues.project;
+  const listFilters: KeyListFilters = {
+    search: search === "" ? undefined : search,
+    organizationWide: projectFilter === ORGANIZATION_WIDE ? true : undefined,
+    projectId: organization.projects.find(
+      (project) => project.id === projectFilter,
+    )?.id,
+    scope: SCOPE_OPTIONS.find((option) => option.value === filterValues.scope)
+      ?.value,
+    lastUsed: LAST_USED_OPTIONS.find(
+      (option) => option.value === filterValues.last_used,
+    )?.value,
+  };
+  const isFiltered = Object.values(listFilters).some(
+    (value) => value !== undefined,
+  );
 
   const keysQuery = useInfiniteQuery({
-    queryKey: orgApiKeysQueryKey(organization.id, search),
+    queryKey: orgApiKeysQueryKey(organization.id, listFilters),
     queryFn: ({ pageParam, signal }) =>
       sdk.keys.list(
         {
           limit: API_KEYS_PAGE_SIZE,
           cursor: pageParam,
-          search: search === "" ? undefined : search,
+          ...listFilters,
         },
         undefined,
         { fetchOptions: { signal } },
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
-    // Keep the current rows on screen while a new search loads, so the
-    // toolbar (and the search box being typed in) never unmounts.
+    // Keep the current rows on screen while a new search or filter loads, so
+    // the toolbar (and the search box being typed in) never unmounts.
     placeholderData: keepPreviousData,
   });
 
@@ -292,13 +377,13 @@ function OrgApiKeysInner() {
   );
 
   // Only an unfiltered empty list means the organization has no keys. An
-  // empty search result keeps the toolbar so the search can be changed. A
+  // empty search or filter result keeps the toolbar so it can be changed. A
   // failed read is not an empty organization: the client suppresses 401 and
   // 403 errors, so they land here and get their own message below.
   const hasNoKeys =
     !keysQuery.isPending &&
     !keysQuery.isError &&
-    search === "" &&
+    !isFiltered &&
     keys.length === 0;
 
   return (
@@ -312,6 +397,24 @@ function OrgApiKeysInner() {
           onChange: setApiKeySearch,
           placeholder: "Search by key name",
           debounceMs: SEARCH_DEBOUNCE_MS,
+        }}
+        filters={{
+          schema: API_KEY_FILTERS,
+          values: filterValues,
+          optionsById: {
+            project: [
+              { label: "Organization-wide", value: ORGANIZATION_WIDE },
+              ...organization.projects.map((project) => ({
+                label: project.name,
+                value: project.id,
+              })),
+            ],
+            scope: SCOPE_OPTIONS,
+            last_used: LAST_USED_OPTIONS,
+          },
+          onChange: setFilter as (id: string, value: FilterValue) => void,
+          onClear: clearFilter as (id: string) => void,
+          onClearAll: clearAllFilters,
         }}
         isLoading={keysQuery.isPending}
         isEmpty={hasNoKeys}

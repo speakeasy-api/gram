@@ -34532,11 +34532,11 @@ paths:
       operationId: listAPIKeys
       parameters:
         - allowEmptyValue: true
-          description: When set, list keys for this first-class agent. Cannot be combined with cursor, limit or search.
+          description: When set, list keys for this first-class agent. Cannot be combined with cursor, limit, search or the filters.
           in: query
           name: agent_id
           schema:
-            description: When set, list keys for this first-class agent. Cannot be combined with cursor, limit or search.
+            description: When set, list keys for this first-class agent. Cannot be combined with cursor, limit, search or the filters.
             format: uuid
             type: string
         - allowEmptyValue: true
@@ -34564,6 +34564,45 @@ paths:
           schema:
             description: Only return keys whose name contains this text, ignoring case.
             maxLength: 255
+            type: string
+        - allowEmptyValue: true
+          description: Only return keys bound to this project. Cannot be combined with organization_wide.
+          in: query
+          name: project_id
+          schema:
+            description: Only return keys bound to this project. Cannot be combined with organization_wide.
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: When true, only return keys with no project binding. Cannot be combined with project_id.
+          in: query
+          name: organization_wide
+          schema:
+            description: When true, only return keys with no project binding. Cannot be combined with project_id.
+            type: boolean
+        - allowEmptyValue: true
+          description: Only return keys that carry this scope.
+          in: query
+          name: scope
+          schema:
+            description: Only return keys that carry this scope.
+            enum:
+              - consumer
+              - producer
+              - chat
+              - hooks
+            type: string
+        - allowEmptyValue: true
+          description: 'Only return keys by when they were last used: never, within the last 30 days, or more than 30 or 90 days ago. Keys that were never used only match never.'
+          in: query
+          name: last_used
+          schema:
+            description: 'Only return keys by when they were last used: never, within the last 30 days, or more than 30 or 90 days ago. Keys that were never used only match never.'
+            enum:
+              - never
+              - within_30_days
+              - over_30_days
+              - over_90_days
             type: string
         - allowEmptyValue: true
           description: Session header

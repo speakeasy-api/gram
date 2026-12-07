@@ -9,12 +9,21 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router";
 import OrgApiKeys from "./OrgApiKeys";
 import { createKeyFormToJSON } from "@gram/client/models/components/createkeyform.js";
 
-type ListRequest = { limit?: number; cursor?: string; search?: string };
+type ListRequest = {
+  limit?: number;
+  cursor?: string;
+  search?: string;
+  projectId?: string;
+  organizationWide?: boolean;
+  scope?: string;
+  lastUsed?: string;
+};
 type ListPage = { keys: object[]; nextCursor?: string };
 
 const mocks = vi.hoisted(() => ({
@@ -51,7 +60,8 @@ vi.mock("@/contexts/Sdk", () => ({
   }),
 }));
 // Mirrors the template's loading, empty and toolbar branches. The search box
-// is the real toolbar search, so its debounce applies as it does in the app.
+// and filter chips are the real toolbar pieces, so the search debounce and the
+// chip menus behave as they do in the app.
 vi.mock("@/components/page-templates", async () => {
   const { Toolbar } = await import("@/components/ui/Toolbar");
   return {
@@ -59,6 +69,7 @@ vi.mock("@/components/page-templates", async () => {
       children,
       primaryAction,
       search,
+      filters,
       isLoading,
       isEmpty,
       empty,
@@ -71,6 +82,7 @@ vi.mock("@/components/page-templates", async () => {
         placeholder?: string;
         debounceMs?: number;
       };
+      filters: ComponentProps<typeof Toolbar.Filters>;
       isLoading?: boolean;
       isEmpty?: boolean;
       empty: { heading: string };
@@ -84,6 +96,7 @@ vi.mock("@/components/page-templates", async () => {
         ) : (
           <>
             <Toolbar.Search {...search} />
+            <Toolbar.Filters {...filters} />
             {children}
           </>
         )}
@@ -100,13 +113,17 @@ vi.mock("@gram/client/react-query/createAPIKey", () => ({
   },
 }));
 let queryClient: QueryClient;
-function Providers({ children }: { children: ReactNode }) {
-  return (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-  );
-}
-function renderPage() {
-  return render(<OrgApiKeys />, { wrapper: Providers });
+// The filters live in the URL, so a test can start on an already filtered page.
+function renderPage(url = "/api-keys") {
+  return render(<OrgApiKeys />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <MemoryRouter initialEntries={[url]}>
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      </MemoryRouter>
+    ),
+  });
 }
 
 function apiKey(id: string, name: string, extra: object = {}) {
@@ -838,5 +855,89 @@ describe("API key bulk revoke", () => {
       ),
     ).toBeTruthy();
     expect(within(dialog).getByText("Second key")).toBeTruthy();
+  });
+});
+
+describe("API key list filters", () => {
+  const projectId = "11111111-1111-4111-8111-111111111111";
+
+  it("asks the server for the filtered list instead of filtering loaded rows", async () => {
+    mocks.listKeys.mockImplementation(async (request) =>
+      request.lastUsed === "never"
+        ? { keys: [apiKey("key_2", "Unused key")] }
+        : {
+            keys: [
+              apiKey("key_1", "Deploy key"),
+              apiKey("key_2", "Unused key"),
+            ],
+          },
+    );
+    renderPage();
+    const user = userEvent.setup();
+    expect(await screen.findByText("Deploy key")).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("button", { name: "Last used filter: Used any time" }),
+    );
+    // The chip opens the filter sheet, which holds the control.
+    await user.click(
+      await screen.findByRole("combobox", { name: "Filter by last used" }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Never used/ }));
+
+    await waitFor(() => expect(screen.queryByText("Deploy key")).toBeNull());
+    expect(screen.getByText("Unused key")).toBeTruthy();
+    expect(mocks.listKeys.mock.calls.at(-1)?.[0]).toEqual({
+      limit: 50,
+      cursor: undefined,
+      lastUsed: "never",
+    });
+  });
+
+  it("sends every filter a link carries, with the project binding as an ID", async () => {
+    mocks.keys = [apiKey("key_1", "Deploy key")];
+    renderPage(
+      `/api-keys?project=${projectId}&scope=hooks&last_used=over_90_days`,
+    );
+    expect(await screen.findByText("Deploy key")).toBeTruthy();
+    expect(mocks.listKeys.mock.calls[0]?.[0]).toEqual({
+      limit: 50,
+      cursor: undefined,
+      projectId,
+      scope: "hooks",
+      lastUsed: "over_90_days",
+    });
+  });
+
+  it("asks for keys with no project binding by flag, not by ID", async () => {
+    mocks.keys = [apiKey("key_1", "Deploy key")];
+    renderPage("/api-keys?project=organization-wide");
+    expect(await screen.findByText("Deploy key")).toBeTruthy();
+    expect(mocks.listKeys.mock.calls[0]?.[0]).toEqual({
+      limit: 50,
+      cursor: undefined,
+      organizationWide: true,
+    });
+  });
+
+  it("drops filter values the page does not offer instead of sending them", async () => {
+    mocks.keys = [apiKey("key_1", "Deploy key")];
+    renderPage(
+      "/api-keys?project=not-a-project&scope=admin&last_used=yesterday",
+    );
+    expect(await screen.findByText("Deploy key")).toBeTruthy();
+    expect(mocks.listKeys.mock.calls[0]?.[0]).toEqual({
+      limit: 50,
+      cursor: undefined,
+    });
+  });
+
+  it("keeps the filters on screen when they match nothing", async () => {
+    renderPage("/api-keys?last_used=never");
+    expect(await screen.findByText("No matching API keys")).toBeTruthy();
+    expect(screen.queryByText("No API keys yet")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Last used filter: Never used" }),
+    ).toBeTruthy();
   });
 });

@@ -79,13 +79,21 @@ var _ = Service("keys", func() {
 		Description("List an organization's api keys, newest first. Send limit to get one page at a time and follow next_cursor for the rest. Without limit, every matching key is returned in one response.")
 
 		Payload(func() {
-			Attribute("agent_id", String, "When set, list keys for this first-class agent. Cannot be combined with cursor, limit or search.", func() { Format(FormatUUID) })
+			Attribute("agent_id", String, "When set, list keys for this first-class agent. Cannot be combined with cursor, limit, search or the filters.", func() { Format(FormatUUID) })
 			Attribute("cursor", String, "Opaque cursor from a previous response's next_cursor. Returns the keys after that page.", func() { MaxLength(512) })
 			Attribute("limit", Int, "Page size. When omitted, every matching key is returned and next_cursor is never set.", func() {
 				Minimum(1)
 				Maximum(100)
 			})
 			Attribute("search", String, "Only return keys whose name contains this text, ignoring case.", func() { MaxLength(255) })
+			Attribute("project_id", String, "Only return keys bound to this project. Cannot be combined with organization_wide.", func() { Format(FormatUUID) })
+			Attribute("organization_wide", Boolean, "When true, only return keys with no project binding. Cannot be combined with project_id.")
+			Attribute("scope", String, "Only return keys that carry this scope.", func() {
+				Enum("consumer", "producer", "chat", "hooks")
+			})
+			Attribute("last_used", String, "Only return keys by when they were last used: never, within the last 30 days, or more than 30 or 90 days ago. Keys that were never used only match never.", func() {
+				Enum("never", "within_30_days", "over_30_days", "over_90_days")
+			})
 			security.SessionPayload()
 		})
 
@@ -97,6 +105,10 @@ var _ = Service("keys", func() {
 			Param("cursor")
 			Param("limit")
 			Param("search")
+			Param("project_id")
+			Param("organization_wide")
+			Param("scope")
+			Param("last_used")
 			security.SessionHeader()
 			Response(StatusOK)
 		})
